@@ -107,4 +107,35 @@ describe("Vergleich: geprüfte Änderungsskripte", () => {
     const definition = `PACKAGE SPEC destination.DEMO\n\n${spec}\n\nPACKAGE BODY destination.DEMO\n\n${body}`;
     expect(buildCompareApplyPlan("oracle", pkg, definition, definition)).toHaveLength(2);
   });
+  test("Oracle-Views mit vollständigem CREATE-Skript behalten Spaltenliste und Optionen", () => {
+    const view = {
+      ...side,
+      schema: "DEV_USER",
+      objectName: "V_SUMMARY",
+      objectType: "view" as const,
+    };
+    const script = (schema: string, divisor: number) =>
+      `CREATE OR REPLACE FORCE VIEW "${schema}"."V_SUMMARY"\n(\n  "LAGER",\n  "MANDANT",\n  "SUM_WEIGHT"\n)\nBEQUEATH DEFINER\nAS\nSELECT l.name,\n         m.name,\n         a.sum_weight / ${divisor}\n    FROM auftrag a, lager l, mandant m;`;
+    expect(
+      buildCompareApplyPlan(
+        "oracle",
+        view,
+        script("DEV_USER", 1000),
+        script("DEV_SOURCE", 100),
+      ),
+    ).toEqual([
+      `CREATE OR REPLACE FORCE VIEW "DEV_USER"."V_SUMMARY"\n(\n  "LAGER",\n  "MANDANT",\n  "SUM_WEIGHT"\n)\nBEQUEATH DEFINER\nAS\nSELECT l.name,\n         m.name,\n         a.sum_weight / 100\n    FROM auftrag a, lager l, mandant m`,
+    ]);
+    expect(
+      buildCompareApplyPlan("oracle", view, "", "create view other.x as select 1 from dual"),
+    ).toEqual(['CREATE OR REPLACE VIEW "DEV_USER"."V_SUMMARY" as select 1 from dual']);
+    expect(() =>
+      buildCompareApplyPlan(
+        "oracle",
+        view,
+        "",
+        `${script("DEV_SOURCE", 100)}\nDROP TABLE auftrag;`,
+      ),
+    ).toThrow();
+  });
 });
