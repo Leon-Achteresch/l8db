@@ -1,7 +1,13 @@
 import { describe, expect, mock, test } from "bun:test";
 import { buildCompareApplyPlan } from "@/lib/compare-apply-plan";
-import { EMPTY_COMPARE_SIDE, loadCompareDefinition } from "@/lib/compare-definition";
+import {
+  EMPTY_COMPARE_SIDE,
+  loadCompareDefinition,
+  loadPortableDefinition,
+} from "@/lib/compare-definition";
+import type { CompareObjectType } from "@/lib/compare-types";
 import type { SavedConnection } from "@/lib/connections";
+import { packageOid } from "@/lib/plsql";
 
 const TABLE = "ITEM_REL_STORAGE";
 
@@ -94,9 +100,48 @@ const schemas: Record<string, ReturnType<typeof catalog>> = {
   OTHER_DEV: catalog("OTHER_DEV", 8726, false),
 };
 
+const sources = new Map<string, string>();
+for (const schema of Object.keys(schemas)) {
+  sources.set(
+    `${schema}:P_BUCHEN`,
+    `CREATE OR REPLACE PROCEDURE "${schema}"."P_BUCHEN"(p_id IN NUMBER) IS\nBEGIN\n  NULL;\nEND p_buchen;`,
+  );
+  sources.set(
+    `${schema}:V_STOCK`,
+    `CREATE OR REPLACE FORCE VIEW "${schema}"."V_STOCK"\n(\n  "ID"\n)\nAS\nSELECT id FROM lager;`,
+  );
+  sources.set(
+    packageOid(schema, "PKG_STOCK", "spec"),
+    `CREATE OR REPLACE PACKAGE "${schema}"."PKG_STOCK" AS\n  PROCEDURE buchen;\nEND pkg_stock;`,
+  );
+  sources.set(
+    packageOid(schema, "PKG_STOCK", "body"),
+    `CREATE OR REPLACE PACKAGE BODY "${schema}"."PKG_STOCK" AS\n  PROCEDURE buchen IS BEGIN NULL; END;\nEND pkg_stock;`,
+  );
+}
+const requests: string[] = [];
+
 mock.module("@tauri-apps/api/core", () => ({
-  invoke: async (command: string, args: { schema: string }) =>
-    schemas[args.schema][command as keyof ReturnType<typeof catalog>],
+  invoke: async (command: string, args: { schema: string; oid: string; view: string }) => {
+    requests.push(command);
+    if (command === "get_function_definition") return sources.get(args.oid);
+    if (command === "get_view_definition") return sources.get(`${args.schema}:${args.view}`);
+    if (command === "list_sequences")
+      return [
+        {
+          schema: args.schema,
+          name: "SEQ_DOC",
+          data_type: "NUMBER",
+          start_value: "1",
+          min_value: "1",
+          max_value: "9999",
+          increment_by: "1",
+          cycle: false,
+          last_value: null,
+        },
+      ];
+    return schemas[args.schema][command as keyof ReturnType<typeof catalog>];
+  },
 }));
 
 const connection = {
@@ -137,5 +182,76 @@ describe("Oracle-Tabellen im Vergleich", () => {
         target.replace(" DEFAULT IDENTITY", ""),
       ),
     ).toThrow("Identitätsspalten");
+  });
+});
+
+describe("Oracle-Quelltexte im Vergleich", () => {
+  const object = (schema: string, objectType: CompareObjectType, objectName: string) => ({
+    ...EMPTY_COMPARE_SIDE,
+    connectionId: "ora",
+    schema,
+    objectType,
+    objectName,
+    objectOid: objectType === "procedure" ? `${schema}:P_BUCHEN` : null,
+  });
+  const objects: [CompareObjectType, string][] = [
+    ["procedure", "P_BUCHEN()"],
+    ["view", "V_STOCK"],
+    ["package", "PKG_STOCK"],
+  ];
+
+  test("zeigen das Schema in Prozedur, View und Package nicht als Abweichung", async () => {
+    for (const [type, name] of objects) {
+      requests.length = 0;
+      const source = await loadPortableDefinition(connection, object("DEV_USER", type, name));
+      const target = await loadPortableDefinition(connection, object("OTHER_DEV", type, name));
+      expect(source).toBe(target);
+      expect(source).not.toMatch(/DEV_USER|OTHER_DEV/);
+      expect(requests).toHaveLength(type === "package" ? 4 : 2);
+    }
+    expect(
+      await loadPortableDefinition(connection, object("OTHER_DEV", "package", "PKG_STOCK")),
+    ).toStartWith('PACKAGE SPEC PKG_STOCK\n\nCREATE OR REPLACE PACKAGE "PKG_STOCK" AS');
+  });
+
+  test("zeigen das Schema einer Sequenz nicht als Abweichung", async () => {
+    const source = await loadPortableDefinition(
+      connection,
+      object("DEV_USER", "sequence", "SEQ_DOC"),
+    );
+    expect(source).toBe(
+      await loadPortableDefinition(connection, object("OTHER_DEV", "sequence", "SEQ_DOC")),
+    );
+    expect(source).toStartWith("SEQUENCE SEQ_DOC\n");
+    expect(
+      await loadCompareDefinition(connection, object("OTHER_DEV", "sequence", "SEQ_DOC")),
+    ).toStartWith("SEQUENCE OTHER_DEV.SEQ_DOC\n");
+  });
+
+  test("bleiben für die Versionierung mit Schema erhalten", async () => {
+    expect(
+      await loadCompareDefinition(connection, object("OTHER_DEV", "procedure", "P_BUCHEN()")),
+    ).toStartWith('CREATE OR REPLACE PROCEDURE "OTHER_DEV"."P_BUCHEN"(p_id IN NUMBER) IS');
+    expect(
+      await loadCompareDefinition(connection, object("OTHER_DEV", "package", "PKG_STOCK")),
+    ).toStartWith('PACKAGE SPEC OTHER_DEV.PKG_STOCK\n\nCREATE OR REPLACE PACKAGE "OTHER_DEV".');
+  });
+
+  test("werden beim Übernehmen wieder im Zielschema angelegt", async () => {
+    const plan = async (type: CompareObjectType, name: string, from: string, to: string) => {
+      const side = object("OTHER_DEV", type, name);
+      const target = await loadPortableDefinition(connection, side);
+      return buildCompareApplyPlan("oracle", side, target, target.replace(from, to));
+    };
+    expect(await plan("procedure", "P_BUCHEN()", "NULL;", "COMMIT;")).toEqual([
+      'CREATE OR REPLACE PROCEDURE "OTHER_DEV"."P_BUCHEN"(p_id IN NUMBER) IS\nBEGIN\n  COMMIT;\nEND p_buchen;',
+    ]);
+    expect(await plan("view", "V_STOCK", "FROM lager", "FROM lager WHERE id > 0")).toEqual([
+      'CREATE OR REPLACE FORCE VIEW "OTHER_DEV"."V_STOCK"\n(\n  "ID"\n)\nAS\nSELECT id FROM lager WHERE id > 0',
+    ]);
+    expect(await plan("package", "PKG_STOCK", "BEGIN NULL;", "BEGIN COMMIT;")).toEqual([
+      'CREATE OR REPLACE PACKAGE "OTHER_DEV"."PKG_STOCK" AS\n  PROCEDURE buchen;\nEND pkg_stock;',
+      'CREATE OR REPLACE PACKAGE BODY "OTHER_DEV"."PKG_STOCK" AS\n  PROCEDURE buchen IS BEGIN COMMIT; END;\nEND pkg_stock;',
+    ]);
   });
 });
