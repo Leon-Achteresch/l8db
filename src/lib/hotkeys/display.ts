@@ -1,4 +1,4 @@
-import { formatForDisplay, type Hotkey } from "@tanstack/react-hotkeys";
+import { formatForDisplay, type HotkeyChord as Hotkey } from "@tanstack/react-hotkeys";
 
 export function detectHotkeyPlatform(): "mac" | "windows" | "linux" {
   if (typeof navigator === "undefined") return "linux";
