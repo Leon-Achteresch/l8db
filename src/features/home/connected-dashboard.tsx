@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { Check, Plus, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { AnimatedBadge } from "@/components/motion/animated-badge";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
@@ -15,8 +15,9 @@ import { useRefreshConnection, useTablesQuery } from "@/lib/queries";
 import { useTableTabs } from "@/lib/table-tabs";
 import { HomeAtlas } from "./atlas/home-atlas";
 import { HomeAddWidgetMenu } from "./home-add-widget-menu";
-import { HomeGrid } from "./home-grid";
 import { InventoryLine } from "./inventory-line";
+
+const HomeGrid = lazy(() => import("./home-grid").then(({ HomeGrid }) => ({ default: HomeGrid })));
 
 export function ConnectedDashboard({ connection }: { connection: SavedConnection }) {
   const database = useActiveDatabase();
@@ -24,6 +25,7 @@ export function ConnectedDashboard({ connection }: { connection: SavedConnection
   const tables = useTablesQuery();
   const { refresh, isRefreshing } = useRefreshConnection();
   const customized = useHomeLayoutStore((state) => connection.id in state.layouts);
+  const hasWidgets = useHomeLayoutStore((state) => Boolean(state.layouts[connection.id]?.length));
   const resetLayout = useHomeLayoutStore((state) => state.resetLayout);
   const [editing, setEditing] = useState(false);
   const customize = useNewFeatureVisibility<HTMLButtonElement>("home.customize");
@@ -149,7 +151,17 @@ export function ConnectedDashboard({ connection }: { connection: SavedConnection
               </div>
             </section>
           )}
-          <HomeGrid connectionId={connection.id} editing={editing} />
+          {(editing || hasWidgets) && (
+            <Suspense fallback={null}>
+              <HomeGrid connectionId={connection.id} editing={editing} />
+            </Suspense>
+          )}
+          {!hasWidgets && (
+            <p className="rounded-2xl border border-dashed px-5 py-12 text-center text-sm text-muted-foreground">
+              Über „Anpassen“ heftest du Abfrage-Ergebnisse, Dashboard-Charts, Notizen oder die
+              Performance-Übersicht dieser Verbindung hier an.
+            </p>
+          )}
         </section>
       </motion.div>
     </main>

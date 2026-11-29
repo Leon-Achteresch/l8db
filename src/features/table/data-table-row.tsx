@@ -7,11 +7,20 @@ import type {
   Table,
   VisibilityState,
 } from "@tanstack/react-table";
-import { type CSSProperties, type Dispatch, memo, type SetStateAction, useCallback } from "react";
+import {
+  type CSSProperties,
+  type Dispatch,
+  memo,
+  type SetStateAction,
+  useCallback,
+  useMemo,
+} from "react";
 import type { ForeignKeyInfo } from "@/lib/db";
 import type { GridCellRef } from "@/lib/grid-selection";
 import type { ColumnWindowItem } from "@/lib/hooks/use-column-window";
+import { rowRuleColor } from "@/lib/row-rules";
 import { stagedMarkOf } from "@/lib/staged-edits";
+import type { RowRule } from "@/lib/table-view-state";
 import { cn } from "@/lib/utils";
 import { DataTableCell } from "./data-table-cell";
 import type {
@@ -29,7 +38,8 @@ export type DataTableRowProps = {
   customCellColumns: Set<string>;
   monochromeCells: boolean;
   isMarked: boolean;
-  ruleColor?: string;
+  rules: RowRule[];
+  changed: boolean;
   isContextMenuTarget?: boolean;
   toggleRowMarker: (row: TableRow, extend?: boolean) => void;
   columnWindow: ColumnWindowItem[];
@@ -72,7 +82,8 @@ export const DataTableRow = memo(function DataTableRow({
   customCellColumns,
   monochromeCells,
   isMarked,
-  ruleColor,
+  rules,
+  changed,
   isContextMenuTarget,
   toggleRowMarker,
   pageOffset,
@@ -107,6 +118,9 @@ export const DataTableRow = memo(function DataTableRow({
     (element: HTMLTableRowElement | null) => measureElement(element, dynamicHeight),
     [measureElement, dynamicHeight],
   );
+  const ruleColor =
+    useMemo(() => rowRuleColor(row.original, rules), [row.original, rules]) ??
+    (changed ? "var(--primary)" : undefined);
   const staged = stagedMarkOf(row.original);
   const stagedColor = staged?.failed
     ? "var(--destructive) 18%"
@@ -168,7 +182,7 @@ export const DataTableRow = memo(function DataTableRow({
             toggleRowMarker={toggleRowMarker}
             pageOffset={pageOffset}
             fontSize={fontSize}
-            isSaving={isSaving}
+            isSaving={isSaving && isCellEditing}
             canPickFk={canPickFk}
             canSave={canSave}
             canEditCell={canEditCell}
