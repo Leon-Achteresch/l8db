@@ -1,4 +1,4 @@
-import { type Hotkey, validateHotkey } from "@tanstack/react-hotkeys";
+import { type HotkeyChord as Hotkey, validateHotkey } from "@tanstack/react-hotkeys";
 import { HOTKEY_COMMANDS } from "./commands";
 import { detectHotkeyPlatform } from "./display";
 import { useHotkeysStore } from "./use-hotkeys-store";
@@ -94,5 +94,10 @@ export function validateHotkeyInput(value: string): { valid: boolean; errors: st
   if (trimmed.split("+").some((part) => !part.trim()))
     return { valid: false, errors: ["Unvollständiger Hotkey"] };
   const result = validateHotkey(trimmed as Hotkey);
-  return { valid: result.valid, errors: result.errors };
+  return {
+    valid: result.valid,
+    errors: result.errors.map((issue) =>
+      issue.part ? `${issue.reason}: ${issue.part}` : issue.reason,
+    ),
+  };
 }
