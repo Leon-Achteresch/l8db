@@ -323,7 +323,7 @@ dependencies = [
  "atoi",
  "base64 0.23.1",
  "chrono",
- "comfy-table 8.0.1",
+ "comfy-table",
  "half",
  "lexical-core",
  "num-traits",
@@ -1329,16 +1329,6 @@ dependencies = [
  "pin-project-lite",
  "tokio",
  "tokio-util",
-]
-
-[[package]]
-name = "comfy-table"
-version = "7.1.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4a65ebfec4fb190b6f90e944a817d60499ee0744e582530e2c9900a22e591d9a"
-dependencies = [
- "unicode-segmentation",
- "unicode-width 0.2.3",
 ]
 
 [[package]]
@@ -3982,7 +3972,7 @@ dependencies = [
  "chrono-tz",
  "clap",
  "clap_complete",
- "comfy-table 7.1.4",
+ "comfy-table",
  "croner",
  "crossterm",
  "duckdb",
