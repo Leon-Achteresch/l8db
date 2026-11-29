@@ -201,6 +201,7 @@ export function AppHotkeys() {
     { id: "go.back", action: () => router.history.back() },
     { id: "go.forward", action: () => router.history.forward() },
     { id: "go.connections", action: () => void navigate({ to: "/connections" }) },
+    { id: "go.mcp", action: () => void navigate({ to: "/mcp" }) },
     { id: "settings.open", action: () => void navigate({ to: "/settings" }) },
     {
       id: "ai.toggle",

@@ -1,9 +1,9 @@
-import { Eye, FlaskConical } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { type McpConfig, redactPreview } from "@/lib/mcp";
+import { cn } from "@/lib/utils";
 
 interface McpRedactionTesterProps {
   config: McpConfig;
@@ -25,75 +25,55 @@ export function McpRedactionTester({ config }: McpRedactionTesterProps) {
     return () => clearTimeout(timer);
   }, [config, column, text]);
 
-  const hasChanged = result && result !== text;
+  const masked = Boolean(result) && result !== text;
 
   return (
-    <div className="space-y-4 rounded-2xl border border-border/80 bg-card/60 p-4 shadow-2xs">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <FlaskConical className="size-4 text-primary" />
-          <h3 className="text-sm font-semibold text-foreground">Regeln live testen</h3>
-          {hasChanged ? (
-            <Badge className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px]">
-              Maskierung greift
-            </Badge>
-          ) : (
-            <Badge variant="outline" className="text-[10px] text-muted-foreground">
-              Unverändert
-            </Badge>
+    <div className="space-y-3">
+      <div className="flex items-center gap-2">
+        <h3 className="text-[13px] font-semibold">Testen</h3>
+        <span
+          className={cn(
+            "flex items-center gap-1.5 text-[11px]",
+            masked ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground",
           )}
-        </div>
-        <span className="text-[11px] text-muted-foreground">Live-Vorschau der Maskierung</span>
+        >
+          <span
+            className={cn(
+              "size-1.5 rounded-full",
+              masked ? "bg-emerald-500" : "bg-muted-foreground/40",
+            )}
+          />
+          {masked ? "Maskiert" : "Unverändert"}
+        </span>
       </div>
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <div className="space-y-3">
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-muted-foreground" htmlFor="mcp-test-col">
-              Spaltenname zum Testen
-            </label>
-            <Input
-              id="mcp-test-col"
-              className="h-8 font-mono text-xs bg-background"
-              value={column}
-              onChange={(e) => setColumn(e.target.value)}
-              placeholder="z. B. email, iban, notizen"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <label
-              className="text-xs font-medium text-muted-foreground block"
-              htmlFor="mcp-test-input"
-            >
-              Test-Eingabetext
-            </label>
-            <Textarea
-              id="mcp-test-input"
-              rows={4}
-              className="font-mono text-xs bg-background resize-none"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder="Text mit sensiblen Daten eingeben…"
-            />
-          </div>
+      <div className="grid items-stretch gap-3 lg:grid-cols-[1fr_auto_1fr]">
+        <div className="flex flex-col gap-2">
+          <Input
+            aria-label="Spaltenname"
+            className="h-8 font-mono text-xs"
+            value={column}
+            onChange={(event) => setColumn(event.target.value)}
+            placeholder="Spaltenname"
+          />
+          <Textarea
+            aria-label="Testtext"
+            rows={4}
+            className="flex-1 resize-none font-mono text-xs"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            placeholder="Text mit sensiblen Daten"
+          />
         </div>
-
-        <div className="space-y-1.5 flex flex-col">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
-              <Eye className="size-3.5 text-primary" />
-              Ergebnis nach Maskierung
-            </span>
-            <span className="text-[10px] font-mono text-muted-foreground">
-              Ersatz: {config.redaction.replacement}
-            </span>
-          </div>
-
-          <div className="flex-1 min-h-28 rounded-xl border border-border/70 bg-muted/60 p-3 font-mono text-xs text-foreground/90 break-all select-all whitespace-pre-wrap leading-relaxed">
-            {result || "Berechne Vorschau…"}
-          </div>
-        </div>
+        <ArrowRight
+          aria-hidden
+          className="hidden size-4 self-center text-muted-foreground lg:block"
+        />
+        <output
+          aria-live="polite"
+          className="min-h-28 rounded-xl bg-muted/40 p-3 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap text-foreground/90 select-all"
+        >
+          {result || "…"}
+        </output>
       </div>
     </div>
   );

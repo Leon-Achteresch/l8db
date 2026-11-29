@@ -374,7 +374,7 @@ export function AppHeader() {
           </Tooltip>
         )}
         {!easyMode && (
-          <Tooltip content="MCP" side="bottom">
+          <Tooltip content="MCP" hotkey="go.mcp" side="bottom">
             <Link
               data-feature="mcp"
               to="/mcp"

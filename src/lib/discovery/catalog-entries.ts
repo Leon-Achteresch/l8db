@@ -739,6 +739,7 @@ export const CATALOG_ENTRIES: FeatureEntry[] = [
     area: "KI & MCP",
     keywords: ["mcp", "claude", "cursor", "agent", "server", "ki werkzeug", "model context"],
     route: "/mcp",
+    hotkey: "go.mcp",
     videoId: "mcp-open",
     since: "0.11.0",
     size: "major",
@@ -747,7 +748,7 @@ export const CATALOG_ENTRIES: FeatureEntry[] = [
     steps: [
       { anchor: "mcp", title: "MCP öffnen", safeClick: true },
       { anchor: "mcp.server", title: "Server aktivieren", route: "/mcp" },
-      { anchor: "mcp.workflows", title: "Workflows erlauben", route: "/mcp" },
+      { anchor: "mcp.workflows", title: "Workflows erlauben", route: "/mcp?tab=advanced" },
     ],
   },
   {
@@ -756,7 +757,7 @@ export const CATALOG_ENTRIES: FeatureEntry[] = [
     summary: "Mehrstufige Abläufe für KI-Agenten freigeben.",
     area: "KI & MCP",
     keywords: ["workflow", "mcp", "ablauf", "agent", "mehrstufig"],
-    route: "/mcp",
+    route: "/mcp?tab=advanced",
     since: "0.10.0",
     hiddenInEasyMode: true,
     related: ["mcp", "automation"],
