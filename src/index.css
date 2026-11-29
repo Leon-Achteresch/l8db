@@ -122,6 +122,28 @@
     background-position: var(--bg-size, 300%) 0;
     }
   }
+  --animate-mcp-beam: mcp-beam 3.4s cubic-bezier(0.45, 0, 0.2, 1) 3 both;
+  @keyframes mcp-beam {
+    from {
+      stroke-dashoffset: var(--mcp-beam-from);
+    }
+    70%,
+    to {
+      stroke-dashoffset: var(--mcp-beam-to);
+    }
+  }
+  --animate-mcp-pulse: mcp-pulse 3.4s cubic-bezier(0, 0, 0.2, 1) 3 both;
+  @keyframes mcp-pulse {
+    from {
+      transform: scale(1);
+      opacity: 0.6;
+    }
+    75%,
+    to {
+      transform: scale(1.7);
+      opacity: 0;
+    }
+  }
 }
 
 @property --primary {
@@ -1403,4 +1425,8 @@ table[data-grid-layout] > * > tr > th[colspan] {
 
 [data-radix-popper-content-wrapper]:has(> [data-slot="tooltip-content"]) {
   pointer-events: none;
+}
+
+.mcp-flow:hover :is(.animate-mcp-beam, .animate-mcp-pulse, .mcp-flow-spin) {
+  animation-iteration-count: infinite;
 }

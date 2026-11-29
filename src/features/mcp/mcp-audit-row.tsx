@@ -1,51 +1,42 @@
-import { CheckCircle2, Clock, XCircle } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import type { McpAuditEntry } from "@/lib/mcp";
+import { cn } from "@/lib/utils";
 
 interface McpAuditRowProps {
   entry: McpAuditEntry;
 }
 
 export function McpAuditRow({ entry }: McpAuditRowProps) {
-  const formattedDate = entry.ts.replace("T", " ").replace(/\.\d+Z$/, "");
+  const time = entry.ts.replace("T", " ").replace(/\.\d+Z$/, "");
 
   return (
-    <tr className="border-b border-border/60 transition-colors hover:bg-muted/40 last:border-0 text-xs">
-      <td className="whitespace-nowrap px-3.5 py-2.5 font-mono text-[11px] text-muted-foreground">
-        {formattedDate}
+    <tr className="text-xs transition-colors hover:bg-muted/40">
+      <td className="py-2 pr-3 pl-2.5 whitespace-nowrap">
+        <span
+          title={entry.ok ? "OK" : (entry.error ?? "Fehler")}
+          className={cn(
+            "inline-block size-1.5 rounded-full",
+            entry.ok ? "bg-emerald-500" : "bg-destructive",
+          )}
+        />
+        <span className="sr-only">{entry.ok ? "OK" : "Fehler"}</span>
       </td>
-      <td className="px-3.5 py-2.5">
-        <span className="font-semibold text-foreground">{entry.connection}</span>
+      <td className="py-2 pr-3 font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
+        {time}
       </td>
-      <td className="px-3.5 py-2.5">
-        <Badge variant="outline" className="font-mono text-[10px]">
-          {entry.tool}
-        </Badge>
+      <td className="py-2 pr-3 font-medium whitespace-nowrap">{entry.connection}</td>
+      <td className="py-2 pr-3 font-mono text-[11px] whitespace-nowrap text-muted-foreground">
+        {entry.tool}
       </td>
-      <td className="max-w-xs sm:max-w-md truncate px-3.5 py-2.5 font-mono text-[11px] text-foreground/80">
-        <span title={entry.sql}>{entry.sql}</span>
-      </td>
-      <td className="whitespace-nowrap px-3.5 py-2.5 text-right font-mono text-[11px] text-muted-foreground">
-        <span className="inline-flex items-center gap-1">
-          <Clock className="size-3 opacity-60" />
-          {entry.ms} ms
+      <td className="max-w-0 w-full py-2 pr-3 font-mono text-[11px]">
+        <span
+          className={cn("block truncate", entry.ok ? "text-foreground/80" : "text-destructive")}
+          title={entry.ok ? entry.sql : `${entry.sql}\n\n${entry.error ?? "Fehler"}`}
+        >
+          {entry.ok ? entry.sql : (entry.error ?? entry.sql)}
         </span>
       </td>
-      <td className="whitespace-nowrap px-3.5 py-2.5 text-right">
-        {entry.ok ? (
-          <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
-            <CheckCircle2 className="size-3.5" />
-            OK
-          </span>
-        ) : (
-          <span
-            className="inline-flex items-center gap-1 text-destructive font-medium cursor-help"
-            title={entry.error ?? "Fehler bei der Ausführung"}
-          >
-            <XCircle className="size-3.5" />
-            Fehler
-          </span>
-        )}
+      <td className="py-2 pr-2.5 text-right font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
+        {entry.ms} ms
       </td>
     </tr>
   );

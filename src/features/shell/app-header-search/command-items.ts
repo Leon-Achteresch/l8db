@@ -23,6 +23,7 @@ import {
 } from "@/lib/discovery/catalog";
 import { featureUsed } from "@/lib/discovery/usage";
 import {
+  EASY_MODE_HIDDEN_HOTKEYS,
   emitHotkeyAction,
   formatHotkeyDisplay,
   HOTKEY_COMMANDS,
@@ -227,7 +228,7 @@ export function buildHotkeyItems(
 ): CommandItem[] {
   return HOTKEY_COMMANDS.filter(
     (command) =>
-      !(easyMode && command.id === "view.split") &&
+      !(easyMode && EASY_MODE_HIDDEN_HOTKEYS.includes(command.id)) &&
       command.id !== "palette.open" &&
       command.id !== "palette.quickOpen" &&
       command.id !== "shortcuts.open" &&

@@ -8,7 +8,7 @@ export {
   findHotkeyConflict,
   validateHotkeyInput,
 } from "./conflicts";
-export { HOTKEY_AREAS } from "./constants";
+export { EASY_MODE_HIDDEN_HOTKEYS, HOTKEY_AREAS } from "./constants";
 export {
   detectHotkeyPlatform,
   formatHotkeyDisplay,

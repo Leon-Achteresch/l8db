@@ -1,6 +1,6 @@
 import { useHotkeys } from "@tanstack/react-hotkeys";
 import { memo, useMemo } from "react";
-import { commandById } from "@/lib/hotkeys";
+import { commandById, EASY_MODE_HIDDEN_HOTKEYS } from "@/lib/hotkeys";
 
 type Props = {
   bindings: { id: string; requiresConnection?: boolean }[];
@@ -25,7 +25,8 @@ export const AppHotkeyBindings = memo(function AppHotkeyBindings({
         const command = commandById(entry.id);
         if (!command) return [];
         const baseEnabled =
-          !(easyMode && entry.id === "view.split") && (!entry.requiresConnection || connected);
+          !(easyMode && EASY_MODE_HIDDEN_HOTKEYS.includes(entry.id)) &&
+          (!entry.requiresConnection || connected);
         const refreshEnabled = baseEnabled && !(inQueryRoute && connected);
         const options = (enabled: boolean) => ({
           enabled,

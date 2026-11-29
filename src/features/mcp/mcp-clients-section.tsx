@@ -1,51 +1,29 @@
 import { Terminal } from "lucide-react";
-import { McpClientCard } from "@/features/mcp/mcp-client-card";
+import { McpClientTile } from "@/features/mcp/mcp-client-tile";
 import { McpCommandBox } from "@/features/mcp/mcp-command-box";
 import { McpEmptyState } from "@/features/mcp/mcp-empty-state";
+import { McpSectionHeader } from "@/features/mcp/mcp-section-header";
 import type { McpClient } from "@/lib/mcp";
 
 interface McpClientsSectionProps {
   clients: McpClient[];
   command: string;
-  isInitialSetup?: boolean;
   onToggleClient: (client: McpClient) => void;
 }
 
-export function McpClientsSection({
-  clients,
-  command,
-  isInitialSetup,
-  onToggleClient,
-}: McpClientsSectionProps) {
+const rank = (client: McpClient) => (client.installed || client.registered ? 0 : 1);
+
+export function McpClientsSection({ clients, command, onToggleClient }: McpClientsSectionProps) {
+  const sorted = [...clients].sort((a, b) => rank(a) - rank(b));
   return (
     <section className="space-y-4">
-      <div className="flex flex-col gap-1">
-        <div className="flex items-center gap-2">
-          <h2 className="text-base font-semibold tracking-tight text-foreground">
-            KI-Assistenten & Editoren
-          </h2>
-          {isInitialSetup ? (
-            <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
-              Empfohlener Start
-            </span>
-          ) : null}
-        </div>
-        <p className="text-xs text-muted-foreground">
-          Registriere den l8db MCP-Server mit einem Klick in deinen lokalen Entwicklungswerkzeugen.
-          Beim Eintragen wird automatisch ein Backup der Konfigurationsdatei (.bak) erstellt.
-        </p>
-      </div>
-
+      <McpSectionHeader title="Clients" />
       {clients.length === 0 ? (
-        <McpEmptyState
-          icon={Terminal}
-          title="Keine unterstützten Clients gefunden"
-          description="Installiere Claude Desktop, Cursor oder andere MCP-fähige Werkzeuge."
-        />
+        <McpEmptyState icon={Terminal} title="Keine MCP-Clients gefunden" />
       ) : (
-        <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
-          {clients.map((client) => (
-            <McpClientCard
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(17rem,1fr))] gap-2">
+          {sorted.map((client) => (
+            <McpClientTile
               key={client.id}
               client={client}
               onToggle={() => onToggleClient(client)}
@@ -53,7 +31,6 @@ export function McpClientsSection({
           ))}
         </div>
       )}
-
       {command ? <McpCommandBox command={command} /> : null}
     </section>
   );

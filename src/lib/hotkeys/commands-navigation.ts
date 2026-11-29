@@ -37,6 +37,14 @@ export const NAVIGATION_COMMANDS: HotkeyCommand[] = [
     origin: "l8db",
   },
   {
+    id: "go.mcp",
+    label: "Zu MCP",
+    description: "MCP-Server, KI-Clients und Freigaben öffnen",
+    area: "Navigation",
+    defaultHotkey: "Mod+Shift+M",
+    origin: "l8db",
+  },
+  {
     id: "objects.search",
     label: "Spalten und Quelltext durchsuchen",
     description: "Deep Search über Schema-Objekte",

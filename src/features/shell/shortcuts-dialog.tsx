@@ -16,6 +16,7 @@ import {
 } from "@/features/shell/workbench-dialog";
 import { useActiveConnection } from "@/lib/connections";
 import {
+  EASY_MODE_HIDDEN_HOTKEYS,
   filterHotkeyCommands,
   groupHotkeyCommands,
   isHotkeyAvailable,
@@ -41,7 +42,9 @@ function ShortcutsDialogContent({ open, onOpenChange }: ShortcutsDialogProps) {
   const groups = useMemo(
     () =>
       groupHotkeyCommands(
-        filterHotkeyCommands(term).filter((command) => !easyMode || command.id !== "view.split"),
+        filterHotkeyCommands(term).filter(
+          (command) => !easyMode || !EASY_MODE_HIDDEN_HOTKEYS.includes(command.id),
+        ),
       ),
     [term, easyMode],
   );

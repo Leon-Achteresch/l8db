@@ -1,4 +1,3 @@
-import { FlaskConical } from "lucide-react";
 import { useId } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Switch } from "@/components/ui/switch";
@@ -10,31 +9,26 @@ interface McpSandboxSectionProps {
 }
 
 export function McpSandboxSection({ enabled, onToggle }: McpSandboxSectionProps) {
-  const { ref, isNew } = useNewFeatureVisibility<HTMLElement>("mcp.sandbox");
+  const { ref, isNew } = useNewFeatureVisibility<HTMLLabelElement>("mcp.sandbox");
   const id = useId();
 
   return (
-    <section ref={ref} className="space-y-4">
-      <div className="flex items-center gap-2">
-        <FlaskConical className="size-5 text-primary" />
-        <h2 className="text-base font-semibold tracking-tight text-foreground">Sandbox</h2>
+    <label
+      ref={ref}
+      htmlFor={id}
+      className="flex cursor-pointer items-center justify-between gap-6 rounded-xl px-3 py-3 transition-colors hover:bg-muted/40"
+    >
+      <span className="flex min-w-0 items-center gap-2 text-[13px] font-medium">
+        Ansichten vor dem Öffnen testen
         {isNew ? <NewBadge /> : null}
-      </div>
-      <label
-        htmlFor={id}
-        className="flex cursor-pointer items-center justify-between gap-6 rounded-2xl bg-muted/40 px-4 py-3 transition-colors hover:bg-muted/60"
-      >
-        <span className="min-w-0 text-sm font-medium text-foreground">
-          Ansichten vor dem Öffnen testen
-        </span>
-        <Switch
-          id={id}
-          data-feature="mcp.sandbox"
-          checked={enabled}
-          onCheckedChange={onToggle}
-          aria-label="Ansichten vor dem Öffnen testen"
-        />
-      </label>
-    </section>
+      </span>
+      <Switch
+        id={id}
+        data-feature="mcp.sandbox"
+        checked={enabled}
+        onCheckedChange={onToggle}
+        aria-label="Ansichten vor dem Öffnen testen"
+      />
+    </label>
   );
 }
