@@ -4,7 +4,6 @@ import { PanelErrorBoundary } from "@/components/error-boundary/panel-error-boun
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { ConnectionAuthGuard } from "@/features/connections/connection-auth-guard";
 import { DeferredOutlet } from "@/features/shell/deferred-outlet";
-import { TransactionPanel } from "@/features/shell/transaction-panel";
 import { AppSidebar } from "@/features/sidebar/app-sidebar";
 import { useAiEnabled } from "@/lib/ai/access";
 import { useAiStore } from "@/lib/ai/store";
@@ -14,6 +13,10 @@ import { useSidebarPanel } from "@/lib/sidebar-panel";
 import { useTransactionStore } from "@/lib/transactions";
 import { cn } from "@/lib/utils";
 import { ShortcutHint } from "./shortcut-hint";
+
+const TransactionPanel = lazy(() =>
+  import("./transaction-panel").then(({ TransactionPanel }) => ({ default: TransactionPanel })),
+);
 
 const VersioningPanel = lazy(() =>
   import("@/features/versioning/versioning-panel").then(({ VersioningPanel }) => ({
@@ -68,7 +71,9 @@ export function AppLayout() {
                 source="transaction-panel"
                 className="absolute inset-y-0 right-0 z-30 w-[380px] max-w-full"
               >
-                <TransactionPanel />
+                <Suspense fallback={null}>
+                  <TransactionPanel />
+                </Suspense>
               </PanelErrorBoundary>
             )}
           </AnimatePresence>

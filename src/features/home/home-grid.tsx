@@ -105,12 +105,6 @@ export function HomeGrid({ connectionId, editing }: { connectionId: string; edit
           ))}
         </GridLayout>
       )}
-      {widgets.length === 0 && (
-        <p className="rounded-2xl border border-dashed px-5 py-12 text-center text-sm text-muted-foreground">
-          Über „Anpassen“ heftest du Abfrage-Ergebnisse, Dashboard-Charts, Notizen oder die
-          Performance-Übersicht dieser Verbindung hier an.
-        </p>
-      )}
     </div>
   );
 }
