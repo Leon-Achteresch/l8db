@@ -1,4 +1,4 @@
-import { type Hotkey, matchesKeyboardEvent } from "@tanstack/react-hotkeys";
+import { type HotkeyChord as Hotkey, matchesKeyboardEvent } from "@tanstack/react-hotkeys";
 import type { KeyboardEvent } from "react";
 import { detectHotkeyPlatform } from "./display";
 

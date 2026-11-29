@@ -1,4 +1,4 @@
-import { type Hotkey, matchesKeyboardEvent } from "@tanstack/react-hotkeys";
+import { type HotkeyChord as Hotkey, matchesKeyboardEvent } from "@tanstack/react-hotkeys";
 
 import { commandById, useHotkeysStore } from "@/lib/hotkeys";
 import type { monaco } from "@/lib/monaco";
