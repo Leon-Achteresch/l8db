@@ -14,6 +14,9 @@ interface McpRuleListProps {
 export function McpRuleList({ title, rules, onChange }: McpRuleListProps) {
   const latest = useRef(rules);
   latest.current = rules;
+  const nextId = useRef(0);
+  const ids = useRef<number[]>([]);
+  if (ids.current.length !== rules.length) ids.current = rules.map(() => nextId.current++);
   const activeCount = rules.filter((r) => r.enabled).length;
 
   const setRule = (index: number, patch: Partial<RedactRule>) => {
@@ -22,12 +25,15 @@ export function McpRuleList({ title, rules, onChange }: McpRuleListProps) {
 
   const removeRule = (index: number) => {
     const removed = rules[index];
+    const removedId = ids.current[index];
+    ids.current = ids.current.filter((_, i) => i !== index);
     onChange(rules.filter((_, i) => i !== index));
     toast(`Regel „${removed.name}“ gelöscht`, {
       action: {
         label: "Rückgängig",
         onClick: () => {
           const current = latest.current;
+          ids.current = [...ids.current.slice(0, index), removedId, ...ids.current.slice(index)];
           onChange([...current.slice(0, index), removed, ...current.slice(index)]);
         },
       },
@@ -35,6 +41,7 @@ export function McpRuleList({ title, rules, onChange }: McpRuleListProps) {
   };
 
   const addRule = () => {
+    ids.current = [...ids.current, nextId.current++];
     onChange([...rules, { name: "Neue Regel", pattern: "", enabled: true }]);
   };
 
@@ -57,17 +64,14 @@ export function McpRuleList({ title, rules, onChange }: McpRuleListProps) {
         <p className="px-1 py-3 text-xs text-muted-foreground">Keine Regeln</p>
       ) : (
         <div className="space-y-1">
-          {rules.map((rule, index) => {
-            const occurrence = rules.slice(0, index).filter((r) => r.name === rule.name).length;
-            return (
-              <McpRuleItem
-                key={`${rule.name}:${rule.pattern}:${occurrence}`}
-                rule={rule}
-                onUpdate={(patch) => setRule(index, patch)}
-                onRemove={() => removeRule(index)}
-              />
-            );
-          })}
+          {rules.map((rule, index) => (
+            <McpRuleItem
+              key={ids.current[index]}
+              rule={rule}
+              onUpdate={(patch) => setRule(index, patch)}
+              onRemove={() => removeRule(index)}
+            />
+          ))}
         </div>
       )}
     </div>
