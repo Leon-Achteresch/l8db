@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   buildMigrationScript,
   columnTypeSql,
+  type MigrationScriptInput,
   migrationFileName,
   migrationTransactional,
 } from "../src/lib/migration-script";
@@ -36,18 +37,15 @@ function table(name: string, columns: SnapshotColumn[], primaryKey: string[] = [
   };
 }
 
-function snapshot(
-  tables: SnapshotTable[],
-  capturedAt = "2026-01-01T00:00:00.000Z",
-): SchemaSnapshot {
+function snapshot(tables: SnapshotTable[], kind = "postgres", schema = "public"): SchemaSnapshot {
   return {
     version: 1,
-    captured_at: capturedAt,
+    captured_at: "2026-01-01T00:00:00.000Z",
     scope: {
       connection_name: "local",
-      kind: "postgres",
+      kind,
       database: "app",
-      schema: "public",
+      schema,
       requested_tables: tables.map((item) => item.name),
     },
     complete: tables.every((item) => item.incomplete_reason === null),
@@ -55,9 +53,14 @@ function snapshot(
   };
 }
 
-function build(base: SchemaSnapshot, current: SchemaSnapshot, includeDangerous = true) {
+function build(
+  base: SchemaSnapshot,
+  current: SchemaSnapshot,
+  includeDangerous = true,
+  kind: MigrationScriptInput["kind"] = "postgres",
+) {
   return buildMigrationScript({
-    kind: "postgres",
+    kind,
     base,
     current,
     entries: diffSnapshots(base, current),
@@ -195,17 +198,56 @@ describe("buildMigrationScript", () => {
     expect(first.sql.trimEnd().endsWith("COMMIT;")).toBe(true);
   });
 
-  test("lässt die Transaktionsklammer bei nicht transaktionalem DDL weg", () => {
-    const script = buildMigrationScript({
-      kind: "mysql",
-      base: snapshot([]),
-      current: snapshot([table("t", [column()], ["id"])]),
-      entries: diffSnapshots(snapshot([]), snapshot([table("t", [column()], ["id"])])),
-    });
-    expect(script.transactional).toBe(false);
-    expect(script.sql).not.toContain("BEGIN;");
-    expect(script.statements[0].sql).toContain("`public`.`t`");
-  });
+  test.each([
+    ["postgres", "public", 'a" b', '"public"', '"a"" b"', true],
+    ["mysql", "app", "a` b", "`app`", "`a`` b`", false],
+    ["sqlite", "main", 'a" b', '"main"', '"a"" b"', true],
+    ["mssql", "dbo", "a] b", "[dbo]", "[a]] b]", true],
+    ["oracle", "APP", "a b", '"APP"', '"a b"', false],
+  ] as const)(
+    "%s quotet Bezeichner konsistent in CREATE, Primärschlüssel und DROP",
+    (kind, schema, name, quotedSchema, quoted, transactional) => {
+      const empty = snapshot([], kind, schema);
+      const populated = snapshot(
+        [{ ...table(name, [column({ name })], [name]), schema }],
+        kind,
+        schema,
+      );
+      const create = build(empty, populated, true, kind);
+      const drop = build(populated, empty, true, kind);
+      const target = `${quotedSchema}.${quoted}`;
+      expect(create.statements.map(({ sql }) => sql)).toEqual([
+        `CREATE TABLE ${target} (\n  ${quoted} integer NOT NULL,\n  PRIMARY KEY (${quoted})\n);`,
+      ]);
+      expect(drop.statements.map(({ sql }) => sql)).toEqual([`DROP TABLE ${target};`]);
+      expect(create.transactional).toBe(transactional);
+      if (!transactional) expect(create.sql).not.toContain("BEGIN;");
+    },
+  );
+
+  test.each([
+    ["integer", "0"],
+    ["boolean", "false"],
+    ["date", "DATE '2026-01-01'"],
+    ["uuid", "'00000000-0000-0000-0000-000000000001'::uuid"],
+  ] as const)(
+    "wandelt PostgreSQL-%s vor dem Setzen eines Text-Vorgabewerts um",
+    (dataType, defaultValue) => {
+      const before = column({
+        name: "wert",
+        data_type: dataType,
+        column_default: defaultValue,
+        is_primary_key: false,
+      });
+      const after = { ...before, data_type: "text", column_default: "'offen'::text" };
+      const script = build(snapshot([table("t", [before])]), snapshot([table("t", [after])]));
+      const alter = 'ALTER TABLE "public"."t" ALTER COLUMN "wert"';
+      expect(script.sql.match(/^ALTER TABLE .+;$/gm)).toEqual([
+        `${alter} TYPE text;`,
+        `${alter} SET DEFAULT 'offen'::text;`,
+      ]);
+    },
+  );
 });
 
 describe("Hilfsfunktionen", () => {
