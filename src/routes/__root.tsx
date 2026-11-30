@@ -7,6 +7,7 @@ import { WorkbenchHost } from "@/features/shell/workbench-host";
 import "../index.css";
 
 import { DbThemeRoot } from "@/components/db-theme-root";
+import { SleighLayer } from "@/components/seasonal/sleigh-layer";
 import { SpiderLayer } from "@/components/seasonal/spider-layer";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -73,6 +74,7 @@ function RootComponent() {
             <AppHeader />
             <AppFrame />
             <SpiderLayer />
+            <SleighLayer />
           </DbThemeRoot>
           <UpdateAvailableGate />
           <PasswordPromptDialog />

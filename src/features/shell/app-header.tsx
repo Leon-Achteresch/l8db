@@ -16,6 +16,7 @@ import { AttentionDot } from "@/components/attention-dot";
 import { Tooltip } from "@/components/motion/tooltip";
 import { NewBadge } from "@/components/new-badge";
 import { HolidayAccessory } from "@/components/seasonal/holiday-accessory";
+import { StringLights } from "@/components/seasonal/string-lights";
 import { AppHeaderNavigation } from "@/features/shell/app-header-navigation";
 import { AppHeaderSearch } from "@/features/shell/app-header-search";
 import { EnvironmentBadge } from "@/features/shell/environment-badge";
@@ -141,6 +142,7 @@ export function AppHeader() {
         USE_CUSTOM_WINDOW_CONTROLS && "pr-[140px]",
       )}
     >
+      <StringLights />
       <div ref={leadingRef} className="flex shrink-0 items-center gap-2">
         {navInHeader ? (
           <AppHeaderNavigation />
