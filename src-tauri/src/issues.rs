@@ -139,16 +139,16 @@ fn recent_log(dir: &Path, limit: usize) -> String {
         .join("\n")
 }
 
-const FORMAT: &str = "Title: under 80 characters in the user's language, \"<area>: <symptom and trigger>\" (e.g. 'Tabellenansicht: Sortierung springt nach Aktualisieren zurück'), no prefixes like Bug:, no emoji. Body: GitHub-flavored Markdown in the user's language, no top-level heading, exactly these sections in order:\n### Beschreibung: one or two sentences on what fails and where.\n### Schritte: numbered, each step one concrete action a maintainer can repeat on their own database; start with the database family and version and the column types involved instead of the user's object names.\n### Erwartet: one sentence.\n### Tatsächlich: what happened instead; exact error messages verbatim in a ```text block; then how often it happens or what avoids it, when known.\nNothing else: no tables, chat summary, guesses about causes, business context, notes about unknown details, or anything that does not help to reproduce. Never include passwords, hosts, connection strings, names of tables, columns, schemas, connections or customers, or row values.";
+const FORMAT: &str = "Title: under 80 chars in the user's language, \"<area>: <symptom and trigger>\", no prefix like Bug:, no emoji. Body: GitHub Markdown in the user's language, no top heading, exactly these sections in order:\n### Beschreibung: one or two sentences on what fails and where.\n### Schritte: numbered concrete actions a maintainer can repeat on their own database, starting with database family, version and involved column types instead of the user's object names.\n### Erwartet: one sentence.\n### Tatsächlich: what happened; exact error messages verbatim in a ```text block; then how often or what avoids it, if known.\nNothing that does not help to reproduce: no tables, chat summary, guessed causes, business context, notes on unknown details. Never include passwords, hosts, connection strings, names of tables, columns, schemas, connections or customers, or row values.";
 
 pub fn tool_definition() -> Value {
     json!({
         "name": "report_issue",
-        "description": format!("Create a public GitHub issue in the l8db repository for a defect in l8db itself, only after the user agreed. l8db shows the draft as a GitHub issue preview and the user confirms before sending. {FORMAT} l8db appends version, OS, recent errors, the latest log warnings and errors and, in the app, a redacted screenshot. Returns the issue URL."),
+        "description": format!("Create a public GitHub issue in the l8db repo for a defect in l8db itself, only after the user agreed; l8db shows a preview the user confirms. {FORMAT} l8db appends version, OS, recent errors and log warnings and, in the app, a redacted screenshot. Returns the issue URL."),
         "inputSchema": {"type": "object", "properties": {
             "title": {"type": "string", "maxLength": 150},
-            "body": {"type": "string", "description": "GitHub Markdown with ### Beschreibung, ### Schritte, ### Erwartet, ### Tatsächlich"},
-            "confirm": {"type": "boolean", "description": "MCP only: true after the user saw title and body and agreed to publish them"}
+            "body": {"type": "string", "description": "Markdown with the sections above"},
+            "confirm": {"type": "boolean", "description": "MCP only: true once the user approved title and body"}
         }, "required": ["title", "body"]}
     })
 }

@@ -2851,6 +2851,21 @@ fn compares_databases_across_connections() {
     );
     let help = lab.ok(json!({"action": "chart_types"}));
     assert!(help.contains("Compare databases"), "{help}");
+    let path = std::env::var("L8DB_MCP_CONFIG").unwrap();
+    let mut config: McpConfig = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    config
+        .connections
+        .iter_mut()
+        .filter(|connection| connection.id == "stage")
+        .for_each(|connection| connection.exposed = false);
+    std::fs::write(&path, serde_json::to_vec(&config).unwrap()).unwrap();
+    for args in [
+        json!({"action": "get", "dashboard": "Vergleich"}),
+        json!({"action": "run", "dashboard": "Vergleich"}),
+    ] {
+        let text = lab.ok(args);
+        assert!(!text.contains("Stage"), "{text}");
+    }
 }
 
 #[test]

@@ -791,7 +791,7 @@ pub fn tool_definition() -> Value {
     });
     let mut spec = json!({
         "type": "object",
-        "description": "Chart spec, see chart_types",
+        "description": "see chart_types",
         "properties": {
             "type": {"type": "string", "enum": kinds, "description": "Chart type, or a content block without data: text (Markdown), image, link (button), divider (section header)"},
             "page": nullable("Page id or name the chart or block sits on (default: first page)"),
@@ -803,7 +803,7 @@ pub fn tool_definition() -> Value {
             "variant": {"type": "string", "enum": choices("variant"), "description": "Block look: plain, card (framed) or accent (filled with the primary color)"},
             "fit": {"type": "string", "enum": choices("fit"), "description": "image: contain (whole image) or cover (fill and crop)"},
             "title": {"type": "string"},
-            "connection": {"type": ["string", "object", "array", "null"], "description": "Chart reads from this connection instead of the dashboard's: name or {connection, database?, schema?}. A list compares these databases in the one chart. null resets."},
+            "connection": {"type": ["string", "object", "array", "null"], "items": {"type": ["string", "object"]}, "description": "Own source: name, {connection, database?, schema?} or a list to compare; null resets"},
             "subtitle": nullable("Line under the title that says what is measured, e.g. 'Summe pro Monat' (max 120 chars, null removes it)"),
             "sql": {"type": "string", "description": "One read-only SELECT. Column aliases are the names used by the mapping fields and become legend/axis labels, so alias readably (AS \"Umsatz\"). Use {{variable}} for dashboard filters."},
             "builder": {"type": "object", "description": "Instead of sql: visual dataset the user can keep editing in the l8db chart studio. See action=chart_types for the format (table, joins, fields, dimension, dimension2, metrics, filters, dateColumn, sort, limit)."},
@@ -843,7 +843,7 @@ pub fn tool_definition() -> Value {
     }
     json!({
         "name": "dashboard",
-        "description": "l8db dashboards: charts from read-only SQL or a builder, filters, pages, theme, content blocks. Call action=chart_types first and pick the chart that fits each question. kpi: never a bare number. Saving runs the SQL; fix errors and retry, then arrange and run. choose lets the user pick between two dashboard variants in a modal.",
+        "description": "Dashboards from read-only SQL or a builder: filters, pages, theme, blocks, database compare. Start with action=chart_types; kpi: never a bare number. Saving runs SQL; then arrange, run.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -852,9 +852,9 @@ pub fn tool_definition() -> Value {
                 "dashboard": {"type": "string"},
                 "name": {"type": "string"},
                 "refreshSec": {"type": "integer", "description": "0 = off"},
-                "design": {"type": ["object", "null"], "description": "create/update: free dashboard CSS (max 256 KiB). null resets. Scoped to this dashboard, all CSS properties supported. Stable selectors: .dashboard-surface (:root/:scope), .dashboard-toolbar, .dashboard-filters, .dashboard-canvas, .dashboard-grid, .dashboard-widget, .dashboard-widget-header, .dashboard-widget-title, .dashboard-widget-subtitle, .dashboard-widget-summary, .dashboard-widget-content, [data-widget-id=\"chart-id\"], [data-chart-type=\"kpi\"]. Theme variables: --background, --foreground, --card, --border, --muted-foreground. Chart colors: --dash-accent, --dash-color-1 through --dash-color-8, --dash-compare. Use unique @keyframes/font names. @import is not loaded; external URLs follow app CSP. CSS-only updates do not execute database queries.", "properties": {"css": {"type": "string"}, "enabled": {"type": "boolean"}}, "required": ["css", "enabled"], "additionalProperties": false},
-                "pages": {"type": ["array", "null"], "items": {"type": "object", "properties": {"id": {"type": "string", "description": "1-40 chars A-Z a-z 0-9 _ -; generated from the name when missing"}, "name": {"type": "string", "description": "Tab label, 1-60 chars"}, "hidden": {"type": "boolean"}}, "required": ["name"]}, "description": "create/update: pages (max 30), replaces the list. Charts on removed pages move to the first page. [] or null = one implicit page."},
-                "theme": {"type": ["object", "null"], "description": "create/update: branding. update merges key by key (a key set to null removes it), theme null resets. Colors: #hex or rgb()/rgba()/hsl()/hsla()/oklch()/oklab() only. logo: data:image/... URL (png, jpeg, gif, webp, svg+xml; max 512 KiB), remote images are blocked.", "properties": {
+                "design": {"type": ["object", "null"], "description": "Dashboard CSS (max 256 KiB). null resets. Scoped to this dashboard, all CSS properties supported. Stable selectors: .dashboard-surface (:root/:scope), .dashboard-toolbar, .dashboard-filters, .dashboard-canvas, .dashboard-grid, .dashboard-widget, .dashboard-widget-header, .dashboard-widget-title, .dashboard-widget-subtitle, .dashboard-widget-summary, .dashboard-widget-content, [data-widget-id=\"chart-id\"], [data-chart-type=\"kpi\"]. Theme variables: --background, --foreground, --card, --border, --muted-foreground. Chart colors: --dash-accent, --dash-color-1 through --dash-color-8, --dash-compare. Use unique @keyframes/font names. @import is not loaded; external URLs follow app CSP. CSS-only updates do not execute database queries.", "properties": {"css": {"type": "string"}, "enabled": {"type": "boolean"}}, "required": ["css", "enabled"], "additionalProperties": false},
+                "pages": {"type": ["array", "null"], "items": {"type": "object", "properties": {"id": {"type": "string", "description": "1-40 chars A-Z a-z 0-9 _ -; generated from the name when missing"}, "name": {"type": "string", "description": "Tab label, 1-60 chars"}, "hidden": {"type": "boolean"}}, "required": ["name"]}, "description": "Pages (max 30), replaces the list. Charts on removed pages move to the first page. [] or null = one implicit page."},
+                "theme": {"type": ["object", "null"], "description": "Branding. update merges key by key (a key set to null removes it), theme null resets. Colors: #hex or rgb()/rgba()/hsl()/hsla()/oklch()/oklab() only. logo: data:image/... URL (png, jpeg, gif, webp, svg+xml; max 512 KiB), remote images are blocked.", "properties": {
                     "brand": {"type": ["string", "null"], "description": "Company or page title in the branded header, max 80 chars"},
                     "tagline": {"type": ["string", "null"], "description": "Max 160 chars"},
                     "logo": {"type": ["string", "null"]},
@@ -872,19 +872,19 @@ pub fn tool_definition() -> Value {
                     "header": {"type": ["boolean", "null"], "description": "Show the branded header (logo, brand, tagline)"},
                     "nav": {"type": ["string", "null"], "enum": choices("nav"), "description": "Page navigation style"}
                 }},
-                "compare": {"type": ["array", "null"], "items": {"type": ["string", "object"]}, "description": "create/update: up to 5 further connections every chart is compared with, [] turns it off; see chart_types"},
+                "compare": {"type": ["array", "null"], "items": {}, "description": "Compare every chart with these connections (max 5), [] off"},
                 "chart": {"type": "string"},
-                "limit": {"type": "integer", "minimum": 1},
-                "variables": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "label": {"type": "string"}, "type": {"type": "string", "enum": ["select", "text", "number", "date"]}, "default": {"type": ["string", "number"]}, "options": {"type": "array", "items": {"type": "string"}}, "optionsSql": {"type": "string"}, "multiple": {"type": "boolean", "description": "select only: several values, value is a JSON array, {{name}} expands to a quoted list for IN ({{name}})"}, "column": {"type": "object", "properties": {"schema": {"type": "string"}, "table": {"type": "string"}, "column": {"type": "string"}, "dataType": {"type": "string"}}, "required": ["table", "column"], "description": "select only: values come from this column and the filter applies to every builder chart whose base table or a join is exactly this table"}}, "required": ["name"]}, "description": "Filters (create, update replaces the list). Empty value means no filter: builder filters bound to it are skipped, in SQL it becomes NULL."},
+                "limit": {"type": "integer"},
+                "variables": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "label": {"type": "string"}, "type": {"type": "string", "enum": ["select", "text", "number", "date"]}, "default": {"type": ["string", "number"]}, "options": {"type": "array", "items": {"type": "string"}}, "optionsSql": {"type": "string"}, "multiple": {"type": "boolean", "description": "select only: several values, value is a JSON array, {{name}} expands to a quoted list for IN ({{name}})"}, "column": {"type": "object", "properties": {"schema": {"type": "string"}, "table": {"type": "string"}, "column": {"type": "string"}, "dataType": {"type": "string"}}, "required": ["table", "column"], "description": "select only: values come from this column and the filter applies to every builder chart whose base table or a join is exactly this table"}}, "required": ["name"]}, "description": "Filters, update replaces the list. Empty value means no filter: builder filters bound to it are skipped, in SQL it becomes NULL."},
                 "table": {"type": "string", "description": "joins: schema.table"},
                 "tables": {"type": "array", "items": {"type": "string"}},
                 "values": {"type": "object"},
-                "charts": {"type": "array", "items": spec, "description": "Chart specs, see chart_types"},
-                "layout": {"type": ["array", "null"], "description": "arrange: rows from top to bottom, e.g. [[\"Umsatz\", \"Marge\", \"Kunden\", \"Retouren\"], [{\"chart\": \"Trend\", \"w\": 8}, \"Status\"], {\"charts\": [\"Tabelle\"], \"h\": 10}]. Each entry is a chart title/id or {chart, w}; missing w share the free columns by the chart's default width so every row fills all 12 columns; h per row defaults to the tallest content (stat 3, kpi 4, card by its text lines, charts their default). Charts left out are auto-arranged below. One page per row."},
-                "variants": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "object", "properties": {"dashboard": {"type": "string"}, "label": {"type": "string", "description": "Short name of the view, max 60 chars"}, "description": {"type": "string", "description": "What this view emphasizes, max 300 chars"}}, "required": ["dashboard"]}, "description": "choose: two finished dashboards of the same connection, shown side by side in a modal in l8db; the user picks one"},
-                "question": {"type": "string", "description": "choose: modal title, max 200 chars"},
-                "wait": {"type": "integer", "minimum": 1, "maximum": 900, "description": "choose: seconds to wait for the decision (default 300)"},
-                "discard": {"type": "boolean", "description": "choose: delete the variant that was not picked (default true)"},
+                "charts": {"type": "array", "items": spec, "description": "see chart_types"},
+                "layout": {"type": ["array", "null"], "items": {}, "description": "arrange: rows, see chart_types"},
+                "variants": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "object", "properties": {"dashboard": {"type": "string"}, "label": {"type": "string", "description": "Short name of the view, max 60 chars"}, "description": {"type": "string", "description": "What this view emphasizes, max 300 chars"}}, "required": ["dashboard"]}, "description": "choose: two dashboards, user picks one; question = title, wait seconds (300, max 900), discard the other (default true)"},
+                "question": {"type": "string"},
+                "wait": {"type": "integer"},
+                "discard": {"type": "boolean"},
                 "spec": spec
             },
             "required": ["action"]
@@ -2293,7 +2293,7 @@ impl Server {
                 let (dashboard, connection) =
                     find_dashboard(config, server::arg_str(args, "dashboard"))?;
                 return Ok(server::cap(
-                    describe(&dashboard, connection),
+                    describe(&sources::redacted(config, &dashboard), connection),
                     config.max_chars,
                 ));
             }
@@ -3072,6 +3072,7 @@ impl Server {
         if text(args, "dashboard").is_some() {
             let (dashboard, connection) =
                 find_dashboard(config, server::arg_str(args, "dashboard"))?;
+            let dashboard = sources::redacted(config, &dashboard);
             let index = find_widget(&dashboard, server::arg_str(args, "chart"))?;
             let widget = &dashboard["widgets"][index];
             if let Some(block) = block_kind(widget) {
@@ -3307,6 +3308,7 @@ impl Server {
 
     async fn run_all(&mut self, config: &McpConfig, args: &Value) -> Result<String, String> {
         let (dashboard, connection) = find_dashboard(config, server::arg_str(args, "dashboard"))?;
+        let dashboard = sources::redacted(config, &dashboard);
         let limit = args
             .get("limit")
             .and_then(Value::as_u64)
@@ -3932,7 +3934,7 @@ fn chart_types() -> String {
         "Variants (action=choose): when two views fit equally well (e.g. a ranking as bars vs. a share bar, a detail table vs. a pivot, a dense KPI strip vs. a narrative card page), build both as separate dashboards (create, same connection, names like \"Vertrieb · Variante A\"), then call choose with variants [{dashboard, label, description}] x2 and a question. l8db opens a modal with both previews side by side; the call waits for the decision (wait, default 300 s), deletes the other variant (discard, default true) and returns which one the user picked. Do this only for real alternatives, not for every chart.".to_string(),
         "Interactions (BI): options.crossFilter (default true) - clicking a category, bar or slice filters every other chart that uses the same column, like Power BI; options.drill (default true) - click offers Details with the underlying rows; options.target + targetLabel - target/reference line on line, area, column, bars and a target marker on kpi; type pivot - cross-tab with rows = dimension, columns = dimension2, cells = metric, totals and dataBars color scale; table also takes totals and dataBars.".to_string(),
         "BI pages like an ad-spend audit or a sales pipeline: a KPI strip of stat tiles (3-5 in one row, w 2-3, h 3; one SQL row each; metrics [value, extra] with columns formatting extra, e.g. 19.7 %; template as caption \"{{sources}} sources, last 30 days\"; thresholds turn alarming numbers red). A wide table without mapping, every SQL column in order, formatted via options.columns: labels, units, thresholds for good/bad values, a status column with style dot or an action column with style badge, sub for a second line (name over location), row: true to highlight rows that need action, style steps with stages for pipeline progress, detail: true for long notes in an expandable row, total sum on money columns. A card on the side for the recommendation (## heading, short sentence, a Markdown table | Fraud clicks | {{fraud}} |) followed by link blocks as buttons. share for a spend breakdown (Good / Suspicious / Fraud) with options.colors per category. Put titles in the user's language and hide titles (hideTitle) only where the content speaks for itself.".to_string(),
-        "Layout (action=arrange with layout): think in rows of 12 columns and pass them explicitly instead of x/y per chart. Typical page: row 1 a KPI strip of 3-6 stat/kpi tiles (equal widths, h 3-4); row 2 the main trend wide (w 8) next to a narrow breakdown (donut, bars, share, w 4); row 3 a full-width table or two w 6 charts; a card with the recommendation beside a table (table w 8, card w 4). Narrow charts (donut, gauge, bars with few categories, stat) need 3-4 columns, trends and tables 6-12, sankey and heatmap 8-12. Give h only to make a row taller (long tables 10-14). Inside stat and card, options.align left|center|right aligns the content; center a lone big number, keep strips left-aligned.".to_string(),
+        "Layout (action=arrange with layout): rows from top to bottom, e.g. [[\"Umsatz\", \"Marge\"], [{\"chart\": \"Trend\", \"w\": 8}, \"Status\"], {\"charts\": [\"Tabelle\"], \"h\": 10}]. Missing w share the free columns by the chart's default width so every row fills all 12 columns; h per row defaults to the tallest content (stat 3, kpi 4, card by its text lines, charts their default). Charts left out are auto-arranged below. One page per row. think in rows of 12 columns and pass them explicitly instead of x/y per chart. Typical page: row 1 a KPI strip of 3-6 stat/kpi tiles (equal widths, h 3-4); row 2 the main trend wide (w 8) next to a narrow breakdown (donut, bars, share, w 4); row 3 a full-width table or two w 6 charts; a card with the recommendation beside a table (table w 8, card w 4). Narrow charts (donut, gauge, bars with few categories, stat) need 3-4 columns, trends and tables 6-12, sankey and heatmap 8-12. Give h only to make a row taller (long tables 10-14). Inside stat and card, options.align left|center|right aligns the content; center a lone big number, keep strips left-aligned.".to_string(),
         "Design for a company's own page: set theme (brand, logo, primary, palette, font, header true) so the dashboard looks like the company's own page. First page \"Übersicht\": a text block with a Markdown heading and a short intro, then 3-4 kpi tiles, a wide trend and link buttons to the detail pages. Further pages per topic (\"Vertrieb\", \"Finanzen\", \"Logistik\") with dividers labelled as section headers, then charts and a pivot or table for details. Keep cross filtering on so users can click into the data.".to_string(),
         "Grid: 12 columns, row height ~44px. type\tdimension\tmetrics\tdefault w x h\toptions\thint".to_string(),
     ];

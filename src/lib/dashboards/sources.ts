@@ -161,20 +161,46 @@ function mergeKey(value: unknown): string {
 }
 
 const DATE = /^(\d{4})-(\d{2})-(\d{2})(?:$|[T ])/;
+const WEEK = /^(\d{4})-W(\d{2})$/;
+const DAY_MS = 86_400_000;
+
+const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+function weekStart(key: string): string | null {
+  const week = WEEK.exec(key);
+  if (week) {
+    const jan1 = Date.UTC(Number(week[1]), 0, 1);
+    const firstMonday = jan1 + ((8 - new Date(jan1).getUTCDay()) % 7) * DAY_MS;
+    return isoDay(firstMonday + (Number(week[2]) - 1) * 7 * DAY_MS);
+  }
+  const date = DATE.exec(key);
+  if (!date) return null;
+  const at = Date.UTC(Number(date[1]), Number(date[2]) - 1, Number(date[3]));
+  return isoDay(at - ((new Date(at).getUTCDay() + 6) % 7) * DAY_MS);
+}
 
 function bucketKey(value: unknown, bucket: TimeBucket | undefined): string {
   const key = mergeKey(value);
+  if (bucket === "week") return weekStart(key) ?? key;
   const date = bucket && bucket !== "none" ? DATE.exec(key) : null;
   if (!date) return key;
   const [, year, month, day] = date;
   if (bucket === "year") return year;
   if (bucket === "month") return `${year}-${month}`;
   if (bucket === "quarter") return `${year}-Q${Math.ceil(Number(month) / 3)}`;
-  if (bucket === "day") return `${year}-${month}-${day}`;
-  const at = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
-  const dayOfYear = Math.floor((at.getTime() - Date.UTC(Number(year), 0, 1)) / 86_400_000);
-  const week = Math.floor((dayOfYear + 7 - ((at.getUTCDay() + 6) % 7)) / 7);
-  return `${year}-W${String(week).padStart(2, "0")}`;
+  return `${year}-${month}-${day}`;
+}
+
+function freeKey(shape: DatasetShape, parts: SourcePart[]): string {
+  const taken = new Set([
+    shape.dimension,
+    shape.dimension2,
+    ...shape.metrics.map((metric) => metric.key),
+    ...parts.flatMap((part) => Object.keys(part.rows?.[0] ?? {})),
+  ]);
+  let key = SOURCE_KEY;
+  while (taken.has(key)) key = `${key} `;
+  return key;
 }
 
 function compareKeys(a: string, b: string): number {
@@ -215,14 +241,16 @@ export function mergeSources(
   parts: SourcePart[],
   plan: ComparePlan,
   bucket?: TimeBucket,
+  byDimension?: boolean,
 ): { shape: DatasetShape; rows: Row[] } {
+  const tag = freeKey(shape, parts);
   if (plan.layout !== "series") {
     const rows = parts.flatMap((part) =>
-      (part.rows ?? []).map((row) => ({ ...row, [SOURCE_KEY]: part.label })),
+      (part.rows ?? []).map((row) => ({ ...row, [tag]: part.label })),
     );
     return plan.layout === "list"
-      ? { shape: { ...shape, dimension: SOURCE_KEY }, rows }
-      : { shape: { ...shape, dimension2: SOURCE_KEY }, rows };
+      ? { shape: { ...shape, dimension: tag }, rows }
+      : { shape: { ...shape, dimension2: tag }, rows };
   }
   const single = shape.metrics.length === 1;
   const metrics = shape.metrics.flatMap((metric) =>
@@ -240,7 +268,7 @@ export function mergeSources(
         label: single ? "Δ" : `Δ ${metric.label}`,
         agg: metric.agg,
       });
-  const dimension = shape.dimension ?? SOURCE_KEY;
+  const dimension = shape.dimension ?? tag;
   const merged = new Map<string, Row>();
   let order: 1 | -1 | 0 | null = null;
   parts.forEach((part, index) => {
@@ -259,7 +287,8 @@ export function mergeSources(
       for (const metric of shape.metrics)
         target[sourceMetricKey(metric.key, index)] = row[metric.key];
     }
-    if (order === null && keys.length > 1) order = direction(keys);
+    if (order === null && keys.length > (byDimension ? 1 : 2))
+      order = byDimension === false ? 0 : direction(keys);
   });
   const rows = [...merged.entries()];
   if (order) {

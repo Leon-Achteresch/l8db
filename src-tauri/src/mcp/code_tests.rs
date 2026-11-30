@@ -609,12 +609,16 @@ fn limits_stop_runaway_code_and_leave_no_worker_behind() {
                 &lab.config,
                 &home,
                 "async () => { for (;;) { await sql`SELECT count(*) FROM customers`; } }",
-                &short(30),
+                &Limits {
+                    statements: usize::MAX,
+                    total_rows: usize::MAX,
+                    ..short(30)
+                },
             ),
         )
         .await
     });
-    assert!(dropped.is_err());
+    assert!(dropped.is_err(), "{dropped:?}");
     let pid = probe::PID.get();
     runtime.block_on(async {
         let started = Instant::now();
