@@ -163,6 +163,10 @@ export function mcpAuditTail(lines = 50): Promise<McpAuditEntry[]> {
   return invoke("mcp_audit_tail", { lines });
 }
 
+export function mcpAuditModified(): Promise<number> {
+  return invoke("mcp_audit_modified");
+}
+
 export function clearMcpAudit(): Promise<void> {
   return invoke("mcp_clear_audit");
 }

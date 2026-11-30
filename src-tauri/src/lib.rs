@@ -594,6 +594,7 @@ pub fn run() {
             mcp::config::mcp_save_config,
             mcp::config::mcp_default_redaction,
             mcp::config::mcp_audit_tail,
+            mcp::config::mcp_audit_modified,
             mcp::config::mcp_redact_preview,
             mcp::config::mcp_clear_audit,
             mcp::dashboard::mcp_dashboards,
