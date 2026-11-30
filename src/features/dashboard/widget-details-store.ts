@@ -4,6 +4,7 @@ export interface WidgetDetailsRequest {
   title: string;
   subtitle: string;
   sql: string;
+  source?: { home: boolean; connectionId: string; database: string | null };
 }
 
 export const useWidgetDetailsStore = create<{

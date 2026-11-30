@@ -3,7 +3,13 @@ import { queryErrorMessage } from "@/lib/connection-url";
 import { toLabel } from "@/lib/dashboards";
 import type { QueryResult } from "@/lib/db";
 
-export function ChartPreviewTable({ query }: { query: UseQueryResult<QueryResult> }) {
+export function ChartPreviewTable({
+  query,
+  labels,
+}: {
+  query: UseQueryResult<QueryResult>;
+  labels?: Record<string, string>;
+}) {
   if (query.isError)
     return (
       <p role="alert" className="px-3 py-2 text-[11px] text-destructive">
@@ -24,7 +30,7 @@ export function ChartPreviewTable({ query }: { query: UseQueryResult<QueryResult
           <tr className="sticky top-0 bg-muted text-left text-muted-foreground">
             {data.columns.map((c) => (
               <th key={c} className="px-2 py-1 font-medium">
-                {c}
+                {labels?.[c] ?? c}
               </th>
             ))}
           </tr>

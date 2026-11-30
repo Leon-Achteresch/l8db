@@ -2728,3 +2728,422 @@ fn choose_waits_for_the_users_pick_and_drops_the_other_variant() {
     assert!(help.contains("Choosing the chart"));
     assert!(help.contains("action=choose"));
 }
+
+fn add_databases(lab: &Lab) {
+    let path = std::env::var("L8DB_MCP_CONFIG").unwrap();
+    let mut config: McpConfig = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    for (id, name, ddl) in [
+        (
+            "stage",
+            "Stage",
+            "CREATE TABLE orders(id INTEGER PRIMARY KEY, created_at TEXT, status TEXT, region TEXT, amount REAL);
+             INSERT INTO orders VALUES (1, '2026-01-09', 'paid', 'EU', 10), (2, '2026-03-02', 'open', 'EU', 30);",
+        ),
+        (
+            "drift",
+            "Drift",
+            "CREATE TABLE orders(id INTEGER PRIMARY KEY, created_at TEXT, status TEXT, amount REAL);
+             INSERT INTO orders VALUES (1, '2026-02-01', 'paid', 7);",
+        ),
+    ] {
+        let file = lab.dir.join(format!("{id}.db"));
+        rusqlite::Connection::open(&file)
+            .unwrap()
+            .execute_batch(ddl)
+            .unwrap();
+        config.connections.push(connection(
+            id,
+            name,
+            DatabaseKind::Sqlite,
+            &format!("sqlite:{}", file.display()),
+            true,
+        ));
+    }
+    std::fs::write(&path, serde_json::to_vec(&config).unwrap()).unwrap();
+}
+
+fn compare_charts() -> Value {
+    json!([
+        {"type": "stat", "title": "Bestellungen", "builder": {"table": "orders", "metrics": ["count"]}},
+        {"type": "bars", "title": "Je Region", "sql": "SELECT region, SUM(amount) AS summe FROM orders GROUP BY region ORDER BY region", "dimension": "region", "metrics": ["summe"]},
+        {"type": "column", "title": "Je Status", "sql": "SELECT status, COUNT(*) AS n FROM orders GROUP BY status ORDER BY status", "dimension": "status", "metrics": ["n"]}
+    ])
+}
+
+#[test]
+fn compares_databases_across_connections() {
+    let mut lab = lab();
+    add_databases(&lab);
+    let text = lab.ok(json!({"action": "create", "connection": "Shop", "name": "Vergleich", "compare": ["Shop", "Stage", "stage"], "charts": compare_charts()}));
+    assert!(
+        text.contains("Vergleich mit Stage (action=run prüft jede Datenbank)"),
+        "{text}"
+    );
+    assert_eq!(
+        lab.only()["compare"],
+        json!([{"connectionId": "stage", "name": "Stage"}])
+    );
+    let described: Value =
+        serde_json::from_str(&lab.ok(json!({"action": "get", "dashboard": "Vergleich"}))).unwrap();
+    assert_eq!(described["compare"], json!(["Stage"]));
+    assert!(described["charts"][0].get("connection").is_none());
+
+    let text = lab.ok(json!({"action": "run", "dashboard": "Vergleich"}));
+    assert!(text.starts_with("6 ok, 0 mit Problemen"), "{text}");
+    for expected in [
+        "· Shop: 1 Zeilen\n  m0\n  5",
+        "· Stage: 1 Zeilen\n  m0\n  2",
+        "'Je Status' (column, id ",
+    ] {
+        assert!(text.contains(expected), "{expected} missing in {text}");
+    }
+
+    let text = lab.ok(
+        json!({"action": "update", "dashboard": "Vergleich", "compare": ["Stage", {"connection": "Drift"}]}),
+    );
+    assert!(text.contains("compare=Stage, Drift"), "{text}");
+    let text = lab.ok(json!({"action": "run", "dashboard": "Vergleich"}));
+    assert!(text.starts_with("8 ok, 1 mit Problemen"), "{text}");
+    let failed: Vec<&str> = text.lines().filter(|line| line.starts_with('✗')).collect();
+    assert_eq!(failed.len(), 1, "{text}");
+    assert!(
+        failed[0].contains("'Je Region'") && failed[0].contains("· Drift: SQL-Fehler"),
+        "{text}"
+    );
+
+    let before = lab.only();
+    for (compare, expected) in [
+        (json!(["Hidden"]), "Hidden"),
+        (json!(["Mongo"]), "SQL-Verbindung"),
+        (json!(["Nope"]), "Nope"),
+        (json!([7]), "compare erwartet"),
+        (json!([{"database": "x"}]), "compare erwartet"),
+        (
+            json!([{"connection": "Stage", "schema": "a"}, {"connection": "Stage", "schema": "b"}, {"connection": "Stage", "schema": "c"}, {"connection": "Stage", "schema": "d"}, {"connection": "Stage", "schema": "e"}, {"connection": "Stage", "schema": "f"}]),
+            "maximal 5",
+        ),
+    ] {
+        let error =
+            lab.err(json!({"action": "update", "dashboard": "Vergleich", "compare": compare}));
+        assert!(error.contains(expected), "{compare}: {error}");
+    }
+    assert_eq!(lab.only(), before);
+
+    let text = lab.ok(json!({"action": "update", "dashboard": "Vergleich", "compare": []}));
+    assert!(text.contains("compare aus"), "{text}");
+    assert!(lab.only().get("compare").is_none());
+    let text = lab.ok(json!({"action": "run", "dashboard": "Vergleich"}));
+    assert!(text.starts_with("3 ok, 0 mit Problemen"), "{text}");
+    assert!(!text.contains("· Shop"), "{text}");
+
+    let mut saved = lab.only();
+    saved["compare"] = json!([
+        {"connectionId": "stage", "name": "Stage", "junk": true},
+        {"connectionId": "stage", "name": "Twice"},
+        {"connectionId": ""},
+        "stage",
+        {"connectionId": "drift", "schema": "main", "database": 5}
+    ]);
+    mcp_dashboard_save(saved).unwrap();
+    assert_eq!(
+        lab.only()["compare"],
+        json!([{"connectionId": "stage", "name": "Stage"}, {"connectionId": "drift", "schema": "main"}])
+    );
+    let help = lab.ok(json!({"action": "chart_types"}));
+    assert!(help.contains("Compare databases"), "{help}");
+}
+
+#[test]
+fn pins_charts_to_their_own_connection() {
+    let mut lab = lab();
+    add_databases(&lab);
+    lab.ok(json!({"action": "create", "connection": "Shop", "name": "Mix", "compare": ["Drift"], "charts": [
+        {"type": "stat", "title": "Hier", "builder": {"table": "orders", "metrics": ["count"]}},
+        {"type": "stat", "title": "Nur Stage", "connection": "Stage", "builder": {"table": "orders", "metrics": ["sum(amount)"]}},
+        {"type": "stat", "title": "Paar", "connection": ["Stage", {"connection": "Drift"}], "sql": "SELECT COUNT(*) AS n FROM orders", "metrics": ["n"]}
+    ]}));
+    let board = lab.only();
+    assert!(dataset_for(&board, "Hier").get("sources").is_none());
+    assert_eq!(
+        dataset_for(&board, "Nur Stage")["sources"],
+        json!([{"connectionId": "stage", "name": "Stage"}])
+    );
+    assert_eq!(
+        dataset_for(&board, "Paar")["sources"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let described: Value =
+        serde_json::from_str(&lab.ok(json!({"action": "get", "dashboard": "Mix"}))).unwrap();
+    assert_eq!(described["charts"][1]["connection"], "Stage");
+    assert_eq!(
+        described["charts"][2]["connection"],
+        json!(["Stage", "Drift"])
+    );
+
+    let text = lab.ok(json!({"action": "preview", "dashboard": "Mix", "chart": "Nur Stage"}));
+    assert!(text.contains("\n40"), "{text}");
+    let text = lab.ok(json!({"action": "preview", "connection": "Shop", "spec": {"type": "stat", "connection": "Stage", "builder": {"table": "orders", "metrics": ["sum(amount)"]}}}));
+    assert!(text.contains("\n40"), "{text}");
+    let error = lab.err(json!({"action": "preview", "connection": "Shop", "spec": {"type": "stat", "connection": "Hidden", "sql": "SELECT 1 AS n", "metrics": ["n"]}}));
+    assert!(error.contains("Hidden"), "{error}");
+    let text = lab.ok(json!({"action": "run", "dashboard": "Mix"}));
+    assert!(text.starts_with("5 ok, 0 mit Problemen"), "{text}");
+    for expected in [
+        "'Hier' (stat, id ",
+        "· Shop: 1 Zeilen",
+        "· Drift: 1 Zeilen",
+        "· Stage: 1 Zeilen\n  m0\n  40",
+    ] {
+        assert!(text.contains(expected), "{expected} missing in {text}");
+    }
+    assert_eq!(text.matches("'Nur Stage'").count(), 1, "{text}");
+    assert_eq!(text.matches("'Paar'").count(), 2, "{text}");
+
+    lab.ok(json!({"action": "update_chart", "dashboard": "Mix", "chart": "Nur Stage", "spec": {"subtitle": "Summe"}}));
+    assert_eq!(
+        dataset_for(&lab.only(), "Nur Stage")["sources"][0]["connectionId"],
+        "stage"
+    );
+    let text = lab.ok(json!({"action": "update_chart", "dashboard": "Mix", "chart": "Nur Stage", "spec": {"connection": "Drift"}}));
+    assert!(text.contains("Datenbank: Drift"), "{text}");
+    assert!(text.contains("\n  7"), "{text}");
+    let error = lab.err(json!({"action": "update_chart", "dashboard": "Mix", "chart": "Hier", "spec": {"connection": "Hidden"}}));
+    assert!(error.contains("Hidden"), "{error}");
+    let error = lab.err(json!({"action": "update_chart", "dashboard": "Mix", "chart": "Hier", "spec": {"connection": "Drift", "sql": "SELECT region, COUNT(*) AS n FROM orders GROUP BY region", "dimension": "region", "metrics": ["n"], "type": "bars"}}));
+    assert!(error.contains("SQL-Fehler"), "{error}");
+    assert!(dataset_for(&lab.only(), "Hier").get("sources").is_none());
+    lab.ok(json!({"action": "update_chart", "dashboard": "Mix", "chart": "Nur Stage", "spec": {"connection": null}}));
+    assert!(dataset_for(&lab.only(), "Nur Stage")
+        .get("sources")
+        .is_none());
+}
+
+#[test]
+fn cross_database_dashboards_are_trusted_only_with_known_read_only_sources() {
+    let config = McpConfig {
+        connections: vec![
+            connection(
+                "pg",
+                "PG",
+                DatabaseKind::Postgres,
+                "postgres://u@h/db",
+                true,
+            ),
+            connection("ms", "MS", DatabaseKind::Mssql, "mssql://u@h/db", true),
+            connection(
+                "lite",
+                "Lite",
+                DatabaseKind::Sqlite,
+                "sqlite:/tmp/x.db",
+                true,
+            ),
+            connection("my", "My", DatabaseKind::Mysql, "mysql://u@h/shop", true),
+            connection(
+                "mongo",
+                "Mongo",
+                DatabaseKind::Mongodb,
+                "mongodb://h/x",
+                true,
+            ),
+        ],
+        ..McpConfig::default()
+    };
+    let simple = builder::parse_builder(
+        &json!({"table": "orders", "schema": "public", "joins": [{"table": "customers", "on": "customer_id = id"}, {"table": "plans", "schema": "billing", "on": "plan_id = id"}], "metrics": ["count"]}),
+    )
+    .unwrap();
+    let dataset = json!({"id": "d", "mode": "simple", "simple": simple, "sql": ""});
+    let board = |compare: Value, sources: Value| {
+        let mut dataset = dataset.clone();
+        if !sources.is_null() {
+            dataset["sources"] = sources;
+        }
+        json!({"id": "m1", "connectionId": "pg", "compare": compare, "datasets": [dataset], "widgets": []})
+    };
+    let home = &config.connections[0];
+    let mapped = |compare: Value, sources: Value| -> Vec<(String, String, String)> {
+        let board = board(compare, sources);
+        let targets = sources::targets(&config, home, &board, &board["datasets"][0], true);
+        targets
+            .iter()
+            .map(|target| {
+                let simple =
+                    &sources::dataset_for(&board["datasets"][0], &targets[0], target)["simple"];
+                (
+                    target.label.clone(),
+                    simple["schema"].as_str().unwrap().to_string(),
+                    simple["joins"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|join| join["schema"].as_str().unwrap())
+                        .collect::<Vec<_>>()
+                        .join(","),
+                )
+            })
+            .collect()
+    };
+    let row = |label: &str, schema: &str, joins: &str| {
+        (label.to_string(), schema.to_string(), joins.to_string())
+    };
+    assert_eq!(
+        mapped(
+            json!([{"connectionId": "ms"}, {"connectionId": "lite", "name": "Lite"}, {"connectionId": "my"}, {"connectionId": "pg", "schema": "archive"}, {"connectionId": "gone", "name": "Kunde"}]),
+            Value::Null
+        ),
+        vec![
+            row("PG", "public", "public,billing"),
+            row("ms", "dbo", "dbo,billing"),
+            row("Lite", "main", "main,billing"),
+            row("my", "shop", "shop,billing"),
+            row("pg (archive)", "archive", "archive,billing"),
+            row("Kunde", "public", "public,billing"),
+        ]
+    );
+    assert_eq!(
+        mapped(
+            json!([{"connectionId": "ms"}]),
+            json!([{"connectionId": "lite"}])
+        ),
+        vec![row("lite", "public", "public,billing")]
+    );
+    let variables = [
+        json!({"name": "status", "type": "select", "column": {"schema": "public", "table": "orders", "column": "status"}}),
+    ];
+    let values = json!({"status": "paid"}).as_object().cloned().unwrap();
+    let compared = board(json!([{"connectionId": "ms"}]), Value::Null);
+    let targets = sources::targets(&config, home, &compared, &compared["datasets"][0], true);
+    for target in &targets {
+        let kind = target.connection.as_ref().unwrap().kind;
+        let (sql, _) = dataset_query(
+            &sources::dataset_for(&compared["datasets"][0], &targets[0], target),
+            kind,
+            &variables,
+            &values,
+        );
+        assert!(sql.contains("'paid'"), "{}: {sql}", target.label);
+    }
+    let moved = |schema: &str, source: Value| {
+        let mut board = board(Value::Null, json!([source]));
+        board["datasets"][0]["simple"]["schema"] = json!(schema);
+        let targets = sources::targets(&config, home, &board, &board["datasets"][0], true);
+        sources::dataset_for(&board["datasets"][0], &targets[0], &targets[0])["simple"]["schema"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(
+        moved(
+            "billing",
+            json!({"connectionId": "pg", "schema": "archive"})
+        ),
+        "billing"
+    );
+    assert_eq!(
+        moved("", json!({"connectionId": "pg", "schema": "archive"})),
+        "archive"
+    );
+    assert_eq!(moved("", json!({"connectionId": "lite"})), "");
+    let schema_only = board(
+        Value::Null,
+        json!([{"connectionId": "pg", "schema": "archive"}]),
+    );
+    let target = sources::targets(
+        &config,
+        home,
+        &schema_only,
+        &schema_only["datasets"][0],
+        true,
+    )
+    .remove(0);
+    assert!(sources::fixed_sql(&schema_only["datasets"][0], &target).is_none());
+    assert!(sources::fixed_sql(&json!({"mode": "expert", "sql": "select 1"}), &target).is_some());
+    assert!(!trusted(
+        &board(
+            Value::Null,
+            json!([{"connectionId": "mongo", "name": "Lite"}])
+        ),
+        &config
+    ));
+    assert!(trusted(
+        &board(
+            json!([{"connectionId": "ms"}, {"connectionId": "lite"}]),
+            Value::Null
+        ),
+        &config
+    ));
+    assert!(trusted(
+        &board(
+            Value::Null,
+            json!([{"connectionId": "old", "name": "Lite"}])
+        ),
+        &config
+    ));
+    for (compare, sources) in [
+        (
+            json!([{"connectionId": "gone", "name": "Kunde"}]),
+            Value::Null,
+        ),
+        (json!([{"connectionId": "mongo"}]), Value::Null),
+        (Value::Null, json!([{"connectionId": "gone"}])),
+    ] {
+        assert!(
+            !trusted(&board(compare.clone(), sources), &config),
+            "{compare}"
+        );
+    }
+    let mut expert = board(json!([{"connectionId": "ms"}]), Value::Null);
+    expert["datasets"] = json!([{"id": "e", "mode": "expert", "sql": "select 1 as n"}]);
+    assert!(trusted(&expert, &config));
+    expert["datasets"][0]["sql"] = json!("delete from orders");
+    assert!(!trusted(&expert, &config));
+    assert_eq!(
+        sources::matrix_problem("pivot", true, 2).is_some(),
+        sources::matrix_problem("pivot", true, 1).is_none()
+    );
+    assert!(sources::matrix_problem("column", true, 3).is_none());
+}
+
+#[test]
+fn compare_run_performance_stays_bounded_per_database() {
+    let mut lab = lab();
+    add_databases(&lab);
+    let charts: Vec<Value> = (0..20)
+        .map(|i| json!({"type": "stat", "title": format!("Zahl {i}"), "builder": {"table": "orders", "metrics": ["count"], "filters": [{"field": "id", "op": "gte", "value": i}]}}))
+        .collect();
+    lab.ok(json!({"action": "create", "connection": "Shop", "name": "Last", "compare": ["Stage", "Drift", "Shop Copy"], "charts": charts}));
+    let mut samples = Vec::new();
+    let mut text = String::new();
+    for iteration in 0..22 {
+        let started = Instant::now();
+        text = lab.ok(json!({"action": "run", "dashboard": "Last", "limit": 1}));
+        if iteration >= 2 {
+            samples.push(started.elapsed().as_secs_f64() * 1000.0);
+        }
+    }
+    assert!(text.starts_with("80 ok, 0 mit Problemen"), "{text}");
+    assert_eq!(
+        text.lines().filter(|line| line.starts_with('✓')).count(),
+        80
+    );
+    samples.sort_by(f64::total_cmp);
+    let (median, p95) = (samples[10], samples[18]);
+    let board = lab.only();
+    let config = config::load();
+    let started = Instant::now();
+    for _ in 0..100 {
+        assert!(trusted(&board, &config));
+    }
+    let trust = started.elapsed().as_secs_f64() * 10.0;
+    println!(
+        "dashboard compare: 20 charts x 4 databases = 80 queries per run, median {median:.2} ms, p95 {p95:.2} ms, {} output chars; trust check {trust:.3} ms",
+        text.len()
+    );
+    assert!(median < 150.0, "median {median} ms exceeds 150 ms");
+    assert!(p95 < 300.0, "p95 {p95} ms exceeds 300 ms");
+    assert!(trust < 25.0, "trust check {trust} ms exceeds 25 ms");
+    assert!(text.len() < 12_000, "{} chars", text.len());
+}

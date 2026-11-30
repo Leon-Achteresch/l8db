@@ -1449,7 +1449,7 @@ fn database_allowed(connection: &McpConnection, database: &str) -> bool {
             .is_some_and(|configured| configured.eq_ignore_ascii_case(database))
 }
 
-fn configured_database(raw: &str) -> Option<String> {
+pub(super) fn configured_database(raw: &str) -> Option<String> {
     if let Ok(url) = url::Url::parse(raw) {
         let path = url.path().trim_matches('/');
         if !path.is_empty() && !path.contains('/') && raw.contains("://") {

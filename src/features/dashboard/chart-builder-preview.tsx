@@ -1,5 +1,6 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { ChartColumnIcon, CheckIcon, CircleAlertIcon, Table2Icon } from "lucide-react";
+import { useMemo } from "react";
 import { PanelErrorBoundary } from "@/components/error-boundary/panel-error-boundary";
 import { Skeleton } from "@/components/ui/skeleton";
 import { queryErrorMessage } from "@/lib/connection-url";
@@ -7,19 +8,40 @@ import { autoSubtitle, CHARTS, type Dataset, type Widget } from "@/lib/dashboard
 import type { QueryResult } from "@/lib/db";
 import { ChartPreviewTable } from "./chart-preview-table";
 import { CHART_RENDERERS, ChartHeadline, ChartLegend } from "./charts";
+import { SourceCompare } from "./charts/source-compare";
+import type { ResolvedSource } from "./use-chart-sources";
+import { useDebounced } from "./use-dataset-query";
+import { useSourcesQuery } from "./use-sources-query";
 import { useWidgetData } from "./use-widget-data";
+
+const HOME: ResolvedSource[] = [];
 
 export function ChartBuilderPreview({
   widget,
   dataset,
-  query,
-  updating,
+  sources = HOME,
+  query: single,
+  updating: singleUpdating,
 }: {
   widget: Widget;
   dataset: Dataset;
+  sources?: ResolvedSource[];
   query: UseQueryResult<QueryResult>;
   updating: boolean;
 }) {
+  const draft = JSON.stringify(dataset);
+  const live = useMemo(() => ({ draft, sources }), [draft, sources]);
+  const shown = useDebounced(live, 500);
+  const settled = useMemo(() => JSON.parse(shown.draft) as Dataset, [shown.draft]);
+  const multi = useSourcesQuery({
+    dataset: shown.sources.length > 1 ? settled : null,
+    chart: widget.chart,
+    period: widget.period,
+    sources: shown.sources,
+    origin: shown.sources[0] ?? null,
+  });
+  const query = multi.active ? multi.query : single;
+  const updating = multi.active ? shown !== live : singleUpdating;
   const {
     options,
     shape,
@@ -33,10 +55,25 @@ export function ChartBuilderPreview({
     bucket,
     summaryPending,
     margin,
-  } = useWidgetData({ widget, dataset, period: widget.period, query, debounceMs: 500 });
+  } = useWidgetData({
+    widget,
+    dataset,
+    period: widget.period,
+    query,
+    debounceMs: 500,
+    sources: multi.active && multi.plan ? { plan: multi.plan, shape: multi.shape } : null,
+  });
+  const chart = multi.plan?.chart ?? widget.chart;
+  const sourceLabels = useMemo(
+    () =>
+      multi.shape
+        ? Object.fromEntries(multi.shape.metrics.map((metric) => [metric.key, metric.label]))
+        : undefined,
+    [multi.shape],
+  );
   const subtitle =
     widget.subtitle ?? autoSubtitle(bucket, shape?.hasDate ? widget.period : null, options.unit);
-  const Renderer = CHART_RENDERERS[widget.chart];
+  const Renderer = chart === "sources" ? SourceCompare : CHART_RENDERERS[chart];
   const noSource = dataset.mode === "simple" ? !dataset.simple.table : !dataset.sql.trim();
   const loading = query.isFetching || updating;
   return (
@@ -95,11 +132,11 @@ export function ChartBuilderPreview({
             <p role="alert" className="text-xs leading-relaxed text-destructive">
               {queryErrorMessage(query.error ?? chartError)}
             </p>
-          ) : problem || !shape ? (
+          ) : problem ? (
             <div className="grid h-full place-items-center px-5 text-center text-xs leading-relaxed text-muted-foreground">
               {problem}
             </div>
-          ) : query.isPending || chartPending || updating ? (
+          ) : query.isPending || !shape || chartPending || updating ? (
             <Skeleton className="h-full min-h-48 w-full rounded-lg" />
           ) : rows.length === 0 ? (
             <div className="grid h-full place-items-center text-xs text-muted-foreground">
@@ -110,7 +147,7 @@ export function ChartBuilderPreview({
               label="Die Chart-Vorschau"
               source="dashboard-chart-builder"
               compact
-              resetKeys={[rows, shape, options, widget.chart, compare]}
+              resetKeys={[rows, shape, options, chart, compare]}
             >
               <Renderer
                 rows={rows}
@@ -137,7 +174,7 @@ export function ChartBuilderPreview({
             Deine Auswahl wird geladen…
           </p>
         ) : (
-          <ChartPreviewTable query={query} />
+          <ChartPreviewTable query={query} labels={sourceLabels} />
         )}
       </section>
       <p className="text-[11px] leading-relaxed text-muted-foreground">
