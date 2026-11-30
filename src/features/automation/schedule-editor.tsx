@@ -12,6 +12,7 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import { useId, useState } from "react";
+import { DateInput } from "@/components/date-input";
 import { SegmentedControl } from "@/components/motion/segmented-control";
 import { Input } from "@/components/ui/input";
 import {
@@ -289,10 +290,10 @@ export function ScheduleEditor({ schedule, task, tasks, issues, onChange }: Prop
         )}
         {trigger.type === "once" && (
           <FormRow label="Am" error={error("at")} className="max-w-64">
-            <Input
+            <DateInput
               type="datetime-local"
               value={trigger.at}
-              onChange={(event) => setTrigger({ ...trigger, at: event.target.value })}
+              onValueChange={(next) => setTrigger({ ...trigger, at: next })}
             />
           </FormRow>
         )}
@@ -404,30 +405,26 @@ export function ScheduleEditor({ schedule, task, tasks, issues, onChange }: Prop
                 bind={false}
               >
                 <div className="flex items-center gap-2">
-                  <Input
+                  <DateInput
                     type="time"
                     aria-label="Von"
                     value={schedule.window?.from ?? ""}
-                    onChange={(event) =>
+                    onValueChange={(next) =>
                       onChange({
                         ...schedule,
-                        window: event.target.value
-                          ? { from: event.target.value, to: schedule.window?.to ?? "18:00" }
-                          : null,
+                        window: next ? { from: next, to: schedule.window?.to ?? "18:00" } : null,
                       })
                     }
                   />
                   <span className="text-xs text-muted-foreground">bis</span>
-                  <Input
+                  <DateInput
                     type="time"
                     aria-label="Bis"
                     value={schedule.window?.to ?? ""}
-                    onChange={(event) =>
+                    onValueChange={(next) =>
                       onChange({
                         ...schedule,
-                        window: event.target.value
-                          ? { from: schedule.window?.from ?? "08:00", to: event.target.value }
-                          : null,
+                        window: next ? { from: schedule.window?.from ?? "08:00", to: next } : null,
                       })
                     }
                   />
@@ -437,17 +434,17 @@ export function ScheduleEditor({ schedule, task, tasks, issues, onChange }: Prop
               <div className="hidden @xl/tab:block" />
             )}
             <FormRow label="Gültig ab" hint="Leer = sofort.">
-              <Input
+              <DateInput
                 type="datetime-local"
                 value={schedule.startAt ?? ""}
-                onChange={(event) => onChange({ ...schedule, startAt: event.target.value || null })}
+                onValueChange={(next) => onChange({ ...schedule, startAt: next || null })}
               />
             </FormRow>
             <FormRow label="Gültig bis" error={error("endAt")} hint="Leer = unbegrenzt.">
-              <Input
+              <DateInput
                 type="datetime-local"
                 value={schedule.endAt ?? ""}
-                onChange={(event) => onChange({ ...schedule, endAt: event.target.value || null })}
+                onValueChange={(next) => onChange({ ...schedule, endAt: next || null })}
               />
             </FormRow>
             <FormRow
