@@ -295,6 +295,8 @@ pub fn run() {
             ai::ai_approve,
             ai::ai_respond,
             ai::complete::ai_complete,
+            issues::issue_report_detected,
+            issues::issue_reports_available,
             ai::complete::ai_complete_cancel,
             ai::knowledge::ai_knowledge_get,
             ai::knowledge::ai_knowledge_set,

@@ -260,6 +260,33 @@ pub async fn submit_automatic(title: &str, body: &str) -> Result<String, String>
     result
 }
 
+fn detected(title: &str, body: &str, signal: &str) -> Result<(String, String), String> {
+    let signal: String = signal
+        .chars()
+        .filter(|c| c.is_ascii_lowercase() || *c == '-')
+        .take(24)
+        .collect();
+    compose_automatic(
+        &json!({"title": title, "body": body}),
+        &format!("Automatisch erkannt ({signal})"),
+    )
+}
+
+#[tauri::command]
+pub fn issue_reports_available() -> bool {
+    relay().is_ok()
+}
+
+#[tauri::command]
+pub async fn issue_report_detected(
+    title: String,
+    body: String,
+    signal: String,
+) -> Result<String, String> {
+    let (title, body) = detected(&title, &body, &signal)?;
+    submit_automatic(&title, &body).await
+}
+
 pub async fn submit(title: &str, body: &str, screenshot: Option<&str>) -> Result<String, String> {
     send(title, body, screenshot, false).await
 }
@@ -395,6 +422,15 @@ mod tests {
         assert_eq!((accepted, sent.len()), (AUTO_PER_HOUR, AUTO_PER_HOUR));
         assert!(start.elapsed() < Duration::from_secs(1));
         assert!(admit(&mut sent, "FEHLER 0", start).is_err());
+        let (title, body) = detected(
+            "Export: Schaltfläche reagiert nicht",
+            "### Beschreibung\nKlick auf KUNDEN_EXPORT ohne Wirkung",
+            "dead-click; DROP",
+        )
+        .unwrap();
+        assert_eq!(title, "Export: Schaltfläche reagiert nicht");
+        assert!(body.contains("Klick auf … ohne Wirkung"));
+        assert!(body.contains("Automatisch erkannt (dead-click)"), "{body}");
         let later = start + Duration::from_secs(3601);
         assert!(admit(&mut sent, "Fehler 0", later).is_ok());
         assert_eq!(sent.len(), 1);
