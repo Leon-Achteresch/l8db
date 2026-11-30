@@ -1564,6 +1564,67 @@ fn arrange_action_lays_out_a_typical_dashboard() {
 }
 
 #[test]
+fn arrange_follows_an_explicit_row_layout() {
+    let mut lab = lab();
+    lab.ok(json!({"action": "create", "connection": "Shop", "name": "Board", "charts": [
+        {"type": "table", "title": "Liste", "sql": "SELECT id, amount FROM orders"},
+        {"type": "stat", "title": "Umsatz", "sql": "SELECT SUM(amount) AS umsatz FROM orders", "metrics": ["umsatz"], "options": {"align": "center"}},
+        {"type": "area", "title": "Verlauf", "sql": "SELECT created_at AS tag, SUM(amount) AS \"Umsatz\" FROM orders GROUP BY 1 ORDER BY 1", "dimension": "tag", "metrics": ["Umsatz"]},
+        {"type": "stat", "title": "Bestellungen", "sql": "SELECT COUNT(*) AS n FROM orders", "metrics": ["n"]},
+        {"type": "donut", "title": "Status", "sql": "SELECT status, COUNT(*) AS \"Anzahl\" FROM orders GROUP BY status"},
+        {"type": "card", "title": "Hinweis", "sql": "SELECT 1 AS n", "options": {"template": "## Hinweis\nZeile eins\nZeile zwei\nZeile drei\nZeile vier\nZeile fünf\nZeile sechs\nZeile sieben"}},
+        {"type": "bars", "title": "Regionen", "sql": "SELECT region, SUM(amount) AS \"Umsatz\" FROM orders GROUP BY region"}
+    ]}));
+    let text = lab.ok(
+        json!({"action": "arrange", "dashboard": "Board", "layout": [
+            ["Umsatz", "Bestellungen", "Hinweis"],
+            [{"chart": "Verlauf", "w": 8}, "Status"],
+            {"charts": ["Liste"], "h": 10}
+        ]}),
+    );
+    assert!(text.contains("nach layout angeordnet"), "{text}");
+    assert!(text.contains("1 Charts ohne layout-Eintrag"), "{text}");
+    let board = lab.only();
+    assert_grid(&board);
+    let umsatz = rect(widget(&board, "Umsatz"));
+    let hinweis = rect(widget(&board, "Hinweis"));
+    assert_eq!((umsatz.0, umsatz.1, umsatz.2), (0, 0, 4));
+    assert_eq!(rect(widget(&board, "Bestellungen")).0, 4);
+    assert_eq!((hinweis.0, hinweis.2), (8, 4));
+    assert_eq!(umsatz.3, hinweis.3);
+    assert!(hinweis.3 >= 7, "{hinweis:?}");
+    let verlauf = rect(widget(&board, "Verlauf"));
+    let status = rect(widget(&board, "Status"));
+    assert_eq!((verlauf.0, verlauf.1, verlauf.2), (0, hinweis.3, 8));
+    assert_eq!(
+        (status.0, status.1, status.2, status.3),
+        (8, verlauf.1, 4, verlauf.3)
+    );
+    let liste = rect(widget(&board, "Liste"));
+    assert_eq!(liste, (0, verlauf.1 + verlauf.3, 12, 10));
+    assert!(rect(widget(&board, "Regionen")).1 >= liste.1 + liste.3);
+    assert_eq!(widget(&board, "Umsatz")["options"]["align"], "center");
+
+    for (layout, expected) in [
+        (json!([["Umsatz", "Umsatz"]]), "mehrfach"),
+        (json!([[{"chart": "Liste", "w": 10}, "Status"]]), "zu breit"),
+        (json!([["Gibt es nicht"]]), "nicht gefunden"),
+        (json!([{"charts": ["Liste"], "h": 2}]), "h muss 5 bis"),
+        (
+            json!([[{"chart": "Status", "w": 1}]]),
+            "w für 'Status' muss 3 bis 12",
+        ),
+    ] {
+        let error = lab.err(json!({"action": "arrange", "dashboard": "Board", "layout": layout}));
+        assert!(error.contains(expected), "{error}");
+    }
+    let error = lab.err(json!({"action": "update_chart", "dashboard": "Board", "chart": "Umsatz", "spec": {"align": "left"}}));
+    assert!(error.contains("options.align"), "{error}");
+    let error = lab.err(json!({"action": "update_chart", "dashboard": "Board", "chart": "Umsatz", "spec": {"options": {"align": "middle"}}}));
+    assert!(error.contains("'left', 'center' oder 'right'"), "{error}");
+}
+
+#[test]
 fn reports_design_notes_without_failing() {
     let mut lab = lab();
     lab.create_sales();
@@ -2313,6 +2374,27 @@ fn arrange_and_theme_validation_stay_fast() {
     }
     samples.sort_by(f64::total_cmp);
     let (median, worst) = (samples[10], samples[20]);
+    let board = json!({"pages": pages, "widgets": widgets});
+    let plan: Vec<Value> = (0..6)
+        .flat_map(|page| {
+            let ids: Vec<String> = (0..60)
+                .filter(|i| i % 6 == page)
+                .map(|i| format!("w{i}"))
+                .collect();
+            ids.chunks(3).map(|row| json!(row)).collect::<Vec<_>>()
+        })
+        .collect();
+    let mut layout_samples = Vec::new();
+    for _ in 0..21 {
+        let started = Instant::now();
+        let (out, _) = layout::arrange_layout(&board, &json!(plan)).unwrap();
+        layout_samples.push(started.elapsed().as_secs_f64() * 1000.0);
+        assert_eq!(out.len(), 60);
+    }
+    layout_samples.sort_by(f64::total_cmp);
+    let (layout_median, layout_worst) = (layout_samples[10], layout_samples[20]);
+    let (planned, _) = layout::arrange_layout(&board, &json!(plan)).unwrap();
+    assert_pages_grid(&json!({"pages": pages, "widgets": planned}));
     let out = arrange_pages(&widgets, &pages);
     assert_pages_grid(&json!({"pages": pages, "widgets": out}));
     let logo = format!(
@@ -2332,10 +2414,12 @@ fn arrange_and_theme_validation_stay_fast() {
     theme_samples.sort_by(f64::total_cmp);
     let (theme_median, theme_worst) = (theme_samples[10], theme_samples[20]);
     println!(
-        "dashboard arrange: 60 widgets on 6 pages, median {median:.3} ms, max {worst:.3} ms; theme with {} byte logo: median {theme_median:.3} ms, max {theme_worst:.3} ms",
+        "dashboard arrange: 60 widgets on 6 pages, median {median:.3} ms, max {worst:.3} ms; layout with {} rows: median {layout_median:.3} ms, max {layout_worst:.3} ms; theme with {} byte logo: median {theme_median:.3} ms, max {theme_worst:.3} ms",
+        plan.len(),
         logo.len()
     );
     assert!(worst < 50.0, "arrange took {worst} ms");
+    assert!(layout_worst < 50.0, "layout took {layout_worst} ms");
     assert!(theme_worst < 20.0, "theme validation took {theme_worst} ms");
 }
 

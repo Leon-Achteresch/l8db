@@ -174,9 +174,9 @@ const KINDS: &[Kind] = &[
     Kind { name: "heatmap", dim: "two", metrics: (1, 1), size: (6, 7), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta labels crossFilter drill", hint: "Matrix dimension (rows) x dimension2 (columns), colored by the metric." },
     Kind { name: "pivot", dim: "two", metrics: (1, 1), size: (6, 8), options: "showValue showPeriod colorOffset unit decimals totals dataBars crossFilter drill", hint: "Pivot table: rows = dimension, columns = dimension2, cells = metric, with row/column totals and optional color scale (dataBars). Classic BI cross-tab." },
     Kind { name: "table", dim: "optional", metrics: (0, 6), size: (6, 7), options: "showValue showPeriod compare unit decimals invertDelta totals dataBars crossFilter drill columns", hint: "Raw result rows as table; mapping is optional." },
-    Kind { name: "stat", dim: "none", metrics: (1, 2), size: (3, 3), options: "unit decimals template columns drill", hint: "Plain number tile without sparkline for KPI strips: metrics[0] is the big number (first row), optional metrics[1] is shown small next to it (format it via options.columns), options.template is the caption line under it with {{column}} placeholders from the first row. Use kpi instead when a trend over time matters." },
+    Kind { name: "stat", dim: "none", metrics: (1, 2), size: (3, 3), options: "unit decimals template columns drill align", hint: "Plain number tile without sparkline for KPI strips: metrics[0] is the big number (first row), optional metrics[1] is shown small next to it (format it via options.columns), options.template is the caption line under it with {{column}} placeholders from the first row. Use kpi instead when a trend over time matters." },
     Kind { name: "share", dim: "required", metrics: (1, 1), size: (4, 5), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta showPercent sortBy crossFilter drill", hint: "Part of a whole as one stacked bar plus a list with share and value per category (spend breakdown, status mix). Keep it to <= 6 categories; options.colors pins colors per category." },
-    Kind { name: "card", dim: "optional", metrics: (0, 6), size: (4, 6), options: "showPeriod template columns drill", hint: "Markdown text card filled from the query: options.template with {{column}} placeholders from the first result row, formatted via options.columns. Supports headings, lists, bold, links and tables (| Label | {{value}} |). Use for recommendations, summaries and side panels." },
+    Kind { name: "card", dim: "optional", metrics: (0, 6), size: (4, 6), options: "showPeriod template columns drill align", hint: "Markdown text card filled from the query: options.template with {{column}} placeholders from the first result row, formatted via options.columns. Supports headings, lists, bold, links and tables (| Label | {{value}} |). Use for recommendations, summaries and side panels." },
 ];
 
 fn kind(name: &str) -> Result<&'static Kind, String> {
@@ -876,6 +876,7 @@ pub fn tool_definition() -> Value {
                 "tables": {"type": "array", "items": {"type": "string"}},
                 "values": {"type": "object"},
                 "charts": {"type": "array", "items": spec, "description": "Chart specs, see chart_types"},
+                "layout": {"type": ["array", "null"], "description": "arrange: rows from top to bottom, e.g. [[\"Umsatz\", \"Marge\", \"Kunden\", \"Retouren\"], [{\"chart\": \"Trend\", \"w\": 8}, \"Status\"], {\"charts\": [\"Tabelle\"], \"h\": 10}]. Each entry is a chart title/id or {chart, w}; missing w share the free columns by the chart's default width so every row fills all 12 columns; h per row defaults to the tallest content (stat 3, kpi 4, card by its text lines, charts their default). Charts left out are auto-arranged below. One page per row."},
                 "variants": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "object", "properties": {"dashboard": {"type": "string"}, "label": {"type": "string", "description": "Short name of the view, max 60 chars"}, "description": {"type": "string", "description": "What this view emphasizes, max 300 chars"}}, "required": ["dashboard"]}, "description": "choose: two finished dashboards of the same connection, shown side by side in a modal in l8db; the user picks one"},
                 "question": {"type": "string", "description": "choose: modal title, max 200 chars"},
                 "wait": {"type": "integer", "minimum": 1, "maximum": 900, "description": "choose: seconds to wait for the decision (default 300)"},
@@ -1378,6 +1379,7 @@ fn check_options(
         let ok = match key.as_str() {
             "colorOffset" => value.as_i64().is_some_and(|n| (0..=7).contains(&n)),
             "curve" => matches!(value.as_str(), Some("monotone" | "linear")),
+            "align" => matches!(value.as_str(), Some("left" | "center" | "right")),
             "sortBy" => matches!(value.as_str(), Some("none" | "asc" | "desc")),
             "compare" => matches!(value.as_str(), Some("none" | "previous" | "year")),
             "headline" => matches!(
@@ -1410,6 +1412,7 @@ fn check_options(
                 match key.as_str() {
                     "colorOffset" => "Ganzzahl 0 bis 7 (Startfarbe der Palette)",
                     "curve" => "'monotone' oder 'linear'",
+                    "align" => "'left', 'center' oder 'right'",
                     "sortBy" => "'none', 'asc' oder 'desc'",
                     "compare" => "'none', 'previous' oder 'year'",
                     "headline" => "'auto', 'total', 'last', 'average', 'max' oder 'min'",
@@ -1778,6 +1781,7 @@ fn arrange_section(sorted: Vec<Value>, start: i64, out: &mut Vec<Value>) -> i64 
             .as_i64()
             .unwrap_or(1)
             .clamp(block_sizes(block).1 .1, MAX_H),
+        None if chart(widget) == "stat" => 3,
         None => 4,
     };
     let narrow = |widget: &Value| {
@@ -2424,10 +2428,14 @@ impl Server {
             .iter()
             .find(|key| spec.get(**key).is_some_and(|value| !value.is_null()))
         {
-            return Err(format!(
-                "Feld '{key}' gibt es nur bei Inhaltsblöcken ({}), nicht bei Charts.",
-                block_names().join(", ")
-            ));
+            return Err(if *key == "align" {
+                "align gehört bei Charts in options.align (stat, card).".to_string()
+            } else {
+                format!(
+                    "Feld '{key}' gibt es nur bei Inhaltsblöcken ({}), nicht bei Charts.",
+                    block_names().join(", ")
+                )
+            });
         }
         if base_block.is_some() && !DATA_KEYS.iter().any(|key| spec.contains_key(*key)) {
             return Err(
@@ -2886,7 +2894,13 @@ impl Server {
                     ));
                 }
                 let pages = pages_of(&dashboard);
-                let arranged = arrange_pages(&widgets, &pages);
+                let (arranged, planned) = match args.get("layout").filter(|v| !v.is_null()) {
+                    Some(plan) => {
+                        let (arranged, notes) = layout::arrange_layout(&dashboard, plan)?;
+                        (arranged, Some(notes))
+                    }
+                    None => (arrange_pages(&widgets, &pages), None),
+                };
                 let lines: Vec<String> = arranged
                     .iter()
                     .map(|widget| {
@@ -2906,7 +2920,15 @@ impl Server {
                     })
                     .collect();
                 dashboard["widgets"] = json!(arranged);
-                format!(
+                if let Some(notes) = planned {
+                    format!(
+                        "ok, {} Charts in '{name}' nach layout angeordnet: lückenlose Zeilen über {GRID_COLS} Spalten, Höhe je Zeile aus dem Inhalt.{}{}",
+                        lines.len(),
+                        notes.iter().map(|note| format!(" {note}")).collect::<String>(),
+                        lines.join("")
+                    )
+                } else {
+                    format!(
                     "ok, {} Charts in '{name}' neu angeordnet: Kacheln (kpi, gauge) oben, danach Zeilen aus breiten und schmalen Charts, Reihenfolge beibehalten.{} Feinschliff mit update_chart (x, y, w, h), Daten prüfen mit action=run.{}",
                     lines.len(),
                     if pages.len() > 1 || arranged.iter().any(|w| block_of(w).is_some()) {
@@ -2916,6 +2938,7 @@ impl Server {
                     },
                     lines.join("")
                 )
+                }
             }
             _ => {
                 let index = find_widget(&dashboard, server::arg_str(args, "chart"))?;
@@ -3742,6 +3765,7 @@ fn chart_types() -> String {
         "Variants (action=choose): when two views fit equally well (e.g. a ranking as bars vs. a share bar, a detail table vs. a pivot, a dense KPI strip vs. a narrative card page), build both as separate dashboards (create, same connection, names like \"Vertrieb · Variante A\"), then call choose with variants [{dashboard, label, description}] x2 and a question. l8db opens a modal with both previews side by side; the call waits for the decision (wait, default 300 s), deletes the other variant (discard, default true) and returns which one the user picked. Do this only for real alternatives, not for every chart.".to_string(),
         "Interactions (BI): options.crossFilter (default true) - clicking a category, bar or slice filters every other chart that uses the same column, like Power BI; options.drill (default true) - click offers Details with the underlying rows; options.target + targetLabel - target/reference line on line, area, column, bars and a target marker on kpi; type pivot - cross-tab with rows = dimension, columns = dimension2, cells = metric, totals and dataBars color scale; table also takes totals and dataBars.".to_string(),
         "BI pages like an ad-spend audit or a sales pipeline: a KPI strip of stat tiles (3-5 in one row, w 2-3, h 3; one SQL row each; metrics [value, extra] with columns formatting extra, e.g. 19.7 %; template as caption \"{{sources}} sources, last 30 days\"; thresholds turn alarming numbers red). A wide table without mapping, every SQL column in order, formatted via options.columns: labels, units, thresholds for good/bad values, a status column with style dot or an action column with style badge, sub for a second line (name over location), row: true to highlight rows that need action, style steps with stages for pipeline progress, detail: true for long notes in an expandable row, total sum on money columns. A card on the side for the recommendation (## heading, short sentence, a Markdown table | Fraud clicks | {{fraud}} |) followed by link blocks as buttons. share for a spend breakdown (Good / Suspicious / Fraud) with options.colors per category. Put titles in the user's language and hide titles (hideTitle) only where the content speaks for itself.".to_string(),
+        "Layout (action=arrange with layout): think in rows of 12 columns and pass them explicitly instead of x/y per chart. Typical page: row 1 a KPI strip of 3-6 stat/kpi tiles (equal widths, h 3-4); row 2 the main trend wide (w 8) next to a narrow breakdown (donut, bars, share, w 4); row 3 a full-width table or two w 6 charts; a card with the recommendation beside a table (table w 8, card w 4). Narrow charts (donut, gauge, bars with few categories, stat) need 3-4 columns, trends and tables 6-12, sankey and heatmap 8-12. Give h only to make a row taller (long tables 10-14). Inside stat and card, options.align left|center|right aligns the content; center a lone big number, keep strips left-aligned.".to_string(),
         "Design for a company's own page: set theme (brand, logo, primary, palette, font, header true) so the dashboard looks like the company's own page. First page \"Übersicht\": a text block with a Markdown heading and a short intro, then 3-4 kpi tiles, a wide trend and link buttons to the detail pages. Further pages per topic (\"Vertrieb\", \"Finanzen\", \"Logistik\") with dividers labelled as section headers, then charts and a pivot or table for details. Keep cross filtering on so users can click into the data.".to_string(),
         "Grid: 12 columns, row height ~44px. type\tdimension\tmetrics\tdefault w x h\toptions\thint".to_string(),
     ];
@@ -3783,3 +3807,6 @@ fn chart_types() -> String {
 #[cfg(test)]
 #[path = "dashboard_tests.rs"]
 mod tests;
+
+#[path = "dashboard_layout.rs"]
+mod layout;

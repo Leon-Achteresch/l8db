@@ -63,6 +63,7 @@ export interface WidgetOptions {
   transparent: boolean;
   background: string | null;
   template: string;
+  align: "left" | "center" | "right";
   columns: Record<string, ColumnFormat> | null;
 }
 
@@ -122,6 +123,7 @@ export const DEFAULT_OPTIONS: WidgetOptions = {
   transparent: false,
   background: null,
   template: "",
+  align: "left",
   columns: null,
 };
 
