@@ -1,6 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { JsonEditor } from "@/features/table/json-editor/json-editor";
 import type { Json } from "@/lib/extensions/contracts";
+import { splitPanelScripts } from "@/lib/extensions/panel-scripts";
 import { useExtensionHost, useExtensionPanels } from "@/lib/extensions/react-context";
 
 export function ExtensionPanelView({
@@ -15,6 +16,9 @@ export function ExtensionPanelView({
   const snapshot = useExtensionPanels().find(
     (p) => p.extensionId === extensionId && p.panelId === panelId,
   );
+  const panel = useMemo(() => splitPanelScripts(snapshot?.html ?? ""), [snapshot?.html]);
+  const scriptsRef = useRef<string[]>(panel.scripts);
+  scriptsRef.current = panel.scripts;
 
   useEffect(() => {
     const subscription = host.panels.outgoing.on(`${extensionId}:${panelId}`, (message) => {
@@ -23,6 +27,13 @@ export function ExtensionPanelView({
     const onMessage = (event: MessageEvent) => {
       if (event.source !== frameRef.current?.contentWindow) return;
       const data = event.data as { source?: string; message?: Json };
+      if (data?.source === "l8db-panel-ready") {
+        frameRef.current?.contentWindow?.postMessage(
+          { source: "l8db-panel-scripts", scripts: scriptsRef.current },
+          "*",
+        );
+        return;
+      }
       if (!data || data.source !== "l8db-webview") return;
       host.panelMessageFromWebview(extensionId, panelId, data.message ?? null);
     };
@@ -66,7 +77,7 @@ export function ExtensionPanelView({
       ref={frameRef}
       title={snapshot.title}
       sandbox="allow-scripts"
-      srcDoc={snapshot.html}
+      srcDoc={panel.html}
       className="size-full min-h-0 flex-1 border-0 bg-background"
     />
   );

@@ -1,6 +1,6 @@
 # l8db Community Extensions
 
-Mit Community Extensions können externe Entwickler l8db erweitern, ohne den Anwendungscode zu ändern. Diese Anleitung beschreibt die implementierte Extension API v1.2. Alle Ergänzungen in v1.1 und v1.2 sind additiv: Mit `engines.api: ^1.0.0` gebaute Extensions laufen unverändert weiter. Community Extensions sind unabhängig von PostgreSQL-Servererweiterungen.
+Mit Community Extensions können externe Entwickler l8db erweitern, ohne den Anwendungscode zu ändern. Diese Anleitung beschreibt die implementierte Extension API v1.3. Alle Ergänzungen in v1.1, v1.2 und v1.3 sind additiv: Mit `engines.api: ^1.0.0` gebaute Extensions laufen unverändert weiter. Community Extensions sind unabhängig von PostgreSQL-Servererweiterungen.
 
 ## Schnellstart
 
@@ -126,7 +126,7 @@ Jede Extension benötigt eine `l8db-extension.json`:
 
 Die ID hat das Format `publisher.name`, verwendet Kleinbuchstaben, Ziffern und Bindestriche und ist höchstens 160 Zeichen lang. Der Herausgeber muss zum ID-Präfix passen. `main` bezeichnet einen sicheren relativen JavaScript-Pfad.
 
-`version`, `engines.l8db` und optionale `dependencies` verwenden SemVer beziehungsweise npm-SemVer-Bereiche. `engines.api` akzeptiert `^1.0.0`, `^1.1.0` oder `^1.2.0`; ohne Angabe wird `^1.0.0` ergänzt. v1.1-Funktionen (Ansichten, Panels, Statusleiste, Abfragen, Netzwerk, Prozesse und Dialoge) und v1.2-Funktionen (Editor-Werkzeugleiste und Namespace `editor`) stehen jeder Extension zur Verfügung, sobald der Host sie bereitstellt; das Manifest muss dafür keine neue API-Version deklarieren. Inkompatible Extensions werden nicht aktiviert. Die App-Version kommt aus der bestehenden Versionsverwaltung des Projekts; API und SDK sind unabhängig davon versioniert.
+`version`, `engines.l8db` und optionale `dependencies` verwenden SemVer beziehungsweise npm-SemVer-Bereiche. `engines.api` akzeptiert `^1.0.0`, `^1.1.0`, `^1.2.0` oder `^1.3.0`; ohne Angabe wird `^1.0.0` ergänzt. v1.1-Funktionen (Ansichten, Panels, Statusleiste, Abfragen, Netzwerk, Prozesse und Dialoge), v1.2-Funktionen (Editor-Werkzeugleiste und Namespace `editor`) sowie v1.3-Funktionen (Ordnerzugriff, Tabs öffnen, KI-Übergabe, Maskierung, Navigationsleiste) stehen jeder Extension zur Verfügung, sobald der Host sie bereitstellt; das Manifest muss dafür keine neue API-Version deklarieren. Inkompatible Extensions werden nicht aktiviert. Die App-Version kommt aus der bestehenden Versionsverwaltung des Projekts; API und SDK sind unabhängig davon versioniert.
 
 Abhängigkeiten werden als ID-Version-Mapping angegeben:
 
@@ -237,10 +237,17 @@ Die vollständigen Verträge stehen in [packages/extension-api/src/index.ts](pac
 | `events.onActiveDatabaseChanged(listener)` | Wechsel der aktiven Datenbankauswahl (`DatabaseInfo` oder `null`) abonnieren; benötigt `database:read`. |
 | `database.getActive()` | `{ connectionId, name, kind }` oder `null` lesen; benötigt `database:read`. |
 | `database.query(sql, params?)` | SQL über die aktive Verbindung ausführen; benötigt `database:read`, für schreibende Statements zusätzlich `database:write`. Lesemodus-Verbindungen lehnen Schreibzugriffe ab. |
+| `database.redact(text)` | Text nach den Redaction-Regeln der aktiven Verbindung (MCP-Maskierung, maskierte Spalten als `spalte : wert`) und dem Geheimnis-Filter maskieren; benötigt `database:read` (ab v1.3). |
+| `ai.ask(prompt, { send? })` | Prompt an den KI-Assistenten übergeben; `send: true` sendet sofort, sonst wird er nur in den Eingabebereich gelegt. Der Host maskiert den Text vorher wie `database.redact`; benötigt `ai` (ab v1.3). |
 | `network.fetch(url, options?)` | HTTP(S)-Anfrage mit Timeout und 1-MiB-Antwortlimit; benötigt `network` und einen Eintrag in `capabilities.network.hosts`. |
 | `secrets.get/set/delete(key)` | Eigene Geheimnisse im OS-Schlüsselbund speichern; benötigt `filesystem:extension-storage`. |
 | `clipboard.readText()` / `clipboard.writeText(value)` | Zwischenablage lesen oder schreiben; benötigt `clipboard:read` beziehungsweise `clipboard:write`. |
 | `workspace.showOpenDialog/showSaveDialog` | Dateidialog öffnen und den gewählten Pfad für diese Sitzung freigeben; benötigt `filesystem`. |
+| `workspace.showFolderDialog(title?)` | Ordner per Dialog wählen und dauerhaft für die Extension freigeben (bis `revokeFolder` oder Deinstallation); benötigt `filesystem` (ab v1.3). |
+| `workspace.grantedFolders()` / `workspace.revokeFolder(path)` | Freigegebene Ordner lesen beziehungsweise eine Freigabe entziehen; benötigt `filesystem` (ab v1.3). |
+| `workspace.listDirectory(path, { pattern?, recursive?, limit? })` | Dateien in einem freigegebenen Ordner auflisten (Muster mit `*`/`?`, mehrere mit `;`, höchstens 5000 Einträge, Tiefe 6); benötigt `filesystem` (ab v1.3). |
+| `workspace.stat(path)` / `workspace.readFileRange(path, offset, length)` | Dateistatus beziehungsweise einen Byte-Bereich (Base64, höchstens 4 MiB) aus einem freigegebenen Ordner lesen, etwa für Streaming und Tail großer Dateien. `readTextFile` akzeptiert ebenfalls Pfade in freigegebenen Ordnern (ab v1.3). |
+| `workspace.open(target)` | Einen l8db-Tab öffnen: `{ kind: "routine", schema, name, type?, line?, member? }` (Package/Prozedur/Funktion an einer Zeile), `{ kind: "table", schema, table, filter?, view? }`, `{ kind: "query", sql, title? }` (SQL-Editor, ohne Ausführung) oder `{ kind: "jobs" }`; benötigt `database:read` und eine aktive Verbindung (ab v1.3). |
 | `workspace.readTextFile/writeTextFile` | Datei lesen oder schreiben, nur für per Dialog freigegebene Pfade; benötigt `filesystem`. |
 | `process.run(command, options?)` | Erlaubt gelistetes Programm ohne Shell starten, mit Timeout und Ausgabelimit; benötigt `process:execute` und einen Eintrag in `capabilities.process.commands`. |
 | `process.start(command, options?)` | Startet ein gelistetes Programm in einem Pseudo-Terminal für interaktive Abfragen. Die Sitzung bietet `write(data)`, `read(timeoutMs?)` (liefert `{ output, exited, status }`) und `stop()`; `timeoutMs` begrenzt die Laufzeit (höchstens 10 Minuten). Gleiche Freigaben wie `process.run`. |
@@ -250,7 +257,9 @@ Die vollständigen Verträge stehen in [packages/extension-api/src/index.ts](pac
 | `views.setTreeData(viewId, items)` | Baum einer deklarierten Ansicht ersetzen (maximal 500 Knoten, Tiefe 8). Knoten können per `command` und `commandArguments` Commands auslösen. |
 | `views.reveal(viewId)` | Ansicht aktivieren; Extensions mit passendem `onView:`-Ereignis werden geladen. |
 | `statusBar.set(itemId, update)` / `statusBar.hide(itemId)` | Deklarierten Statusleisteneintrag setzen oder ausblenden. |
-| `panels.open(panelId, html?)` / `panels.close(panelId)` | Deklariertes Panel als Arbeitsbereich-Tab mit eigenem HTML öffnen oder schließen. |
+| `panels.open(panelId, html?)` / `panels.close(panelId)` | Deklariertes Panel als Arbeitsbereich-Tab mit eigenem HTML öffnen oder schließen. Inline-`<script>`-Blöcke werden in der App-CSP über die Laufzeit `/extension-panel-runtime.js` ausgeführt; externe Scripts, Inline-Event-Attribute und Netzwerkzugriffe bleiben gesperrt. |
+| `panels.reveal(panelId)` | Ein geöffnetes Panel als aktiven Tab anzeigen (ab v1.3). |
+| Menüort `navigation` | Ein Eintrag in `contributes.menus` mit `"location": "navigation"` zeigt den Command als Icon in der Navigationsleiste. Das Icon ist das `icon` des Commands (z. B. `scroll-text`, `database`, `terminal`, `search`, sonst ein Puzzle-Symbol) (ab v1.3). |
 | `panels.postMessage(panelId, message)` / `panels.onDidReceiveMessage(panelId, listener)` | Nachrichten zwischen Extension und Panel-Webview austauschen. |
 | `configuration.get<T>(key)` | Eigene deklarierte Einstellung lesen, mit Manifest-Default als Rückfallwert. |
 | `configuration.onDidChange(listener)` | Änderungen der eigenen Einstellungen abonnieren. |
@@ -369,10 +378,11 @@ Eine Manifest-Anforderung ist keine Freigabe. Nutzer wählen unterstützte Berec
 | `database:write` | Schreibende SQL-Statements über die aktive Verbindung |
 | `network` | HTTP(S)-Anfragen an deklarierte `capabilities.network.hosts`; ohne Deklaration gesperrt |
 | `filesystem:extension-storage` | Eigener JSON-Speicher und eigene Geheimnisse im Schlüsselbund |
-| `filesystem` | Dateidialoge sowie Lese-/Schreibzugriff auf per Dialog freigegebene Pfade |
+| `filesystem` | Dateidialoge sowie Lese-/Schreibzugriff auf per Dialog freigegebene Pfade; Lesen, Auflisten und Byte-Bereiche in per Ordnerdialog freigegebenen Ordnern |
 | `clipboard:read` / `clipboard:write` | Lesen beziehungsweise Schreiben der Zwischenablage |
 | `process:execute` | Start deklarierter `capabilities.process.commands` ohne Shell, mit Timeout und Ausgabelimit |
 | `editor:read` | Vollständiger Text aller offenen Query-Editoren und Objektquelltexte, einschließlich darin stehender Passwörter und Daten, sowie das Ausblenden von Zeilen in der Ansicht |
+| `ai` | Prompts an den KI-Assistenten übergeben (maskiert) |
 
 Extensions laufen in einem eigenen Worker innerhalb eines Sandbox-Iframes mit isoliertem Ursprung. Sie erhalten weder DOM- noch Node- oder Tauri-Zugriff. Der Host stellt eine private RPC-Verbindung mit einer expliziten Methodenliste bereit. Pro Aufruf gilt ein Timeout von zehn Sekunden; die Runtime begrenzt eingehende Nachrichten auf 500 pro Sekunde und Extension. Logs werden mit der Extension-ID versehen; die letzten 300 Einträge bleiben im Speicher.
 
@@ -449,7 +459,7 @@ Ein öffentlicher Marketplace ist nicht enthalten. Die öffentliche Schnittstell
 l8db Core
   → ExtensionManager / Registries / PermissionManager
     → ExtensionLoader → ExtensionRuntime
-      → SandboxRuntime → Worker → Public API v1.2 → Extension
+      → SandboxRuntime → Worker → Public API v1.3 → Extension
     → ExtensionStorage → zentrale Tauri-Bridge → Rust-App-Data-Speicher
 ```
 

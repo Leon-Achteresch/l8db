@@ -5,7 +5,11 @@ import type {
   ExtensionState,
   FetchOptions,
   FetchResponse,
+  FileEntry,
+  FileRange,
   Json,
+  ListDirectoryOptions,
+  OpenTarget,
   Permission,
   ProcessOptions,
   ProcessOutput,
@@ -27,10 +31,14 @@ export type {
   ExtensionState,
   FetchOptions,
   FetchResponse,
+  FileEntry,
+  FileRange,
   InputBoxOptions,
   Json,
   JsonPanelOptions,
+  ListDirectoryOptions,
   MenuContribution,
+  OpenTarget,
   PanelContribution,
   PanelSnapshot,
   Permission,
@@ -108,6 +116,14 @@ export interface CoreServices {
   listConnections(): Promise<VaultConnection[]>;
   saveConnections(items: VaultConnection[]): Promise<SaveConnectionsResult>;
   removeConnections(ids: string[]): Promise<number>;
+  showFolderDialog(title?: string): Promise<string | null>;
+  listDirectory(path: string, options: ListDirectoryOptions): Promise<FileEntry[]>;
+  statFile(path: string): Promise<FileEntry>;
+  readFileRange(path: string, offset: number, length: number): Promise<FileRange>;
+  redactText(connectionId: string | null, text: string): Promise<string>;
+  openTarget(target: OpenTarget): Promise<void>;
+  revealPanel(panel: { extensionId: string; panelId: string; title: string }): Promise<void>;
+  askAi(prompt: string, send: boolean): Promise<void>;
 }
 export type RpcHandler = (method: string, args: Json[]) => Promise<Json | void>;
 export interface ExtensionRuntime {

@@ -49,6 +49,7 @@ function fakeCore() {
   const processes: { command: string; options: unknown }[] = [];
   const prompts: unknown[] = [];
   const sessions: string[] = [];
+  const workspace: string[] = [];
   const core: CoreServices = {
     database: () => null,
     notify: message => notifications.push(message),
@@ -69,8 +70,16 @@ function fakeCore() {
     listConnections: async () => [{ id: "c1", name: "Prod", kind: "postgres", connectionString: "postgres://app@db/prod", password: "pw", profile: {} }],
     saveConnections: async items => ({ added: items.length, updated: 0, skipped: [] }),
     removeConnections: async ids => ids.length,
+    showFolderDialog: async () => "C:\\Logs\\Dienst",
+    listDirectory: async (path, options) => { workspace.push(`list ${path} ${options.pattern ?? ""}`); return [{ path: `${path}\\dienst.05f`, name: "dienst.05f", size: 10, modified: 1, directory: false }] },
+    statFile: async path => ({ path, name: "dienst.05f", size: 10, modified: 1, directory: false }),
+    readFileRange: async (path, offset, length) => { workspace.push(`read ${path} ${offset} ${length}`); return { data: "MDEy", offset, length: 3, size: 10, modified: 1 } },
+    redactText: async (connectionId, text) => `${connectionId ?? "-"}:${text.replace(/[^@\s]+@[^@\s?]+/g, "***")}`,
+    openTarget: async target => { workspace.push(`open ${JSON.stringify(target)}`) },
+    revealPanel: async panel => { workspace.push(`reveal ${panel.panelId}`) },
+    askAi: async (prompt, send) => { workspace.push(`ai ${send} ${prompt}`) },
   };
-  return { core, notifications, clipboard, files, processes, prompts, sessions };
+  return { core, notifications, clipboard, files, processes, prompts, sessions, workspace };
 }
 function setup() {
   const storage = new MemoryStorage();
@@ -499,4 +508,88 @@ test("management refresh synchronizes installs, toggles and removals without idl
   await manager.refreshInstalled();
   expect(manager.listExtensions()).toHaveLength(0);
   expect(runtime.unloaded).toContain(value.manifest.id);
+});
+test("folder grants gate directory listing and byte ranges", async () => {
+  const { manager, runtime, workspace } = setup();
+  await manager.installExtension(richArchive());
+  await manager.enableExtension("test.rich", ["filesystem"]);
+  await manager.activate("test.rich");
+  const rpc = runtime.rpc.get("test.rich")!;
+  await expect(rpc("workspace.listDirectory", ["C:\\Logs\\Dienst", {}])).rejects.toThrow(
+    "folder grant",
+  );
+  expect(await rpc("workspace.showFolderDialog", ["Logs"])).toBe("C:\\Logs\\Dienst");
+  expect(await rpc("workspace.grantedFolders", [])).toEqual(["C:\\Logs\\Dienst"]);
+  const listed = (await rpc("workspace.listDirectory", [
+    "c:/logs/dienst",
+    { pattern: "dienst.*" },
+  ])) as { name: string }[];
+  expect(listed[0].name).toBe("dienst.05f");
+  expect(
+    await rpc("workspace.readFileRange", ["C:\\Logs\\Dienst\\sub\\dienst.05f", 0, 3]),
+  ).toMatchObject({ data: "MDEy", length: 3 });
+  await expect(rpc("workspace.readFileRange", ["C:\\Logs\\Other\\x.log", 0, 3])).rejects.toThrow(
+    "folder grant",
+  );
+  await expect(
+    rpc("workspace.readFileRange", ["C:\\Logs\\Dienst\\..\\Other\\x.log", 0, 3]),
+  ).rejects.toThrow("folder grant");
+  await expect(
+    rpc("workspace.readFileRange", ["C:\\Logs\\Dienst\\a.log", 0, 5 * 1024 * 1024]),
+  ).rejects.toThrow("length");
+  await expect(rpc("workspace.stat", ["C:\\Logs\\DienstX\\a.log"])).rejects.toThrow("folder grant");
+  await rpc("workspace.revokeFolder", ["c:\\logs\\dienst\\"]);
+  await expect(rpc("workspace.stat", ["C:\\Logs\\Dienst\\a.log"])).rejects.toThrow("folder grant");
+  expect(workspace).toEqual([
+    "list c:/logs/dienst dienst.*",
+    "read C:\\Logs\\Dienst\\sub\\dienst.05f 0 3",
+  ]);
+  await manager.uninstallExtension("test.rich");
+  expect(manager.folders.list("test.rich")).toEqual([]);
+});
+test("navigation, redaction and AI handoff are validated", async () => {
+  const { manager, runtime, workspace } = setup();
+  const value = richArchive();
+  value.manifest.permissions = [...(value.manifest.permissions ?? []), "ai"];
+  await manager.installExtension(value);
+  await manager.enableExtension("test.rich", []);
+  await manager.activate("test.rich");
+  const denied = runtime.rpc.get("test.rich")!;
+  await expect(denied("workspace.open", [{ kind: "query", sql: "select 1" }])).rejects.toThrow(
+    ExtensionError,
+  );
+  await expect(denied("ai.ask", ["hi", null])).rejects.toThrow(ExtensionError);
+  await manager.enableExtension("test.rich", ["database:read", "ai"]);
+  await manager.activate("test.rich");
+  const rpc = runtime.rpc.get("test.rich")!;
+  await expect(rpc("workspace.open", [{ kind: "query", sql: "select 1" }])).rejects.toThrow(
+    "No active connection",
+  );
+  (manager as unknown as { core: CoreServices }).core.database = () => ({
+    connectionId: "c1",
+    name: "db",
+    kind: "oracle",
+  });
+  await rpc("workspace.open", [
+    { kind: "routine", schema: "S", name: "PKG", type: "package body", line: 123 },
+  ]);
+  await rpc("workspace.open", [{ kind: "table", schema: "S", table: "T", filter: "ID = 1" }]);
+  await expect(
+    rpc("workspace.open", [{ kind: "routine", schema: "S", name: "PKG", line: 0 }]),
+  ).rejects.toThrow("line");
+  await expect(
+    rpc("workspace.open", [{ kind: "routine", schema: "S", name: "PKG", type: "DROP" }]),
+  ).rejects.toThrow("routine type");
+  await expect(rpc("workspace.open", [{ kind: "shell" }])).rejects.toThrow("Unknown open target");
+  expect(await rpc("database.redact", ["mail an a@b.de"])).toBe("c1:mail an ***");
+  await rpc("ai.ask", ["Ursache von a@b.de?", { send: true }]);
+  await expect(rpc("panels.reveal", ["test.panel"])).rejects.toThrow(ExtensionError);
+  await rpc("panels.open", ["test.panel", "<p>x</p>"]);
+  await rpc("panels.reveal", ["test.panel"]);
+  expect(workspace).toEqual([
+    'open {"kind":"routine","schema":"S","name":"PKG","type":"PACKAGE BODY","line":123}',
+    'open {"kind":"table","schema":"S","table":"T","filter":"ID = 1","view":false}',
+    "ai true c1:Ursache von ***?",
+    "reveal test.panel",
+  ]);
 });

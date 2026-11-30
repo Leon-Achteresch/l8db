@@ -7,6 +7,7 @@ import type {
   ExtensionStorage,
   Json,
 } from "../contracts";
+import type { FolderGrants } from "../folder-grants";
 import type {
   CommandRegistry,
   ConfigurationRegistry,
@@ -44,6 +45,7 @@ export type RpcContext = {
   log: (id: string, level: string, message: string) => void;
   allowFs: (id: string, path: string) => void;
   requireFs: (id: string, path: string) => void;
+  folders: FolderGrants;
 };
 
 export type RpcHandler = (ctx: RpcContext) => Promise<Json | void>;

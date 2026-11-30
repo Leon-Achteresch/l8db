@@ -103,6 +103,10 @@ impl Redactor {
         key.join("\u{1}")
     }
 
+    pub fn replacement(&self) -> &str {
+        &self.replacement
+    }
+
     pub fn column_is_sensitive(&self, name: &str) -> bool {
         self.invalid.is_some() || self.columns.iter().any(|re| re.is_match(name))
     }

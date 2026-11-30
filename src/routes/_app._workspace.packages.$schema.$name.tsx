@@ -24,6 +24,9 @@ export const Route = createFileRoute("/_app/_workspace/packages/$schema/$name")(
     part: search["part"] === "spec" || search["part"] === "body" ? search["part"] : undefined,
     member: typeof search["member"] === "string" ? search["member"] : undefined,
     highlight: typeof search["highlight"] === "string" ? search["highlight"] : undefined,
-    line: typeof search["line"] === "number" ? search["line"] : undefined,
+    line:
+      typeof search["line"] === "number" && Number.isInteger(search["line"]) && search["line"] > 0
+        ? search["line"]
+        : undefined,
   }),
 });

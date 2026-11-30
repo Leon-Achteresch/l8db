@@ -32,7 +32,7 @@ const LOGS = [
 describe("extension API 1.2 manifest", () => {
   test("accepts editor/toolbar, editor:read and ^1.2.0", () => {
     const manifest = validateManifest(editorArchive().manifest);
-    expect(apiVersions).toEqual(["^1.0.0", "^1.1.0", "^1.2.0"]);
+    expect(apiVersions).toEqual(["^1.0.0", "^1.1.0", "^1.2.0", "^1.3.0"]);
     expect(manifest.engines.api).toBe("^1.2.0");
     expect(manifest.permissions).toEqual(["editor:read"]);
     expect(manifest.contributes?.menus?.[0].location).toBe("editor/toolbar");

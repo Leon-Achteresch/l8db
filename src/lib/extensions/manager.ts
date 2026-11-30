@@ -91,6 +91,7 @@ export class ExtensionManager extends ExtensionManagerBase {
       this.release(id);
       this.registry.remove(id);
       this.fsGrants.delete(id);
+      this.folders.clear(id);
       this.changed();
     });
   }

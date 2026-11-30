@@ -9,6 +9,7 @@ import { rpcIoHandlers } from "./rpc-io";
 import { rpcProcessHandlers } from "./rpc-process";
 import { rpcViewsHandlers } from "./rpc-views";
 import { rpcWindowHandlers } from "./rpc-window";
+import { rpcWorkspaceHandlers } from "./rpc-workspace";
 
 const RPC_HANDLERS: Record<string, RpcHandler> = {
   ...rpcCoreHandlers,
@@ -18,6 +19,7 @@ const RPC_HANDLERS: Record<string, RpcHandler> = {
   ...rpcProcessHandlers,
   ...rpcWindowHandlers,
   ...rpcViewsHandlers,
+  ...rpcWorkspaceHandlers,
 };
 
 export async function dispatchRpc(
@@ -43,15 +45,19 @@ export async function dispatchRpc(
   const limit =
     method === "panels.openJson"
       ? 26 * 1024 * 1024
-      : method === "connections.save"
-        ? 2000000
-        : method === "panels.open"
+      : method === "database.redact"
+        ? 1100000
+        : method === "workspace.open" || method === "ai.ask"
           ? 300000
-          : method === "views.setTree"
-            ? 280000
-            : method === "editor.setHiddenRanges"
-              ? 600000
-              : 65536;
+          : method === "connections.save"
+            ? 2000000
+            : method === "panels.open"
+              ? 300000
+              : method === "views.setTree"
+                ? 280000
+                : method === "editor.setHiddenRanges"
+                  ? 600000
+                  : 65536;
   if (JSON.stringify(args).length > limit)
     throw new ExtensionError("ProtocolError", "Invalid RPC arguments");
   const text = (index: number, max = 4096) => {
