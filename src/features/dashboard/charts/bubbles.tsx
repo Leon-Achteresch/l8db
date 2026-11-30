@@ -3,7 +3,7 @@ import { fmtCompact, fmtNumber, toLabel, toNumber } from "@/lib/dashboards";
 import { useElementSize } from "@/lib/hooks/use-element-size";
 import { CartesianAxes } from "./cartesian-axes";
 import { ChartTooltip } from "./chart-tooltip";
-import { accent, CHAR_WIDTH, type ChartProps, color } from "./chart-utils";
+import { accent, CHAR_WIDTH, type ChartProps, color, namedColor } from "./chart-utils";
 import { circlePath, niceTicks, scale } from "./svg-geometry";
 
 export function Bubbles({ rows, shape, options }: ChartProps) {
@@ -20,7 +20,9 @@ export function Bubbles({ rows, shape, options }: ChartProps) {
     const groups = new Map<string, number>();
     for (const p of points) if (!groups.has(p.group)) groups.set(p.group, groups.size);
     const fillOf = (group: string) =>
-      groups.size === 1 ? accent(options) : color((groups.get(group) ?? 0) + options.colorOffset);
+      groups.size === 1
+        ? accent(options)
+        : (namedColor(options, group) ?? color((groups.get(group) ?? 0) + options.colorOffset));
     const xTicks = niceTicks(
       Math.min(0, ...points.map((p) => p.x)),
       Math.max(0, ...points.map((p) => p.x)),

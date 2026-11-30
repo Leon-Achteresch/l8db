@@ -94,6 +94,18 @@ export function WidgetCardInner({
       ref={rootRef}
       data-cross-scope={interact.scopeId}
       className="dashboard-widget relative flex h-full flex-col overflow-hidden rounded-lg border bg-card p-4 shadow-xs"
+      style={
+        options.transparent
+          ? {
+              background: "transparent",
+              borderColor: "transparent",
+              boxShadow: "none",
+              backdropFilter: "none",
+            }
+          : options.background
+            ? { background: options.background }
+            : undefined
+      }
     >
       {interact.highlightCss && <style>{interact.highlightCss}</style>}
       <ChartPointMenu
@@ -112,11 +124,13 @@ export function WidgetCardInner({
                   className="widget-drag-handle size-3.5 shrink-0 cursor-grab text-muted-foreground active:cursor-grabbing"
                 />
               )}
-              <span className="dashboard-widget-title truncate" title={title}>
-                {title}
-              </span>
+              {!options.hideTitle && (
+                <span className="dashboard-widget-title truncate" title={title}>
+                  {title}
+                </span>
+              )}
             </div>
-            {subtitle && (
+            {subtitle && !options.hideTitle && (
               <div
                 className="dashboard-widget-subtitle mt-0.5 truncate text-xs text-muted-foreground"
                 title={subtitle}

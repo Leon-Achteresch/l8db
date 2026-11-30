@@ -4,15 +4,17 @@ import { useElementSize } from "@/lib/hooks/use-element-size";
 import { CartesianAxes } from "./cartesian-axes";
 import { ChartTooltip } from "./chart-tooltip";
 import {
+  axisTicks,
   CHAR_WIDTH,
   type ChartProps,
+  clamped,
   dimAttr,
   dimensionLabels,
   series,
   seriesColor,
   xAxisLabels,
 } from "./chart-utils";
-import { curvePath, niceTicks, type Point, scale, stackValues } from "./svg-geometry";
+import { curvePath, type Point, scale, stackValues } from "./svg-geometry";
 import { TargetLine } from "./target-line";
 
 const MAX_DOTS = 40;
@@ -53,11 +55,15 @@ export function PointSeriesChart({
       min = Math.min(min, options.target);
       max = Math.max(max, options.target);
     }
-    const ticks = niceTicks(min, max, Math.max(2, Math.min(4, Math.floor(height / 70))));
+    const ticks = axisTicks(min, max, Math.max(2, Math.min(4, Math.floor(height / 70))), options);
     const tickText = ticks.map((t) => fmtValueCompact(t, options));
     const left = Math.max(28, ...tickText.map((t) => t.length * CHAR_WIDTH)) + 12;
     const box = { left, top: 8, right: width - 10, bottom: height - 24 };
-    const y = scale([ticks[0], ticks[ticks.length - 1]], [box.bottom, box.top]);
+    const y = clamped(
+      scale([ticks[0], ticks[ticks.length - 1]], [box.bottom, box.top]),
+      box.bottom,
+      box.top,
+    );
     const n = data.length;
     const span = box.right - box.left;
     const x = (i: number) => (n < 2 ? box.left + span / 2 : box.left + (i * span) / (n - 1));

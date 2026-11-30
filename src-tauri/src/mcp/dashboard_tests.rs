@@ -2426,3 +2426,64 @@ fn multi_value_and_column_filters_match_the_app() {
     let all = builder::builder_sql(&simple, DatabaseKind::Postgres, &variables, &values);
     assert!(!all.contains("\"art\""), "{all}");
 }
+
+#[test]
+fn validates_style_options_for_ai_customization() {
+    let mut lab = lab();
+    lab.create_sales();
+    lab.ok(json!({"action": "add_charts", "dashboard": "Sales", "charts": [
+        {"type": "line", "title": "Verlauf", "sql": "SELECT created_at, SUM(amount) AS \"Umsatz\" FROM orders GROUP BY created_at ORDER BY 1", "dimension": "created_at", "metrics": ["Umsatz"], "options": {
+            "prefix": "$", "colors": {"Umsatz": "#0f766e"}, "yMin": 0, "yMax": 500,
+            "thresholds": [{"value": 100, "color": "#16a34a"}, {"value": 0, "color": "rgb(225, 29, 72)"}],
+            "hideTitle": true, "transparent": false, "background": "oklch(0.98 0.01 200)"
+        }},
+        {"type": "bars", "title": "Regionen", "sql": "SELECT region, SUM(amount) AS total FROM orders GROUP BY region", "options": {"thresholds": [{"value": 10, "color": "#e11d48"}], "transparent": true}}
+    ]}));
+    let board = lab.only();
+    let options = &widget(&board, "Verlauf")["options"];
+    assert_eq!(options["prefix"], "$");
+    assert_eq!(options["colors"], json!({"Umsatz": "#0f766e"}));
+    assert_eq!(
+        options["thresholds"],
+        json!([{"value": 0.0, "color": "rgb(225, 29, 72)"}, {"value": 100.0, "color": "#16a34a"}])
+    );
+    assert_eq!(options["yMax"], 500);
+    assert_eq!(options["hideTitle"], true);
+    assert_eq!(widget(&board, "Regionen")["options"]["transparent"], true);
+
+    lab.ok(json!({"action": "update_chart", "dashboard": "Sales", "chart": "Verlauf", "spec": {"type": "bars", "dimension": "created_at", "metrics": ["Umsatz"]}}));
+    let board = lab.only();
+    let options = &widget(&board, "Verlauf")["options"];
+    assert!(options.get("yMin").is_none());
+    assert_eq!(options["prefix"], "$");
+
+    for (options, expected) in [
+        (json!({"yMin": 5}), "Option 'yMin' gibt es bei 'bars' nicht"),
+        (
+            json!({"background": "red; color: blue"}),
+            "keine erlaubte Farbe",
+        ),
+        (json!({"background": "url(x)"}), "keine erlaubte Farbe"),
+        (
+            json!({"colors": {"Umsatz": "javascript:alert(1)"}}),
+            "keine erlaubte Farbe",
+        ),
+        (json!({"colors": ["#fff"]}), "Option 'colors'"),
+        (
+            json!({"thresholds": [{"value": "x", "color": "#fff"}]}),
+            "value als Zahl",
+        ),
+        (json!({"thresholds": {"value": 1}}), "thresholds.color"),
+        (json!({"prefix": "zu langer Text"}), "Option 'prefix'"),
+    ] {
+        let error = lab.err(json!({"action": "update_chart", "dashboard": "Sales", "chart": "Verlauf", "spec": {"options": options}}));
+        assert!(error.contains(expected), "{error}");
+    }
+    let error = lab.err(json!({"action": "update_chart", "dashboard": "Sales", "chart": "Regionen", "spec": {"type": "line", "dimension": "region", "metrics": ["total"], "options": {"yMin": 9, "yMax": 1}}}));
+    assert!(
+        error.contains("yMin (9) muss kleiner als yMax (1)"),
+        "{error}"
+    );
+    let help = lab.ok(json!({"action": "chart_types"}));
+    assert!(help.contains("thresholds [{value, color}]"));
+}

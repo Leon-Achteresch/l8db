@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { measureScenario, reportScenario } from "../scripts/performance-report";
+import { Bars } from "../src/features/dashboard/charts/bars";
+import { DataTable } from "../src/features/dashboard/charts/data-table";
 import { PivotTable } from "../src/features/dashboard/charts/pivot-table";
 import {
   applyCrossFilters,
@@ -169,6 +171,50 @@ test("pivot with 60 x 40 cells renders bounded markup quickly", async () => {
   });
   expect(cells).toBe(60 * 40 + 60 + 40 + 1);
   expect(timing.p95Ms).toBeLessThan(250);
+});
+
+test("thresholds and named colors over 5000 table rows and 50 bars stay cheap", async () => {
+  const rows = Array.from({ length: 5000 }, (_, index) => ({
+    dim: `Kunde ${index}`,
+    m0: (index * 37) % 1000,
+  }));
+  const shape = {
+    dimension: DIM_KEY,
+    dimension2: null,
+    metrics: [{ key: "m0", label: "Umsatz", agg: "sum" as const }],
+    hasDate: false,
+  };
+  const options = {
+    ...DEFAULT_OPTIONS,
+    prefix: "$",
+    thresholds: Array.from({ length: 10 }, (_, i) => ({ value: i * 100, color: `#00${i}0${i}0` })),
+    colors: Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`Kunde ${i}`, "#123456"])),
+  };
+  let colored = 0;
+  let named = 0;
+  const timing = await measureScenario(() => {
+    const table = renderToStaticMarkup(createElement(DataTable, { rows, shape, options }));
+    const bars = renderToStaticMarkup(
+      createElement(Bars, {
+        rows: rows.slice(0, 50),
+        shape,
+        options: { ...options, thresholds: [] },
+      }),
+    );
+    colored = table.split("color:#00").length - 1;
+    named = bars.split("background:#123456").length - 1;
+  }, 9);
+  await reportScenario("dashboard-appearance-render", {
+    ...timing,
+    tableRows: rows.length,
+    thresholds: options.thresholds.length,
+    coloredCells: colored,
+    namedBars: named,
+  });
+  expect(colored).toBeGreaterThan(0);
+  expect(colored).toBeLessThanOrEqual(200);
+  expect(named).toBe(50);
+  expect(timing.p95Ms).toBeLessThan(50);
 });
 
 test("theme with a 512 KiB logo validates and compiles quickly", async () => {

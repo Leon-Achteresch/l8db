@@ -21,6 +21,7 @@ import {
 } from "@/lib/dashboards";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { cn } from "@/lib/utils";
+import { ChartAppearanceSection } from "./chart-appearance-section";
 import { ChartKindPicker } from "./chart-kind-picker";
 import { ChartMetricPicker } from "./chart-metric-picker";
 
@@ -283,6 +284,7 @@ export function ChartStyleStep({
           </div>
         )}
       </section>
+      <ChartAppearanceSection widget={widget} shape={shape} onChange={onChange} />
     </div>
   );
 }

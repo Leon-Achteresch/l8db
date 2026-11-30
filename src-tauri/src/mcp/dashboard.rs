@@ -44,6 +44,16 @@ const MAX_IMAGE_CHARS: usize = 699_115;
 const MAX_BLOCK_TEXT: usize = 20_000;
 const MAX_HREF: usize = 2000;
 const MAX_TARGET_LABEL: usize = 40;
+const STYLE_OPTIONS: &[&str] = &[
+    "prefix",
+    "colors",
+    "thresholds",
+    "hideTitle",
+    "transparent",
+    "background",
+];
+const MAX_THRESHOLDS: usize = 10;
+const MAX_NAMED_COLORS: usize = 50;
 const IMAGE_TYPES: &[&str] = &["png", "jpeg", "gif", "webp", "svg+xml"];
 const COLOR_FUNCTIONS: &[&str] = &["rgb", "rgba", "hsl", "hsla", "oklch", "oklab"];
 const THEME_COLORS: &[&str] = &[
@@ -147,9 +157,9 @@ struct Kind {
 
 const KINDS: &[Kind] = &[
     Kind { name: "kpi", dim: "optional", metrics: (1, 1), size: (3, 4), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta curve drill target targetLabel", hint: "Big number with sparkline and trend %, never a bare number, so it needs a time dimension or a dateColumn. Time dimension (day/week/month, ORDER BY it): latest value (headline auto), trend vs. the previous bucket or comparison period. No dimension + dateColumn: period total, sparkline grouped by dateColumn per day/week/month (return rows per date, not one sum row), trend vs. the comparison period." },
-    Kind { name: "area", dim: "required", metrics: (1, 6), size: (6, 7), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta showLegend stacked curve showGrid crossFilter drill target targetLabel", hint: "Filled areas over the dimension (usually time). dimension2 splits into series." },
-    Kind { name: "line", dim: "required", metrics: (1, 6), size: (6, 7), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta showLegend curve showGrid labels crossFilter drill target targetLabel", hint: "One line per metric over the dimension. dimension2 splits into series." },
-    Kind { name: "column", dim: "required", metrics: (1, 6), size: (6, 7), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta showLegend stacked showGrid labels sortBy horizontal crossFilter drill target targetLabel", hint: "Vertical columns per category (horizontal: bars to the right). Several metrics or dimension2 give grouped/stacked columns." },
+    Kind { name: "area", dim: "required", metrics: (1, 6), size: (6, 7), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta showLegend stacked curve showGrid crossFilter drill target targetLabel yMin yMax", hint: "Filled areas over the dimension (usually time). dimension2 splits into series." },
+    Kind { name: "line", dim: "required", metrics: (1, 6), size: (6, 7), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta showLegend curve showGrid labels crossFilter drill target targetLabel yMin yMax", hint: "One line per metric over the dimension. dimension2 splits into series." },
+    Kind { name: "column", dim: "required", metrics: (1, 6), size: (6, 7), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta showLegend stacked showGrid labels sortBy horizontal crossFilter drill target targetLabel yMin yMax", hint: "Vertical columns per category (horizontal: bars to the right). Several metrics or dimension2 give grouped/stacked columns." },
     Kind { name: "bars", dim: "required", metrics: (1, 1), size: (4, 8), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta showLegend showPercent sortBy crossFilter drill target targetLabel", hint: "Horizontal bars with share of total (ranking, pipeline). Keep it to 12 bars or fewer." },
     Kind { name: "funnel", dim: "required", metrics: (1, 1), size: (6, 7), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta showLegend showPercent sortBy crossFilter drill", hint: "Funnel stages in row order with conversion percent." },
     Kind { name: "donut", dim: "required", metrics: (1, 1), size: (4, 8), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta showLegend showPercent sortBy crossFilter drill", hint: "Shares of a whole as ring. Keep it to 6 categories or fewer." },
@@ -449,7 +459,7 @@ fn valid_color(color: &str) -> bool {
         return false;
     }
     if let Some(hex) = color.strip_prefix('#') {
-        return (3..=8).contains(&hex.len()) && hex.chars().all(|c| c.is_ascii_hexdigit());
+        return matches!(hex.len(), 3 | 4 | 6 | 8) && hex.chars().all(|c| c.is_ascii_hexdigit());
     }
     let Some((name, rest)) = color.split_once('(') else {
         return false;
@@ -756,7 +766,17 @@ pub fn tool_definition() -> Value {
     };
     let nullable =
         |description: &str| json!({"type": ["string", "null"], "description": description});
-    let spec = json!({
+    let style = json!({
+            "prefix": nullable("All charts: text before values, 1-8 chars, e.g. $"),
+            "colors": {"type": ["object", "null"], "additionalProperties": {"type": "string"}, "description": "All charts: fixed color per series (metric alias, dimension2 value) or category name, e.g. {\"Umsatz\": \"#0f766e\", \"Storno\": \"#e11d48\"}; max 50"},
+            "thresholds": {"type": ["array", "null"], "items": {"type": "object", "properties": {"value": {"type": "number"}, "color": {"type": "string"}}, "required": ["value", "color"]}, "description": "All charts: conditional colors, a value >= step.value takes its color (highest matching step wins). Colors the big number, kpi sparkline, gauge, score, bars, single-series columns and table cells; max 10"},
+            "yMin": {"type": ["number", "null"], "description": "line, area, column: lower bound of the value axis (values beyond are clipped)"},
+            "yMax": {"type": ["number", "null"], "description": "line, area, column: upper bound of the value axis"},
+            "hideTitle": {"type": ["boolean", "null"], "description": "All charts: hide title and subtitle"},
+            "transparent": {"type": ["boolean", "null"], "description": "All charts: no card background, border or shadow"},
+            "background": nullable("All charts: card background color, #hex or rgb()/hsl()/oklch()")
+    });
+    let mut spec = json!({
         "type": "object",
         "description": "Chart spec, see chart_types",
         "properties": {
@@ -801,6 +821,12 @@ pub fn tool_definition() -> Value {
             "h": {"type": "integer", "minimum": 1, "maximum": MAX_H, "description": "Height in rows of ~44px; charts need at least 3-5, blocks 1"}
         }
     });
+    if let (Some(target), Value::Object(extra)) = (
+        spec["properties"]["options"]["properties"].as_object_mut(),
+        style,
+    ) {
+        target.extend(extra);
+    }
     json!({
         "name": "dashboard",
         "description": "l8db dashboards: charts from read-only SQL or a builder, filters, pages, theme, content blocks. Call action=chart_types first. kpi: never a bare number. Saving runs the SQL; fix errors and retry, then arrange and run.",
@@ -1298,7 +1324,8 @@ fn check_options(
     patch: Option<&Value>,
     metrics: &[String],
 ) -> Result<Map<String, Value>, String> {
-    let allowed: Vec<&str> = kind.options.split(' ').collect();
+    let mut allowed: Vec<&str> = kind.options.split(' ').collect();
+    allowed.extend(STYLE_OPTIONS);
     let valid = |key: &str| key == "metricKeys" || allowed.contains(&key);
     let mut options: Map<String, Value> = base
         .iter()
@@ -1314,6 +1341,9 @@ fn check_options(
         if value.is_null() {
             options.remove(&key);
             continue;
+        }
+        if key == "colors" || key == "thresholds" || key == "background" {
+            value = check_style_colors(&key, value)?;
         }
         if key == "unit" || key == "targetLabel" {
             if let Some(unit) = value.as_str() {
@@ -1340,7 +1370,11 @@ fn check_options(
                 .as_str()
                 .is_some_and(|unit| (1..=8).contains(&unit.chars().count())),
             "decimals" => value.as_i64().is_some_and(|n| (0..=4).contains(&n)),
-            "target" => value.as_f64().is_some_and(f64::is_finite),
+            "target" | "yMin" | "yMax" => value.as_f64().is_some_and(f64::is_finite),
+            "prefix" => value.as_str().is_some_and(|text| {
+                !text.trim().is_empty() && (1..=8).contains(&text.chars().count())
+            }),
+            "colors" | "thresholds" | "background" => true,
             "targetLabel" => value
                 .as_str()
                 .is_some_and(|label| label.chars().count() <= MAX_TARGET_LABEL),
@@ -1361,6 +1395,8 @@ fn check_options(
                     "unit" => "Text mit 1 bis 8 Zeichen",
                     "decimals" => "Ganzzahl 0 bis 4",
                     "target" => "Zahl (Ziel- bzw. Referenzwert)",
+                    "yMin" | "yMax" => "Zahl (Grenze der Werteachse)",
+                    "prefix" => "Text mit 1 bis 8 Zeichen vor dem Wert",
                     "targetLabel" => "Text mit höchstens 40 Zeichen",
                     "metricKeys" => "nicht-leere Liste von metrics",
                     _ => "true oder false",
@@ -1369,12 +1405,76 @@ fn check_options(
         }
         options.insert(key, value);
     }
+    if let (Some(low), Some(high)) = (
+        options.get("yMin").and_then(Value::as_f64),
+        options.get("yMax").and_then(Value::as_f64),
+    ) {
+        if low >= high {
+            return Err(format!("yMin ({low}) muss kleiner als yMax ({high}) sein."));
+        }
+    }
     if let Some(keys) = options.get("metricKeys") {
         if let Some(missing) = strings(keys).into_iter().find(|k| !metrics.contains(k)) {
             return Err(format!("metricKeys: '{missing}' ist keine der metrics."));
         }
     }
     Ok(options)
+}
+
+fn check_style_colors(key: &str, value: Value) -> Result<Value, String> {
+    match key {
+        "background" => Ok(json!(check_color(&value, "background")?)),
+        "colors" => {
+            let map = value
+                .as_object()
+                .ok_or("Option 'colors': Objekt {\"Reihen- oder Kategoriename\": Farbe}")?;
+            if map.len() > MAX_NAMED_COLORS {
+                return Err(format!(
+                    "Option 'colors': höchstens {MAX_NAMED_COLORS} Einträge."
+                ));
+            }
+            let mut out = Map::new();
+            for (name, color) in map {
+                if name.trim().is_empty() || name.chars().count() > MAX_NAME_CHARS {
+                    return Err(format!(
+                        "Option 'colors': Name '{}' muss 1 bis {MAX_NAME_CHARS} Zeichen haben.",
+                        shorten(name)
+                    ));
+                }
+                out.insert(
+                    name.clone(),
+                    json!(check_color(color, &format!("colors.{name}"))?),
+                );
+            }
+            Ok(Value::Object(out))
+        }
+        _ => {
+            let list = value
+                .as_array()
+                .ok_or("Option 'thresholds': Liste [{\"value\": Zahl, \"color\": Farbe}]")?;
+            if list.len() > MAX_THRESHOLDS {
+                return Err(format!(
+                    "Option 'thresholds': höchstens {MAX_THRESHOLDS} Schwellwerte."
+                ));
+            }
+            let mut steps = list
+                .iter()
+                .map(|step| {
+                    let value = step["value"]
+                        .as_f64()
+                        .filter(|n| n.is_finite())
+                        .ok_or("thresholds: jeder Eintrag braucht value als Zahl.")?;
+                    let color = check_color(&step["color"], "thresholds.color")?;
+                    Ok((value, color))
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            steps.sort_by(|a, b| a.0.total_cmp(&b.0));
+            Ok(json!(steps
+                .into_iter()
+                .map(|(value, color)| json!({"value": value, "color": color}))
+                .collect::<Vec<_>>()))
+        }
+    }
 }
 
 fn rect(widget: &Value) -> (i64, i64, i64, i64) {
@@ -3512,7 +3612,7 @@ fn chart_types() -> String {
     let properties = &definition["inputSchema"]["properties"];
     let mut lines = vec![
         "Mapping names columns of the chart's SQL result. dimension = category or x-axis (ORDER BY it for time series), dimension2 = second category, metrics = numeric columns, dateColumn = date column that the period filter (7d, 30d, 90d, quarter, year, 12m) applies to. subtitle = line under the title.".to_string(),
-        "Options (booleans unless noted): showValue headline number, showDelta trend badge, showPeriod period picker, colorOffset 0-7 start color, compare none|previous|year comparison period (default previous, needs dateColumn and period != all), headline auto|total|last|average|max|min value of the big number, unit text of 1-8 chars after values, decimals 0-4 (default auto), invertDelta lower is better (a falling value shows green), showLegend, stacked, curve monotone|linear, showGrid, labels values on chart, showPercent, sortBy none|asc|desc (by first metric), horizontal bars to the right (column), metricKeys subset of metrics to show.".to_string(),
+        "Options (booleans unless noted): showValue headline number, showDelta trend badge, showPeriod period picker, colorOffset 0-7 start color, compare none|previous|year comparison period (default previous, needs dateColumn and period != all), headline auto|total|last|average|max|min value of the big number, unit text of 1-8 chars after values, decimals 0-4 (default auto), invertDelta lower is better (a falling value shows green), showLegend, stacked, curve monotone|linear, showGrid, labels values on chart, showPercent, sortBy none|asc|desc (by first metric), horizontal bars to the right (column), metricKeys subset of metrics to show. Every chart also takes prefix (text before values), colors {name: color} per series or category, thresholds [{value, color}] conditional colors, hideTitle, transparent, background; line, area and column take yMin/yMax axis bounds.".to_string(),
         "Builder (spec.builder instead of sql, editable in the app): {table, schema?, joins?: [{table, as?, on: \"artikel_id = id AND mandant = mandant\" (left side = parent table, right side = joined table), kind: left|inner, from?: alias of an earlier join for chains}], fields?: [{name, expr, type?: number|text|date, aggregate?}], dimension?: field or {field, bucket: none|day|week|month|quarter|year}, dimension2?, metrics: [\"count\" | \"sum(menge)\" | \"count_distinct(artikel.id)\" | \"<field name>\" | {agg, field, label}], filters?: [{field, op: eq|neq|gt|gte|lt|lte|contains|startsWith|endsWith|in|notIn|isNull|isNotNull, value}], dateColumn?, sort?: dimension|metric_desc|metric_asc, limit?}. Fields are referenced as column (base table), alias.column (joined table, alias defaults to the table name) or the name of a calculated field. In fields.expr write SQL of the connection with [column] / [alias.column] placeholders, e.g. sum([menge]) / nullif(sum([artikel.palettenfaktor]), 0); expressions with sum/avg/count/... are aggregates and become metrics as they are. Result columns are dim, dim2, m0, m1, ... A bare field name in metrics means the raw value (agg none), useful for table charts. Unsure how tables relate? action=joins suggests join columns with measured match rate; every saved join reports its match rate and warns when it multiplies rows. update_chart merges spec.builder into the existing builder, so send only the keys you change (e.g. joins, filters, fields).".to_string(),
         "Variables (create/update variables): [{name, label, type: select|text|number|date, default, options | optionsSql}]. They appear as filter controls above the dashboard. Use {{name}} in sql (replaced by a typed literal, empty = NULL, so write ({{mandant}} IS NULL OR mandant = {{mandant}})) and as builder filter value {\"field\": \"mandant\", \"op\": \"eq\", \"value\": \"{{mandant}}\"} (skipped while empty) or inside fields.expr. preview/run take values: {name: value}.".to_string(),
         "Design (professional dashboards):".to_string(),
@@ -3521,7 +3621,7 @@ fn chart_types() -> String {
         "- Units: set options.unit (\"€\", \"%\", \"ms\", \"Stk.\") and decimals where it helps; never encode units in titles only. Set invertDelta for metrics where lower is better (costs, latency, cancellations).".to_string(),
         "- Comparison: set dateColumn and a period (7d, 30d, 90d, quarter, year, 12m) so charts compare against the previous period (options.compare previous|year|none, default previous). options.headline picks the big number (auto|total|last|average|max|min): average for averages, last for current state values (stock level, latency).".to_string(),
         "- Categories: keep them few (donut/funnel <= 6, bars <= 12) and fold the rest into \"Sonstige\" in SQL. ORDER BY the date dimension for time series.".to_string(),
-        "- Colors: leave colorOffset alone; single-series charts use the connection accent, multi-series charts use a validated palette in fixed order.".to_string(),
+        "- Colors: leave colorOffset alone; single-series charts use the connection accent, multi-series charts use a validated palette in fixed order. Use options.colors only for meaningful fixed colors (brand, status like Storno red) and options.thresholds for traffic-light rules (e.g. [{\"value\": 0, \"color\": \"#e11d48\"}, {\"value\": 90, \"color\": \"#f59e0b\"}, {\"value\": 100, \"color\": \"#16a34a\"}]).".to_string(),
         "Pages (create/update pages: [{id?, name, hidden?}], max 30): a dashboard can have several pages shown as tabs or a sidebar (theme.nav). update replaces the list; ids are generated from the name (\"Vertrieb\" -> vertrieb); charts and blocks on removed pages move to the first page. Every chart/block spec takes page (page id or name, default first page); update_chart with page moves it. arrange lays out each page on its own.".to_string(),
         "Theme (create/update theme, branding): {brand, tagline, logo, primary, background, surface, text, muted, border, palette: [1-8 colors], font: system|inter|serif|mono|rounded|condensed, radius: 0-32, card: outlined|elevated|flat|glass, density: compact|normal|spacious, header: true shows logo, brand and tagline, nav: tabs|sidebar}. Colors only as #hex or rgb()/rgba()/hsl()/hsla()/oklch()/oklab(). logo is a data:image/(png|jpeg|gif|webp|svg+xml) URL (max 512 KiB); remote image URLs are blocked by the app. update merges key by key, a key set to null or \"\" removes it, theme null resets all. Example: {\"brand\": \"Nordfrost GmbH\", \"tagline\": \"Kennzahlen Logistik\", \"primary\": \"#0f766e\", \"palette\": [\"#0f766e\", \"#f59e0b\", \"#6366f1\", \"#e11d48\"], \"radius\": 12, \"card\": \"elevated\", \"header\": true, \"nav\": \"tabs\"}. theme is the structured way to brand; design.css stays for free CSS on top.".to_string(),
         "Content blocks (chart spec type text|image|link|divider, no sql/builder/metrics/options): text = Markdown in text (headings, lists, bold, links; {{variable}} shows the current filter value, max 20000 chars), default 12x2; image = src data:image URL, fit contain|cover, optional href https://, default 3x3; link = button with text as label and targetPage (page id or name) or href (https://), default 3x1; divider = line with optional section label in text, default 12x1. All take align left|center|right and variant plain|card|accent; blocks may be as small as w 1 x h 1. Examples: {\"type\": \"text\", \"text\": \"# Willkommen\\nAktuelle Zahlen für **{{mandant}}**, täglich aktualisiert.\", \"variant\": \"accent\"} · {\"type\": \"image\", \"src\": \"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'><circle cx='20' cy='20' r='18' fill='%230f766e'/></svg>\", \"w\": 2, \"h\": 2} · {\"type\": \"link\", \"text\": \"Zu Vertrieb\", \"targetPage\": \"Vertrieb\"} · {\"type\": \"divider\", \"text\": \"Umsatz\"}. update_chart edits block fields, and switches between block and chart (block to chart needs sql or builder).".to_string(),
