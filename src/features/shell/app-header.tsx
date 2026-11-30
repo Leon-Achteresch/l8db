@@ -142,7 +142,6 @@ export function AppHeader() {
         USE_CUSTOM_WINDOW_CONTROLS && "pr-[140px]",
       )}
     >
-      <StringLights />
       <div ref={leadingRef} className="flex shrink-0 items-center gap-2">
         {navInHeader ? (
           <AppHeaderNavigation />
@@ -151,6 +150,7 @@ export function AppHeader() {
             to="/"
             className="relative ml-3 inline-flex h-7 shrink-0 items-center px-1 text-sm font-semibold tracking-tight"
           >
+            <StringLights />
             {holiday ? (
               <HolidayAccessory
                 holiday={holiday}

@@ -1,8 +1,8 @@
 import { useHoliday } from "@/lib/seasonal";
 import { hasStringLights } from "@/lib/seasonal-calendar";
 
-const WIDTH = 5120;
-const STEP = 40;
+const WIDTH = 640;
+const STEP = 24;
 const COLORS = ["#e8bc61", "#dd9a96", "#9dc4ab", "#a7c8e0"];
 const GROUPS = [
   { duration: "2.3s", delay: "0s" },
@@ -44,7 +44,7 @@ export function StringLights() {
     <div
       aria-hidden
       data-seasonal="lights"
-      className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-5 overflow-hidden text-foreground/30"
+      className="pointer-events-none absolute inset-x-0 top-[3px] h-5 overflow-hidden text-foreground/30"
     >
       <svg aria-hidden width={WIDTH} height={20} className="absolute left-0 top-0">
         <path d={WIRE} fill="none" stroke="currentColor" strokeWidth={1} />
