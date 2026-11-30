@@ -158,7 +158,7 @@ export function AppHeader() {
               />
             ) : null}
             l8db
-            <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-normal text-muted-foreground tabular-nums">
+            <span className="ml-1.5 rounded bg-muted/50 px-1.5 py-0.5 font-mono text-[10px] font-normal text-muted-foreground tabular-nums">
               v{version}
             </span>
           </Link>
