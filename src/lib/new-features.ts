@@ -3,7 +3,7 @@ import { aiEnabled, isAiFeatureId, useAiEnabled } from "@/lib/ai/access";
 import { useSettingsStore } from "@/lib/settings";
 import { version as appVersion } from "../../package.json";
 
-export const NEXT_FEATURE_VERSION = "0.20.0";
+export const NEXT_FEATURE_VERSION = "0.21.0";
 
 export const NEW_FEATURES = {
   "storage.objects.image-preview": "0.20.0",
@@ -187,6 +187,7 @@ export const NEW_FEATURES = {
   "dashboard.database-sharing": "0.14.0",
   "dashboard.pages": "0.14.0",
   "dashboard.blocks": "0.14.0",
+  "dashboard.studio.appearance": NEXT_FEATURE_VERSION,
   "dashboard.present": "0.14.0",
   "dashboard.design.theme": "0.14.0",
   "dashboard.studio.pivot": "0.14.0",

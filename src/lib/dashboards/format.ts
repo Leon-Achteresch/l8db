@@ -8,7 +8,7 @@ import {
 } from "./model";
 import { isPresetPeriod, parseCustomPeriod } from "./sql";
 
-type ValueFormat = Pick<WidgetOptions, "unit" | "decimals">;
+type ValueFormat = Pick<WidgetOptions, "unit" | "decimals"> & { prefix?: string };
 
 const MONTHS = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
 const MONTHS_LONG = [
@@ -41,8 +41,9 @@ function numberFormat(min: number, max: number): Intl.NumberFormat {
   return format;
 }
 
-function withUnit(text: string, unit: string): string {
-  return unit ? `${text} ${unit}` : text;
+function withUnit(text: string, unit: string, prefix = ""): string {
+  const body = unit ? `${text} ${unit}` : text;
+  return prefix && body.startsWith("-") ? `-${prefix}${body.slice(1)}` : `${prefix}${body}`;
 }
 
 export function fmtNumber(value: number, decimals: number | null = null): string {
@@ -60,14 +61,14 @@ export function fmtCompact(value: number): string {
 }
 
 export function fmtValue(value: number, format: ValueFormat): string {
-  return withUnit(fmtNumber(value, format.decimals), format.unit);
+  return withUnit(fmtNumber(value, format.decimals), format.unit, format.prefix);
 }
 
 export function fmtValueCompact(value: number, format: ValueFormat): string {
   const abs = Math.abs(value);
   const text =
     abs < 1e4 && format.decimals !== null ? fmtNumber(value, format.decimals) : fmtCompact(value);
-  return withUnit(text, format.unit);
+  return withUnit(text, format.unit, format.prefix);
 }
 
 export function fmtShare(part: number, total: number): string {

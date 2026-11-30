@@ -51,6 +51,19 @@ export interface WidgetOptions {
   dataBars: boolean;
   target: number | null;
   targetLabel: string;
+  prefix: string;
+  colors: Record<string, string> | null;
+  thresholds: Threshold[];
+  yMin: number | null;
+  yMax: number | null;
+  hideTitle: boolean;
+  transparent: boolean;
+  background: string | null;
+}
+
+export interface Threshold {
+  value: number;
+  color: string;
 }
 
 export const DEFAULT_OPTIONS: WidgetOptions = {
@@ -78,6 +91,14 @@ export const DEFAULT_OPTIONS: WidgetOptions = {
   dataBars: false,
   target: null,
   targetLabel: "",
+  prefix: "",
+  colors: null,
+  thresholds: [],
+  yMin: null,
+  yMax: null,
+  hideTitle: false,
+  transparent: false,
+  background: null,
 };
 
 export function widgetOptions(widget: Pick<Widget, "options">): WidgetOptions {

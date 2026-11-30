@@ -8,7 +8,15 @@ import {
   toLabel,
   toNumber,
 } from "@/lib/dashboards";
-import { accent, type ChartProps, change, dimAttr, dimensionLabels, goodness } from "./chart-utils";
+import {
+  accent,
+  type ChartProps,
+  change,
+  dimAttr,
+  dimensionLabels,
+  goodness,
+  thresholdColor,
+} from "./chart-utils";
 import { DeltaBadge } from "./delta-badge";
 
 const PAGE = 40;
@@ -134,11 +142,14 @@ export function DataTable({
                     key={m.key}
                     className="px-2.5 py-1.5 text-right tabular-nums"
                     style={
-                      options.dataBars && row[m.key] !== null && row[m.key] !== undefined
-                        ? {
-                            background: `linear-gradient(to left, color-mix(in oklab, ${fill} 28%, transparent) ${Math.round((Math.abs(toNumber(row[m.key])) / peaks[m.key]) * 100)}%, transparent 0)`,
+                      row[m.key] === null || row[m.key] === undefined
+                        ? undefined
+                        : {
+                            color: thresholdColor(options, toNumber(row[m.key])),
+                            background: options.dataBars
+                              ? `linear-gradient(to left, color-mix(in oklab, ${fill} 28%, transparent) ${Math.round((Math.abs(toNumber(row[m.key])) / peaks[m.key]) * 100)}%, transparent 0)`
+                              : undefined,
                           }
-                        : undefined
                     }
                   >
                     {row[m.key] === null || row[m.key] === undefined

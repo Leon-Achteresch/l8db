@@ -9,7 +9,7 @@ import { squarify } from "./svg-geometry";
 export function TreemapChart({ rows, shape, options, interactive = false }: ChartProps) {
   const { ref, width, height } = useElementSize<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
-  const values = categories(rows, shape, options.colorOffset);
+  const values = categories(rows, shape, options);
   const items = values.filter((i) => i.value > 0);
   const total = items.reduce((s, i) => s + i.value, 0);
   const tiles = squarify(items, 0, 0, width, height);

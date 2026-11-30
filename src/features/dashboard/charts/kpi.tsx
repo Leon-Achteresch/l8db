@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import { COMPARE_COLOR, fmtValue, fmtValueCompact, toLabel, toNumber } from "@/lib/dashboards";
 import { useElementSize } from "@/lib/hooks/use-element-size";
 import { ChartTooltip } from "./chart-tooltip";
-import { accent, type ChartProps, dimensionLabels } from "./chart-utils";
+import { accent, type ChartProps, dimensionLabels, valueColor } from "./chart-utils";
 import { curvePath, type Point, scale } from "./svg-geometry";
 import { TargetLine } from "./target-line";
 
@@ -33,7 +33,7 @@ export function Kpi({ rows, shape, options, compare }: ChartProps) {
   const points = values.map((v, i): Point => [x(i), y(v)]);
   const ghostPoints = ghost.flatMap((v, i): Point[] => (v === null ? [] : [[x(i), y(v)]]));
   const line = curvePath(points, options.curve);
-  const stroke = accent(options);
+  const stroke = valueColor(options, values[values.length - 1], accent(options));
   const last = points[points.length - 1];
   const names = dimensionLabels(rows.map((r) => toLabel(r[shape.dimension as string])));
   return (

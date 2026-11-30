@@ -39,7 +39,7 @@ mock.module("@tauri-apps/api/core", () => ({
   },
 }));
 
-const { CHARTS, useDashboardsStore } = await import("@/lib/dashboards");
+const { CHARTS, STYLE_OPTIONS, useDashboardsStore } = await import("@/lib/dashboards");
 const { applyMcpDashboards, pollMcpDashboards, trackMcpEdits } = await import(
   "@/lib/dashboards/mcp-sync"
 );
@@ -296,4 +296,8 @@ test("rust chart catalogue matches CHARTS", async () => {
     ]),
   );
   expect(rust).toEqual(ts);
+  const style = source.match(/const STYLE_OPTIONS: &\[&str\] = &\[([^\]]*)\]/)?.[1] ?? "";
+  expect([...style.matchAll(/"(\w+)"/g)].map((m) => m[1]).sort()).toEqual(
+    [...STYLE_OPTIONS].sort(),
+  );
 });
