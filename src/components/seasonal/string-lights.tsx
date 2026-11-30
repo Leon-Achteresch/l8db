@@ -44,7 +44,7 @@ export function StringLights() {
     <div
       aria-hidden
       data-seasonal="lights"
-      className="pointer-events-none absolute inset-x-0 top-[3px] h-5 overflow-hidden text-foreground/30"
+      className="pointer-events-none absolute inset-x-0 top-[3px] -z-10 h-5 overflow-hidden text-foreground/30"
     >
       <svg aria-hidden width={WIDTH} height={20} className="absolute left-0 top-0">
         <path d={WIRE} fill="none" stroke="currentColor" strokeWidth={1} />
