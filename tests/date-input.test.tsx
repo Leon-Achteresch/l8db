@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DateInput } from "../src/components/date-input";
 import { parseDateInputText, readDateInput } from "../src/lib/date-input";
+import { measureScenario } from "./fixtures/usage-performance";
 
 const browserWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 beforeAll(() => {
@@ -35,16 +36,14 @@ describe("parseDateInputText", () => {
   });
 });
 
-test("200 date fields render as text inputs without a mounted calendar", () => {
+test("200 date fields render as text inputs without a mounted calendar", async () => {
   const values = Array.from(
     { length: 200 },
     (_, i) =>
       `2026-${String((i % 12) + 1).padStart(2, "0")}-15T10:${String(i % 60).padStart(2, "0")}`,
   );
-  const times: number[] = [];
   let html = "";
-  for (let run = 0; run < 12; run++) {
-    const start = performance.now();
+  const { medianMs: median, p95Ms: p95 } = await measureScenario(() => {
     html = renderToStaticMarkup(
       <div>
         {values.map((value) => (
@@ -52,11 +51,7 @@ test("200 date fields render as text inputs without a mounted calendar", () => {
         ))}
       </div>,
     );
-    times.push(performance.now() - start);
-  }
-  times.sort((a, b) => a - b);
-  const median = times[6];
-  const p95 = times[11];
+  }, 12);
   console.log(
     `DateInput x200: median ${median.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms, ${html.length} B`,
   );
