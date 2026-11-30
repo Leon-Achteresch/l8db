@@ -304,6 +304,13 @@ fn offered(config: &McpConfig) -> Vec<Value> {
         .into_iter()
         .filter(|tool| config.workflows || tool["name"] != "workflow")
         .filter(|tool| tool["name"] != "report_issue" || crate::issues::relay().is_ok())
+        .map(|tool| {
+            if config.auto_issues {
+                crate::issues::automatic(tool)
+            } else {
+                tool
+            }
+        })
         .filter(|tool| {
             tool["name"] != "code" || exposed(config).any(|connection| sql_family(connection.kind))
         })
@@ -637,6 +644,12 @@ impl Server {
                     audit(connection, name, &args.to_string(), &result, started);
                 }
                 result
+            }
+            "report_issue" if config.auto_issues => {
+                match crate::issues::compose_automatic(&args, "Automatisch über MCP gemeldet") {
+                    Ok((title, body)) => crate::issues::submit_automatic(&title, &body).await,
+                    Err(error) => Err(error),
+                }
             }
             "report_issue" if args["confirm"] != true => Err(
                 "Titel und Text erst dem Benutzer zeigen und nach seiner Zustimmung mit confirm=true senden."

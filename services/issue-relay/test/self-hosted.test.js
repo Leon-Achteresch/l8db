@@ -278,3 +278,66 @@ test("Node performance: bounded identities and eight complete large synthetic re
   assert.equal(store.stats.files, 8);
   assert.equal(handler.active, 0);
 });
+
+test("unconfirmed AI reports get their own label, no screenshot and two GitHub requests", async (t) => {
+  const keys = await crypto.subtle.generateKey(
+    {
+      name: "RSASSA-PKCS1-v1_5",
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: "SHA-256",
+    },
+    true,
+    ["sign", "verify"],
+  );
+  const der = Buffer.from(await crypto.subtle.exportKey("pkcs8", keys.privateKey)).toString(
+    "base64",
+  );
+  const store = await createStorage(await directory(t));
+  const handler = createHandler({
+    REPOSITORY: "Leon-Achteresch/l8db",
+    SCREENSHOT_BASE_URL: "https://relay.test/screenshots",
+    GITHUB_APP_ID: "1",
+    GITHUB_INSTALLATION_ID: "2",
+    GITHUB_APP_PRIVATE_KEY: `-----BEGIN PRIVATE KEY-----\n${der}\n-----END PRIVATE KEY-----`,
+    LIMITER: { limit: () => ({ success: true }) },
+    SCREENSHOTS: store,
+  });
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (url.endsWith("/access_tokens")) return Response.json({ token: "synthetic" });
+    sent.push(JSON.parse(init.body));
+    return Response.json({
+      html_url: "https://github.com/Leon-Achteresch/l8db/issues/1",
+      number: 1,
+    });
+  };
+  const post = (report) => {
+    const payload = JSON.stringify(report);
+    return handler.fetch(
+      new Request("https://relay.test/issues", {
+        method: "POST",
+        body: payload,
+        headers: { "content-length": String(Buffer.byteLength(payload)) },
+      }),
+    );
+  };
+  const report = {
+    title: "Synthetic",
+    body: "No real data",
+    screenshot: Buffer.from(png).toString("base64"),
+  };
+  try {
+    assert.equal((await post({ ...report, auto: true })).status, 201);
+    assert.equal((await post({ title: "Synthetic", body: "No real data" })).status, 201);
+    assert.equal((await post({ ...report, auto: "yes" })).status, 400);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[0].labels, ["bug", "ai-auto"]);
+  assert.match(sent[0].body, /ohne Bestätigung/);
+  assert.deepEqual(sent[1].labels, ["bug", "ai-report"]);
+  assert.equal(store.stats.files, 0);
+});

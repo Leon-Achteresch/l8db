@@ -44,7 +44,7 @@ Scoped Checks: `bun test tests/issue-relay.test.ts tests/issue-relay-self-hosted
 
 - Höchstens 3 Berichte pro Minute und IP (`ratelimits`), Anfragen über 4 MB werden abgelehnt.
 - Titel ≤ 200, Text ≤ 60 000 Zeichen, Screenshot nur als PNG.
-- `@`-Erwähnungen werden entschärft, Labels sind fest (`bug`, `ai-report`).
+- `@`-Erwähnungen werden entschärft, Labels sind fest (`bug`, `ai-report`; ohne Bestätigung gemeldete Berichte mit `auto: true` bekommen `bug`, `ai-auto` und nie einen Screenshot).
 - Die GitHub-App darf nur Issues schreiben, keinen Code.
 - Erst wird das Issue angelegt, dann das Bild hochgeladen und verlinkt. Ohne Issue entstehen keine Bilder, und ein fehlgeschlagener Upload kostet nur das Bild, nicht den Bericht.
 - Bekannte Grenze: Der Endpunkt hat keine Anmeldung, die URL steckt in der App. Wer sie ausliest, kann bis zu 3 Berichte pro Minute und IP anlegen. Bei Missbrauch die Grenze in `wrangler.toml` senken oder Cloudflare Turnstile davorschalten.

@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { McpAuditSection } from "@/features/mcp/mcp-audit-section";
+import { McpAutoIssuesSection } from "@/features/mcp/mcp-auto-issues-section";
 import { McpClientsSection } from "@/features/mcp/mcp-clients-section";
 import { McpConnectionsSection } from "@/features/mcp/mcp-connections-section";
 import { McpFlow } from "@/features/mcp/mcp-flow";
@@ -50,6 +51,7 @@ export function McpView() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const sandboxIsNew = useHasNewFeatures("mcp.sandbox");
   const workflowsIsNew = useHasNewFeatures("mcp.workflows");
+  const autoIssuesIsNew = useHasNewFeatures("mcp.auto-issues");
   const [loadError, setLoadError] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [busy, setBusy] = useState<{ names: ReadonlySet<string>; at: number }>({
@@ -221,7 +223,7 @@ export function McpView() {
       id: "advanced",
       label: "Erweitert",
       icon: Sparkles,
-      isNew: sandboxIsNew || workflowsIsNew,
+      isNew: sandboxIsNew || workflowsIsNew || autoIssuesIsNew,
     },
   ];
 
@@ -287,6 +289,10 @@ export function McpView() {
                     <McpSandboxSection
                       enabled={config.testViews}
                       onToggle={(testViews) => update((current) => ({ ...current, testViews }))}
+                    />
+                    <McpAutoIssuesSection
+                      enabled={config.autoIssues}
+                      onToggle={(autoIssues) => update((current) => ({ ...current, autoIssues }))}
                     />
                   </div>
                 </section>

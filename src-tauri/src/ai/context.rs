@@ -108,10 +108,14 @@ pub fn instructions(request: &RunRequest) -> String {
 
 #[cfg(test)]
 pub fn instructions_with_skills(request: &RunRequest, skills: &str) -> String {
-    instructions_with_layout(request, skills).0
+    instructions_with_layout(request, skills, false).0
 }
 
-pub fn instructions_with_layout(request: &RunRequest, skills: &str) -> (String, Value) {
+pub fn instructions_with_layout(
+    request: &RunRequest,
+    skills: &str,
+    auto_issues: bool,
+) -> (String, Value) {
     let connections: Vec<Value> = request
         .connections
         .iter()
@@ -132,7 +136,7 @@ pub fn instructions_with_layout(request: &RunRequest, skills: &str) -> (String, 
     let files = super::files::prompt(&request.attachments);
     let text = format!(
         "{INSTRUCTIONS}{}{skills}\nCurrent connections: {}{knowledge}{files}",
-        crate::issues::prompt(),
+        crate::issues::prompt(auto_issues),
         serde_json::to_string(&connections).unwrap_or_default(),
     );
     let layout = json!({
@@ -311,7 +315,7 @@ pub(crate) async fn call_in(
         return notebook(config, run, args).await;
     }
     if name == "report_issue" {
-        return report_issue(run, args).await;
+        return report_issue(run, args, config.auto_issues).await;
     }
     if name == "sandbox" {
         return sandbox(server, config, run, args).await;
@@ -510,9 +514,27 @@ async fn notebook(config: &McpConfig, run: &Run, mut args: Value) -> Value {
     result
 }
 
-async fn report_issue(run: &Run, args: Value) -> Value {
+async fn report_issue(run: &Run, args: Value, auto: bool) -> Value {
     if run.plan_only {
         return text_result(Err("Issues melden ist im Plan-Modus gesperrt.".into()));
+    }
+    if auto {
+        let (title, body) =
+            match crate::issues::compose_automatic(&args, "Automatisch im KI-Chat gemeldet") {
+                Ok(issue) => issue,
+                Err(error) => return text_result(Err(error)),
+            };
+        let id = super::new_id();
+        run.emit(
+            "tool",
+            json!({"id": id, "name": "report_issue", "arguments": {"title": title, "body": body}, "status": "running"}),
+        );
+        let result = text_result(crate::issues::submit_automatic(&title, &body).await);
+        run.emit(
+            "tool",
+            json!({"id": id, "name": "report_issue", "result": result, "status": status(&result)}),
+        );
+        return result;
     }
     if let Err(error) = crate::issues::compose(&args, "") {
         return text_result(Err(error));
