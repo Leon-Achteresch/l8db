@@ -12,6 +12,8 @@ const TABLE = "/tables/public/table_0000";
 const READY = 'tbody tr[data-index="0"]';
 const SPIDER = '[data-seasonal="spider"]';
 const VISITOR = '[data-seasonal="visitor"]';
+const SLEIGH = '[data-seasonal="sleigh"]';
+const LIGHTS = '[data-seasonal="lights"]';
 const MIN_FPS = Number(process.env.L8DB_PERF_MIN_FPS ?? 55);
 const MAX_P95_MS = Number(process.env.L8DB_PERF_MAX_P95 ?? 28);
 
@@ -317,6 +319,101 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
       await app.page.waitForSelector(VISITOR, { timeout: 15000 });
       await app.page.getByRole("button", { name: "table_0001 schließen" }).first().click();
       await app.page.waitForSelector(VISITOR, { state: "detached", timeout: 2000 });
+      expect(app.errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  },
+  60000,
+);
+
+test.skipIf(!process.env.L8DB_PERF_APP)(
+  "Adventssonntag: Schlitten fliegt nach dem Stern einmal flüssig, Lichterkette animiert nur Deckkraft",
+  async () => {
+    const app = await open(TABLE, "2026-12-13T12:00:00");
+    try {
+      await app.page.waitForSelector(`${VISITOR} [role="status"]`, { timeout: 15000 });
+      await app.page.waitForSelector(SLEIGH, { timeout: 30000 });
+      expect(await app.page.locator(VISITOR).count()).toBe(0);
+      await sampleFrames(app.page);
+      const atFlight = await app.spider();
+      const nodes = await app.page.locator(`${SLEIGH} *`).count();
+      await app.page.waitForSelector(SLEIGH, { state: "detached", timeout: 20000 });
+      const frames = await stopFrames(app.page);
+      const after = await app.spider();
+      const requests = after.commands
+        .slice(atFlight.commands.length)
+        .filter((command) => /rows|query|list_|count|fetch/.test(command));
+      const lights = await app.page.evaluate((selector) => {
+        const root = document.querySelector(selector);
+        const animations = document
+          .getAnimations()
+          .filter((animation) =>
+            root?.contains((animation.effect as KeyframeEffect | null)?.target ?? null),
+          );
+        const properties = new Set(
+          animations.flatMap((animation) =>
+            (animation.effect as KeyframeEffect)
+              .getKeyframes()
+              .flatMap((frame) =>
+                Object.keys(frame).filter(
+                  (key) => !["offset", "computedOffset", "easing", "composite"].includes(key),
+                ),
+              ),
+          ),
+        );
+        return {
+          nodes: root?.querySelectorAll("*").length ?? -1,
+          animations: animations.length,
+          properties: [...properties],
+        };
+      }, LIGHTS);
+      expect(nodes).toBeLessThan(90);
+      expect(lights.nodes).toBeLessThanOrEqual(40);
+      expect(lights.animations).toBe(3);
+      expect(lights.properties).toEqual(["opacity"]);
+      expect(requests).toEqual([]);
+      expectFrame(frames.fps).toBeGreaterThan(MIN_FPS);
+      expectFrame(frames.p95).toBeLessThan(MAX_P95_MS);
+      expect(await app.claim("sleigh")).toBe("2026-12-13");
+      await app.page.waitForTimeout(500);
+      await app.page.reload();
+      await app.page.waitForSelector(READY, { timeout: 60000 });
+      await app.page.waitForTimeout(8000);
+      expect(await app.page.locator(SLEIGH).count()).toBe(0);
+      expect(app.errors).toEqual([]);
+      console.log(
+        `seasonal Advent: Schlitten ${nodes} Knoten, Lichter ${lights.nodes} Knoten/${lights.animations} Animationen, ${frames.fps.toFixed(1)} fps, p95 ${frames.p95.toFixed(1)} ms, ${requests.length} Abfragen`,
+      );
+      await reportScenario(`seasonal-advent-sleigh-${process.env.L8DB_PERF_ENGINE ?? "chromium"}`, {
+        rows: GRID.rows,
+        columns: GRID.columns,
+        sleighNodes: nodes,
+        lightNodes: lights.nodes,
+        lightAnimations: lights.animations,
+        ...frames,
+        databaseRequestsDuringFlight: requests.length,
+        frameBudgets: FRAME_BUDGETS,
+      });
+    } finally {
+      await app.close();
+    }
+  },
+  120000,
+);
+
+test.skipIf(!process.env.L8DB_PERF_APP)(
+  "Adventswerktag: nur Lichterkette, weder Stern noch Schlitten",
+  async () => {
+    const app = await open(TABLE, "2026-12-02T12:00:00");
+    try {
+      await app.page.waitForTimeout(9000);
+      expect(await app.page.locator(LIGHTS).count()).toBe(1);
+      expect(await app.page.locator(VISITOR).count()).toBe(0);
+      expect(await app.page.locator(SLEIGH).count()).toBe(0);
+      expect((await app.spider()).scheduled).toBe(0);
+      expect(await app.claim("advent")).toBeNull();
+      expect(await app.claim("sleigh")).toBeNull();
       expect(app.errors).toEqual([]);
     } finally {
       await app.close();

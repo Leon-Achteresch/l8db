@@ -3,12 +3,12 @@ import { useActiveConnectionId, useConnectionsStore } from "@/lib/connections";
 import { isProduction } from "@/lib/environments";
 import {
   claimHolidayVisit,
-  currentHoliday,
   holidayVisitedToday,
   leaveSpider,
   SPIDER_DELAY_MS,
   useSeasonalStore,
   visitHoliday,
+  visitingHoliday,
 } from "@/lib/seasonal";
 import { useSettingsStore } from "@/lib/settings";
 
@@ -20,7 +20,7 @@ export function useSpiderVisit(
   const enabled = useSettingsStore((state) => state.seasonalAccents);
   const connectionId = useActiveConnectionId();
   useEffect(() => {
-    const holiday = currentHoliday();
+    const holiday = visitingHoliday();
     if (!enabled || !holiday || holidayVisitedToday(holiday)) return;
     let cancelled = false;
     let visit = 0;
