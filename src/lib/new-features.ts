@@ -191,6 +191,8 @@ export const NEW_FEATURES = {
   "dashboard.blocks": "0.14.0",
   "dashboard.studio.appearance": NEXT_FEATURE_VERSION,
   "dashboard.studio.bi-blocks": NEXT_FEATURE_VERSION,
+  "dashboard.sources": NEXT_FEATURE_VERSION,
+  "dashboard.studio.sources": NEXT_FEATURE_VERSION,
   "dashboard.present": "0.14.0",
   "dashboard.design.theme": "0.14.0",
   "dashboard.studio.pivot": "0.14.0",

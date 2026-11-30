@@ -95,6 +95,7 @@ const BLOCK_CHOICES: &[(&str, &[&str])] = &[
     ("fit", &["contain", "cover"]),
 ];
 const DATA_KEYS: &[&str] = &[
+    "connection",
     "sql",
     "builder",
     "dimension",
@@ -106,6 +107,7 @@ const SPEC_KEYS: &[&str] = &[
     "type",
     "title",
     "subtitle",
+    "connection",
     "sql",
     "builder",
     "dimension",
@@ -801,6 +803,7 @@ pub fn tool_definition() -> Value {
             "variant": {"type": "string", "enum": choices("variant"), "description": "Block look: plain, card (framed) or accent (filled with the primary color)"},
             "fit": {"type": "string", "enum": choices("fit"), "description": "image: contain (whole image) or cover (fill and crop)"},
             "title": {"type": "string"},
+            "connection": {"type": ["string", "object", "array", "null"], "description": "Chart reads from this connection instead of the dashboard's: name or {connection, database?, schema?}. A list compares these databases in the one chart. null resets."},
             "subtitle": nullable("Line under the title that says what is measured, e.g. 'Summe pro Monat' (max 120 chars, null removes it)"),
             "sql": {"type": "string", "description": "One read-only SELECT. Column aliases are the names used by the mapping fields and become legend/axis labels, so alias readably (AS \"Umsatz\"). Use {{variable}} for dashboard filters."},
             "builder": {"type": "object", "description": "Instead of sql: visual dataset the user can keep editing in the l8db chart studio. See action=chart_types for the format (table, joins, fields, dimension, dimension2, metrics, filters, dateColumn, sort, limit)."},
@@ -869,6 +872,7 @@ pub fn tool_definition() -> Value {
                     "header": {"type": ["boolean", "null"], "description": "Show the branded header (logo, brand, tagline)"},
                     "nav": {"type": ["string", "null"], "enum": choices("nav"), "description": "Page navigation style"}
                 }},
+                "compare": {"type": ["array", "null"], "items": {"type": ["string", "object"]}, "description": "create/update: up to 5 further connections every chart is compared with, [] turns it off; see chart_types"},
                 "chart": {"type": "string"},
                 "limit": {"type": "integer", "minimum": 1},
                 "variables": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "label": {"type": "string"}, "type": {"type": "string", "enum": ["select", "text", "number", "date"]}, "default": {"type": ["string", "number"]}, "options": {"type": "array", "items": {"type": "string"}}, "optionsSql": {"type": "string"}, "multiple": {"type": "boolean", "description": "select only: several values, value is a JSON array, {{name}} expands to a quoted list for IN ({{name}})"}, "column": {"type": "object", "properties": {"schema": {"type": "string"}, "table": {"type": "string"}, "column": {"type": "string"}, "dataType": {"type": "string"}}, "required": ["table", "column"], "description": "select only: values come from this column and the filter applies to every builder chart whose base table or a join is exactly this table"}}, "required": ["name"]}, "description": "Filters (create, update replaces the list). Empty value means no filter: builder filters bound to it are skipped, in SQL it becomes NULL."},
@@ -991,35 +995,32 @@ fn trusted(dashboard: &Value, config: &McpConfig) -> bool {
     let index = redact::SchemaIndex::new(&[], &redactor, &[]);
     let variables = variables_of(dashboard);
     let empty = Map::new();
-    let sql_of = |dataset: &Value| -> String {
-        if dataset["mode"] == "expert" {
-            builder::substitute(
-                dataset["sql"].as_str().unwrap_or(""),
-                &variables,
-                &empty,
-                connection.kind,
-            )
-        } else {
-            builder::builder_sql(&dataset["simple"], connection.kind, &variables, &empty)
-        }
+    let read_only = |sql: &str, connection: &McpConnection| {
+        let sql = sql
+            .trim()
+            .trim_end_matches(|c: char| c == ';' || c.is_whitespace());
+        sql.is_empty() || server::check_read_sql(sql, connection, &index).is_ok()
     };
     dashboard["datasets"]
         .as_array()
         .into_iter()
         .flatten()
-        .map(sql_of)
-        .chain(
-            variables
-                .iter()
-                .filter_map(|v| v["optionsSql"].as_str().map(str::to_string)),
-        )
-        .map(|sql| {
-            sql.trim()
-                .trim_end_matches(|c: char| c == ';' || c.is_whitespace())
-                .to_string()
+        .all(|dataset| {
+            let targets = sources::targets(config, connection, dashboard, dataset, true);
+            targets.iter().all(|target| {
+                target.connection.as_ref().is_ok_and(|connection| {
+                    let dataset = sources::dataset_for(dataset, &targets[0], target);
+                    read_only(
+                        &dataset_query(&dataset, connection.kind, &variables, &empty).0,
+                        connection,
+                    )
+                })
+            })
         })
-        .filter(|sql| !sql.is_empty())
-        .all(|sql| server::check_read_sql(&sql, connection, &index).is_ok())
+        && variables
+            .iter()
+            .filter_map(|v| v["optionsSql"].as_str())
+            .all(|sql| read_only(sql, connection))
 }
 
 fn variables_of(dashboard: &Value) -> Vec<Value> {
@@ -1064,7 +1065,7 @@ pub fn mcp_dashboard_save(dashboard: Value) -> Result<String, String> {
     let design = validate_design(dashboard.get("design"))?;
     let pages = validate_pages(dashboard.get("pages"))?;
     let theme = validate_theme(dashboard.get("theme"))?;
-    write(&json!({
+    let mut out = json!({
         "id": id,
         "connectionId": connection_id,
         "name": dashboard["name"].as_str().unwrap_or("Dashboard"),
@@ -1076,7 +1077,12 @@ pub fn mcp_dashboard_save(dashboard: Value) -> Result<String, String> {
         "datasets": dashboard["datasets"],
         "widgets": dashboard["widgets"],
         "variables": dashboard["variables"].as_array().cloned().unwrap_or_default(),
-    }))
+    });
+    let compare = sources::clean(&dashboard["compare"]);
+    if !compare.is_empty() {
+        out["compare"] = json!(compare);
+    }
+    write(&out)
 }
 
 #[tauri::command]
@@ -1156,6 +1162,29 @@ pub(super) fn find_dashboard<'a>(
 fn dashboard_connection<'a>(config: &'a McpConfig, value: &Value) -> Option<&'a McpConnection> {
     let id = value["connectionId"].as_str()?;
     server::exposed(config).find(|connection| connection.id == id)
+}
+
+fn compare_of(
+    config: &McpConfig,
+    home: &McpConnection,
+    value: Option<&Value>,
+) -> Result<Vec<Value>, String> {
+    let all = sources::parse(config, value, sources::MAX_SOURCES, "compare")?;
+    let others: Vec<Value> = all
+        .into_iter()
+        .filter(|source| {
+            source["connectionId"] != json!(home.id)
+                || source.get("database").is_some()
+                || source.get("schema").is_some()
+        })
+        .collect();
+    if others.len() >= sources::MAX_SOURCES {
+        return Err(format!(
+            "compare: maximal {} weitere Datenbanken.",
+            sources::MAX_SOURCES - 1
+        ));
+    }
+    Ok(others)
 }
 
 fn sql_connection<'a>(config: &'a McpConfig, target: &str) -> Result<&'a McpConnection, String> {
@@ -1898,6 +1927,18 @@ fn flatten(dashboard: &Value, widget: &Value, pages: &[Value]) -> Map<String, Va
         }
         None => {}
     }
+    let mut pinned = dataset
+        .map(|dataset| sources::specs(&dataset["sources"]))
+        .unwrap_or_default();
+    match pinned.len() {
+        0 => {}
+        1 => {
+            out.insert("connection".into(), pinned.remove(0));
+        }
+        _ => {
+            out.insert("connection".into(), json!(pinned));
+        }
+    }
     out.insert("period".into(), widget["period"].clone());
     out.insert(
         "options".into(),
@@ -2311,6 +2352,10 @@ impl Server {
         });
         dashboard["design"] = validate_design(args.get("design"))?;
         dashboard["pages"] = json!(prepare_pages(args.get("pages"))?);
+        let compare = compare_of(config, connection, args.get("compare"))?;
+        if !compare.is_empty() {
+            dashboard["compare"] = json!(compare);
+        }
         let (theme, ignored) =
             merge_theme(&Value::Null, args.get("theme").unwrap_or(&Value::Null))?;
         dashboard["theme"] = theme;
@@ -2326,12 +2371,20 @@ impl Server {
             connection,
             name.clone(),
             format!(
-                "ok, Dashboard '{name}' angelegt (id {}), {} Charts{}. Sichtbar in l8db unter Dashboard von '{}'.{}{}",
+                "ok, Dashboard '{name}' angelegt (id {}), {} Charts{}{}. Sichtbar in l8db unter Dashboard von '{}'.{}{}",
                 dashboard["id"].as_str().unwrap_or(""),
                 reports.len(),
                 match pages_of(&dashboard).len() {
                     0 => String::new(),
                     n => format!(", {n} Seiten ({})", page_list(&pages_of(&dashboard))),
+                },
+                if compare.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        ", Vergleich mit {} (action=run prüft jede Datenbank)",
+                        sources::labels(&json!(compare))
+                    )
                 },
                 connection.name,
                 ignored_note(&ignored),
@@ -2459,7 +2512,38 @@ impl Server {
             ));
         }
         let data_change = existing.is_none() || DATA_KEYS.iter().any(|key| spec.contains_key(*key));
+        let pinned = match spec.get("connection") {
+            Some(value) => sources::parse(config, Some(value), sources::MAX_SOURCES, "connection")?,
+            None => base_dataset
+                .map(|dataset| sources::clean(&dataset["sources"]))
+                .unwrap_or_default(),
+        };
+        let origin = sources::targets(
+            config,
+            connection,
+            &Value::Null,
+            &json!({"sources": pinned}),
+            false,
+        )
+        .remove(0);
+        let primary = if data_change {
+            origin.connection.clone()?
+        } else {
+            connection.clone()
+        };
+        let connection = &primary;
         let mut notes = Vec::new();
+        if data_change && !pinned.is_empty() {
+            notes.push(format!(
+                "Datenbank: {}{}",
+                sources::labels(&json!(pinned)),
+                if pinned.len() > 1 {
+                    ", geprüft wurde die erste, action=run prüft alle"
+                } else {
+                    ""
+                }
+            ));
+        }
         let mut preview = String::new();
         let mut rows = None;
         let builder_base = base_dataset.filter(|d| {
@@ -2508,8 +2592,12 @@ impl Server {
             check_variables(&builder::dataset_variables(&dataset), variables)?;
             let shape = shape_of(&dataset);
             check_shape(kind, &shape, &period)?;
-            let sql =
-                builder::builder_sql(&dataset["simple"], connection.kind, variables, &Map::new());
+            let sql = builder::builder_sql(
+                &sources::dataset_for(&dataset, &origin, &origin)["simple"],
+                connection.kind,
+                variables,
+                &Map::new(),
+            );
             let mut mapping = Mapping {
                 dimension: shape.dimension.clone(),
                 dimension2: shape.dimension2.clone(),
@@ -2615,6 +2703,12 @@ impl Server {
             check_shape(kind, &shape, &period)?;
             (None, shape)
         };
+        let dataset = dataset.map(|mut dataset| {
+            if !pinned.is_empty() {
+                dataset["sources"] = json!(pinned);
+            }
+            dataset
+        });
         let base_options = base_widget
             .and_then(|w| w["options"].as_object())
             .cloned()
@@ -2784,6 +2878,21 @@ impl Server {
                     changed.push(format!("variables={}", next.len()));
                     dashboard["variables"] = json!(next);
                 }
+                if args.get("compare").is_some() {
+                    let next = compare_of(config, connection, args.get("compare"))?;
+                    if next.is_empty() {
+                        if let Some(object) = dashboard.as_object_mut() {
+                            object.remove("compare");
+                        }
+                        changed.push("compare aus".into());
+                    } else {
+                        changed.push(format!(
+                            "compare={} (action=run prüft jede Datenbank)",
+                            sources::labels(&json!(next))
+                        ));
+                        dashboard["compare"] = json!(next);
+                    }
+                }
                 if args.get("design").is_some() {
                     dashboard["design"] = validate_design(args.get("design"))?;
                     changed.push("design".into());
@@ -2816,7 +2925,7 @@ impl Server {
                 }
                 if changed.is_empty() {
                     return Err(
-                        "update braucht name, refreshSec, variables, design, pages und/oder theme."
+                        "update braucht name, refreshSec, variables, compare, design, pages und/oder theme."
                             .into(),
                     );
                 }
@@ -2972,8 +3081,13 @@ impl Server {
                 ));
             }
             let dataset = dataset_of(&dashboard, widget).ok_or("Chart hat keinen Datensatz.")?;
+            let origin = sources::targets(config, connection, &dashboard, dataset, false).remove(0);
+            if let Some(problem) = sources::fixed_sql(dataset, &origin) {
+                return Err(problem);
+            }
+            let connection = origin.connection.as_ref().map_err(Clone::clone)?;
             let (sql, mut mapping) = dataset_query(
-                dataset,
+                &sources::dataset_for(dataset, &origin, &origin),
                 connection.kind,
                 &variables_of(&dashboard),
                 &values_of(args),
@@ -2982,8 +3096,15 @@ impl Server {
                 .run_preview(config, connection, &sql, &mut mapping, limit)
                 .await;
         }
-        let connection = sql_connection(config, server::arg_str(args, "connection"))?;
         let spec = spec_object(args.get("spec").unwrap_or(&Value::Null))?;
+        let pinned = match spec.get("connection").filter(|value| !value.is_null()) {
+            Some(value) => sources::pinned(config, value)?,
+            None => None,
+        };
+        let connection = match &pinned {
+            Some(connection) => connection,
+            None => sql_connection(config, server::arg_str(args, "connection"))?,
+        };
         if optional_text(&spec, "type")?.is_some_and(|name| block_type(&name).is_some()) {
             return Err(format!(
                 "Inhaltsblöcke ({}) haben keine Daten für eine Vorschau.",
@@ -3197,8 +3318,6 @@ impl Server {
         };
         let variables = variables_of(&dashboard);
         let values = values_of(args);
-        let redactor = Redactor::new(&config.redaction, &connection.sensitive_columns());
-        let index = self.schema_index(config, connection, &redactor).await?;
         let widgets = dashboard["widgets"].as_array().cloned().unwrap_or_default();
         let mut out = Vec::new();
         if !variables.is_empty() {
@@ -3233,56 +3352,99 @@ impl Server {
                 out.push(format!("✗ '{title}' ({chart}): kein Datensatz"));
                 continue;
             };
-            let (sql, mut mapping) = dataset_query(dataset, connection.kind, &variables, &values);
+            let targets = sources::targets(config, connection, &dashboard, dataset, false);
+            let shape = shape_of(dataset);
             let shape_problem = kind(chart)
                 .ok()
-                .and_then(|k| check_shape(k, &shape_of(dataset), "all").err());
-            let result = match server::check_read_sql(sql.trim(), connection, &index) {
-                Ok(()) => self.run_sql(config, connection, sql.trim()).await,
-                Err(e) => Err(e),
-            };
-            match result {
-                Ok(result) => {
-                    let mut notes = Vec::new();
-                    let mapping_problem = mapping
-                        .resolve(&result.columns, &mut notes)
-                        .and_then(|()| check_numeric(&result, &mapping.metrics))
-                        .and_then(|()| match kind(chart) {
-                            Ok(k) => check_trend(k, &result, &mapping),
-                            Err(_) => Ok(()),
-                        })
-                        .err();
-                    let problems: Vec<String> =
-                        shape_problem.into_iter().chain(mapping_problem).collect();
-                    if problems.is_empty() {
-                        ok += 1;
+                .and_then(|k| check_shape(k, &shape, "all").err())
+                .or_else(|| {
+                    sources::matrix_problem(chart, shape.dimension2.is_some(), targets.len())
+                });
+            let labelled = targets.len() > 1 || dataset["sources"].is_array();
+            for target in &targets {
+                let head = format!(
+                    "'{title}' ({chart}, id {}){}",
+                    widget["id"].as_str().unwrap_or(""),
+                    if labelled {
+                        format!(" · {}", target.label)
                     } else {
-                        failed += 1;
+                        String::new()
                     }
-                    out.push(format!(
-                        "{} '{title}' ({chart}, id {}): {} Zeilen{}\n{}",
-                        if problems.is_empty() { "✓" } else { "✗" },
-                        widget["id"].as_str().unwrap_or(""),
-                        result.rows.len(),
+                );
+                let run = match &target.connection {
+                    Err(error) => Err(error.clone()),
+                    Ok(_) if sources::fixed_sql(dataset, target).is_some() => {
+                        Err(sources::fixed_sql(dataset, target).unwrap_or_default())
+                    }
+                    Ok(connection) => {
+                        let (sql, mapping) = dataset_query(
+                            &sources::dataset_for(dataset, &targets[0], target),
+                            connection.kind,
+                            &variables,
+                            &values,
+                        );
+                        self.run_checked(config, connection, &sql, limit)
+                            .await
+                            .map(|(result, shown)| (result, shown, mapping))
+                    }
+                };
+                match run {
+                    Ok((result, shown, mut mapping)) => {
+                        let mut notes = Vec::new();
+                        let mapping_problem = mapping
+                            .resolve(&result.columns, &mut notes)
+                            .and_then(|()| check_numeric(&result, &mapping.metrics))
+                            .and_then(|()| match kind(chart) {
+                                Ok(k) => check_trend(k, &result, &mapping),
+                                Err(_) => Ok(()),
+                            })
+                            .err();
+                        let problems: Vec<String> = shape_problem
+                            .clone()
+                            .into_iter()
+                            .chain(mapping_problem)
+                            .collect();
                         if problems.is_empty() {
-                            String::new()
+                            ok += 1;
                         } else {
-                            format!(" · {}", problems.join("; "))
-                        },
-                        indent(&server::format_result(&result, config, &redactor, limit))
-                    ));
-                }
-                Err(error) => {
-                    failed += 1;
-                    out.push(format!(
-                        "✗ '{title}' ({chart}, id {}): {error}",
-                        widget["id"].as_str().unwrap_or("")
-                    ));
+                            failed += 1;
+                        }
+                        out.push(format!(
+                            "{} {head}: {} Zeilen{}\n{}",
+                            if problems.is_empty() { "✓" } else { "✗" },
+                            result.rows.len(),
+                            if problems.is_empty() {
+                                String::new()
+                            } else {
+                                format!(" · {}", problems.join("; "))
+                            },
+                            indent(&shown)
+                        ));
+                    }
+                    Err(error) => {
+                        failed += 1;
+                        out.push(format!("✗ {head}: {error}"));
+                    }
                 }
             }
         }
         out.insert(0, format!("{ok} ok, {failed} mit Problemen"));
         Ok(server::cap(out.join("\n"), config.max_chars))
+    }
+
+    async fn run_checked(
+        &mut self,
+        config: &McpConfig,
+        connection: &McpConnection,
+        sql: &str,
+        limit: usize,
+    ) -> Result<(QueryResult, String), String> {
+        let redactor = Redactor::new(&config.redaction, &connection.sensitive_columns());
+        let index = self.schema_index(config, connection, &redactor).await?;
+        server::check_read_sql(sql.trim(), connection, &index)?;
+        let result = self.run_sql(config, connection, sql.trim()).await?;
+        let shown = server::format_result(&result, config, &redactor, limit);
+        Ok((result, shown))
     }
 
     async fn run_preview(
@@ -3677,7 +3839,7 @@ fn describe(dashboard: &Value, connection: &McpConnection) -> String {
     if let Some(logo) = theme.get("logo").and_then(Value::as_str) {
         theme["logo"] = json!(compact_image(logo));
     }
-    let out = json!({
+    let mut out = json!({
         "id": dashboard["id"],
         "name": dashboard["name"],
         "connection": connection.name,
@@ -3688,6 +3850,10 @@ fn describe(dashboard: &Value, connection: &McpConnection) -> String {
         "design": dashboard["design"],
         "charts": charts,
     });
+    let compare = sources::specs(&dashboard["compare"]);
+    if !compare.is_empty() {
+        out["compare"] = json!(compare);
+    }
     serde_json::to_string_pretty(&out).unwrap_or_default()
 }
 
@@ -3751,6 +3917,7 @@ fn chart_types() -> String {
         "Options (booleans unless noted): showValue headline number, showDelta trend badge, showPeriod period picker, colorOffset 0-7 start color, compare none|previous|year comparison period (default previous, needs dateColumn and period != all), headline auto|total|last|average|max|min value of the big number, unit text of 1-8 chars after values, decimals 0-4 (default auto), invertDelta lower is better (a falling value shows green), showLegend, stacked, curve monotone|linear, showGrid, labels values on chart, showPercent, sortBy none|asc|desc (by first metric), horizontal bars to the right (column), metricKeys subset of metrics to show. Every chart also takes prefix (text before values), colors {name: color} per series or category, thresholds [{value, color}] conditional colors, hideTitle, transparent, background; line, area and column take yMin/yMax axis bounds.".to_string(),
         "Builder (spec.builder instead of sql, editable in the app): {table, schema?, joins?: [{table, as?, on: \"artikel_id = id AND mandant = mandant\" (left side = parent table, right side = joined table), kind: left|inner, from?: alias of an earlier join for chains}], fields?: [{name, expr, type?: number|text|date, aggregate?}], dimension?: field or {field, bucket: none|day|week|month|quarter|year}, dimension2?, metrics: [\"count\" | \"sum(menge)\" | \"count_distinct(artikel.id)\" | \"<field name>\" | {agg, field, label}], filters?: [{field, op: eq|neq|gt|gte|lt|lte|contains|startsWith|endsWith|in|notIn|isNull|isNotNull, value}], dateColumn?, sort?: dimension|metric_desc|metric_asc, limit?}. Fields are referenced as column (base table), alias.column (joined table, alias defaults to the table name) or the name of a calculated field. In fields.expr write SQL of the connection with [column] / [alias.column] placeholders, e.g. sum([menge]) / nullif(sum([artikel.palettenfaktor]), 0); expressions with sum/avg/count/... are aggregates and become metrics as they are. Result columns are dim, dim2, m0, m1, ... A bare field name in metrics means the raw value (agg none), useful for table charts. Unsure how tables relate? action=joins suggests join columns with measured match rate; every saved join reports its match rate and warns when it multiplies rows. update_chart merges spec.builder into the existing builder, so send only the keys you change (e.g. joins, filters, fields).".to_string(),
         "Variables (create/update variables): [{name, label, type: select|text|number|date, default, options | optionsSql}]. They appear as filter controls above the dashboard. Use {{name}} in sql (replaced by a typed literal, empty = NULL, so write ({{mandant}} IS NULL OR mandant = {{mandant}})) and as builder filter value {\"field\": \"mandant\", \"op\": \"eq\", \"value\": \"{{mandant}}\"} (skipped while empty) or inside fields.expr. preview/run take values: {name: value}.".to_string(),
+        "Compare databases (same tables in prod, staging, customer systems): dashboard field compare lists further SQL connections (names or {connection, database?, schema?}, max 5; [] turns it off). Every chart then runs its query once per database and shows them side by side: without dimension one value per database, with dimension one series per database (a table with two databases gets a Δ column), pivot/heatmap/sankey use the database as dimension2. Prefer builder charts: their SQL is generated per dialect and a default schema is mapped (public, dbo, main); sql must run unchanged on every database. A chart spec with connection reads only from that connection, or compares its own list, regardless of compare. Saving checks a chart's first database; action=run reports every database.".to_string(),
         "Design (professional dashboards):".to_string(),
         "- Layout: 2-4 kpi tiles on top, then one wide trend (area/line, w 8) next to a part-of-whole or ranking (donut with <= 6 categories or bars, w 4), then details (column, bars, table). A kpi always shows a sparkline and a trend %, never a bare number, so it needs a time dimension or a dateColumn: time dimension bucketed by day/week/month (ORDER BY it) → big number is the latest value; no dimension + dateColumn → big number is the period total, the sparkline groups by dateColumn (return rows per date, not one sum row). Add a period for the comparison. Call action=arrange after adding charts, then action=run to check plausibility.".to_string(),
         "- Labels: column aliases become legend and axis labels, so alias metrics with readable names in the user's language (SUM(amount) AS \"Umsatz\"). Give every chart a title and a subtitle that says what is measured (\"Summe pro Monat\", \"Anzahl Bestellungen\").".to_string(),
@@ -3799,6 +3966,7 @@ fn chart_types() -> String {
         "design": properties["design"],
         "pages": properties["pages"],
         "variables": properties["variables"],
+        "compare": properties["compare"],
         "theme": properties["theme"],
     })));
     lines.join("\n")
@@ -3810,3 +3978,6 @@ mod tests;
 
 #[path = "dashboard_layout.rs"]
 mod layout;
+
+#[path = "dashboard_sources.rs"]
+mod sources;

@@ -238,6 +238,7 @@ export type CrossCondition =
 export interface SimpleDataset {
   [CROSS_WHERE]?: CrossCondition[];
   schema: string;
+  schemaOrigin?: string;
   table: string;
   join: DatasetJoin | null;
   joins?: DatasetJoin[];
@@ -258,6 +259,13 @@ export interface ExpertMapping {
   dateColumn: string | null;
 }
 
+export interface DatasetSource {
+  connectionId: string;
+  database?: string | null;
+  schema?: string | null;
+  name?: string;
+}
+
 export interface Dataset {
   [CROSS_WHERE]?: CrossCondition[];
   id: string;
@@ -266,6 +274,7 @@ export interface Dataset {
   simple: SimpleDataset;
   sql: string;
   mapping: ExpertMapping;
+  sources?: DatasetSource[];
 }
 
 export type BlockKind = "text" | "image" | "link" | "divider";
@@ -337,6 +346,8 @@ export interface Dashboard {
   design?: { css: string; enabled: boolean };
   pages?: DashboardPage[];
   theme?: DashboardTheme | null;
+  compare?: DatasetSource[];
+  compareOff?: string[];
   refreshSec: number;
   locked: boolean;
   createdAt: number;

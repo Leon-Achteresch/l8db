@@ -1,24 +1,39 @@
-import { GripVerticalIcon, SettingsIcon, Trash2Icon } from "lucide-react";
+import { GripVerticalIcon, SettingsIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PanelErrorBoundary } from "@/components/error-boundary/panel-error-boundary";
 import { IconButton } from "@/components/icon-button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { queryErrorMessage } from "@/lib/connection-url";
-import { autoSubtitle, CHARTS, type Dataset, type Widget, widgetOptions } from "@/lib/dashboards";
+import {
+  autoSubtitle,
+  CHARTS,
+  type Dataset,
+  datasetForSource,
+  type Widget,
+  widgetOptions,
+} from "@/lib/dashboards";
 import { ChartInteractionArea } from "./chart-interaction-area";
 import { ChartPointMenu } from "./chart-point-menu";
 import { CHART_RENDERERS, ChartHeadline, ChartLegend } from "./charts";
+import { SourceCompare } from "./charts/source-compare";
 import { useDashboardPeriod } from "./dashboard-period";
 import { PeriodPicker } from "./period-picker";
+import { SourceBadge } from "./source-badge";
 import { useChartSlot } from "./use-chart-slot";
+import type { ResolvedSource } from "./use-chart-sources";
 import { useDatasetSql, useSqlQuery } from "./use-dataset-query";
+import { useSourcesQuery } from "./use-sources-query";
 import { useWidgetData } from "./use-widget-data";
 import { useWidgetInteractions } from "./use-widget-interactions";
 import { WidgetMenu } from "./widget-menu";
 
+const HOME: ResolvedSource[] = [];
+
 export function WidgetCardInner({
   widget,
-  dataset,
+  dataset: stored,
+  sources = HOME,
+  origin = null,
   refreshSec,
   locked,
   onChange,
@@ -27,6 +42,8 @@ export function WidgetCardInner({
 }: {
   widget: Widget;
   dataset: Dataset | null;
+  sources?: ResolvedSource[];
+  origin?: ResolvedSource | null;
   refreshSec: number;
   locked: boolean;
   onChange: (patch: Partial<Widget>) => void;
@@ -34,11 +51,20 @@ export function WidgetCardInner({
   onEdit?: () => void;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const first = sources[0] ?? null;
+  const dataset = useMemo(
+    () => (stored ? datasetForSource(stored, origin, first) : null),
+    [stored, origin, first],
+  );
   const [viewPeriod, setViewPeriod] = useState(widget.period);
   useEffect(() => setViewPeriod(widget.period), [widget.period]);
   const sharedPeriod = useDashboardPeriod();
   const period = sharedPeriod ?? (locked ? viewPeriod : widget.period);
-  const baseOptions = useMemo(() => widgetOptions(widget), [widget]);
+  const comparing = sources.length > 1;
+  const baseOptions = useMemo(
+    () => (comparing ? { ...widgetOptions(widget), drill: false } : widgetOptions(widget)),
+    [widget, comparing],
+  );
   const title = widget.title || dataset?.name || CHARTS[widget.chart].label;
   const interact = useWidgetInteractions({
     widget,
@@ -48,8 +74,20 @@ export function WidgetCardInner({
     title,
   });
   const effective = interact.effective;
-  const sql = useDatasetSql(effective, period);
-  const query = useSqlQuery(sql, refreshSec * 1000);
+  const multi = useSourcesQuery({
+    dataset: effective,
+    chart: widget.chart,
+    period,
+    sources,
+    origin: dataset === stored ? origin : first,
+    refreshMs: refreshSec * 1000,
+  });
+  const blocked =
+    sources.length === 1 && stored?.mode === "expert" ? (sources[0].schema ?? null) : null;
+  const sql = useDatasetSql(multi.active || blocked ? null : effective, period);
+  const single = useSqlQuery(sql, refreshSec * 1000);
+  const query = multi.active ? multi.query : single;
+  const lost = sources.length === 1 && !sources[0].connection ? sources[0].label : null;
   const {
     options,
     shape,
@@ -69,8 +107,11 @@ export function WidgetCardInner({
     period,
     query,
     refreshMs: refreshSec * 1000,
+    sources: multi.active && multi.plan ? { plan: multi.plan, shape: multi.shape } : null,
   });
-  const Renderer = CHART_RENDERERS[widget.chart];
+  const chart = multi.plan?.chart ?? widget.chart;
+  const Renderer = chart === "sources" ? SourceCompare : CHART_RENDERERS[chart];
+  const badge = !multi.active && sources.length === 1 && !sources[0].home ? sources[0] : null;
   const chartReady = useChartSlot(
     Boolean(shape) && !problem && query.isSuccess && rows.length > 0,
     rootRef,
@@ -134,16 +175,29 @@ export function WidgetCardInner({
                 </span>
               )}
             </div>
-            {subtitle && !options.hideTitle && (
+            {(subtitle || badge) && !options.hideTitle && (
               <div
-                className="dashboard-widget-subtitle mt-0.5 truncate text-xs text-muted-foreground"
+                className="dashboard-widget-subtitle mt-0.5 flex items-center gap-1.5 truncate text-xs text-muted-foreground"
                 title={subtitle}
               >
-                {subtitle}
+                {badge && <SourceBadge source={badge} />}
+                {subtitle && <span className="truncate">{subtitle}</span>}
               </div>
             )}
           </div>
           <div className="flex shrink-0 items-center gap-1">
+            {multi.failures.length > 0 && (
+              <span
+                role="img"
+                aria-label="Nicht alle Datenbanken geladen"
+                title={multi.failures
+                  .map((failure) => `${failure.label}: ${queryErrorMessage(failure.error)}`)
+                  .join("\n")}
+                className="grid size-6 place-items-center text-amber-600 dark:text-amber-400"
+              >
+                <TriangleAlertIcon className="size-3.5" />
+              </span>
+            )}
             {periodPicker && (
               <PeriodPicker
                 value={locked ? viewPeriod : widget.period}
@@ -158,7 +212,11 @@ export function WidgetCardInner({
             {interact.interactive && (
               <WidgetMenu
                 onDetails={interact.openAllDetails}
-                onExport={query.data ? () => void interact.exportCsv(query.data) : undefined}
+                onExport={
+                  query.data && !multi.active
+                    ? () => void interact.exportCsv(query.data)
+                    : undefined
+                }
                 onClearFilter={interact.clearOwnFilter}
               />
             )}
@@ -205,15 +263,19 @@ export function WidgetCardInner({
         onClick={interact.onContentClick}
         onKeyDown={interact.onContentKeyDown}
       >
-        {problem || !shape ? (
+        {problem || lost || blocked ? (
           <div className="grid h-full place-items-center text-center text-xs text-muted-foreground">
-            {problem}
+            {lost
+              ? `Verbindung „${lost}“ nicht gefunden`
+              : blocked
+                ? `Eigenes SQL lässt sich nicht auf das Schema „${blocked}“ umstellen`
+                : problem}
           </div>
         ) : query.isError || chartError ? (
           <p role="alert" className="text-xs text-destructive">
             {queryErrorMessage(query.error ?? chartError)}
           </p>
-        ) : query.isPending || chartPending || (rows.length > 0 && !chartReady) ? (
+        ) : query.isPending || !shape || chartPending || (rows.length > 0 && !chartReady) ? (
           <Skeleton className="h-full w-full rounded-md" />
         ) : rows.length === 0 ? (
           <div className="grid h-full place-items-center text-xs text-muted-foreground">
@@ -224,7 +286,7 @@ export function WidgetCardInner({
             label="Der Chart"
             source="dashboard-widget"
             compact
-            resetKeys={[rows, shape, options, widget.chart, compare]}
+            resetKeys={[rows, shape, options, chart, compare]}
           >
             <Renderer
               rows={rows}
