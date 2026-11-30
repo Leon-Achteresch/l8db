@@ -107,6 +107,8 @@ pub struct McpConfig {
     pub workflows: bool,
     #[serde(default)]
     pub test_views: bool,
+    #[serde(default = "yes")]
+    pub auto_issues: bool,
 }
 
 fn yes() -> bool {
@@ -225,6 +227,7 @@ impl Default for McpConfig {
             connections: Vec::new(),
             workflows: false,
             test_views: false,
+            auto_issues: true,
         }
     }
 }
@@ -306,6 +309,7 @@ pub fn for_url(kind: DatabaseKind, url: &str, database: Option<String>) -> McpCo
             allow_production_writes: false,
             database,
         }],
+        auto_issues: read().auto_issues,
         ..McpConfig::default()
     }
 }
@@ -323,10 +327,13 @@ pub fn only(mut config: McpConfig, wanted: &str) -> Result<McpConfig, String> {
 }
 
 fn read() -> McpConfig {
-    std::fs::read(config_path())
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+    match std::fs::read(config_path()) {
+        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or(McpConfig {
+            auto_issues: false,
+            ..McpConfig::default()
+        }),
+        Err(_) => McpConfig::default(),
+    }
 }
 
 pub fn load_error() -> Option<String> {
