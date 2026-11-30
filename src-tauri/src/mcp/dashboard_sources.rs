@@ -5,6 +5,8 @@ use crate::db::DatabaseKind;
 use crate::mcp::config::{McpConfig, McpConnection};
 use crate::mcp::server;
 
+const HIDDEN: &str = "verborgen";
+
 pub(super) const MAX_SOURCES: usize = 6;
 const MAX_FIELD_CHARS: usize = 200;
 
@@ -114,6 +116,35 @@ fn spec(source: &Value) -> Value {
     }
 }
 
+pub(super) fn redacted(config: &McpConfig, dashboard: &Value) -> Value {
+    let hide = |value: &Value| -> Value {
+        json!(clean(value)
+            .into_iter()
+            .map(|source| {
+                let id = text(&source, "connectionId").unwrap_or("");
+                if server::exposed(config).any(|connection| connection.id == id) {
+                    source
+                } else {
+                    json!({"connectionId": id, "name": HIDDEN})
+                }
+            })
+            .collect::<Vec<_>>())
+    };
+    let mut out = dashboard.clone();
+    if out["compare"].is_array() {
+        out["compare"] = hide(&dashboard["compare"]);
+    }
+    if let Some(datasets) = out["datasets"].as_array_mut() {
+        for dataset in datasets
+            .iter_mut()
+            .filter(|dataset| dataset["sources"].is_array())
+        {
+            dataset["sources"] = hide(&dataset["sources"]);
+        }
+    }
+    out
+}
+
 pub(super) fn specs(value: &Value) -> Vec<Value> {
     clean(value).iter().map(spec).collect()
 }
@@ -151,10 +182,25 @@ fn default_schema(connection: &McpConnection) -> Option<String> {
         }
         DatabaseKind::Oracle => url::Url::parse(&connection.connection_string)
             .ok()
-            .map(|url| url.username().to_uppercase())
-            .filter(|user| !user.is_empty()),
+            .and_then(|url| oracle_login(url.username())),
         _ => None,
     }
+}
+
+fn oracle_login(user: &str) -> Option<String> {
+    let user = percent_encoding::percent_decode_str(user).decode_utf8_lossy();
+    let user = user.trim();
+    let lower = user.to_ascii_lowercase();
+    let user = match lower.rfind(" as ") {
+        Some(at) if lower[at + 4..].chars().all(|c| c.is_ascii_alphanumeric()) => user[..at].trim(),
+        _ => user,
+    };
+    let login = user
+        .strip_suffix(']')
+        .and_then(|rest| rest.rsplit_once('[').map(|(_, inner)| inner))
+        .unwrap_or(user)
+        .trim();
+    Some(login.to_uppercase()).filter(|login| !login.is_empty())
 }
 
 fn resolve(config: &McpConfig, source: &Value, known: bool) -> Result<McpConnection, String> {
@@ -279,4 +325,20 @@ pub(super) fn matrix_problem(chart: &str, dimension2: bool, count: usize) -> Opt
         "Der Datenbank-Vergleich belegt dimension2; dimension2 entfernen oder column nutzen."
             .to_string()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn oracle_login_matches_the_frontend_rule() {
+        for (user, expected) in [
+            ("scott", Some("SCOTT")),
+            ("sys%20as%20sysdba", Some("SYS")),
+            ("proxy%5Bapp_owner%5D", Some("APP_OWNER")),
+            ("ProxyUser[Hr] as SYSOPER", Some("HR")),
+            ("", None),
+        ] {
+            assert_eq!(super::oracle_login(user).as_deref(), expected, "{user}");
+        }
+    }
 }

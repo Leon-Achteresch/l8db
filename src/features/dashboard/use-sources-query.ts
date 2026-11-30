@@ -75,6 +75,7 @@ export function useSourcesQuery({
   const skipped = (source: ResolvedSource) =>
     source.connection ? (expert && source.schema ? FIXED_SQL : null) : MISSING;
   const bucket = dataset?.mode === "simple" ? dataset.simple.dimension?.bucket : undefined;
+  const byDimension = dataset?.mode === "simple" ? dataset.simple.sort === "dimension" : undefined;
   const results = useQueries({
     queries: targets.map((source) =>
       dashboardQueryOptions(
@@ -107,8 +108,9 @@ export function useSourcesQuery({
       targets.map((source, index) => ({ label: source.label, rows: data[index]?.rows ?? null })),
       plan,
       bucket,
+      byDimension,
     );
-  }, [baseShape, plan, pending, targets, data, bucket]);
+  }, [baseShape, plan, pending, targets, data, bucket, byDimension]);
   const failures = useMemo(
     () =>
       errors.flatMap((error, index) =>

@@ -532,3 +532,80 @@ test("stored source lists are trimmed and oversized fields dropped instead of cu
   ).toEqual([{ connectionId: "c2", database: "shop", name: "Stage" }]);
   expect(sanitizeSources([{ connectionId: "x".repeat(201) }])).toEqual([]);
 });
+
+test("week buckets align across the year boundary and value rankings keep their order", () => {
+  const shape: DatasetShape = { ...SHAPE, hasDate: true };
+  const dim = SHAPE.dimension ?? "";
+  const key = SHAPE.metrics[0].key;
+  const week = (a: string, b: string) =>
+    mergeSources(
+      shape,
+      [
+        { label: "A", rows: [{ [dim]: a, [key]: 1 }] },
+        { label: "B", rows: [{ [dim]: b, [key]: 2 }] },
+      ],
+      comparePlan("line", shape),
+      "week",
+    ).rows;
+  expect(week("2025-12-29T00:00:00", "2026-W00")).toHaveLength(1);
+  expect(week("2025-12-31", "2025-W52")).toHaveLength(1);
+  expect(week("2026-01-05", "2026-W01")).toHaveLength(1);
+  expect(week("2026-01-05", "2026-W00")).toHaveLength(2);
+
+  const ranked = (byDimension?: boolean) =>
+    mergeSources(
+      SHAPE,
+      [
+        {
+          label: "A",
+          rows: [
+            { [dim]: "Pro", [key]: 9 },
+            { [dim]: "Enterprise", [key]: 3 },
+          ],
+        },
+        { label: "B", rows: [{ [dim]: "Enterprise", [key]: 5 }] },
+      ],
+      comparePlan("bars", SHAPE),
+      undefined,
+      byDimension,
+    ).rows.map((row) => row[dim]);
+  expect(ranked(false)).toEqual(["Pro", "Enterprise"]);
+  expect(ranked(undefined)).toEqual(["Pro", "Enterprise"]);
+  const sorted = (byDimension: boolean) =>
+    mergeSources(
+      SHAPE,
+      [
+        {
+          label: "A",
+          rows: [
+            { [dim]: "Enterprise", [key]: 1 },
+            { [dim]: "Team", [key]: 2 },
+          ],
+        },
+        { label: "B", rows: [{ [dim]: "Pro", [key]: 3 }] },
+      ],
+      comparePlan("bars", SHAPE),
+      undefined,
+      byDimension,
+    ).rows.map((row) => row[dim]);
+  expect(sorted(true)).toEqual(["Enterprise", "Pro", "Team"]);
+  expect(sorted(false)).toEqual(["Enterprise", "Team", "Pro"]);
+});
+
+test("a result column named like the database column keeps its values", () => {
+  const flat: DatasetShape = { ...FLAT, metrics: [{ key: SOURCE_KEY, label: "x", agg: "sum" }] };
+  const merged = mergeSources(
+    flat,
+    [
+      { label: "A", rows: [{ [SOURCE_KEY]: 4 }] },
+      { label: "B", rows: [{ [SOURCE_KEY]: 7 }] },
+    ],
+    comparePlan("kpi", flat),
+  );
+  const tag = merged.shape.dimension ?? "";
+  expect(tag).not.toBe(SOURCE_KEY);
+  expect(merged.rows.map((row) => [row[tag], row[SOURCE_KEY]])).toEqual([
+    ["A", 4],
+    ["B", 7],
+  ]);
+});

@@ -141,7 +141,7 @@ pub(crate) fn announce(tools: &mut [Value], functions: &[String], note: &str) {
             Some("search") => {
                 tool["inputSchema"]["properties"]["in"]["enum"] =
                     json!(["names", "source", "tools"]);
-                " in=tools finds l8db functions for code by words: signature, purpose, example; empty term lists all.".to_string()
+                " in=tools finds code functions: signature, purpose, example.".to_string()
             }
             Some("code") => format!(
                 "\n{note} Look up the signature with search in=tools first. tools: {listed}."
