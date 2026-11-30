@@ -287,6 +287,38 @@ export function columnFormat(
   return undefined;
 }
 
+export function stageProgress(
+  value: unknown,
+  format: ColumnFormat | undefined,
+): { step: number; count: number } {
+  const stages = Array.isArray(format?.stages) ? format.stages : [];
+  const count = Math.min(12, Math.max(1, stages.length || Math.round(Number(format?.max) || 5)));
+  const named = stages.indexOf(String(value ?? ""));
+  const number = named >= 0 ? named + 1 : cellNumber(value);
+  return { step: Math.min(count, Math.max(0, Math.round(number ?? 0))), count };
+}
+
+export function columnTotal(values: unknown[], total: ColumnFormat["total"]): number | null {
+  if (total === "count")
+    return values.filter((value) => value !== null && value !== undefined).length;
+  const numbers = values.map(cellNumber).filter((value): value is number => value !== null);
+  if (!numbers.length) return null;
+  if (total === "sum") return numbers.reduce((sum, value) => sum + value, 0);
+  if (total === "avg") return numbers.reduce((sum, value) => sum + value, 0) / numbers.length;
+  if (total === "min") return Math.min(...numbers);
+  if (total === "max") return Math.max(...numbers);
+  return null;
+}
+
+export const MARK_OPEN = "\uE000";
+export const MARK_CLOSE = "\uE001";
+export const MARK_TOKEN = /\uE000(\d+)\uE001/g;
+
+export interface TemplateMark {
+  text: string;
+  color: string;
+}
+
 const TEMPLATE_TOKEN = /\{\{\s*([^{}\s][^{}]*?)\s*\}\}/g;
 
 export function fillTemplate(
@@ -295,14 +327,20 @@ export function fillTemplate(
   columns: Record<string, ColumnFormat> | null | undefined,
   markdown = false,
   fallback: (name: string) => string | undefined = () => undefined,
+  marks?: TemplateMark[],
 ): string {
-  if (!template.includes("{{")) return template;
-  return template.replace(TEMPLATE_TOKEN, (token, name: string) => {
-    const text =
-      row && Object.hasOwn(row, name)
-        ? fmtCell(row[name], columnFormat(columns, name))
-        : fallback(name);
+  const source = marks ? template.replace(/[\uE000\uE001]/g, "") : template;
+  if (!source.includes("{{")) return source;
+  return source.replace(TEMPLATE_TOKEN, (token, name: string) => {
+    const own = row && Object.hasOwn(row, name);
+    const format = own ? columnFormat(columns, name) : undefined;
+    const text = own ? fmtCell(row[name], format) : fallback(name);
     if (text === undefined) return token;
+    const color = own && marks ? cellColor(row[name], format) : undefined;
+    if (color && marks) {
+      marks.push({ text: text.replace(/\n/g, " "), color });
+      return `${MARK_OPEN}${marks.length - 1}${MARK_CLOSE}`;
+    }
     return markdown ? text.replace(/[\\`*[\]|#>-]/g, "\\$&").replace(/\n/g, " ") : text;
   });
 }

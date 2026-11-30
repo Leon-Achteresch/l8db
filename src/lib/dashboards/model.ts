@@ -78,10 +78,14 @@ export interface ColumnFormat {
   decimals?: number;
   thresholds?: Threshold[];
   badges?: Record<string, string>;
-  style?: "text" | "badge" | "dot";
+  style?: "text" | "badge" | "dot" | "steps";
+  stages?: string[];
+  max?: number;
   sub?: string;
   row?: boolean;
   hidden?: boolean;
+  detail?: boolean;
+  total?: "sum" | "avg" | "min" | "max" | "count";
 }
 
 export const DEFAULT_OPTIONS: WidgetOptions = {

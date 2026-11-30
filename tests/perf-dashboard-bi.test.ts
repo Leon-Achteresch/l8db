@@ -226,11 +226,15 @@ test("formatted BI table over 5000 rows and a 40-value text card stay bounded", 
     preis: 100_000 + index * 731,
     quote: (index % 100) / 10,
     aktion: index % 7 ? "Keep" : "Turn off",
+    stufe: ["Lead", "Besichtigung", "Angebot", "Abschluss"][index % 4],
+    notiz: `Rückruf ${index}`,
   }));
   const columns = {
     haus: { label: "Home", sub: "ort" },
     status: { style: "dot" as const, badges: { Pending: "#d97706", Available: "#16a34a" } },
-    preis: { prefix: "€", decimals: 0 },
+    preis: { prefix: "€", decimals: 0, total: "sum" as const },
+    stufe: { style: "steps" as const, stages: ["Lead", "Besichtigung", "Angebot", "Abschluss"] },
+    notiz: { detail: true },
     quote: {
       unit: "%",
       decimals: 1,
@@ -249,16 +253,27 @@ test("formatted BI table over 5000 rows and a 40-value text card stay bounded", 
   let cells = 0;
   let tinted = 0;
   let cardRows = 0;
+  let marked = 0;
+  let footer = "";
+  const cardColumns = Object.fromEntries(
+    Object.keys(card).map((key) => [key, { thresholds: [{ value: 0, color: "#16a34a" }] }]),
+  );
   const timing = await measureScenario(() => {
     const table = renderToStaticMarkup(
       createElement(DataTable, { rows, shape, options: { ...DEFAULT_OPTIONS, columns } }),
     );
     const text = renderToStaticMarkup(
-      createElement(CardChart, { rows: [card], shape, options: { ...DEFAULT_OPTIONS, template } }),
+      createElement(CardChart, {
+        rows: [card],
+        shape,
+        options: { ...DEFAULT_OPTIONS, template, columns: cardColumns },
+      }),
     );
     cells = table.split("<td").length - 1;
     tinted = table.split("inset 2px").length - 1;
     cardRows = text.split("<tr").length - 1;
+    marked = text.split("color:#16a34a").length - 1;
+    footer = table.slice(table.indexOf("<tfoot"));
   }, 9);
   await reportScenario("dashboard-bi-page-render", {
     ...timing,
@@ -267,8 +282,13 @@ test("formatted BI table over 5000 rows and a 40-value text card stay bounded", 
     renderedCells: cells,
     tintedRows: tinted,
     cardRows,
+    coloredCardValues: marked,
   });
-  expect(cells).toBe(40 * 5);
+  expect(cells).toBe(40 * 7 + 7);
+  expect(marked).toBe(40);
+  expect(footer).toContain(
+    `€${(5000 * 100_000 + (731 * 4999 * 5000) / 2).toLocaleString("de-DE")}`,
+  );
   expect(tinted).toBe(6);
   expect(cardRows).toBe(40);
   expect(timing.p95Ms).toBeLessThan(50);

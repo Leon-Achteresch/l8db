@@ -2501,7 +2501,9 @@ fn builds_bi_pages_with_stat_strip_formatted_table_card_and_share() {
         {"type": "table", "title": "Regionen", "sql": "SELECT region, status, SUM(amount) AS umsatz, CASE WHEN SUM(amount) > 100 THEN 'Keep' ELSE 'Turn off' END AS aktion FROM orders GROUP BY region, status", "options": {
             "columns": {
                 "region": {"label": "Region", "sub": "status"},
-                "umsatz": {"label": "Umsatz", "prefix": "$", "decimals": 2, "thresholds": [{"value": 100, "color": "#16a34a"}]},
+                "umsatz": {"label": "Umsatz", "prefix": "$", "decimals": 2, "thresholds": [{"value": 100, "color": "#16a34a"}], "total": "sum"},
+                "notiz": {"detail": true},
+                "stufe": {"style": "steps", "stages": ["Lead", "Angebot", "Abschluss"]},
                 "aktion": {"label": "Aktion", "style": "badge", "badges": {"Turn off": "#e11d48", "Keep": "#71717a"}, "row": true},
                 "status": {"style": "dot", "badges": {"paid": "#16a34a"}}
             }
@@ -2521,6 +2523,12 @@ fn builds_bi_pages_with_stat_strip_formatted_table_card_and_share() {
     assert_eq!(table["aktion"]["style"], "badge");
     assert_eq!(table["aktion"]["row"], true);
     assert_eq!(table["region"]["sub"], "status");
+    assert_eq!(table["umsatz"]["total"], "sum");
+    assert_eq!(table["notiz"]["detail"], true);
+    assert_eq!(
+        table["stufe"]["stages"],
+        json!(["Lead", "Angebot", "Abschluss"])
+    );
     assert_eq!(
         widget(&board, "Empfehlung")["options"]["template"],
         "## {{region}} abschalten\n| Umsatz | {{umsatz}} |"
@@ -2536,7 +2544,15 @@ fn builds_bi_pages_with_stat_strip_formatted_table_card_and_share() {
         ),
         (
             json!({"options": {"columns": {"umsatz": {"style": "blink"}}}}),
-            "'text', 'badge' oder 'dot'",
+            "'text', 'badge', 'dot' oder 'steps'",
+        ),
+        (
+            json!({"options": {"columns": {"stufe": {"stages": []}}}}),
+            "Liste mit 1 bis 12 Stufen",
+        ),
+        (
+            json!({"options": {"columns": {"umsatz": {"total": "median"}}}}),
+            "'sum', 'avg', 'min', 'max' oder 'count'",
         ),
         (
             json!({"options": {"columns": {"aktion": {"badges": {"Keep": "red; x: y"}}}}}),
