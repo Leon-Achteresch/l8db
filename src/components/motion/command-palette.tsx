@@ -210,7 +210,7 @@ export function CommandPalette({
 
   // Reserve the icon column only when at least one item brings an icon, so
   // icon-less lists don't render a dead gap before every label.
-  const hasIcons = useMemo(() => items.some((it) => it.icon), [items]);
+  const hasIcons = useMemo(() => items.some((it) => it.icon || it.logo), [items]);
 
   const grouped = useMemo(() => {
     const map = new Map<string, CommandItem[]>();
