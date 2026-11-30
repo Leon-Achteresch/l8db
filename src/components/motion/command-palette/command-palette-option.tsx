@@ -52,7 +52,9 @@ export function CommandPaletteOption({
           className="relative z-10 -mr-1.5 h-3.5 w-3.5 shrink-0 opacity-60"
         />
       ) : null}
-      {Icon ? (
+      {item.logo ? (
+        <span className="relative z-10 grid h-4 w-4 shrink-0 place-items-center">{item.logo}</span>
+      ) : Icon ? (
         <Icon className="relative z-10 h-4 w-4" />
       ) : hasIcons ? (
         <span className="relative z-10 h-4 w-4" />
