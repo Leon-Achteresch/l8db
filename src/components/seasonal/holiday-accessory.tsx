@@ -65,7 +65,6 @@ const HATS: Partial<Record<HolidayId, ReactNode>> = {
       <circle cx="29" cy="15" r="4" fill="#f5e8d7" />
     </>
   ),
-  advent: <path d="M16 2L20 11L30 12L23 19L24 29L16 24L8 29L9 19L2 12L12 11Z" />,
   pentecost: (
     <path
       d="M3 19Q5 2 15 14Q23 6 29 12L23 18Q20 28 9 24L3 27Z"
@@ -89,6 +88,7 @@ export function HolidayAccessory({
   holiday: HolidayId;
   className?: string;
 }) {
+  if (holiday === "advent") return null;
   if (holiday === "halloween") return <WitchHat className={className} />;
   return (
     <svg
