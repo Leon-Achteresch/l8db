@@ -269,4 +269,26 @@ describe("Review-Korrekturen BI-Seiten", () => {
     );
     expect(html).toContain('style="color:#e11d48">Turn off</span>');
   });
+
+  test("Zahl und Textkarte lassen sich ausrichten", () => {
+    const stat = (align: "left" | "center" | "right") =>
+      renderToStaticMarkup(
+        createElement(Stat, {
+          rows: [{ n: 5 }],
+          shape: { ...none, metrics: [{ key: "n", label: "n" }] },
+          options: { ...DEFAULT_OPTIONS, align },
+        }),
+      );
+    expect(stat("left")).not.toContain("text-center");
+    expect(stat("center")).toContain("items-center justify-center text-center");
+    expect(stat("right")).toContain("items-end text-right");
+    const card = renderToStaticMarkup(
+      createElement(CardChart, {
+        rows: [{}],
+        shape: none,
+        options: { ...DEFAULT_OPTIONS, template: "## Titel", align: "right" },
+      }),
+    );
+    expect(card).toContain("text-align:right");
+  });
 });

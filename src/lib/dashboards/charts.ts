@@ -29,7 +29,7 @@ export const CHARTS: Record<ChartKind, ChartDef> = {
     metrics: [1, 2],
     w: 3,
     h: 3,
-    options: ["unit", "decimals", "template", "columns", "drill"],
+    options: ["unit", "decimals", "template", "columns", "drill", "align"],
   },
   share: {
     label: "Anteile",
@@ -47,7 +47,7 @@ export const CHARTS: Record<ChartKind, ChartDef> = {
     metrics: [0, 6],
     w: 4,
     h: 6,
-    options: ["showPeriod", "template", "columns", "drill"],
+    options: ["showPeriod", "template", "columns", "drill", "align"],
   },
   kpi: {
     label: "Kennzahl",
@@ -287,6 +287,7 @@ export const OPTION_LABEL: Record<keyof WidgetOptions, string> = {
   transparent: "Ohne Rahmen und Hintergrund",
   background: "Hintergrund",
   template: "Text",
+  align: "Ausrichtung",
   columns: "Spaltenformate",
 };
 

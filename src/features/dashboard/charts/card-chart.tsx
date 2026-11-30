@@ -15,7 +15,10 @@ export function CardChart({ rows, options }: ChartProps) {
     marks,
   );
   return (
-    <div className="dashboard-card-text h-full overflow-auto">
+    <div
+      className="dashboard-card-text h-full overflow-auto"
+      style={{ textAlign: options.align === "left" ? undefined : options.align }}
+    >
       <Markdown
         source={text}
         marks={marks}

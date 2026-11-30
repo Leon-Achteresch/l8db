@@ -44,6 +44,15 @@ const OPTION_TEXT: Partial<Record<keyof WidgetOptions, string>> = {
 const SELECTS: Partial<
   Record<keyof WidgetOptions, { label: string; width: string; items: [string, string][] }>
 > = {
+  align: {
+    label: "Ausrichtung",
+    width: "w-32",
+    items: [
+      ["left", "Links"],
+      ["center", "Mittig"],
+      ["right", "Rechts"],
+    ],
+  },
   compare: {
     label: "Vergleichen mit",
     width: "w-32",
