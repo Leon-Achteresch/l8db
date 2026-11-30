@@ -319,7 +319,13 @@ export function CommandPalette({
   });
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.target !== inputRef.current || e.nativeEvent.isComposing) return;
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      setOpen(false);
+      return;
+    }
+    if (e.target !== inputRef.current) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       moveActive(1);

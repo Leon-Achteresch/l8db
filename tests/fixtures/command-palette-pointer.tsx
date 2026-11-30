@@ -12,4 +12,13 @@ const items = Array.from({ length: 40 }, (_, i) => ({
 }));
 
 const root = document.getElementById("root");
-if (root) createRoot(root).render(<CommandPalette items={items} open onOpenChange={() => {}} />);
+if (root)
+  createRoot(root).render(
+    <CommandPalette
+      items={items}
+      open
+      onOpenChange={(next) => {
+        if (!next) document.body.dataset.closed = "true";
+      }}
+    />,
+  );
