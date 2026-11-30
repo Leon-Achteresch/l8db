@@ -785,7 +785,7 @@ pub fn tool_definition() -> Value {
             "transparent": {"type": ["boolean", "null"], "description": "All charts: no card background, border or shadow"},
             "background": nullable("All charts: card background color, #hex or rgb()/hsl()/oklch()"),
             "template": nullable("stat: caption line under the number; card: Markdown body (headings, lists, bold, links, tables). {{column}} is replaced by that column of the first result row, formatted via columns; {{variable}} shows a filter value. Max 20000 chars"),
-            "columns": {"type": ["object", "null"], "description": "table, stat, card: format per result column (SQL alias), e.g. {\"cr\": {\"label\": \"CR\", \"unit\": \"%\", \"decimals\": 2, \"thresholds\": [{\"value\": 0, \"color\": \"#e11d48\"}, {\"value\": 1, \"color\": \"#16a34a\"}]}, \"action\": {\"style\": \"badge\", \"badges\": {\"Turn off\": \"#e11d48\", \"Keep\": \"#71717a\"}, \"row\": true}, \"home\": {\"sub\": \"location\"}}. Fields: label (header), prefix, unit, decimals 0-4, thresholds [{value, color}] numeric colors, badges {cell text: color}, style text|badge|dot (how a matched color is shown), sub (other column shown as a muted second line, hidden as own column), row true (a matched color tints the whole row), hidden. In a table without dimension/metrics every result column is shown in SQL order; with a mapping, formatted extra columns are appended. Max 40 columns", "additionalProperties": {"type": "object"}}
+            "columns": {"type": ["object", "null"], "description": "table, stat, card: format per result column (SQL alias), e.g. {\"cr\": {\"label\": \"CR\", \"unit\": \"%\", \"decimals\": 2, \"thresholds\": [{\"value\": 0, \"color\": \"#e11d48\"}, {\"value\": 1, \"color\": \"#16a34a\"}]}, \"action\": {\"style\": \"badge\", \"badges\": {\"Turn off\": \"#e11d48\", \"Keep\": \"#71717a\"}, \"row\": true}, \"home\": {\"sub\": \"location\"}}. Fields: label (header), prefix, unit, decimals 0-4, thresholds [{value, color}] numeric colors, badges {cell text: color}, style text|badge|dot|steps (how a matched color is shown; steps draws pipeline progress dots), stages [\"Lead\", \"Viewing\", \"Offer\", \"Closed\"] (steps: the cell text picks the stage) or max (steps: number of dots for a numeric cell), sub (other column shown as a muted second line, hidden as own column), row true (a matched color tints the whole row), hidden, detail true (column moves into an expandable row detail), total sum|avg|min|max|count (footer value for this column). In cards, a {{column}} with thresholds or badges is shown in its color. In a table without dimension/metrics every result column is shown in SQL order; with a mapping, formatted extra columns are appended. Max 40 columns", "additionalProperties": {"type": "object"}}
     });
     let mut spec = json!({
         "type": "object",
@@ -1451,9 +1451,11 @@ fn short_text(value: &Value, max: usize) -> Option<String> {
         .map(str::to_string)
 }
 
+const MAX_STAGES: usize = 12;
+
 fn check_columns(value: Value) -> Result<Value, String> {
     let map = value.as_object().ok_or(
-        "Option 'columns': Objekt {\"Spalte\": {label, prefix, unit, decimals, thresholds, badges, style, sub, row, hidden}}",
+        "Option 'columns': Objekt {\"Spalte\": {label, prefix, unit, decimals, thresholds, badges, style, stages, max, sub, row, hidden, detail, total}}",
     )?;
     if map.len() > MAX_COLUMN_FORMATS {
         return Err(format!(
@@ -1489,10 +1491,29 @@ fn check_columns(value: Value) -> Result<Value, String> {
                     .filter(|n| (0..=4).contains(n))
                     .ok_or_else(|| format!("{at}: Ganzzahl 0 bis 4"))?),
                 "style" => match field.as_str() {
-                    Some(style @ ("text" | "badge" | "dot")) => json!(style),
-                    _ => return Err(format!("{at}: 'text', 'badge' oder 'dot'")),
+                    Some(style @ ("text" | "badge" | "dot" | "steps")) => json!(style),
+                    _ => return Err(format!("{at}: 'text', 'badge', 'dot' oder 'steps'")),
                 },
-                "row" | "hidden" => json!(field
+                "stages" => {
+                    let list = field
+                        .as_array()
+                        .filter(|list| (1..=MAX_STAGES).contains(&list.len()))
+                        .ok_or_else(|| format!("{at}: Liste mit 1 bis {MAX_STAGES} Stufen"))?;
+                    json!(list
+                        .iter()
+                        .map(|stage| short_text(stage, MAX_NAME_CHARS))
+                        .collect::<Option<Vec<_>>>()
+                        .ok_or_else(|| format!("{at}: jede Stufe als Text"))?)
+                }
+                "max" => json!(field
+                    .as_i64()
+                    .filter(|n| (1..=MAX_STAGES as i64).contains(n))
+                    .ok_or_else(|| format!("{at}: Ganzzahl 1 bis {MAX_STAGES}"))?),
+                "total" => match field.as_str() {
+                    Some(total @ ("sum" | "avg" | "min" | "max" | "count")) => json!(total),
+                    _ => return Err(format!("{at}: 'sum', 'avg', 'min', 'max' oder 'count'")),
+                },
+                "row" | "hidden" | "detail" => json!(field
                     .as_bool()
                     .ok_or_else(|| format!("{at}: true oder false"))?),
                 "thresholds" => check_style_colors("thresholds", field.clone())
@@ -1501,7 +1522,7 @@ fn check_columns(value: Value) -> Result<Value, String> {
                     .map_err(|error| format!("{at} (Wert -> Farbe): {error}"))?,
                 other => {
                     return Err(format!(
-                        "columns.{name}: Feld '{other}' gibt es nicht. Möglich: label, prefix, unit, decimals, thresholds, badges, style, sub, row, hidden"
+                        "columns.{name}: Feld '{other}' gibt es nicht. Möglich: label, prefix, unit, decimals, thresholds, badges, style, stages, max, sub, row, hidden, detail, total"
                     ))
                 }
             };
@@ -3720,7 +3741,7 @@ fn chart_types() -> String {
         "Choosing the chart (vary per question, never default to the same kpi + line + bars page): one current number -> stat (no history) or kpi (with trend); value vs. target -> gauge (one) or score (per category); development over time -> line (few series), area (volume, stacked parts), column (periods to compare); ranking of categories -> bars (long names, many items) or column (few, short); part of a whole -> donut (<= 6 slices), share (spend or status mix as one bar with values), treemap (many parts, hierarchy feel); stages that shrink -> funnel; relation of two or three measures -> scatter; two category axes -> heatmap (pattern) or pivot (exact numbers); flows from source to target -> sankey; profile over several dimensions -> radar; rings for few categories against a common max; exact rows and actions -> table with columns formats; explanation or recommendation -> card. Look at the data first (preview/run): many categories, long labels, negative values, sparse dates or one row change the best choice. Mix 3-6 chart kinds on a page when the questions differ.".to_string(),
         "Variants (action=choose): when two views fit equally well (e.g. a ranking as bars vs. a share bar, a detail table vs. a pivot, a dense KPI strip vs. a narrative card page), build both as separate dashboards (create, same connection, names like \"Vertrieb · Variante A\"), then call choose with variants [{dashboard, label, description}] x2 and a question. l8db opens a modal with both previews side by side; the call waits for the decision (wait, default 300 s), deletes the other variant (discard, default true) and returns which one the user picked. Do this only for real alternatives, not for every chart.".to_string(),
         "Interactions (BI): options.crossFilter (default true) - clicking a category, bar or slice filters every other chart that uses the same column, like Power BI; options.drill (default true) - click offers Details with the underlying rows; options.target + targetLabel - target/reference line on line, area, column, bars and a target marker on kpi; type pivot - cross-tab with rows = dimension, columns = dimension2, cells = metric, totals and dataBars color scale; table also takes totals and dataBars.".to_string(),
-        "BI pages like an ad-spend audit or a sales pipeline: a KPI strip of stat tiles (3-5 in one row, w 2-3, h 3; one SQL row each; metrics [value, extra] with columns formatting extra, e.g. 19.7 %; template as caption \"{{sources}} sources, last 30 days\"; thresholds turn alarming numbers red). A wide table without mapping, every SQL column in order, formatted via options.columns: labels, units, thresholds for good/bad values, a status column with style dot or an action column with style badge, sub for a second line (name over location), row: true to highlight rows that need action. A card on the side for the recommendation (## heading, short sentence, a Markdown table | Fraud clicks | {{fraud}} |) followed by link blocks as buttons. share for a spend breakdown (Good / Suspicious / Fraud) with options.colors per category. Put titles in the user's language and hide titles (hideTitle) only where the content speaks for itself.".to_string(),
+        "BI pages like an ad-spend audit or a sales pipeline: a KPI strip of stat tiles (3-5 in one row, w 2-3, h 3; one SQL row each; metrics [value, extra] with columns formatting extra, e.g. 19.7 %; template as caption \"{{sources}} sources, last 30 days\"; thresholds turn alarming numbers red). A wide table without mapping, every SQL column in order, formatted via options.columns: labels, units, thresholds for good/bad values, a status column with style dot or an action column with style badge, sub for a second line (name over location), row: true to highlight rows that need action, style steps with stages for pipeline progress, detail: true for long notes in an expandable row, total sum on money columns. A card on the side for the recommendation (## heading, short sentence, a Markdown table | Fraud clicks | {{fraud}} |) followed by link blocks as buttons. share for a spend breakdown (Good / Suspicious / Fraud) with options.colors per category. Put titles in the user's language and hide titles (hideTitle) only where the content speaks for itself.".to_string(),
         "Design for a company's own page: set theme (brand, logo, primary, palette, font, header true) so the dashboard looks like the company's own page. First page \"Übersicht\": a text block with a Markdown heading and a short intro, then 3-4 kpi tiles, a wide trend and link buttons to the detail pages. Further pages per topic (\"Vertrieb\", \"Finanzen\", \"Logistik\") with dividers labelled as section headers, then charts and a pivot or table for details. Keep cross filtering on so users can click into the data.".to_string(),
         "Grid: 12 columns, row height ~44px. type\tdimension\tmetrics\tdefault w x h\toptions\thint".to_string(),
     ];

@@ -5,7 +5,14 @@ import { CardChart } from "../src/features/dashboard/charts/card-chart";
 import { DataTable } from "../src/features/dashboard/charts/data-table";
 import { ShareBar } from "../src/features/dashboard/charts/share-bar";
 import { Stat } from "../src/features/dashboard/charts/stat";
-import { DEFAULT_OPTIONS, fillTemplate, fmtCell } from "../src/lib/dashboards";
+import {
+  columnTotal,
+  DEFAULT_OPTIONS,
+  fillTemplate,
+  fmtCell,
+  stageProgress,
+  type TemplateMark,
+} from "../src/lib/dashboards";
 import { parseMarkdown } from "../src/lib/markdown";
 
 const none = { dimension: null, dimension2: null, metrics: [], hasDate: false };
@@ -170,5 +177,96 @@ describe("Review-Korrekturen BI-Seiten", () => {
     expect(JSON.stringify(blocks)).toContain('"v":"#"');
     expect(JSON.stringify(blocks)).toContain('"v":"|"');
     expect(parseMarkdown("| Hinweis\n---")[0]?.t).toBe("p");
+  });
+
+  test("Pipeline-Stufen, aufklappbare Details und Summen in Roh-Tabellen", () => {
+    const stages = ["Lead", "Besichtigung", "Angebot", "Abschluss"];
+    expect(stageProgress("Angebot", { stages })).toEqual({ step: 3, count: 4 });
+    expect(stageProgress(7, { max: 5 })).toEqual({ step: 5, count: 5 });
+    expect(stageProgress("unbekannt", { stages })).toEqual({ step: 0, count: 4 });
+    expect(columnTotal([1, "2", null, 3], "sum")).toBe(6);
+    expect(columnTotal([1, null, 3], "avg")).toBe(2);
+    expect(columnTotal([null, "x"], "sum")).toBeNull();
+    expect(columnTotal([1, null, "x"], "count")).toBe(2);
+    const html = renderToStaticMarkup(
+      createElement(DataTable, {
+        rows: [
+          {
+            objekt: "Lindenweg 4",
+            stufe: "Angebot",
+            preis: 420000,
+            notiz: "Käufer will bis Freitag",
+          },
+          { objekt: "Hafenstraße 9", stufe: "Lead", preis: 310000, notiz: null },
+        ],
+        shape: none,
+        options: {
+          ...DEFAULT_OPTIONS,
+          columns: {
+            stufe: { style: "steps", stages, badges: { Angebot: "#16a34a" } },
+            preis: { prefix: "€", decimals: 0, total: "sum" },
+            notiz: { label: "Notiz", detail: true },
+          },
+        },
+      }),
+    );
+    expect(html).toContain("Details zeigen");
+    expect(html).not.toContain("Käufer will bis Freitag");
+    expect(html).not.toContain(">Notiz<");
+    expect(html.match(/background:#16a34a/g)).toHaveLength(3);
+    expect(html).toContain("€730.000");
+    expect(html).toContain(">Gesamt<");
+  });
+
+  test("hidden und sub gelten auch für zugeordnete Spalten", () => {
+    const html = renderToStaticMarkup(
+      createElement(DataTable, {
+        rows: [{ dim: "Nord", m0: 5, m1: 9 }],
+        shape: {
+          dimension: "dim",
+          dimension2: null,
+          metrics: [
+            { key: "m0", label: "Umsatz" },
+            { key: "m1", label: "Kosten" },
+          ],
+          hasDate: false,
+        },
+        options: { ...DEFAULT_OPTIONS, columns: { Kosten: { hidden: true } } },
+      }),
+    );
+    expect(html).toContain("Umsatz");
+    expect(html).not.toContain("Kosten");
+  });
+
+  test("Kartenwerte mit Schwellwert oder Badge erscheinen farbig", () => {
+    const marks: TemplateMark[] = [];
+    const text = fillTemplate(
+      "Status \uE0009\uE001 {{status}}, CR {{cr}}, Quelle {{quelle}}",
+      { status: "Turn off", cr: 0.01, quelle: "a*b" },
+      {
+        status: { badges: { "Turn off": "#e11d48" } },
+        cr: { unit: "%", thresholds: [{ value: 0, color: "#71717a" }] },
+      },
+      true,
+      () => undefined,
+      marks,
+    );
+    expect(marks).toEqual([
+      { text: "Turn off", color: "#e11d48" },
+      { text: "0,01 %", color: "#71717a" },
+    ]);
+    expect(text).toBe("Status 9 \uE0000\uE001, CR \uE0001\uE001, Quelle a\\*b");
+    const html = renderToStaticMarkup(
+      createElement(CardChart, {
+        rows: [{ status: "Turn off" }],
+        shape: none,
+        options: {
+          ...DEFAULT_OPTIONS,
+          template: "**{{status}}**",
+          columns: { status: { badges: { "Turn off": "#e11d48" } } },
+        },
+      }),
+    );
+    expect(html).toContain('style="color:#e11d48">Turn off</span>');
   });
 });

@@ -1,5 +1,11 @@
 import type { CSSProperties, ReactNode } from "react";
-import { type ColumnFormat, cellColor, columnFormat, fmtCell } from "@/lib/dashboards";
+import {
+  type ColumnFormat,
+  cellColor,
+  columnFormat,
+  fmtCell,
+  stageProgress,
+} from "@/lib/dashboards";
 import { cn } from "@/lib/utils";
 
 export function TableCell({
@@ -23,7 +29,29 @@ export function TableCell({
 }) {
   const tone = cellColor(value, format) ?? color;
   let content: ReactNode = text;
-  if (tone && format?.style === "badge")
+  if (format?.style === "steps") {
+    const { step, count } = stageProgress(value, format);
+    content = (
+      <span className="inline-flex items-center gap-2" title={`${step} / ${count}`}>
+        <span className="flex shrink-0 gap-0.5">
+          {Array.from({ length: count }, (_, index) => (
+            <span
+              // biome-ignore lint/suspicious/noArrayIndexKey: dots are positions
+              key={index}
+              className="size-1.5 rounded-full"
+              style={{
+                background:
+                  index < step
+                    ? (tone ?? "var(--dash-accent)")
+                    : "color-mix(in oklab, currentColor 18%, transparent)",
+              }}
+            />
+          ))}
+        </span>
+        <span className="truncate">{text}</span>
+      </span>
+    );
+  } else if (tone && format?.style === "badge")
     content = (
       <span
         className="inline-flex rounded-md px-1.5 py-0.5 font-medium"
