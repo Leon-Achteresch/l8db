@@ -463,6 +463,15 @@ pub fn mcp_audit_tail(lines: usize) -> Vec<serde_json::Value> {
 }
 
 #[tauri::command]
+pub fn mcp_audit_modified() -> u64 {
+    std::fs::metadata(audit_path())
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |since| since.as_millis() as u64)
+}
+
+#[tauri::command]
 pub fn mcp_clear_audit() -> Result<(), String> {
     match std::fs::remove_file(audit_path()) {
         Ok(()) => Ok(()),

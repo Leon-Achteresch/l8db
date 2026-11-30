@@ -13,6 +13,8 @@ interface McpFlowProps {
   enabled: boolean;
   clients: McpClient[];
   connections: McpConnection[];
+  busy: ReadonlySet<string>;
+  burst: number;
   onSelect: (tab: McpTab) => void;
 }
 
@@ -47,7 +49,7 @@ const TRAVEL = 0.7;
 const STAGGER = 0.32;
 const EASE = [0.22, 1, 0.36, 1] as const;
 
-export function McpFlow({ enabled, clients, connections, onSelect }: McpFlowProps) {
+export function McpFlow({ enabled, clients, connections, busy, burst, onSelect }: McpFlowProps) {
   const reduce = useReducedMotion();
   const rootRef = useRef<HTMLDivElement>(null);
   const hubRef = useRef<HTMLDivElement>(null);
@@ -108,6 +110,12 @@ export function McpFlow({ enabled, clients, connections, onSelect }: McpFlowProp
     measure();
     return () => observer.disconnect();
   }, [signature]);
+
+  const busyIds = new Set(
+    exposed.filter((connection) => busy.has(connection.name)).map((connection) => connection.id),
+  );
+  const running = (node: FlowNode) =>
+    node.side === "clients" ? busyIds.size > 0 : busyIds.has(node.key);
 
   const live = (side: Side) =>
     enabled && (side === "clients" ? registered.length : exposed.length) > 0;
@@ -211,6 +219,7 @@ export function McpFlow({ enabled, clients, connections, onSelect }: McpFlowProp
               />
             );
           }
+          const hot = running(node);
           return (
             <g key={node.key}>
               <linearGradient id={id} gradientUnits="userSpaceOnUse" x1={chipX} x2={hubX}>
@@ -220,8 +229,10 @@ export function McpFlow({ enabled, clients, connections, onSelect }: McpFlowProp
               <motion.path
                 d={path}
                 fill="none"
-                stroke={`url(#${id})`}
+                stroke={hot ? `url(#${id})` : "var(--muted-foreground)"}
+                strokeOpacity={hot ? 1 : 0.35}
                 strokeWidth={hovered === side ? 1.5 : 1}
+                className="transition-[stroke-opacity] duration-500"
                 initial={reduce ? false : { pathLength: 0, opacity: 0 }}
                 animate={{ pathLength: 1, opacity: 1 }}
                 transition={{ duration: 0.9, ease: EASE, delay: 0.25 + index * 0.08 }}
@@ -230,13 +241,13 @@ export function McpFlow({ enabled, clients, connections, onSelect }: McpFlowProp
                 cx={chipX}
                 cy={node.y}
                 r={2}
-                fill="var(--primary)"
+                fill={hot ? "var(--primary)" : "var(--muted-foreground)"}
                 initial={reduce ? false : { opacity: 0 }}
-                animate={{ opacity: 0.55 }}
+                animate={{ opacity: hot ? 0.55 : 0.35 }}
                 transition={{ duration: 0.4, delay: 0.2 + index * 0.08 }}
               />
-              {reduce ? null : (
-                <>
+              {reduce || !hot ? null : (
+                <g key={burst}>
                   <path
                     d={path}
                     pathLength={1}
@@ -267,7 +278,7 @@ export function McpFlow({ enabled, clients, connections, onSelect }: McpFlowProp
                     className="animate-mcp-beam"
                     style={light(0.015)}
                   />
-                </>
+                </g>
               )}
             </g>
           );
