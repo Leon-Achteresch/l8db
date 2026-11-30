@@ -1,6 +1,7 @@
 import { save } from "@tauri-apps/plugin-dialog";
 import { DownloadIcon, SearchIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { DateInput } from "@/components/date-input";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,7 +21,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { RUN_STATUSES, runStatusLabel, TRIGGER_KINDS, triggerLabel } from "@/lib/automation/format";
 import { useAutomationStore } from "@/lib/automation/store";
@@ -227,18 +227,18 @@ export function HistoryFilters() {
       </TaskFilterChip>
       {range === "custom" && (
         <span className="flex items-center gap-1 text-xs text-muted-foreground">
-          <Input
+          <DateInput
             type="date"
             value={from}
-            onChange={(event) => setFrom(event.target.value)}
+            onValueChange={setFrom}
             aria-label="Von"
             className="h-7 w-[8.5rem] text-xs"
           />
           –
-          <Input
+          <DateInput
             type="date"
             value={to}
-            onChange={(event) => setTo(event.target.value)}
+            onValueChange={setTo}
             aria-label="Bis"
             className="h-7 w-[8.5rem] text-xs"
           />
