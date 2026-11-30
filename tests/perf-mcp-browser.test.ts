@@ -24,7 +24,7 @@ const IDLE_TASK_MS = Number(process.env.L8DB_MCP_IDLE_TASK_MS ?? 60);
 const SETTLE_MS = Number(process.env.L8DB_MCP_SETTLE_MS ?? 20000);
 const TAB_P95_MS = Number(process.env.L8DB_MCP_TAB_P95 ?? 300);
 const ACTIVITY_MS = Number(process.env.L8DB_MCP_ACTIVITY_MS ?? 2600);
-const BEAMS = ".mcp-flow .animate-mcp-beam";
+const BEAMS = ".mcp-flow .mcp-surge";
 
 type McpLog = { calls: string[]; saves: number; modified: number };
 

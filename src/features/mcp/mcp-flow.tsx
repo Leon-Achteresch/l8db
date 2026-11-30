@@ -48,6 +48,11 @@ const CYCLE = 3.4;
 const TRAVEL = 0.7;
 const STAGGER = 0.32;
 const EASE = [0.22, 1, 0.36, 1] as const;
+const SURGE_HIT = 0.55;
+
+const hit = (name: string, burst: number, duration: number, delay = 0): CSSProperties => ({
+  animation: `${name}-${burst % 2 ? "a" : "b"} ${duration}s cubic-bezier(0.3, 0, 0.2, 1) ${delay}s both`,
+});
 
 export function McpFlow({ enabled, clients, connections, busy, burst, onSelect }: McpFlowProps) {
   const reduce = useReducedMotion();
@@ -114,8 +119,9 @@ export function McpFlow({ enabled, clients, connections, busy, burst, onSelect }
   const busyIds = new Set(
     exposed.filter((connection) => busy.has(connection.name)).map((connection) => connection.id),
   );
-  const running = (node: FlowNode) =>
+  const running = (node: { side: Side; key: string }) =>
     node.side === "clients" ? busyIds.size > 0 : busyIds.has(node.key);
+  const impact = busyIds.size > 0 && !reduce;
 
   const live = (side: Side) =>
     enabled && (side === "clients" ? registered.length : exposed.length) > 0;
@@ -148,6 +154,13 @@ export function McpFlow({ enabled, clients, connections, busy, burst, onSelect }
               initial={reduce ? false : { opacity: 0, x: side === "clients" ? -12 : 12 }}
               animate={{ opacity: 1, x: 0 }}
               transition={{ duration: 0.5, ease: EASE, delay: 0.05 + index * 0.06 }}
+              style={
+                impact && running({ side, key: item.key })
+                  ? side === "clients"
+                    ? hit("mcp-knock-left", burst, 0.45)
+                    : hit("mcp-knock-right", burst, 0.5, SURGE_HIT * 2 + index * 0.06)
+                  : undefined
+              }
               className="flex h-7 max-w-full items-center gap-2 rounded-full bg-background pr-3 pl-1.5 text-[13px] font-medium shadow-xs ring-1 ring-foreground/5 transition-shadow group-hover:ring-primary/30"
             >
               <span className="grid size-5 shrink-0 place-items-center">{item.icon}</span>
@@ -220,6 +233,7 @@ export function McpFlow({ enabled, clients, connections, busy, burst, onSelect }
             );
           }
           const hot = running(node);
+          const surgeDelay = side === "clients" ? 0 : SURGE_HIT;
           return (
             <g key={node.key}>
               <linearGradient id={id} gradientUnits="userSpaceOnUse" x1={chipX} x2={hubX}>
@@ -229,10 +243,8 @@ export function McpFlow({ enabled, clients, connections, busy, burst, onSelect }
               <motion.path
                 d={path}
                 fill="none"
-                stroke={hot ? `url(#${id})` : "var(--muted-foreground)"}
-                strokeOpacity={hot ? 1 : 0.35}
+                stroke={`url(#${id})`}
                 strokeWidth={hovered === side ? 1.5 : 1}
-                className="transition-[stroke-opacity] duration-500"
                 initial={reduce ? false : { pathLength: 0, opacity: 0 }}
                 animate={{ pathLength: 1, opacity: 1 }}
                 transition={{ duration: 0.9, ease: EASE, delay: 0.25 + index * 0.08 }}
@@ -241,13 +253,13 @@ export function McpFlow({ enabled, clients, connections, busy, burst, onSelect }
                 cx={chipX}
                 cy={node.y}
                 r={2}
-                fill={hot ? "var(--primary)" : "var(--muted-foreground)"}
+                fill="var(--primary)"
                 initial={reduce ? false : { opacity: 0 }}
-                animate={{ opacity: hot ? 0.55 : 0.35 }}
+                animate={{ opacity: 0.55 }}
                 transition={{ duration: 0.4, delay: 0.2 + index * 0.08 }}
               />
-              {reduce || !hot ? null : (
-                <g key={burst}>
+              {reduce ? null : (
+                <>
                   <path
                     d={path}
                     pathLength={1}
@@ -278,8 +290,29 @@ export function McpFlow({ enabled, clients, connections, busy, burst, onSelect }
                     className="animate-mcp-beam"
                     style={light(0.015)}
                   />
-                </g>
+                </>
               )}
+              {hot && !reduce ? (
+                <g key={burst}>
+                  <path
+                    d={path}
+                    fill="none"
+                    stroke="var(--mcp-surge)"
+                    strokeWidth={2}
+                    className="mcp-surge-glow"
+                  />
+                  <path
+                    d={path}
+                    pathLength={1}
+                    fill="none"
+                    stroke="var(--mcp-surge)"
+                    strokeWidth={2.5}
+                    strokeLinecap="round"
+                    className="mcp-surge"
+                    style={{ animationDelay: `${surgeDelay + index * 0.06}s` }}
+                  />
+                </g>
+              ) : null}
             </g>
           );
         })}
@@ -290,6 +323,7 @@ export function McpFlow({ enabled, clients, connections, busy, burst, onSelect }
   return (
     <div
       ref={rootRef}
+      style={impact ? hit("mcp-shake", burst, 0.45, SURGE_HIT) : undefined}
       className="mcp-flow relative transform-gpu overflow-hidden rounded-3xl bg-muted/30 [contain:layout_paint]"
     >
       <div
@@ -346,7 +380,15 @@ export function McpFlow({ enabled, clients, connections, busy, burst, onSelect }
                 <span className="absolute inset-0 animate-mcp-pulse rounded-[24px] ring-1 ring-primary/40 [animation-delay:1.7s]" />
               </>
             ) : null}
+            {impact ? (
+              <span
+                key={burst}
+                className="absolute inset-0 rounded-[24px] ring-2 ring-[var(--mcp-surge)]"
+                style={{ animation: `mcp-shockwave 0.7s ease-out ${SURGE_HIT}s both` }}
+              />
+            ) : null}
             <div
+              style={impact ? hit("mcp-impact", burst, 0.55, SURGE_HIT) : undefined}
               className={cn(
                 "relative size-full overflow-hidden rounded-[24px] p-[1.5px] shadow-lg transition-colors duration-500",
                 enabled ? "bg-primary/25 shadow-primary/15" : "bg-foreground/10 shadow-transparent",
