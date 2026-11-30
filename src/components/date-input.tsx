@@ -33,6 +33,7 @@ export function DateInput({
   const formats = DATE_INPUT_FORMATS[type];
   const [draft, setDraft] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  const [opened, setOpened] = useState(false);
   const date = readDateInput(value, type);
   const edit = (text: string) => {
     setDraft(text);
@@ -69,7 +70,13 @@ export function DateInput({
         className="h-full min-w-0 flex-1 bg-transparent px-3 tabular-nums outline-none placeholder:text-muted-foreground disabled:opacity-50"
       />
       {type !== "time" && (
-        <Popover open={open} onOpenChange={setOpen}>
+        <Popover
+          open={open}
+          onOpenChange={(next) => {
+            setOpen(next);
+            if (next) setOpened(true);
+          }}
+        >
           <PopoverTrigger asChild>
             <button
               type="button"
@@ -81,18 +88,20 @@ export function DateInput({
               <CalendarIcon className="size-3.5" />
             </button>
           </PopoverTrigger>
-          <PopoverContent align="end" className="w-auto p-0">
-            <Calendar
-              mode="single"
-              required
-              locale={de}
-              captionLayout="dropdown"
-              endMonth={new Date(new Date().getFullYear() + 10, 11)}
-              selected={date}
-              defaultMonth={date}
-              onSelect={pick}
-            />
-          </PopoverContent>
+          {opened && (
+            <PopoverContent align="end" className="w-auto p-0">
+              <Calendar
+                mode="single"
+                required
+                locale={de}
+                captionLayout="dropdown"
+                endMonth={new Date(new Date().getFullYear() + 10, 11)}
+                selected={date}
+                defaultMonth={date}
+                onSelect={pick}
+              />
+            </PopoverContent>
+          )}
         </Popover>
       )}
     </div>
