@@ -80,6 +80,7 @@ export const NEW_FEATURES = {
   "discover.whats-this": "0.18.0",
   "discover.palette-features": "0.18.0",
   "settings.discovery": "0.18.0",
+  "settings.reports.auto": NEXT_FEATURE_VERSION,
   "settings.hotkeys.focus-regions": "0.18.0",
   "settings.general.workspaces": "0.17.0",
   "connections.search.host-groups": "0.20.0",
