@@ -1,10 +1,13 @@
 import { useState } from "react";
 import {
+  cellColor,
+  cellNumber,
+  columnFormat,
   combinable,
   combineTotal,
   DIM_KEY,
   DIM2_KEY,
-  fmtValue,
+  fmtCell,
   toLabel,
   toNumber,
 } from "@/lib/dashboards";
@@ -18,6 +21,7 @@ import {
   thresholdColor,
 } from "./chart-utils";
 import { DeltaBadge } from "./delta-badge";
+import { TableCell } from "./table-cell";
 
 const PAGE = 40;
 
@@ -49,7 +53,51 @@ export function DataTable({
       : []),
   ];
   const metrics = shape.metrics;
-  const raw = dims.length || metrics.length ? [] : Object.keys(rows[0] ?? {});
+  const columns = options.columns && typeof options.columns === "object" ? options.columns : null;
+  const formatOf = (key: string, label?: string) => columnFormat(columns, label, key);
+  const metricFormat = (key: string, label: string) => ({
+    unit: options.unit,
+    decimals: options.decimals ?? undefined,
+    prefix: options.prefix,
+    ...formatOf(key, label),
+  });
+  const used = new Set([...dims.map((d) => d.key), ...metrics.map((m) => m.key)]);
+  const hidden = new Set(
+    Object.entries(columns ?? {}).flatMap(([key, format]) => [
+      ...(format?.hidden ? [key] : []),
+      ...(format?.sub ? [format.sub] : []),
+    ]),
+  );
+  const visible = (key: string, label?: string) =>
+    !hidden.has(key) && !(label !== undefined && hidden.has(label));
+  const raw =
+    dims.length || metrics.length
+      ? columns
+        ? Object.keys(rows[0] ?? {}).filter(
+            (key) => !used.has(key) && Object.hasOwn(columns, key) && visible(key),
+          )
+        : []
+      : Object.keys(rows[0] ?? {}).filter((key) => visible(key));
+  const rowTone = (row: Record<string, unknown>) => {
+    for (const [key, format] of Object.entries(columns ?? {}))
+      if (format?.row) {
+        const tone = cellColor(row[key], format);
+        if (tone) return tone;
+      }
+    return undefined;
+  };
+  const rawNumeric = Object.fromEntries(
+    raw.map((key) => {
+      const format = formatOf(key);
+      const sample = rows.find((row) => row[key] !== null && row[key] !== undefined)?.[key];
+      return [
+        key,
+        typeof sample === "number" ||
+          Boolean(format?.unit || format?.prefix || format?.decimals !== undefined) ||
+          (cellNumber(sample) !== null && !format?.style),
+      ];
+    }),
+  );
   const labels = Object.fromEntries(
     dims.map((d) => [d.key, dimensionLabels(rows.map((r) => toLabel(r[d.key]))).long]),
   );
@@ -101,17 +149,17 @@ export function DataTable({
           <tr className="text-muted-foreground">
             {dims.map((d) => (
               <th key={d.key} className={`${head} text-left`}>
-                {d.label}
+                {formatOf(d.key, d.label)?.label ?? d.label}
               </th>
             ))}
             {metrics.map((m) => (
               <th key={m.key} className={`${head} text-right`}>
-                {m.label}
+                {formatOf(m.key, m.label)?.label ?? m.label}
               </th>
             ))}
             {raw.map((key) => (
-              <th key={key} className={`${head} text-left`}>
-                {key}
+              <th key={key} className={`${head} ${rawNumeric[key] ? "text-right" : "text-left"}`}>
+                {formatOf(key)?.label ?? key}
               </th>
             ))}
             {compare && focus && <th className={`${head} text-right`}>ggü. {compare.short}</th>}
@@ -124,6 +172,7 @@ export function DataTable({
               compare && focus && before !== undefined && before !== null
                 ? change(toNumber(row[focus]), toNumber(before))
                 : null;
+            const tone = rowTone(row);
             return (
               <tr
                 key={String(i)}
@@ -131,37 +180,70 @@ export function DataTable({
                 data-dim2={shape.dimension2 ? dimAttr(row[shape.dimension2]) : undefined}
                 tabIndex={interactive && shape.dimension ? 0 : undefined}
                 className="border-b border-border/50 last:border-0"
+                style={
+                  tone
+                    ? {
+                        background: `color-mix(in oklab, ${tone} 9%, transparent)`,
+                        boxShadow: `inset 2px 0 0 ${tone}`,
+                      }
+                    : undefined
+                }
               >
-                {dims.map((d) => (
-                  <td key={d.key} className="max-w-48 truncate px-2.5 py-1.5">
-                    {labels[d.key]?.[i] ?? toLabel(row[d.key])}
-                  </td>
-                ))}
-                {metrics.map((m) => (
-                  <td
-                    key={m.key}
-                    className="px-2.5 py-1.5 text-right tabular-nums"
-                    style={
-                      row[m.key] === null || row[m.key] === undefined
-                        ? undefined
-                        : {
-                            color: thresholdColor(options, toNumber(row[m.key])),
-                            background: options.dataBars
-                              ? `linear-gradient(to left, color-mix(in oklab, ${fill} 28%, transparent) ${Math.round((Math.abs(toNumber(row[m.key])) / peaks[m.key]) * 100)}%, transparent 0)`
-                              : undefined,
-                          }
-                    }
-                  >
-                    {row[m.key] === null || row[m.key] === undefined
-                      ? "–"
-                      : fmtValue(toNumber(row[m.key]), options)}
-                  </td>
-                ))}
-                {raw.map((key) => (
-                  <td key={key} className="max-w-48 truncate px-2.5 py-1.5 tabular-nums">
-                    {toLabel(row[key])}
-                  </td>
-                ))}
+                {dims.map((d) => {
+                  const format = formatOf(d.key, d.label);
+                  return (
+                    <TableCell
+                      key={d.key}
+                      value={row[d.key]}
+                      text={
+                        format?.unit || format?.prefix || format?.decimals !== undefined
+                          ? fmtCell(row[d.key], format)
+                          : (labels[d.key]?.[i] ?? toLabel(row[d.key]))
+                      }
+                      format={format}
+                      row={row}
+                      columns={columns}
+                      numeric={false}
+                    />
+                  );
+                })}
+                {metrics.map((m) => {
+                  const empty = row[m.key] === null || row[m.key] === undefined;
+                  const format = metricFormat(m.key, m.label);
+                  return (
+                    <TableCell
+                      key={m.key}
+                      value={row[m.key]}
+                      text={empty ? "–" : fmtCell(row[m.key], format, true)}
+                      format={format}
+                      row={row}
+                      columns={columns}
+                      numeric
+                      color={empty ? undefined : thresholdColor(options, toNumber(row[m.key]))}
+                      style={
+                        !empty && options.dataBars
+                          ? {
+                              background: `linear-gradient(to left, color-mix(in oklab, ${fill} 28%, transparent) ${Math.round((Math.abs(toNumber(row[m.key])) / peaks[m.key]) * 100)}%, transparent 0)`,
+                            }
+                          : undefined
+                      }
+                    />
+                  );
+                })}
+                {raw.map((key) => {
+                  const format = formatOf(key);
+                  return (
+                    <TableCell
+                      key={key}
+                      value={row[key]}
+                      text={format ? fmtCell(row[key], format) : toLabel(row[key])}
+                      format={format}
+                      row={row}
+                      columns={columns}
+                      numeric={rawNumeric[key]}
+                    />
+                  );
+                })}
                 {compare && focus && (
                   <td className="px-2.5 py-1.5 text-right">
                     {delta !== null && (
@@ -181,14 +263,20 @@ export function DataTable({
                   {i === 0 ? totalLabel : ""}
                 </td>
               ))}
-              {metrics.map((m) => (
-                <td key={m.key} className="px-2.5 py-1.5 text-right tabular-nums">
-                  {queried?.pending
-                    ? "…"
-                    : totals[m.key] === null
-                      ? "–"
-                      : fmtValue(totals[m.key] ?? 0, options)}
-                </td>
+              {metrics.map((m) => {
+                const format = metricFormat(m.key, m.label);
+                return (
+                  <td key={m.key} className="px-2.5 py-1.5 text-right tabular-nums">
+                    {queried?.pending
+                      ? "…"
+                      : totals[m.key] === null
+                        ? "–"
+                        : fmtCell(totals[m.key] ?? 0, format, true)}
+                  </td>
+                );
+              })}
+              {raw.map((key) => (
+                <td key={key} />
               ))}
               {compare && focus && <td />}
             </tr>

@@ -78,12 +78,21 @@ export function interpolateText(
   values: VariableValues,
 ): string {
   if (!text.includes("{{")) return text;
-  return text.replace(TOKEN, (token, name: string) => {
-    const variable = variables.find((v) => v.name === name);
-    if (!variable) return token;
-    const value = values[name] ?? variable.defaultValue ?? "";
-    return value.trim() ? value : "alle";
-  });
+  return text.replace(
+    TOKEN,
+    (token, name: string) => variableText(variables, values, name) ?? token,
+  );
+}
+
+export function variableText(
+  variables: DashboardVariable[],
+  values: VariableValues,
+  name: string,
+): string | undefined {
+  const variable = variables.find((v) => v.name === name);
+  if (!variable) return undefined;
+  const value = values[name] ?? variable.defaultValue ?? "";
+  return value.trim() ? value : "alle";
 }
 
 export function readImageFile(file: File, maxBytes: number): Promise<string> {

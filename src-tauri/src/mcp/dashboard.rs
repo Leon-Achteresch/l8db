@@ -54,6 +54,7 @@ const STYLE_OPTIONS: &[&str] = &[
 ];
 const MAX_THRESHOLDS: usize = 10;
 const MAX_NAMED_COLORS: usize = 50;
+const MAX_COLUMN_FORMATS: usize = 40;
 const IMAGE_TYPES: &[&str] = &["png", "jpeg", "gif", "webp", "svg+xml"];
 const COLOR_FUNCTIONS: &[&str] = &["rgb", "rgba", "hsl", "hsla", "oklch", "oklab"];
 const THEME_COLORS: &[&str] = &[
@@ -172,7 +173,10 @@ const KINDS: &[Kind] = &[
     Kind { name: "treemap", dim: "required", metrics: (1, 1), size: (6, 7), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta showLegend labels sortBy crossFilter drill", hint: "Rectangles sized by the metric per category." },
     Kind { name: "heatmap", dim: "two", metrics: (1, 1), size: (6, 7), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta labels crossFilter drill", hint: "Matrix dimension (rows) x dimension2 (columns), colored by the metric." },
     Kind { name: "pivot", dim: "two", metrics: (1, 1), size: (6, 8), options: "showValue showPeriod colorOffset unit decimals totals dataBars crossFilter drill", hint: "Pivot table: rows = dimension, columns = dimension2, cells = metric, with row/column totals and optional color scale (dataBars). Classic BI cross-tab." },
-    Kind { name: "table", dim: "optional", metrics: (0, 6), size: (6, 7), options: "showValue showPeriod compare unit decimals invertDelta totals dataBars crossFilter drill", hint: "Raw result rows as table; mapping is optional." },
+    Kind { name: "table", dim: "optional", metrics: (0, 6), size: (6, 7), options: "showValue showPeriod compare unit decimals invertDelta totals dataBars crossFilter drill columns", hint: "Raw result rows as table; mapping is optional." },
+    Kind { name: "stat", dim: "none", metrics: (1, 2), size: (3, 3), options: "unit decimals template columns drill", hint: "Plain number tile without sparkline for KPI strips: metrics[0] is the big number (first row), optional metrics[1] is shown small next to it (format it via options.columns), options.template is the caption line under it with {{column}} placeholders from the first row. Use kpi instead when a trend over time matters." },
+    Kind { name: "share", dim: "required", metrics: (1, 1), size: (4, 5), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta showPercent sortBy crossFilter drill", hint: "Part of a whole as one stacked bar plus a list with share and value per category (spend breakdown, status mix). Keep it to <= 6 categories; options.colors pins colors per category." },
+    Kind { name: "card", dim: "optional", metrics: (0, 6), size: (4, 6), options: "showPeriod template columns drill", hint: "Markdown text card filled from the query: options.template with {{column}} placeholders from the first result row, formatted via options.columns. Supports headings, lists, bold, links and tables (| Label | {{value}} |). Use for recommendations, summaries and side panels." },
 ];
 
 fn kind(name: &str) -> Result<&'static Kind, String> {
@@ -184,7 +188,10 @@ fn kind(name: &str) -> Result<&'static Kind, String> {
         "pie" | "doughnut" => "donut",
         "bar" | "vertical_bar" | "histogram" => "column",
         "hbar" | "horizontal_bar" | "horizontal_bars" => "bars",
-        "number" | "stat" | "metric" | "single_value" | "big_number" => "kpi",
+        "number" | "metric" => "kpi",
+        "single_value" | "big_number" | "scorecard" | "tile" => "stat",
+        "stacked_bar" | "proportion" | "breakdown" => "share",
+        "text_card" | "summary" | "markdown_card" => "card",
         "scatterplot" | "bubble" => "scatter",
         "timeseries" | "time_series" => "line",
         other => other,
@@ -203,7 +210,9 @@ fn kind(name: &str) -> Result<&'static Kind, String> {
 }
 
 fn min_size(kind: &Kind) -> (i64, i64) {
-    if matches!(kind.name, "kpi" | "gauge") {
+    if matches!(kind.name, "stat" | "card") {
+        (2, 2)
+    } else if matches!(kind.name, "kpi" | "gauge") {
         (2, 3)
     } else {
         (3, 5)
@@ -774,7 +783,9 @@ pub fn tool_definition() -> Value {
             "yMax": {"type": ["number", "null"], "description": "line, area, column: upper bound of the value axis"},
             "hideTitle": {"type": ["boolean", "null"], "description": "All charts: hide title and subtitle"},
             "transparent": {"type": ["boolean", "null"], "description": "All charts: no card background, border or shadow"},
-            "background": nullable("All charts: card background color, #hex or rgb()/hsl()/oklch()")
+            "background": nullable("All charts: card background color, #hex or rgb()/hsl()/oklch()"),
+            "template": nullable("stat: caption line under the number; card: Markdown body (headings, lists, bold, links, tables). {{column}} is replaced by that column of the first result row, formatted via columns; {{variable}} shows a filter value. Max 20000 chars"),
+            "columns": {"type": ["object", "null"], "description": "table, stat, card: format per result column (SQL alias), e.g. {\"cr\": {\"label\": \"CR\", \"unit\": \"%\", \"decimals\": 2, \"thresholds\": [{\"value\": 0, \"color\": \"#e11d48\"}, {\"value\": 1, \"color\": \"#16a34a\"}]}, \"action\": {\"style\": \"badge\", \"badges\": {\"Turn off\": \"#e11d48\", \"Keep\": \"#71717a\"}, \"row\": true}, \"home\": {\"sub\": \"location\"}}. Fields: label (header), prefix, unit, decimals 0-4, thresholds [{value, color}] numeric colors, badges {cell text: color}, style text|badge|dot (how a matched color is shown), sub (other column shown as a muted second line, hidden as own column), row true (a matched color tints the whole row), hidden. In a table without dimension/metrics every result column is shown in SQL order; with a mapping, formatted extra columns are appended. Max 40 columns", "additionalProperties": {"type": "object"}}
     });
     let mut spec = json!({
         "type": "object",
@@ -829,11 +840,11 @@ pub fn tool_definition() -> Value {
     }
     json!({
         "name": "dashboard",
-        "description": "l8db dashboards: charts from read-only SQL or a builder, filters, pages, theme, content blocks. Call action=chart_types first. kpi: never a bare number. Saving runs the SQL; fix errors and retry, then arrange and run.",
+        "description": "l8db dashboards: charts from read-only SQL or a builder, filters, pages, theme, content blocks. Call action=chart_types first and pick the chart that fits each question. kpi: never a bare number. Saving runs the SQL; fix errors and retry, then arrange and run. choose lets the user pick between two dashboard variants in a modal.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["list", "get", "create", "update", "delete", "add_charts", "update_chart", "remove_chart", "preview", "run", "arrange", "joins", "chart_types"]},
+                "action": {"type": "string", "enum": ["list", "get", "create", "update", "delete", "add_charts", "update_chart", "remove_chart", "preview", "run", "arrange", "joins", "choose", "chart_types"]},
                 "connection": {"type": "string"},
                 "dashboard": {"type": "string"},
                 "name": {"type": "string"},
@@ -865,6 +876,10 @@ pub fn tool_definition() -> Value {
                 "tables": {"type": "array", "items": {"type": "string"}},
                 "values": {"type": "object"},
                 "charts": {"type": "array", "items": spec, "description": "Chart specs, see chart_types"},
+                "variants": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "object", "properties": {"dashboard": {"type": "string"}, "label": {"type": "string", "description": "Short name of the view, max 60 chars"}, "description": {"type": "string", "description": "What this view emphasizes, max 300 chars"}}, "required": ["dashboard"]}, "description": "choose: two finished dashboards of the same connection, shown side by side in a modal in l8db; the user picks one"},
+                "question": {"type": "string", "description": "choose: modal title, max 200 chars"},
+                "wait": {"type": "integer", "minimum": 1, "maximum": 900, "description": "choose: seconds to wait for the decision (default 300)"},
+                "discard": {"type": "boolean", "description": "choose: delete the variant that was not picked (default true)"},
                 "spec": spec
             },
             "required": ["action"]
@@ -956,7 +971,7 @@ fn write(dashboard: &Value) -> Result<String, String> {
     Ok(stamp(&bytes))
 }
 
-fn remove_file(id: &str) -> Result<(), String> {
+pub(super) fn remove_file(id: &str) -> Result<(), String> {
     match std::fs::remove_file(path_of(id)?) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -1092,7 +1107,7 @@ fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
         .filter(|s| !s.is_empty())
 }
 
-fn find_dashboard<'a>(
+pub(super) fn find_dashboard<'a>(
     config: &'a McpConfig,
     target: &str,
 ) -> Result<(Value, &'a McpConnection), String> {
@@ -1345,6 +1360,9 @@ fn check_options(
         if key == "colors" || key == "thresholds" || key == "background" {
             value = check_style_colors(&key, value)?;
         }
+        if key == "columns" {
+            value = check_columns(value)?;
+        }
         if key == "unit" || key == "targetLabel" {
             if let Some(unit) = value.as_str() {
                 value = json!(unit.trim());
@@ -1374,7 +1392,10 @@ fn check_options(
             "prefix" => value.as_str().is_some_and(|text| {
                 !text.trim().is_empty() && (1..=8).contains(&text.chars().count())
             }),
-            "colors" | "thresholds" | "background" => true,
+            "colors" | "thresholds" | "background" | "columns" => true,
+            "template" => value
+                .as_str()
+                .is_some_and(|text| text.chars().count() <= MAX_BLOCK_TEXT),
             "targetLabel" => value
                 .as_str()
                 .is_some_and(|label| label.chars().count() <= MAX_TARGET_LABEL),
@@ -1397,6 +1418,7 @@ fn check_options(
                     "target" => "Zahl (Ziel- bzw. Referenzwert)",
                     "yMin" | "yMax" => "Zahl (Grenze der Werteachse)",
                     "prefix" => "Text mit 1 bis 8 Zeichen vor dem Wert",
+                    "template" => "Text mit höchstens 20000 Zeichen",
                     "targetLabel" => "Text mit höchstens 40 Zeichen",
                     "metricKeys" => "nicht-leere Liste von metrics",
                     _ => "true oder false",
@@ -1419,6 +1441,75 @@ fn check_options(
         }
     }
     Ok(options)
+}
+
+fn short_text(value: &Value, max: usize) -> Option<String> {
+    value
+        .as_str()
+        .map(str::trim)
+        .filter(|text| !text.is_empty() && text.chars().count() <= max)
+        .map(str::to_string)
+}
+
+fn check_columns(value: Value) -> Result<Value, String> {
+    let map = value.as_object().ok_or(
+        "Option 'columns': Objekt {\"Spalte\": {label, prefix, unit, decimals, thresholds, badges, style, sub, row, hidden}}",
+    )?;
+    if map.len() > MAX_COLUMN_FORMATS {
+        return Err(format!(
+            "Option 'columns': höchstens {MAX_COLUMN_FORMATS} Spalten."
+        ));
+    }
+    let mut out = Map::new();
+    for (name, format) in map {
+        if name.trim().is_empty() || name.chars().count() > MAX_NAME_CHARS {
+            return Err(format!(
+                "columns: Spaltenname '{}' muss 1 bis {MAX_NAME_CHARS} Zeichen haben.",
+                shorten(name)
+            ));
+        }
+        let fields = format
+            .as_object()
+            .ok_or_else(|| format!("columns.{name} muss ein Objekt sein."))?;
+        let mut clean = Map::new();
+        for (key, field) in fields {
+            if field.is_null() {
+                continue;
+            }
+            let at = format!("columns.{name}.{key}");
+            let checked = match key.as_str() {
+                "label" => json!(short_text(field, MAX_PAGE_NAME)
+                    .ok_or_else(|| format!("{at}: Text mit 1 bis {MAX_PAGE_NAME} Zeichen"))?),
+                "prefix" | "unit" => json!(short_text(field, 8)
+                    .ok_or_else(|| format!("{at}: Text mit 1 bis 8 Zeichen"))?),
+                "sub" => json!(short_text(field, MAX_NAME_CHARS)
+                    .ok_or_else(|| format!("{at}: Name einer Ergebnisspalte"))?),
+                "decimals" => json!(field
+                    .as_i64()
+                    .filter(|n| (0..=4).contains(n))
+                    .ok_or_else(|| format!("{at}: Ganzzahl 0 bis 4"))?),
+                "style" => match field.as_str() {
+                    Some(style @ ("text" | "badge" | "dot")) => json!(style),
+                    _ => return Err(format!("{at}: 'text', 'badge' oder 'dot'")),
+                },
+                "row" | "hidden" => json!(field
+                    .as_bool()
+                    .ok_or_else(|| format!("{at}: true oder false"))?),
+                "thresholds" => check_style_colors("thresholds", field.clone())
+                    .map_err(|error| format!("{at}: {error}"))?,
+                "badges" => check_style_colors("colors", field.clone())
+                    .map_err(|error| format!("{at} (Wert -> Farbe): {error}"))?,
+                other => {
+                    return Err(format!(
+                        "columns.{name}: Feld '{other}' gibt es nicht. Möglich: label, prefix, unit, decimals, thresholds, badges, style, sub, row, hidden"
+                    ))
+                }
+            };
+            clean.insert(key.clone(), checked);
+        }
+        out.insert(name.clone(), Value::Object(clean));
+    }
+    Ok(Value::Object(out))
 }
 
 fn check_style_colors(key: &str, value: Value) -> Result<Value, String> {
@@ -1659,7 +1750,7 @@ fn arrange(widgets: &[Value]) -> Vec<Value> {
 fn arrange_section(sorted: Vec<Value>, start: i64, out: &mut Vec<Value>) -> i64 {
     let chart = |widget: &Value| widget["chart"].as_str().unwrap_or("").to_string();
     let (tiles, rest): (Vec<Value>, Vec<Value>) = sorted.into_iter().partition(|widget| {
-        block_of(widget).is_some() || matches!(chart(widget).as_str(), "kpi" | "gauge")
+        block_of(widget).is_some() || matches!(chart(widget).as_str(), "kpi" | "gauge" | "stat")
     });
     let tile_height = |widget: &Value| match block_kind(widget) {
         Some(block) => widget["h"]
@@ -2144,6 +2235,7 @@ impl Server {
             "preview" => return self.preview(config, args).await,
             "run" => return self.run_all(config, args).await,
             "joins" => return self.joins(config, args).await,
+            "choose" => super::choice::choose(config, args).await,
             "update" | "delete" | "add_charts" | "update_chart" | "remove_chart" | "arrange" => {
                 self.modify(config, args, action).await
             }
@@ -3625,7 +3717,10 @@ fn chart_types() -> String {
         "Pages (create/update pages: [{id?, name, hidden?}], max 30): a dashboard can have several pages shown as tabs or a sidebar (theme.nav). update replaces the list; ids are generated from the name (\"Vertrieb\" -> vertrieb); charts and blocks on removed pages move to the first page. Every chart/block spec takes page (page id or name, default first page); update_chart with page moves it. arrange lays out each page on its own.".to_string(),
         "Theme (create/update theme, branding): {brand, tagline, logo, primary, background, surface, text, muted, border, palette: [1-8 colors], font: system|inter|serif|mono|rounded|condensed, radius: 0-32, card: outlined|elevated|flat|glass, density: compact|normal|spacious, header: true shows logo, brand and tagline, nav: tabs|sidebar}. Colors only as #hex or rgb()/rgba()/hsl()/hsla()/oklch()/oklab(). logo is a data:image/(png|jpeg|gif|webp|svg+xml) URL (max 512 KiB); remote image URLs are blocked by the app. update merges key by key, a key set to null or \"\" removes it, theme null resets all. Example: {\"brand\": \"Nordfrost GmbH\", \"tagline\": \"Kennzahlen Logistik\", \"primary\": \"#0f766e\", \"palette\": [\"#0f766e\", \"#f59e0b\", \"#6366f1\", \"#e11d48\"], \"radius\": 12, \"card\": \"elevated\", \"header\": true, \"nav\": \"tabs\"}. theme is the structured way to brand; design.css stays for free CSS on top.".to_string(),
         "Content blocks (chart spec type text|image|link|divider, no sql/builder/metrics/options): text = Markdown in text (headings, lists, bold, links; {{variable}} shows the current filter value, max 20000 chars), default 12x2; image = src data:image URL, fit contain|cover, optional href https://, default 3x3; link = button with text as label and targetPage (page id or name) or href (https://), default 3x1; divider = line with optional section label in text, default 12x1. All take align left|center|right and variant plain|card|accent; blocks may be as small as w 1 x h 1. Examples: {\"type\": \"text\", \"text\": \"# Willkommen\\nAktuelle Zahlen für **{{mandant}}**, täglich aktualisiert.\", \"variant\": \"accent\"} · {\"type\": \"image\", \"src\": \"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'><circle cx='20' cy='20' r='18' fill='%230f766e'/></svg>\", \"w\": 2, \"h\": 2} · {\"type\": \"link\", \"text\": \"Zu Vertrieb\", \"targetPage\": \"Vertrieb\"} · {\"type\": \"divider\", \"text\": \"Umsatz\"}. update_chart edits block fields, and switches between block and chart (block to chart needs sql or builder).".to_string(),
+        "Choosing the chart (vary per question, never default to the same kpi + line + bars page): one current number -> stat (no history) or kpi (with trend); value vs. target -> gauge (one) or score (per category); development over time -> line (few series), area (volume, stacked parts), column (periods to compare); ranking of categories -> bars (long names, many items) or column (few, short); part of a whole -> donut (<= 6 slices), share (spend or status mix as one bar with values), treemap (many parts, hierarchy feel); stages that shrink -> funnel; relation of two or three measures -> scatter; two category axes -> heatmap (pattern) or pivot (exact numbers); flows from source to target -> sankey; profile over several dimensions -> radar; rings for few categories against a common max; exact rows and actions -> table with columns formats; explanation or recommendation -> card. Look at the data first (preview/run): many categories, long labels, negative values, sparse dates or one row change the best choice. Mix 3-6 chart kinds on a page when the questions differ.".to_string(),
+        "Variants (action=choose): when two views fit equally well (e.g. a ranking as bars vs. a share bar, a detail table vs. a pivot, a dense KPI strip vs. a narrative card page), build both as separate dashboards (create, same connection, names like \"Vertrieb · Variante A\"), then call choose with variants [{dashboard, label, description}] x2 and a question. l8db opens a modal with both previews side by side; the call waits for the decision (wait, default 300 s), deletes the other variant (discard, default true) and returns which one the user picked. Do this only for real alternatives, not for every chart.".to_string(),
         "Interactions (BI): options.crossFilter (default true) - clicking a category, bar or slice filters every other chart that uses the same column, like Power BI; options.drill (default true) - click offers Details with the underlying rows; options.target + targetLabel - target/reference line on line, area, column, bars and a target marker on kpi; type pivot - cross-tab with rows = dimension, columns = dimension2, cells = metric, totals and dataBars color scale; table also takes totals and dataBars.".to_string(),
+        "BI pages like an ad-spend audit or a sales pipeline: a KPI strip of stat tiles (3-5 in one row, w 2-3, h 3; one SQL row each; metrics [value, extra] with columns formatting extra, e.g. 19.7 %; template as caption \"{{sources}} sources, last 30 days\"; thresholds turn alarming numbers red). A wide table without mapping, every SQL column in order, formatted via options.columns: labels, units, thresholds for good/bad values, a status column with style dot or an action column with style badge, sub for a second line (name over location), row: true to highlight rows that need action. A card on the side for the recommendation (## heading, short sentence, a Markdown table | Fraud clicks | {{fraud}} |) followed by link blocks as buttons. share for a spend breakdown (Good / Suspicious / Fraud) with options.colors per category. Put titles in the user's language and hide titles (hideTitle) only where the content speaks for itself.".to_string(),
         "Design for a company's own page: set theme (brand, logo, primary, palette, font, header true) so the dashboard looks like the company's own page. First page \"Übersicht\": a text block with a Markdown heading and a short intro, then 3-4 kpi tiles, a wide trend and link buttons to the detail pages. Further pages per topic (\"Vertrieb\", \"Finanzen\", \"Logistik\") with dividers labelled as section headers, then charts and a pivot or table for details. Keep cross filtering on so users can click into the data.".to_string(),
         "Grid: 12 columns, row height ~44px. type\tdimension\tmetrics\tdefault w x h\toptions\thint".to_string(),
     ];

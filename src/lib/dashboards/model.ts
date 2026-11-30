@@ -24,7 +24,10 @@ export type ChartKind =
   | "treemap"
   | "heatmap"
   | "pivot"
-  | "table";
+  | "table"
+  | "stat"
+  | "share"
+  | "card";
 
 export interface WidgetOptions {
   horizontal: boolean;
@@ -59,11 +62,26 @@ export interface WidgetOptions {
   hideTitle: boolean;
   transparent: boolean;
   background: string | null;
+  template: string;
+  columns: Record<string, ColumnFormat> | null;
 }
 
 export interface Threshold {
   value: number;
   color: string;
+}
+
+export interface ColumnFormat {
+  label?: string;
+  prefix?: string;
+  unit?: string;
+  decimals?: number;
+  thresholds?: Threshold[];
+  badges?: Record<string, string>;
+  style?: "text" | "badge" | "dot";
+  sub?: string;
+  row?: boolean;
+  hidden?: boolean;
 }
 
 export const DEFAULT_OPTIONS: WidgetOptions = {
@@ -99,6 +117,8 @@ export const DEFAULT_OPTIONS: WidgetOptions = {
   hideTitle: false,
   transparent: false,
   background: null,
+  template: "",
+  columns: null,
 };
 
 export function widgetOptions(widget: Pick<Widget, "options">): WidgetOptions {
@@ -323,6 +343,7 @@ export interface Dashboard {
 
 export const GRID_COLS = 12;
 export function minSize(kind: ChartKind): { minW: number; minH: number } {
+  if (kind === "stat" || kind === "card") return { minW: 2, minH: 2 };
   return kind === "kpi" || kind === "gauge" ? { minW: 2, minH: 3 } : { minW: 3, minH: 5 };
 }
 

@@ -1,5 +1,6 @@
 pub mod benchmark;
 mod catalog;
+pub mod choice;
 pub mod clients;
 pub(crate) mod code;
 #[cfg(all(test, feature = "duckdb"))]

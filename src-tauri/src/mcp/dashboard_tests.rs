@@ -275,7 +275,7 @@ fn tool_definition_matches_kinds() {
             .len(),
         KINDS.len() + BLOCKS.len()
     );
-    assert_eq!(schema["action"]["enum"].as_array().unwrap().len(), 13);
+    assert_eq!(schema["action"]["enum"].as_array().unwrap().len(), 14);
     let description = definition["description"].as_str().unwrap();
     assert!(description.contains("arrange"));
     assert!(description.contains("never a bare number"));
@@ -2486,4 +2486,145 @@ fn validates_style_options_for_ai_customization() {
     );
     let help = lab.ok(json!({"action": "chart_types"}));
     assert!(help.contains("thresholds [{value, color}]"));
+}
+
+#[test]
+fn builds_bi_pages_with_stat_strip_formatted_table_card_and_share() {
+    let mut lab = lab();
+    lab.create_sales();
+    lab.ok(json!({"action": "add_charts", "dashboard": "Sales", "charts": [
+        {"type": "stat", "title": "Umsatz", "sql": "SELECT SUM(amount) AS umsatz, 19.7 AS anteil, COUNT(*) AS bestellungen FROM orders", "metrics": ["umsatz", "anteil"], "options": {
+            "prefix": "$", "template": "{{bestellungen}} Bestellungen", "thresholds": [{"value": 0, "color": "#e11d48"}],
+            "columns": {"anteil": {"unit": "%", "decimals": 1}}
+        }},
+        {"type": "big_number", "title": "Bestellungen", "sql": "SELECT COUNT(*) AS n FROM orders", "metrics": ["n"]},
+        {"type": "table", "title": "Regionen", "sql": "SELECT region, status, SUM(amount) AS umsatz, CASE WHEN SUM(amount) > 100 THEN 'Keep' ELSE 'Turn off' END AS aktion FROM orders GROUP BY region, status", "options": {
+            "columns": {
+                "region": {"label": "Region", "sub": "status"},
+                "umsatz": {"label": "Umsatz", "prefix": "$", "decimals": 2, "thresholds": [{"value": 100, "color": "#16a34a"}]},
+                "aktion": {"label": "Aktion", "style": "badge", "badges": {"Turn off": "#e11d48", "Keep": "#71717a"}, "row": true},
+                "status": {"style": "dot", "badges": {"paid": "#16a34a"}}
+            }
+        }},
+        {"type": "card", "title": "Empfehlung", "sql": "SELECT region, SUM(amount) AS umsatz FROM orders GROUP BY region ORDER BY 2 LIMIT 1", "options": {
+            "template": "## {{region}} abschalten\n| Umsatz | {{umsatz}} |", "columns": {"umsatz": {"prefix": "$"}}, "hideTitle": true
+        }},
+        {"type": "share", "title": "Wohin das Geld ging", "sql": "SELECT status, SUM(amount) AS umsatz FROM orders GROUP BY status", "dimension": "status", "metrics": ["umsatz"], "options": {"colors": {"paid": "#16a34a"}, "showPercent": true}}
+    ]}));
+    let board = lab.only();
+    assert_eq!(widget(&board, "Bestellungen")["chart"], "stat");
+    assert_eq!(
+        widget(&board, "Umsatz")["options"]["columns"]["anteil"]["unit"],
+        "%"
+    );
+    let table = &widget(&board, "Regionen")["options"]["columns"];
+    assert_eq!(table["aktion"]["style"], "badge");
+    assert_eq!(table["aktion"]["row"], true);
+    assert_eq!(table["region"]["sub"], "status");
+    assert_eq!(
+        widget(&board, "Empfehlung")["options"]["template"],
+        "## {{region}} abschalten\n| Umsatz | {{umsatz}} |"
+    );
+    assert_eq!(widget(&board, "Wohin das Geld ging")["chart"], "share");
+    lab.ok(json!({"action": "arrange", "dashboard": "Sales"}));
+    assert_grid(&lab.only());
+
+    for (spec, expected) in [
+        (
+            json!({"options": {"columns": {"umsatz": {"color": "#fff"}}}}),
+            "Feld 'color' gibt es nicht",
+        ),
+        (
+            json!({"options": {"columns": {"umsatz": {"style": "blink"}}}}),
+            "'text', 'badge' oder 'dot'",
+        ),
+        (
+            json!({"options": {"columns": {"aktion": {"badges": {"Keep": "red; x: y"}}}}}),
+            "keine erlaubte Farbe",
+        ),
+        (
+            json!({"options": {"columns": {"umsatz": {"decimals": 9}}}}),
+            "Ganzzahl 0 bis 4",
+        ),
+        (
+            json!({"options": {"columns": ["umsatz"]}}),
+            "Option 'columns'",
+        ),
+    ] {
+        let error = lab.err(json!({"action": "update_chart", "dashboard": "Sales", "chart": "Regionen", "spec": spec}));
+        assert!(error.contains(expected), "{error}");
+    }
+    let error = lab.err(json!({"action": "update_chart", "dashboard": "Sales", "chart": "Empfehlung", "spec": {"options": {"template": "x".repeat(20_001)}}}));
+    assert!(error.contains("höchstens 20000 Zeichen"), "{error}");
+    let error = lab.err(json!({"action": "update_chart", "dashboard": "Sales", "chart": "Bestellungen", "spec": {"options": {"columns": {}, "compare": "year"}}}));
+    assert!(
+        error.contains("Option 'compare' gibt es bei 'stat' nicht"),
+        "{error}"
+    );
+    let help = lab.ok(json!({"action": "chart_types"}));
+    assert!(help.contains("BI pages like an ad-spend audit"));
+    assert!(help.contains("stat\tnone\t1-2"));
+}
+
+#[test]
+fn choose_waits_for_the_users_pick_and_drops_the_other_variant() {
+    let mut lab = lab();
+    lab.create_sales();
+    let table = |name: &str| {
+        json!({"action": "create", "connection": "Shop", "name": name, "charts": [
+            {"type": "table", "title": "Liste", "sql": "SELECT id, amount FROM orders"}
+        ]})
+    };
+    lab.ok(table("Variante B"));
+    let picker = std::thread::spawn(|| {
+        for _ in 0..200 {
+            if let Some(request) = crate::mcp::open::mcp_take_open_requests()
+                .into_iter()
+                .find(|request| request["kind"] == "choose")
+            {
+                crate::mcp::choice::mcp_answer_choice(
+                    request["id"].as_str().unwrap().to_string(),
+                    Some(1),
+                )
+                .unwrap();
+                return request;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        panic!("keine Auswahl-Anfrage");
+    });
+    let text = lab.ok(
+        json!({"action": "choose", "question": "Welche Ansicht?", "wait": 20, "variants": [
+            {"dashboard": "Sales", "label": "Kompakt"},
+            {"dashboard": "Variante B", "label": "Tabelle", "description": "Alle Zeilen"}
+        ]}),
+    );
+    let request = picker.join().unwrap();
+    assert_eq!(request["question"], "Welche Ansicht?");
+    assert_eq!(request["variants"][1]["description"], "Alle Zeilen");
+    assert!(request["connectionId"]
+        .as_str()
+        .is_some_and(|id| !id.is_empty()));
+    assert!(text.contains("'Tabelle' gewählt"), "{text}");
+    assert!(text.contains("'Sales' wurde gelöscht"), "{text}");
+    assert_eq!(lab.only()["name"], "Variante B");
+
+    lab.ok(table("Variante C"));
+    let text =
+        lab.ok(json!({"action": "choose", "variants": ["Variante B", "Variante C"], "wait": 1}));
+    assert!(text.contains("Keine Auswahl nach 1 s"), "{text}");
+    assert_eq!(read_all().len(), 2);
+    assert!(crate::mcp::choice::mcp_answer_choice("../x".into(), Some(0)).is_err());
+    assert!(crate::mcp::choice::mcp_answer_choice("abc".into(), Some(2)).is_err());
+    for (variants, expected) in [
+        (json!(["Variante B"]), "genau zwei"),
+        (json!(["Variante B", "Variante B"]), "zwei verschiedene"),
+        (json!(["Variante B", "Gibt es nicht"]), "nicht gefunden"),
+    ] {
+        let error = lab.err(json!({"action": "choose", "variants": variants}));
+        assert!(error.contains(expected), "{error}");
+    }
+    let help = lab.ok(json!({"action": "chart_types"}));
+    assert!(help.contains("Choosing the chart"));
+    assert!(help.contains("action=choose"));
 }

@@ -22,6 +22,33 @@ const INTERACTIVE: (keyof WidgetOptions)[] = ["crossFilter", "drill"];
 const TARGET: (keyof WidgetOptions)[] = ["target", "targetLabel"];
 
 export const CHARTS: Record<ChartKind, ChartDef> = {
+  stat: {
+    label: "Zahl",
+    hint: "Eine Zahl mit Zusatzwert und Zeile darunter",
+    dim: "none",
+    metrics: [1, 2],
+    w: 3,
+    h: 3,
+    options: ["unit", "decimals", "template", "columns", "drill"],
+  },
+  share: {
+    label: "Anteile",
+    hint: "Ein Balken aus Anteilen mit Liste",
+    dim: "required",
+    metrics: [1, 1],
+    w: 4,
+    h: 5,
+    options: [...COMMON, "showPercent", "sortBy", ...INTERACTIVE],
+  },
+  card: {
+    label: "Textkarte",
+    hint: "Markdown mit Werten aus der Abfrage",
+    dim: "optional",
+    metrics: [0, 6],
+    w: 4,
+    h: 6,
+    options: ["showPeriod", "template", "columns", "drill"],
+  },
   kpi: {
     label: "Kennzahl",
     hint: "Eine große Zahl mit Trend",
@@ -220,6 +247,7 @@ export const CHARTS: Record<ChartKind, ChartDef> = {
       "decimals",
       "totals",
       "dataBars",
+      "columns",
       ...INTERACTIVE,
     ],
   },
@@ -258,6 +286,8 @@ export const OPTION_LABEL: Record<keyof WidgetOptions, string> = {
   hideTitle: "Titel ausblenden",
   transparent: "Ohne Rahmen und Hintergrund",
   background: "Hintergrund",
+  template: "Text",
+  columns: "Spaltenformate",
 };
 
 export function chartNeeds(kind: ChartKind): string {

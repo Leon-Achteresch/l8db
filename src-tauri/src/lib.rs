@@ -599,6 +599,7 @@ pub fn run() {
             mcp::config::mcp_clear_audit,
             mcp::dashboard::mcp_dashboards,
             mcp::open::mcp_take_open_requests,
+            mcp::choice::mcp_answer_choice,
             mcp::dashboard::mcp_dashboard_save,
             mcp::dashboard::mcp_dashboard_delete,
             mcp::clients::mcp_clients,

@@ -90,6 +90,47 @@ export function Markdown({ source, className }: { source: string; className?: st
             </blockquote>
           );
         }
+        if (block.t === "table") {
+          const cell = (column: number) =>
+            block.align[column] === "right"
+              ? "text-right"
+              : block.align[column] === "center"
+                ? "text-center"
+                : "text-left";
+          return (
+            <table key={index} className="mt-2 w-full text-xs first:mt-0">
+              {block.head.some((head) => head.length > 0) && (
+                <thead>
+                  <tr>
+                    {block.head.map((head, column) => (
+                      <th key={column} className={cn("py-1 font-medium", cell(column))}>
+                        {renderInline(head)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+              )}
+              <tbody>
+                {block.rows.map((row, rowIndex) => (
+                  <tr key={rowIndex}>
+                    {row.map((value, column) => (
+                      <td
+                        key={column}
+                        className={cn(
+                          "py-1 tabular-nums",
+                          cell(column),
+                          column > 0 && "text-foreground",
+                        )}
+                      >
+                        {renderInline(value)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          );
+        }
         if (block.t === "hr") {
           return <hr key={index} className="my-4 border-border" />;
         }

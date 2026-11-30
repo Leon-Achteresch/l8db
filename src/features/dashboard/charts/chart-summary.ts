@@ -153,7 +153,7 @@ export function summarize({
     deltaLabel: null,
     good: null,
   };
-  if (kind === "table") return empty;
+  if (kind === "table" || kind === "stat" || kind === "card") return empty;
   if (kind === "score") return { ...empty, text: grade(current.rows, shape) };
   if (kind === "gauge") return empty;
   const time = timeKind(current.rows, shape) !== "category";

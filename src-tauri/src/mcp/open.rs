@@ -70,7 +70,7 @@ fn now_ms() -> u128 {
         .unwrap_or_default()
 }
 
-fn push(request: Value) -> Result<(), String> {
+pub(super) fn push(request: Value) -> Result<(), String> {
     let path = queue_path();
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
