@@ -22,6 +22,7 @@ import { RouteNotFoundView } from "@/features/shell/route-not-found-view";
 import { SqlFileDrop } from "@/features/shell/sql-file-drop";
 import { AppTourHost } from "@/features/tour/app-tour-host";
 import { UpdateAvailableGate } from "@/features/updates/update-available-gate";
+import { useDashboardChoiceStore } from "@/lib/dashboards/choice";
 import { useFeatureVideoStore } from "@/lib/feature-videos/store";
 import { useTasksStore } from "@/lib/tasks";
 
@@ -47,6 +48,12 @@ const TasksDialog = lazy(() =>
   import("@/features/shell/tasks-dialog").then(({ TasksDialog }) => ({ default: TasksDialog })),
 );
 
+const DashboardChoiceDialog = lazy(() =>
+  import("@/features/dashboard/dashboard-choice-dialog").then(({ DashboardChoiceDialog }) => ({
+    default: DashboardChoiceDialog,
+  })),
+);
+
 const AutoSyncHost = lazy(() =>
   import("@/features/shell/auto-sync-host").then(({ AutoSyncHost }) => ({
     default: AutoSyncHost,
@@ -56,6 +63,7 @@ const AutoSyncHost = lazy(() =>
 function RootComponent() {
   const activeFeatureVideo = useFeatureVideoStore((state) => state.activeId);
   const tasksOpen = useTasksStore((state) => state.open);
+  const choosing = useDashboardChoiceStore((state) => state.request !== null);
   const [backgroundReady, setBackgroundReady] = useState(false);
 
   useEffect(() => {
@@ -82,6 +90,11 @@ function RootComponent() {
           {(backgroundReady || tasksOpen) && (
             <Suspense fallback={null}>
               <TasksDialog />
+            </Suspense>
+          )}
+          {choosing && (
+            <Suspense fallback={null}>
+              <DashboardChoiceDialog />
             </Suspense>
           )}
           <WindowCloseGuard />

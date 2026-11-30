@@ -17,7 +17,7 @@ const GROUPS = [
     id: "overview",
     label: "Überblick",
     hint: "Wichtige Zahlen und Ziele auf einen Blick",
-    kinds: ["kpi", "gauge", "score"],
+    kinds: ["kpi", "stat", "gauge", "score"],
   },
   {
     id: "trend",
@@ -35,7 +35,7 @@ const GROUPS = [
     id: "share",
     label: "Anteile",
     hint: "Verteilung und Größenverhältnisse zeigen",
-    kinds: ["donut", "treemap", "rings", "funnel"],
+    kinds: ["donut", "share", "treemap", "rings", "funnel"],
   },
   {
     id: "relationship",
@@ -43,7 +43,12 @@ const GROUPS = [
     hint: "Muster, Beziehungen und Datenflüsse entdecken",
     kinds: ["scatter", "heatmap", "sankey"],
   },
-  { id: "data", label: "Daten", hint: "Einzelne Werte im Detail lesen", kinds: ["table", "pivot"] },
+  {
+    id: "data",
+    label: "Daten",
+    hint: "Einzelne Werte im Detail lesen",
+    kinds: ["table", "pivot", "card"],
+  },
 ] satisfies { id: string; label: string; hint: string; kinds: ChartKind[] }[];
 
 const LABELS: Partial<Record<ChartKind, string>> = {
@@ -74,6 +79,9 @@ const HINTS: Record<ChartKind, string> = {
   sankey: "Mengen zwischen Quellen und Zielen zeigen",
   pivot: "Kreuztabelle mit Summen je Zeile und Spalte",
   table: "Alle Werte als Zeilen und Spalten anzeigen",
+  stat: "Eine Zahl mit Zusatzwert, ohne Verlauf",
+  share: "Anteile als ein Balken mit Liste",
+  card: "Text mit Werten aus der Abfrage",
 };
 
 function fitProblem(kind: ChartKind, shape: DatasetShape): string | null {
@@ -102,6 +110,7 @@ export function ChartKindPicker({
   const id = useId();
   const feature = useNewFeatureVisibility<HTMLDivElement>("dashboard.chart-gallery");
   const pivotFeature = useNewFeatureVisibility<HTMLButtonElement>("dashboard.studio.pivot");
+  const biFeature = useNewFeatureVisibility<HTMLButtonElement>("dashboard.studio.bi-blocks");
   const [group, setGroup] = useState("all");
   const available = Object.keys(CHARTS).filter(
     (kind) => !widgetFits(kind as ChartKind, shape),
@@ -154,7 +163,13 @@ export function ChartKindPicker({
                 return (
                   <button
                     key={kind}
-                    ref={kind === "pivot" ? pivotFeature.ref : undefined}
+                    ref={
+                      kind === "pivot"
+                        ? pivotFeature.ref
+                        : kind === "stat"
+                          ? biFeature.ref
+                          : undefined
+                    }
                     type="button"
                     aria-pressed={active}
                     aria-disabled={Boolean(problem)}
@@ -183,6 +198,7 @@ export function ChartKindPicker({
                     <span className="flex items-center gap-1.5 text-xs font-semibold">
                       {LABELS[kind] ?? CHARTS[kind].label}
                       {kind === "pivot" && pivotFeature.isNew && <NewBadge />}
+                      {kind === "stat" && biFeature.isNew && <NewBadge />}
                     </span>
                     <span
                       id={descriptionId}

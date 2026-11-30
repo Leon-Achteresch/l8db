@@ -1,4 +1,5 @@
 import {
+  type ColumnFormat,
   type CompareMode,
   PERIOD_LABEL,
   type Period,
@@ -227,4 +228,81 @@ export function autoSubtitle(
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+export function stepColor(steps: unknown, value: number | null): string | undefined {
+  if (value === null || !Number.isFinite(value) || !Array.isArray(steps)) return undefined;
+  let hit: string | undefined;
+  let best = -Infinity;
+  for (const step of steps as { value: number; color: string }[])
+    if (step && value >= step.value && step.value >= best) {
+      best = step.value;
+      hit = step.color;
+    }
+  return hit;
+}
+
+export function cellNumber(value: unknown): number | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "bigint") return Number(value);
+  if (typeof value !== "string" || value.trim() === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+export function fmtCell(value: unknown, format: ColumnFormat | undefined, numeric = false): string {
+  if (value === null || value === undefined) return "–";
+  const number = cellNumber(value);
+  if (
+    number !== null &&
+    (numeric ||
+      typeof value === "number" ||
+      format?.unit ||
+      format?.prefix ||
+      format?.decimals !== undefined)
+  )
+    return fmtValue(number, {
+      unit: format?.unit ?? "",
+      decimals: format?.decimals ?? null,
+      prefix: format?.prefix,
+    });
+  return typeof value === "object" ? JSON.stringify(value) : String(value);
+}
+
+export function cellColor(value: unknown, format: ColumnFormat | undefined): string | undefined {
+  if (!format || value === null || value === undefined) return undefined;
+  const badges = format.badges;
+  const key = String(value);
+  if (badges && typeof badges === "object" && Object.hasOwn(badges, key)) return badges[key];
+  return stepColor(format.thresholds, cellNumber(value));
+}
+
+export function columnFormat(
+  columns: Record<string, ColumnFormat> | null | undefined,
+  ...names: (string | undefined)[]
+): ColumnFormat | undefined {
+  if (!columns || typeof columns !== "object") return undefined;
+  for (const name of names)
+    if (name !== undefined && Object.hasOwn(columns, name)) return columns[name];
+  return undefined;
+}
+
+const TEMPLATE_TOKEN = /\{\{\s*([^{}\s][^{}]*?)\s*\}\}/g;
+
+export function fillTemplate(
+  template: string,
+  row: Record<string, unknown> | undefined,
+  columns: Record<string, ColumnFormat> | null | undefined,
+  markdown = false,
+  fallback: (name: string) => string | undefined = () => undefined,
+): string {
+  if (!template.includes("{{")) return template;
+  return template.replace(TEMPLATE_TOKEN, (token, name: string) => {
+    const text =
+      row && Object.hasOwn(row, name)
+        ? fmtCell(row[name], columnFormat(columns, name))
+        : fallback(name);
+    if (text === undefined) return token;
+    return markdown ? text.replace(/[\\`*[\]|#>-]/g, "\\$&").replace(/\n/g, " ") : text;
+  });
 }

@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { measureScenario, reportScenario } from "../scripts/performance-report";
 import { Bars } from "../src/features/dashboard/charts/bars";
+import { CardChart } from "../src/features/dashboard/charts/card-chart";
 import { DataTable } from "../src/features/dashboard/charts/data-table";
 import { PivotTable } from "../src/features/dashboard/charts/pivot-table";
 import {
@@ -214,6 +215,62 @@ test("thresholds and named colors over 5000 table rows and 50 bars stay cheap", 
   expect(colored).toBeGreaterThan(0);
   expect(colored).toBeLessThanOrEqual(200);
   expect(named).toBe(50);
+  expect(timing.p95Ms).toBeLessThan(50);
+});
+
+test("formatted BI table over 5000 rows and a 40-value text card stay bounded", async () => {
+  const rows = Array.from({ length: 5000 }, (_, index) => ({
+    haus: `Haus ${index}`,
+    ort: `Ort ${index % 30}`,
+    status: index % 3 ? "Available" : "Pending",
+    preis: 100_000 + index * 731,
+    quote: (index % 100) / 10,
+    aktion: index % 7 ? "Keep" : "Turn off",
+  }));
+  const columns = {
+    haus: { label: "Home", sub: "ort" },
+    status: { style: "dot" as const, badges: { Pending: "#d97706", Available: "#16a34a" } },
+    preis: { prefix: "€", decimals: 0 },
+    quote: {
+      unit: "%",
+      decimals: 1,
+      thresholds: [
+        { value: 0, color: "#e11d48" },
+        { value: 5, color: "#16a34a" },
+      ],
+    },
+    aktion: { style: "badge" as const, badges: { "Turn off": "#e11d48" }, row: true },
+  };
+  const shape = { dimension: null, dimension2: null, metrics: [], hasDate: false };
+  const card = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`wert${i}`, i * 1234.5]));
+  const template = `## Empfehlung\n|  |  |\n|---|---:|\n${Object.keys(card)
+    .map((key) => `| ${key} | {{${key}}} |`)
+    .join("\n")}`;
+  let cells = 0;
+  let tinted = 0;
+  let cardRows = 0;
+  const timing = await measureScenario(() => {
+    const table = renderToStaticMarkup(
+      createElement(DataTable, { rows, shape, options: { ...DEFAULT_OPTIONS, columns } }),
+    );
+    const text = renderToStaticMarkup(
+      createElement(CardChart, { rows: [card], shape, options: { ...DEFAULT_OPTIONS, template } }),
+    );
+    cells = table.split("<td").length - 1;
+    tinted = table.split("inset 2px").length - 1;
+    cardRows = text.split("<tr").length - 1;
+  }, 9);
+  await reportScenario("dashboard-bi-page-render", {
+    ...timing,
+    tableRows: rows.length,
+    formattedColumns: Object.keys(columns).length,
+    renderedCells: cells,
+    tintedRows: tinted,
+    cardRows,
+  });
+  expect(cells).toBe(40 * 5);
+  expect(tinted).toBe(6);
+  expect(cardRows).toBe(40);
   expect(timing.p95Ms).toBeLessThan(50);
 });
 

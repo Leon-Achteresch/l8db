@@ -9,6 +9,7 @@ import {
   OTHER_LABEL,
   PALETTE,
   type Period,
+  stepColor,
   toLabel,
   toNumber,
   type WidgetOptions,
@@ -106,16 +107,7 @@ export function namedColor(
 }
 
 export function thresholdColor(options: WidgetOptions, value: number | null): string | undefined {
-  if (value === null || !Number.isFinite(value)) return undefined;
-  let hit: string | undefined;
-  let best = -Infinity;
-  if (!Array.isArray(options.thresholds)) return undefined;
-  for (const step of options.thresholds)
-    if (step && value >= step.value && step.value >= best) {
-      best = step.value;
-      hit = step.color;
-    }
-  return hit;
+  return stepColor(options.thresholds, value);
 }
 
 export function valueColor(options: WidgetOptions, value: number, fallback: string): string {

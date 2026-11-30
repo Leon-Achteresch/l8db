@@ -76,15 +76,19 @@ export function WidgetCardInner({
     rootRef,
   );
   const periodPicker = Boolean(shape?.hasDate && options.showPeriod && !sharedPeriod);
+  const plain = widget.chart === "stat" || widget.chart === "card";
   const subtitle =
     widget.subtitle ??
-    autoSubtitle(
-      bucket,
-      shape?.hasDate && !periodPicker && !sharedPeriod ? period : null,
-      options.unit,
-    );
+    (plain
+      ? undefined
+      : autoSubtitle(
+          bucket,
+          shape?.hasDate && !periodPicker && !sharedPeriod ? period : null,
+          options.unit,
+        ));
   const figure =
     options.showValue &&
+    CHARTS[widget.chart].options.includes("showValue") &&
     !problem &&
     !query.isError &&
     (query.isPending || summaryPending || summary?.value != null || Boolean(summary?.text));

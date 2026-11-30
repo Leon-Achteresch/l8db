@@ -5,6 +5,7 @@ import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import {
   CHARTS,
   type DatasetShape,
@@ -58,6 +59,7 @@ export function ChartAppearanceSection({
   const setOption = <K extends keyof WidgetOptions>(key: K, value: WidgetOptions[K]) =>
     onChange({ options: { ...widget.options, [key]: value } });
   const axis = CHARTS[widget.chart].options.includes("yMin");
+  const template = CHARTS[widget.chart].options.includes("template");
   const thresholds = options.thresholds;
   const colors = Object.entries(options.colors ?? {});
   const setColors = (entries: [string, string][]) =>
@@ -70,6 +72,23 @@ export function ChartAppearanceSection({
         Aussehen
         {feature.isNew && <NewBadge />}
       </h3>
+      {template && (
+        <label className="block space-y-1.5 text-xs">
+          <span>{widget.chart === "card" ? "Text (Markdown)" : "Zeile unter der Zahl"}</span>
+          <Textarea
+            aria-label="Text mit Werten"
+            value={options.template}
+            rows={widget.chart === "card" ? 6 : 2}
+            onChange={(e) => setOption("template", e.target.value)}
+            placeholder={
+              widget.chart === "card"
+                ? "## {{quelle}}\n| Klicks | {{klicks}} |"
+                : "{{quellen}} Quellen"
+            }
+            className="font-mono text-xs"
+          />
+        </label>
+      )}
       <div className="grid gap-x-6 gap-y-2.5 sm:grid-cols-2">
         <div className="flex items-center justify-between gap-2 text-xs">
           <span>Präfix</span>
