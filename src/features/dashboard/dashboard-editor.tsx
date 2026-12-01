@@ -36,10 +36,8 @@ import {
 import { useDbSelectionStore } from "@/lib/db-selection";
 import { useHasNewFeatures } from "@/lib/new-features";
 import { cn } from "@/lib/utils";
-import { ActionRunDialog } from "./action-run-dialog";
 import { type ChartDraft, preferredChart } from "./chart-draft";
 import { ChartLibraryDrawer } from "./chart-library-drawer";
-import { DashboardActionsDrawer } from "./dashboard-actions-drawer";
 import { DashboardBrandHeader } from "./dashboard-brand-header";
 import { DashboardCanvas } from "./dashboard-canvas";
 import { DashboardCrossFilterBar } from "./dashboard-cross-filter-bar";
@@ -102,9 +100,8 @@ export function DashboardEditor({
       dashboardId: dashboard.id,
       presenting: presentation.presenting,
       goToPage: (id: string) => setPageId(id),
-      actions: dashboard.actions,
     }),
-    [dashboard.id, presentation.presenting, dashboard.actions],
+    [dashboard.id, presentation.presenting],
   );
   useEffect(() => () => useCrossFilterStore.getState().clear(dashboard.id), [dashboard.id]);
   const dialect = useSqlDialect();
@@ -125,7 +122,7 @@ export function DashboardEditor({
   }, [dashboard.design]);
   const queryClient = useQueryClient();
   const hasNew = useHasNewFeatures("dashboard");
-  const [drawer, setDrawer] = useState<"dashboards" | "charts" | "actions" | null>(null);
+  const [drawer, setDrawer] = useState<"dashboards" | "charts" | null>(null);
   const [period, setPeriod] = useState<Period | null>(null);
   const paletteMode = useDashboardPalette((s) => s.mode);
   const allTabs = useChartTabsStore((s) => s.tabs);
@@ -319,11 +316,6 @@ export function DashboardEditor({
         <DashboardPeriodContext.Provider value={period}>
           <DashboardDesignStyle scopeId={scopeId} design={activeDesign} onError={setDesignError} />
           <WidgetDetailsDialog />
-          <ActionRunDialog
-            dashboardId={dashboard.id}
-            connectionId={connectionId}
-            database={database}
-          />
           <div
             className={cn(
               "flex min-h-0 flex-1 overflow-hidden",
@@ -425,16 +417,6 @@ export function DashboardEditor({
                 dashboards={siblings}
                 connectionId={connectionId}
                 database={database}
-              />
-              <DashboardActionsDrawer
-                open={drawer === "actions"}
-                onOpenChange={(open) => setDrawer(open ? "actions" : null)}
-                dashboard={dashboard}
-                connectionId={connectionId}
-                database={database}
-                editing={editing}
-                pageId={activePage}
-                onUpdate={update}
               />
               <ChartLibraryDrawer
                 open={drawer === "charts"}

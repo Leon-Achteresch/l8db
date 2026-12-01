@@ -1,5 +1,5 @@
 import { ChevronRightIcon } from "lucide-react";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useState } from "react";
 import {
   cellColor,
   cellNumber,
@@ -10,11 +10,9 @@ import {
   DIM_KEY,
   DIM2_KEY,
   fmtCell,
-  rowActionsOf,
   toLabel,
   toNumber,
 } from "@/lib/dashboards";
-import { useDashboardInteraction } from "../dashboard-interaction";
 import {
   accent,
   type ChartProps,
@@ -25,7 +23,6 @@ import {
   thresholdColor,
 } from "./chart-utils";
 import { DeltaBadge } from "./delta-badge";
-import { RowActionButtons } from "./row-action-buttons";
 import { TableCell } from "./table-cell";
 
 const PAGE = 40;
@@ -40,13 +37,6 @@ export function DataTable({
 }: ChartProps) {
   const [limit, setLimit] = useState(PAGE);
   const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set());
-  const interaction = useDashboardInteraction();
-  const dashboardId = interaction?.dashboardId ?? null;
-  const allActions = interaction?.actions;
-  const actions = useMemo(
-    () => rowActionsOf({ actions: allActions }, options.rowActions),
-    [allActions, options.rowActions],
-  );
   const dims = [
     ...(shape.dimension
       ? [
@@ -180,8 +170,7 @@ export function DataTable({
     shownDims.length +
     shownMetrics.length +
     raw.length +
-    (compare && focus ? 1 : 0) +
-    (actions.length ? 1 : 0);
+    (compare && focus ? 1 : 0);
   const toggle = (index: number) =>
     setOpen((current) => {
       const next = new Set(current);
@@ -218,7 +207,6 @@ export function DataTable({
               </th>
             ))}
             {compare && focus && <th className={`${head} text-right`}>ggü. {compare.short}</th>}
-            {actions.length > 0 && <th className={head} aria-label="Aktionen" />}
           </tr>
         </thead>
         <tbody>
@@ -326,9 +314,6 @@ export function DataTable({
                       )}
                     </td>
                   )}
-                  {actions.length > 0 && dashboardId && (
-                    <RowActionButtons dashboardId={dashboardId} actions={actions} row={row} />
-                  )}
                 </tr>
                 {expanded && (
                   <tr className="dashboard-row-detail border-b border-border/50 bg-muted/40">
@@ -402,7 +387,6 @@ export function DataTable({
                 );
               })}
               {compare && focus && <td />}
-              {actions.length > 0 && <td />}
             </tr>
           </tfoot>
         )}

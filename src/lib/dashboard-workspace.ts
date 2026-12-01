@@ -5,7 +5,7 @@ import type { ChartFile } from "@/lib/chart-file";
 import { createId } from "@/lib/dashboards";
 import { syncAcrossWindows } from "@/lib/window-sync";
 
-export type DashboardDrawerKind = "dashboards" | "charts" | "actions";
+export type DashboardDrawerKind = "dashboards" | "charts";
 export const DRAWER_MIN_WIDTH = 280;
 export const DRAWER_MAX_WIDTH = 860;
 export function clampDrawerWidth(width: number): number {
@@ -38,7 +38,7 @@ interface DashboardWorkspaceState {
 export const useDashboardWorkspaceStore = create<DashboardWorkspaceState>()(
   persist(
     (set) => ({
-      drawerWidths: { dashboards: 380, charts: 400, actions: 440 },
+      drawerWidths: { dashboards: 380, charts: 400 },
       sourceListWidth: 240,
       savedCharts: [],
       databaseSharing: false,

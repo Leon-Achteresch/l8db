@@ -7,7 +7,6 @@ import {
   sanitizePages,
   sanitizeSources,
 } from "@/lib/dashboard-file";
-import { sanitizeActions } from "./actions";
 import type { Dashboard } from "./model";
 import { sourceKey } from "./sources";
 import { useDashboardsStore, withoutDashboardHistory } from "./store";
@@ -24,7 +23,6 @@ type Content = Pick<
   | "pages"
   | "theme"
   | "compare"
-  | "actions"
 >;
 
 export interface McpDashboardFile extends Omit<Content, "design"> {
@@ -75,7 +73,6 @@ function content(dashboard: Content): string {
     dashboard.pages ?? [],
     dashboard.theme ?? null,
     dashboard.compare ?? [],
-    dashboard.actions ?? [],
   ]);
 }
 
@@ -113,7 +110,6 @@ export function applyMcpDashboards(files: McpDashboardFile[]): void {
       pages: sanitizePages(file.pages),
       theme,
       compare: sanitizeSources(file.compare),
-      actions: sanitizeActions(file.actions),
       mcpStamp: file.stamp,
     };
     synced.set(file.id, content(next));
@@ -156,7 +152,6 @@ async function writeBack(mcpId: string): Promise<void> {
         ...(dashboard.pages?.length ? { pages: dashboard.pages } : {}),
         ...(dashboard.theme ? { theme: dashboard.theme } : {}),
         ...(dashboard.compare?.length ? { compare: dashboard.compare } : {}),
-        ...(dashboard.actions?.length ? { actions: dashboard.actions } : {}),
       },
     });
     useDashboardsStore.getState().update(dashboard.id, { mcpStamp: stamp });

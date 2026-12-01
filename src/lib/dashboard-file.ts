@@ -2,7 +2,6 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { readTextFile, stat, writeTextFile } from "@tauri-apps/plugin-fs";
 import { useConnectionsStore } from "@/lib/connections";
 import { validateDashboardDesign } from "@/lib/dashboard-design";
-import { sanitizeActions } from "@/lib/dashboards/actions";
 import type { Dashboard, DashboardPage, DatasetSource } from "@/lib/dashboards/model";
 import { MAX_SOURCES } from "@/lib/dashboards/sources";
 import { sanitizeTheme } from "@/lib/dashboards/theme";
@@ -27,8 +26,6 @@ export function parseDashboard(text: string): DashboardFile {
   parsed.refreshSec = sanitizeRefresh(parsed.refreshSec);
   const compare = sanitizeSources(parsed.compare);
   parsed.compare = compare.length ? compare : undefined;
-  const actions = sanitizeActions(parsed.actions);
-  parsed.actions = actions.length ? actions : undefined;
   delete parsed.compareOff;
   for (const dataset of parsed.datasets) {
     const sources = sanitizeSources(dataset?.sources);
@@ -139,20 +136,9 @@ export function confirmExpertSql(dashboard: DashboardFile): boolean {
 }
 
 export function serializeDashboard(dashboard: Dashboard): string {
-  const {
-    name,
-    datasets,
-    widgets,
-    variables,
-    actions,
-    refreshSec,
-    locked,
-    design,
-    pages,
-    theme,
-    compare,
-  } = dashboard;
-  return `${JSON.stringify({ name, datasets, widgets, ...(variables?.length ? { variables } : {}), ...(actions?.length ? { actions } : {}), ...(pages?.length ? { pages } : {}), ...(theme ? { theme } : {}), ...(compare?.length ? { compare } : {}), refreshSec, locked, ...(design ? { design } : {}) }, null, 2)}\n`;
+  const { name, datasets, widgets, variables, refreshSec, locked, design, pages, theme, compare } =
+    dashboard;
+  return `${JSON.stringify({ name, datasets, widgets, ...(variables?.length ? { variables } : {}), ...(pages?.length ? { pages } : {}), ...(theme ? { theme } : {}), ...(compare?.length ? { compare } : {}), refreshSec, locked, ...(design ? { design } : {}) }, null, 2)}\n`;
 }
 
 export async function fileStamp(path: string): Promise<string> {

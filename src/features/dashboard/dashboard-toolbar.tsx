@@ -13,7 +13,6 @@ import {
   RefreshCwIcon,
   ShapesIcon,
   TimerIcon,
-  ZapIcon,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { IconButton } from "@/components/icon-button";
@@ -110,12 +109,11 @@ export function DashboardToolbar({
   onPresent: () => void;
   onReload: () => void;
   onDesign: () => void;
-  onDrawer: (drawer: "dashboards" | "charts" | "actions") => void;
+  onDrawer: (drawer: "dashboards" | "charts") => void;
 }) {
   const hasNewDesign = useHasNewFeatures("dashboard.design");
   const blocksFeature = useNewFeatureVisibility<HTMLButtonElement>("dashboard.blocks");
   const presentFeature = useNewFeatureVisibility<HTMLButtonElement>("dashboard.present");
-  const actionsFeature = useNewFeatureVisibility<HTMLButtonElement>("dashboard.actions");
   const paletteMode = useDashboardPalette((s) => s.mode);
   const setPaletteMode = useDashboardPalette((s) => s.setMode);
   const fetching = useIsFetching({ queryKey: ["dashboard-data"] });
@@ -268,20 +266,6 @@ export function DashboardToolbar({
               <span className="hidden @[760px]/toolbar:inline">Design</span>
               {hasNewDesign && <NewBadge />}
             </Button>
-            {(editing || Boolean(dashboard.actions?.length)) && (
-              <Button
-                ref={actionsFeature.ref}
-                variant="ghost"
-                size="sm"
-                className="h-7"
-                aria-label="Aktionen"
-                onClick={() => onDrawer("actions")}
-              >
-                <ZapIcon />
-                <span className="hidden @[820px]/toolbar:inline">Aktionen</span>
-                {actionsFeature.isNew && <NewBadge />}
-              </Button>
-            )}
             {editing ? (
               <>
                 <Button

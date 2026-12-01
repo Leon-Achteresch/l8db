@@ -248,7 +248,6 @@ export const CHARTS: Record<ChartKind, ChartDef> = {
       "totals",
       "dataBars",
       "columns",
-      "rowActions",
       ...INTERACTIVE,
     ],
   },
@@ -290,7 +289,6 @@ export const OPTION_LABEL: Record<keyof WidgetOptions, string> = {
   template: "Text",
   align: "Ausrichtung",
   columns: "Spaltenformate",
-  rowActions: "Zeilenaktionen",
 };
 
 export function chartNeeds(kind: ChartKind): string {
