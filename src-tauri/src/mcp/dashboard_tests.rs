@@ -283,6 +283,9 @@ fn tool_definition_matches_kinds() {
     assert!(help.contains("\nDesign (professional dashboards):\n- Layout"));
     assert_eq!(help.matches("never a bare number").count(), 2);
     assert!(help.contains("invertDelta for metrics where lower is better"));
+    for key in schema.as_object().unwrap().keys() {
+        assert!(help.contains(key.as_str()), "{key}");
+    }
     for kind in KINDS {
         assert!(
             help.contains(&format!("\n{}\t{}", kind.name, kind.dim)),

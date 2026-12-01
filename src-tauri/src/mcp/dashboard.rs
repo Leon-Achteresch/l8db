@@ -791,7 +791,6 @@ pub fn tool_definition() -> Value {
     });
     let mut spec = json!({
         "type": "object",
-        "description": "see chart_types",
         "properties": {
             "type": {"type": "string", "enum": kinds, "description": "Chart type, or a content block without data: text (Markdown), image, link (button), divider (section header)"},
             "page": nullable("Page id or name the chart or block sits on (default: first page)"),
@@ -852,8 +851,8 @@ pub fn tool_definition() -> Value {
                 "dashboard": {"type": "string"},
                 "name": {"type": "string"},
                 "refreshSec": {"type": "integer", "description": "0 = off"},
-                "design": {"type": ["object", "null"], "description": "Dashboard CSS (max 256 KiB). null resets. Scoped to this dashboard, all CSS properties supported. Stable selectors: .dashboard-surface (:root/:scope), .dashboard-toolbar, .dashboard-filters, .dashboard-canvas, .dashboard-grid, .dashboard-widget, .dashboard-widget-header, .dashboard-widget-title, .dashboard-widget-subtitle, .dashboard-widget-summary, .dashboard-widget-content, [data-widget-id=\"chart-id\"], [data-chart-type=\"kpi\"]. Theme variables: --background, --foreground, --card, --border, --muted-foreground. Chart colors: --dash-accent, --dash-color-1 through --dash-color-8, --dash-compare. Use unique @keyframes/font names. @import is not loaded; external URLs follow app CSP. CSS-only updates do not execute database queries.", "properties": {"css": {"type": "string"}, "enabled": {"type": "boolean"}}, "required": ["css", "enabled"], "additionalProperties": false},
-                "pages": {"type": ["array", "null"], "items": {"type": "object", "properties": {"id": {"type": "string", "description": "1-40 chars A-Z a-z 0-9 _ -; generated from the name when missing"}, "name": {"type": "string", "description": "Tab label, 1-60 chars"}, "hidden": {"type": "boolean"}}, "required": ["name"]}, "description": "Pages (max 30), replaces the list. Charts on removed pages move to the first page. [] or null = one implicit page."},
+                "design": {"type": ["object", "null"], "description": "CSS (max 256 KiB). null resets. Scoped to this dashboard, all CSS properties supported. Stable selectors: .dashboard-surface (:root/:scope), .dashboard-toolbar, .dashboard-filters, .dashboard-canvas, .dashboard-grid, .dashboard-widget, .dashboard-widget-header, .dashboard-widget-title, .dashboard-widget-subtitle, .dashboard-widget-summary, .dashboard-widget-content, [data-widget-id=\"chart-id\"], [data-chart-type=\"kpi\"]. Theme variables: --background, --foreground, --card, --border, --muted-foreground. Chart colors: --dash-accent, --dash-color-1 through --dash-color-8, --dash-compare. Use unique @keyframes/font names. @import is not loaded; external URLs follow app CSP. CSS-only updates do not execute database queries.", "properties": {"css": {"type": "string"}, "enabled": {"type": "boolean"}}, "required": ["css", "enabled"], "additionalProperties": false},
+                "pages": {"type": ["array", "null"], "items": {"type": "object", "properties": {"id": {"type": "string", "description": "1-40 chars A-Z a-z 0-9 _ -; generated from the name when missing"}, "name": {"type": "string", "description": "Tab label, 1-60 chars"}, "hidden": {"type": "boolean"}}, "required": ["name"]}, "description": "Max 30, replaces the list. Charts on removed pages move to the first page. [] or null = one implicit page."},
                 "theme": {"type": ["object", "null"], "description": "Branding. update merges key by key (a key set to null removes it), theme null resets. Colors: #hex or rgb()/rgba()/hsl()/hsla()/oklch()/oklab() only. logo: data:image/... URL (png, jpeg, gif, webp, svg+xml; max 512 KiB), remote images are blocked.", "properties": {
                     "brand": {"type": ["string", "null"], "description": "Company or page title in the branded header, max 80 chars"},
                     "tagline": {"type": ["string", "null"], "description": "Max 160 chars"},
@@ -879,9 +878,9 @@ pub fn tool_definition() -> Value {
                 "table": {"type": "string", "description": "joins: schema.table"},
                 "tables": {"type": "array", "items": {"type": "string"}},
                 "values": {"type": "object"},
-                "charts": {"type": "array", "items": spec, "description": "see chart_types"},
-                "layout": {"type": ["array", "null"], "items": {}, "description": "arrange: rows, see chart_types"},
-                "variants": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "object", "properties": {"dashboard": {"type": "string"}, "label": {"type": "string", "description": "Short name of the view, max 60 chars"}, "description": {"type": "string", "description": "What this view emphasizes, max 300 chars"}}, "required": ["dashboard"]}, "description": "choose: two dashboards, user picks one; question = title, wait seconds (300, max 900), discard the other (default true)"},
+                "charts": {"type": "array", "items": spec},
+                "layout": {"type": ["array", "null"], "items": {}, "description": "arrange: rows"},
+                "variants": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "object", "properties": {"dashboard": {"type": "string"}, "label": {"type": "string", "description": "Short name of the view, max 60 chars"}, "description": {"type": "string", "description": "What this view emphasizes, max 300 chars"}}, "required": ["dashboard"]}, "description": "choose: two dashboards, user picks one; question = title, wait = seconds (300, max 900), discard = delete the other (default true)"},
                 "question": {"type": "string"},
                 "wait": {"type": "integer"},
                 "discard": {"type": "boolean"},
@@ -3964,13 +3963,17 @@ fn chart_types() -> String {
     lines.push("Chart spec fields (charts items and spec):".into());
     lines.extend(field_lines(&properties["spec"]["properties"]));
     lines.push("Dashboard fields:".into());
-    lines.extend(field_lines(&json!({
-        "design": properties["design"],
-        "pages": properties["pages"],
-        "variables": properties["variables"],
-        "compare": properties["compare"],
-        "theme": properties["theme"],
-    })));
+    lines.extend(field_lines(&Value::Object(
+        properties
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(key, schema)| {
+                !["charts", "spec"].contains(&key.as_str()) && schema.get("description").is_some()
+            })
+            .map(|(key, schema)| (key.clone(), schema.clone()))
+            .collect(),
+    )));
     lines.join("\n")
 }
 

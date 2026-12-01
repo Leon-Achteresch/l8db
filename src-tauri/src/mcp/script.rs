@@ -14,12 +14,12 @@ use crate::db::{self, DatabaseAdapter, DatabaseKind, QueryResult, TxSession};
 pub fn tool_definition() -> Value {
     json!({
         "name": "script",
-        "description": "Multi-statement script (if enabled); statements are checked like query/execute. One transaction (rollback on the first error, commit=false is a dry run); writes need confirm=true. No BEGIN/ROLLBACK/SAVEPOINT. Oracle SQL*Plus: /, DEFINE, &x, SET, PROMPT, EXEC, WHENEVER SQLERROR, EXIT. Pass sql or file; @file inside is refused.",
+        "description": "Multi-statement script; statements are checked like query/execute. One transaction (rollback on the first error, commit=false is a dry run); writes need confirm=true. No BEGIN/ROLLBACK/SAVEPOINT. Oracle SQL*Plus: /, DEFINE, &x, SET, PROMPT, EXEC, WHENEVER SQLERROR, EXIT. Pass sql or file; @file inside is refused.",
         "inputSchema": {"type": "object", "properties": {
             "connection": {"type": "string"},
             "database": super::server::database_arg(),
             "sql": {"type": "string"},
-            "file": {"type": "string", "description": "Absolute path to a local .sql file (max 4 MB) instead of sql"},
+            "file": {"type": "string", "description": "Absolute .sql path, max 4 MB"},
             "confirm": {"type": "boolean"},
             "commit": {"type": "boolean"},
             "onError": {"type": "string", "enum": ["stop", "continue"]},

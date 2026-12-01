@@ -332,7 +332,7 @@ fn offered(config: &McpConfig) -> Vec<Value> {
         crate::ai::tools::announce(
             &mut tools,
             &hidden,
-            "Read-only l8db tools are functions here: `await tools.name(args)` resolves to the tool's text and throws ToolError; tools that write or act stay direct tools.",
+            "Read-only tools as functions: `await tools.name(args)` returns the tool's text, throws ToolError.",
         );
     }
     tools
