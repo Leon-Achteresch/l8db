@@ -253,6 +253,7 @@ pub fn tool_definitions() -> Value {
         super::benchmark::tool_definition(),
         super::health::tool_definition(),
         super::workflow::tool_definition(),
+        super::transfer::tool_definition(),
         super::open::tool_definition(),
         super::code::tool_definition(),
         super::script::tool_definition(),
@@ -303,6 +304,7 @@ fn offered(config: &McpConfig) -> Vec<Value> {
         )
         .into_iter()
         .filter(|tool| config.workflows || tool["name"] != "workflow")
+        .filter(|tool| tool["name"] != "transfer" || super::transfer::offered(config))
         .filter(|tool| tool["name"] != "report_issue" || crate::issues::relay().is_ok())
         .map(|tool| {
             if config.auto_issues {
@@ -416,6 +418,7 @@ const ANNOTATIONS: &[(&str, &str, bool, bool, bool)] = &[
     ("benchmark", "Benchmark", true, false, true),
     ("health", "Health", true, false, true),
     ("workflow", "Workflow", false, true, false),
+    ("transfer", "Transfer", false, true, false),
     ("open", "Open in l8db", false, false, false),
     ("code", "Code", true, false, true),
     ("script", "Script", false, true, false),
@@ -635,6 +638,19 @@ impl Server {
                 }
                 result
             }
+            "transfer" => match super::transfer::sides(config, &args) {
+                Err(error) => Err(error),
+                Ok((source, target)) => {
+                    let result = Box::pin(super::transfer::call(
+                        config, &source, &target, &self.pool, &args,
+                    ))
+                    .await;
+                    if args["confirm"] == true {
+                        self.forget_catalog(&target);
+                    }
+                    result
+                }
+            },
             "open" => {
                 let result = self.open(config, &args).await;
                 let probed = config.test_views && (args["test"] == true || args["split"].is_array());
@@ -2428,6 +2444,7 @@ mod tests {
                 "dashboard",
                 "benchmark",
                 "workflow",
+                "transfer",
                 "open",
                 "code",
                 "script",
@@ -2447,6 +2464,7 @@ mod tests {
             "execute",
             "dashboard",
             "workflow",
+            "transfer",
             "open",
             "watch",
             "report_issue",
@@ -2490,7 +2508,7 @@ mod tests {
                 .contains("tools.execute(")
         );
         let bytes = serde_json::to_string(&listed).unwrap().len();
-        assert!(bytes < 10_700, "{bytes}");
+        assert!(bytes < 11_680, "{bytes}");
 
         let mut redis = connection(true);
         redis.kind = DatabaseKind::Redis;

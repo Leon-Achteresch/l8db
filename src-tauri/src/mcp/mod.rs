@@ -24,6 +24,9 @@ pub mod redact;
 pub(crate) mod sandbox;
 mod script;
 pub mod server;
+mod transfer;
+#[cfg(test)]
+mod transfer_tests;
 mod watch;
 pub mod workflow;
 
