@@ -234,6 +234,9 @@ pub(crate) async fn call_in(
     if !args.is_object() {
         return json!({"content": [{"type": "text", "text": "Tool-Argumente müssen ein Objekt sein."}], "isError": true});
     }
+    if name == "transfer" {
+        return text_result(Err("Unbekanntes Tool 'transfer'.".into()));
+    }
     if name == "execute" {
         let target = args["connection"].as_str().unwrap_or("");
         let policy = config.connections.iter().find(|connection| {
@@ -636,7 +639,7 @@ pub fn tool_definitions() -> Vec<Value> {
         .as_array()
         .cloned()
         .unwrap_or_default();
-    tools.retain(|tool| tool["name"] != "watch");
+    tools.retain(|tool| tool["name"] != "watch" && tool["name"] != "transfer");
     tools.push(json!({
         "name": "visualize",
         "description": "Run a read-only query and show the result to the user as a chart or table in the chat. Use it whenever the answer is a list, ranking, trend, comparison or breakdown. Aggregate in SQL so the result stays small. Returns the same TSV as query.",
