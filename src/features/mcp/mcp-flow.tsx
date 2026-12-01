@@ -333,7 +333,7 @@ export function McpFlow({ enabled, clients, connections, busy, burst, onSelect }
       <div
         aria-hidden
         className={cn(
-          "pointer-events-none absolute top-1/2 left-1/2 h-[150%] w-[min(70%,44rem)] -translate-x-1/2 -translate-y-1/2 bg-[radial-gradient(closest-side,color-mix(in_oklab,var(--primary)_16%,transparent),transparent)] transition-opacity duration-700",
+          "pointer-events-none absolute top-1/2 left-1/2 h-full w-[min(70%,44rem)] -translate-x-1/2 -translate-y-1/2 bg-[radial-gradient(closest-side,color-mix(in_oklab,var(--primary)_16%,transparent),transparent)] transition-opacity duration-700",
           enabled ? "opacity-60 dark:opacity-100" : "opacity-0",
         )}
       />
