@@ -29,7 +29,7 @@ const WRITERS: [&str; 3] = ["billing", "fin", "erp"];
 const BIG_LINES: usize = 5_200;
 
 pub(super) const BUDGET: &[(&str, usize)] = &[
-    ("tools/list", 11_330),
+    ("tools/list", 10_780),
     ("bridge tools/list", 5_750),
     ("instructions", 950),
     ("byok start catalog", 5_900),
