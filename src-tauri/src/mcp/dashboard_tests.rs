@@ -3165,3 +3165,368 @@ fn compare_run_performance_stays_bounded_per_database() {
     assert!(trust < 25.0, "trust check {trust} ms exceeds 25 ms");
     assert!(text.len() < 12_000, "{} chars", text.len());
 }
+
+fn order_count(lab: &Lab) -> i64 {
+    rusqlite::Connection::open(lab.dir.join("shop.db"))
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) || '' FROM orders WHERE status = 'paid'",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .unwrap()
+        .parse()
+        .unwrap()
+}
+
+fn app_actions() -> Value {
+    json!([
+        {"name": "Status setzen", "sql": "UPDATE orders SET status = {{status}} WHERE id = {{id}}", "params": [{"name": "id", "type": "number"}, {"name": "status", "label": "Neuer Status", "type": "select", "options": ["open", "paid", "shipped"]}]},
+        {"name": "Bezahlt", "sql": "UPDATE orders SET status = 'paid' WHERE id = {{id}} AND status = 'open';"},
+        {"name": "Neue Bestellung", "sql": "INSERT INTO orders (created_at, status, region, amount) VALUES ({{created_at}}, 'open', {{region}}, {{amount}})", "params": [{"name": "created_at", "label": "Datum", "type": "date"}, {"name": "region", "type": "select", "options": ["EU", "US", "APAC"], "default": "EU"}, {"name": "amount", "type": "number"}]},
+        {"name": "Löschen", "sql": "DELETE FROM orders WHERE id = {{id}}", "danger": true},
+        {"name": "Region verschieben", "sql": "UPDATE orders SET region = {{ziel}} WHERE region = {{region}}", "params": [{"name": "ziel", "type": "text", "optional": true}]}
+    ])
+}
+
+#[test]
+fn actions_build_apps_of_several_kinds_without_running_writes() {
+    let mut lab = lab();
+    let paid = order_count(&lab);
+    let text = lab.ok(json!({
+        "action": "create",
+        "connection": "Shop",
+        "name": "Bestellungen",
+        "variables": [{"name": "region", "label": "Region", "type": "select", "options": ["EU", "US", "APAC"]}],
+        "actions": app_actions(),
+        "charts": [
+            {"type": "table", "title": "Offen", "sql": "SELECT id, created_at, status, amount FROM orders ORDER BY id", "options": {"rowActions": ["Status setzen", "bezahlt", "Löschen"], "columns": {"id": {"hidden": true}}}},
+            {"type": "link", "text": "Neue Bestellung", "action": "Neue Bestellung"},
+            {"type": "link", "text": "Region umziehen", "action": "region-verschieben"}
+        ]
+    }));
+    assert!(
+        text.contains("5 Aktionen (laufen erst nach Freigabe in l8db, nie über MCP)"),
+        "{text}"
+    );
+    assert_eq!(order_count(&lab), paid);
+    let stored = lab.only();
+    let ids: Vec<&str> = stored["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "status-setzen",
+            "bezahlt",
+            "neue-bestellung",
+            "loeschen",
+            "region-verschieben"
+        ]
+    );
+    let bezahlt = &stored["actions"][1];
+    assert_eq!(
+        bezahlt["sql"],
+        "UPDATE orders SET status = 'paid' WHERE id = {{id}} AND status = 'open'"
+    );
+    assert_eq!(bezahlt["params"], json!([{"name": "id", "type": "text"}]));
+    assert_eq!(stored["actions"][3]["danger"], true);
+    assert_eq!(
+        stored["actions"][4]["params"],
+        json!([{"name": "ziel", "type": "text", "optional": true}])
+    );
+    assert_eq!(stored["actions"][2]["params"][1]["default"], "EU");
+    assert_eq!(
+        widget(&stored, "Offen")["options"]["rowActions"],
+        json!(["status-setzen", "bezahlt", "loeschen"])
+    );
+    let buttons: Vec<&Value> = stored["widgets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|w| w["block"]["type"] == "link")
+        .collect();
+    assert_eq!(buttons[0]["block"]["action"], "neue-bestellung");
+    assert_eq!(buttons[1]["block"]["action"], "region-verschieben");
+    let described = lab.ok(json!({"action": "get", "dashboard": "Bestellungen"}));
+    assert!(
+        described.contains("\"rowActions\"")
+            && described.contains("Neue Bestellung")
+            && described.contains("\"action\": \"neue-bestellung\""),
+        "{described}"
+    );
+    assert!(lab
+        .ok(json!({"action": "chart_types"}))
+        .contains("Actions (apps that change data)"));
+}
+
+#[test]
+fn actions_reject_unsafe_or_dangling_definitions_without_touching_the_file() {
+    let mut lab = lab();
+    let id = lab.create_sales();
+    let before = lab.only();
+    let cases = [
+        (
+            json!([{"name": "Weg", "sql": "DROP TABLE orders"}]),
+            "beginnt mit INSERT, UPDATE, DELETE oder MERGE",
+        ),
+        (
+            json!([{"name": "Lesen", "sql": "SELECT * FROM orders"}]),
+            "beginnt mit INSERT",
+        ),
+        (
+            json!([{"name": "Zwei", "sql": "UPDATE orders SET status = 'x' WHERE id = 1; DELETE FROM orders WHERE id = 2"}]),
+            "genau eine Anweisung",
+        ),
+        (
+            json!([{"name": "Alles", "sql": "UPDATE orders SET status = 'x'"}]),
+            "UPDATE ohne WHERE",
+        ),
+        (
+            json!([{"name": "Leeren", "sql": "DELETE FROM orders"}]),
+            "DELETE ohne WHERE",
+        ),
+        (
+            json!([{"name": "Wer", "sql": "DELETE FROM orders WHERE id = {{id}}", "params": [{"name": "nr"}]}]),
+            "Parameter 'nr' kommt in sql nicht vor",
+        ),
+        (
+            json!([{"name": "Wer", "sql": "DELETE FROM orders WHERE id = {{id}} AND region = {{gebiet}}", "params": [{"name": "id"}]}]),
+            "Platzhalter {{gebiet}} ist weder Parameter noch Filter",
+        ),
+        (
+            json!([{"name": "Wahl", "sql": "UPDATE orders SET status = {{s}} WHERE id = 1", "params": [{"name": "s", "type": "select"}]}]),
+            "braucht options",
+        ),
+        (
+            json!([{"name": "Typ", "sql": "UPDATE orders SET status = {{s}} WHERE id = 1", "params": [{"name": "s", "type": "json"}]}]),
+            "type von 's'",
+        ),
+        (
+            json!([{"name": "Name", "sql": "UPDATE orders SET status = {{s-1}} WHERE id = 1", "params": [{"name": "s-1"}]}]),
+            "Parametername 's-1'",
+        ),
+        (
+            json!([{"name": "A", "sql": "DELETE FROM orders WHERE id = 1"}, {"name": "a", "sql": "DELETE FROM orders WHERE id = 2"}]),
+            "doppelt",
+        ),
+        (
+            json!([{"name": "", "sql": "DELETE FROM orders WHERE id = 1"}]),
+            "name (Button-Beschriftung)",
+        ),
+        (json!({"name": "x"}), "sql fehlt"),
+        (
+            json!([{"name": "Platz", "sql": "UPDATE orders SET status = {{größe}} WHERE id = 1"}]),
+            "Platzhalter {{größe}} muss mit Buchstabe",
+        ),
+        (
+            json!([{"name": "Tief", "sql": "UPDATE orders SET status = (SELECT status FROM orders WHERE id = 2)"}]),
+            "UPDATE ohne WHERE",
+        ),
+    ];
+    for (actions, expected) in cases {
+        let error = lab.err(json!({"action": "update", "dashboard": id, "actions": actions}));
+        assert!(error.contains(expected), "{actions}: {error}");
+        assert_eq!(lab.only(), before);
+    }
+    let error = lab.err(json!({"action": "add_charts", "dashboard": id, "charts": [{"type": "table", "title": "T", "sql": "SELECT id FROM orders", "options": {"rowActions": ["Fehlt"]}}]}));
+    assert!(
+        error.contains("rowActions 'Fehlt' gibt es nicht")
+            && error.contains("keine, erst mit actions anlegen"),
+        "{error}"
+    );
+    let error = lab.err(json!({"action": "add_charts", "dashboard": id, "charts": [{"type": "link", "text": "Los", "action": "Fehlt"}]}));
+    assert!(error.contains("action 'Fehlt' gibt es nicht"), "{error}");
+    let error = lab.err(json!({"action": "add_charts", "dashboard": id, "charts": [{"type": "kpi", "title": "K", "sql": "SELECT substr(created_at, 1, 7) AS m, SUM(amount) AS v FROM orders GROUP BY 1 ORDER BY 1", "dimension": "m", "metrics": ["v"], "options": {"rowActions": ["x"]}}]}));
+    assert!(
+        error.contains("Option 'rowActions' gibt es bei 'kpi' nicht"),
+        "{error}"
+    );
+    assert_eq!(lab.only(), before);
+}
+
+#[test]
+fn actions_reject_a_second_tsql_statement_without_semicolon() {
+    let cases = [
+        ("UPDATE t SET a = 1 WHERE id = 1 DELETE FROM t", false),
+        ("UPDATE t SET a = 1 WHERE id = 1 EXEC('DROP TABLE t')", false),
+        ("UPDATE t SET a = 'x\\' WHERE id = 1 DELETE FROM t --'", false),
+        ("INSERT INTO t (a) SELECT a FROM s", true),
+        ("MERGE t USING s ON t.id = s.id WHEN MATCHED THEN UPDATE SET a = s.a WHEN NOT MATCHED THEN INSERT (a) VALUES (s.a)", true),
+    ];
+    for (sql, ok) in cases {
+        assert_eq!(
+            actions::check_write_sql(sql, DatabaseKind::Mssql).is_ok(),
+            ok,
+            "{sql}"
+        );
+    }
+    assert!(actions::check_write_sql(
+        "INSERT INTO t (a) VALUES (1) ON CONFLICT (a) DO UPDATE SET a = 2",
+        DatabaseKind::Postgres
+    )
+    .is_ok());
+}
+
+#[test]
+fn actions_link_prunes_stale_and_surplus_row_actions() {
+    let list: Vec<Value> = (0..8)
+        .map(|n| json!({"id": format!("a{n}"), "name": format!("A{n}"), "sql": "DELETE FROM t WHERE id = {{id}}"}))
+        .collect();
+    let refs: Vec<String> = (0..7)
+        .map(|n| format!("a{n}"))
+        .chain(["weg".to_string()])
+        .collect();
+    let mut dashboard =
+        json!({"actions": list, "widgets": [{"title": "T", "options": {"rowActions": refs}}]});
+    assert!(actions::link(&mut dashboard.clone(), false).is_err());
+    assert_eq!(actions::link(&mut dashboard, true).unwrap(), 2);
+    assert_eq!(
+        dashboard["widgets"][0]["options"]["rowActions"],
+        json!(["a0", "a1", "a2", "a3", "a4", "a5"])
+    );
+}
+
+#[test]
+fn actions_block_removing_a_used_filter_and_heal_stale_files() {
+    let mut lab = lab();
+    lab.ok(json!({
+        "action": "create", "connection": "Shop", "name": "Board", "actions": app_actions(), "variables": [{"name": "region", "type": "text"}],
+        "charts": [{"type": "table", "title": "Liste", "sql": "SELECT id, status FROM orders", "options": {"rowActions": ["Bezahlt"]}}]
+    }));
+    let before = lab.only();
+    let error = lab.err(json!({"action": "update", "dashboard": "Board", "variables": []}));
+    assert!(
+        error.contains("Platzhalter {{region}} ist weder Parameter noch Filter"),
+        "{error}"
+    );
+    assert_eq!(lab.only(), before);
+    let mut stale = before.clone();
+    let index = stale["widgets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|w| w["title"] == "Liste")
+        .unwrap();
+    stale["widgets"][index]["options"]["rowActions"] = json!(["bezahlt", "weg"]);
+    write(&stale).unwrap();
+    lab.ok(json!({"action": "update", "dashboard": "Board", "name": "Board 2"}));
+    assert_eq!(
+        widget(&lab.only(), "Liste")["options"]["rowActions"],
+        json!(["bezahlt"])
+    );
+}
+
+#[test]
+fn actions_update_keeps_ids_and_prunes_removed_references() {
+    let mut lab = lab();
+    lab.ok(json!({
+        "action": "create", "connection": "Shop", "name": "Board", "actions": app_actions(), "variables": [{"name": "region", "type": "text"}],
+        "charts": [
+            {"type": "table", "title": "Liste", "sql": "SELECT id, status FROM orders", "options": {"rowActions": ["Bezahlt", "Löschen"]}},
+            {"type": "link", "text": "Weg", "action": "Löschen"}
+        ]
+    }));
+    let text = lab.ok(
+        json!({"action": "update", "dashboard": "Board", "actions": [
+            {"name": "Bezahlt", "sql": "UPDATE orders SET status = 'paid' WHERE id = {{id}}"},
+            {"name": "Versendet", "sql": "UPDATE orders SET status = 'shipped' WHERE id = {{id}}"}
+        ]}),
+    );
+    assert!(
+        text.contains("actions=2") && text.contains("2 Verweise auf entfernte Aktionen gelöscht"),
+        "{text}"
+    );
+    let stored = lab.only();
+    assert_eq!(stored["actions"][0]["id"], "bezahlt");
+    assert_eq!(
+        stored["actions"][0]["sql"],
+        "UPDATE orders SET status = 'paid' WHERE id = {{id}}"
+    );
+    assert_eq!(
+        widget(&stored, "Liste")["options"]["rowActions"],
+        json!(["bezahlt"])
+    );
+    let button = stored["widgets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["block"]["type"] == "link")
+        .unwrap();
+    assert!(button["block"].get("action").is_none());
+    lab.ok(json!({"action": "update_chart", "dashboard": "Board", "chart": "Liste", "spec": {"options": {"rowActions": ["versendet", "Bezahlt"]}}}));
+    assert_eq!(
+        widget(&lab.only(), "Liste")["options"]["rowActions"],
+        json!(["versendet", "bezahlt"])
+    );
+    let text = lab.ok(json!({"action": "update", "dashboard": "Board", "actions": []}));
+    assert!(text.contains("actions=0"), "{text}");
+    let stored = lab.only();
+    assert!(stored.get("actions").is_none());
+    assert!(widget(&stored, "Liste")["options"]
+        .get("rowActions")
+        .is_none());
+}
+
+#[test]
+fn actions_survive_the_app_save_roundtrip_and_drop_malformed_entries() {
+    let mut lab = lab();
+    lab.ok(json!({"action": "create", "connection": "Shop", "name": "Sync", "actions": app_actions(), "variables": [{"name": "region", "type": "text"}], "charts": []}));
+    let mut saved = lab.only();
+    let mut list = saved["actions"].as_array().unwrap().clone();
+    list.push(json!({"id": "kaputt", "name": "", "sql": "DELETE FROM orders WHERE id = 1"}));
+    list.push(json!("text"));
+    list.push(json!({"id": "neu", "name": "Neu im App-Editor", "sql": "UPDATE orders SET amount = {{betrag}} WHERE id = {{id}}"}));
+    saved["actions"] = json!(list);
+    mcp_dashboard_save(saved).unwrap();
+    let stored = lab.only();
+    let names: Vec<&str> = stored["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names.len(), 6);
+    assert_eq!(names[5], "Neu im App-Editor");
+    let mut cleared = lab.only();
+    cleared["actions"] = Value::Null;
+    mcp_dashboard_save(cleared).unwrap();
+    assert!(lab.only().get("actions").is_none());
+}
+
+#[test]
+fn actions_prepare_and_link_stay_fast_for_the_largest_dashboard() {
+    let actions: Vec<Value> = (0..actions::MAX_ACTIONS)
+        .map(|i| {
+            let params: Vec<String> = (0..20).map(|p| format!("{{{{p{p}}}}}")).collect();
+            json!({"name": format!("Aktion {i}"), "sql": format!("UPDATE orders SET note = concat({}) WHERE id = {{{{p0}}}}", params.join(", "))})
+        })
+        .collect();
+    let raw = json!(actions);
+    let widgets: Vec<Value> = (0..MAX_CHARTS)
+        .map(|i| json!({"id": format!("w{i}"), "title": format!("T{i}"), "chart": "table", "options": {"rowActions": [format!("Aktion {}", i % 30), format!("aktion-{}", (i + 1) % 30)]}}))
+        .collect();
+    let mut timings = Vec::new();
+    for _ in 0..25 {
+        let started = Instant::now();
+        let prepared = actions::prepare(Some(&raw), &[], &[], DatabaseKind::Postgres).unwrap();
+        let mut dashboard = json!({"actions": prepared, "widgets": widgets});
+        actions::link(&mut dashboard, false).unwrap();
+        timings.push(started.elapsed());
+        assert_eq!(
+            dashboard["widgets"][59]["options"]["rowActions"],
+            json!(["aktion-29", "aktion-0"])
+        );
+    }
+    timings.sort();
+    let median = timings[timings.len() / 2];
+    let p95 = timings[timings.len() * 95 / 100];
+    eprintln!("actions prepare+link 30x20 params, 60 tables: median {median:?}, p95 {p95:?}");
+    assert!(
+        median.as_millis() < 25 && p95.as_millis() < 60,
+        "median {median:?}, p95 {p95:?}"
+    );
+}
