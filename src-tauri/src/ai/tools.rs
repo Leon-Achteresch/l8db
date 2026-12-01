@@ -143,9 +143,7 @@ pub(crate) fn announce(tools: &mut [Value], functions: &[String], note: &str) {
                     json!(["names", "source", "tools"]);
                 " in=tools finds code functions: signature, purpose, example.".to_string()
             }
-            Some("code") => format!(
-                "\n{note} Look up the signature with search in=tools first. tools: {listed}."
-            ),
+            Some("code") => format!("\n{note} Signature: search in=tools first. tools: {listed}."),
             _ => continue,
         };
         tool["description"] = json!(format!(

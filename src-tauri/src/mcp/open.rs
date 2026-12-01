@@ -25,13 +25,13 @@ fn auto_refresh_arg() -> Value {
 pub fn tool_definition() -> Value {
     json!({
         "name": "open",
-        "description": "Show in the user's l8db window: a table (filter, saved view, auto-refresh), SQL in an editor tab (not run) or a master-detail split view. Only when asked; use query for answers.",
+        "description": "Show in the user's l8db window: a table, SQL in an editor tab (not run) or a master-detail split view. Only when asked; use query for answers.",
         "inputSchema": {"type": "object", "properties": {
             "connection": {"type": "string"},
             "database": super::server::database_arg(),
             "table": {"type": "string"},
             "filter": {"type": "string", "description": "WHERE condition; empty clears"},
-            "saveAs": {"type": "string", "description": "Only when asked"},
+            "saveAs": {"type": "string", "description": "Saved view name; only when asked"},
             "sql": {"type": "string"},
             "autoRefresh": auto_refresh_arg(),
             "split": {"type": "array", "maxItems": MAX_SPLIT, "description": "Panes 2.. in order", "items": {"type": "object", "properties": {
