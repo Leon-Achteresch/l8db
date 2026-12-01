@@ -310,6 +310,11 @@ jobs:
           APPLE_TEAM_ID: "${{ runner.os == 'macOS' && 'R4LQCWA594' || '' }}"
         run: |
           set -euo pipefail
+          if [ "$RUNNER_OS" = Linux ]; then
+            export LDAI_RUNTIME_FILE="$RUNNER_TEMP/appimage-runtime-x86_64"
+            curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --retry 5 --retry-all-errors \
+              -o "$LDAI_RUNTIME_FILE" https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
+          fi
           if [ "$RUNNER_OS" = Linux ] && [[ "$RELEASE_VERSION" == *-canary.* ]]; then
             rpm_config="$(printf '{"version":"%s","bundle":{"linux":{"rpm":{"release":"0.canary.%s"}}}}' "${RELEASE_VERSION%-canary.*}" "${RELEASE_VERSION##*-canary.}")"
             bun run tauri bundle --ci --target "$RELEASE_TARGET" --bundles appimage,deb
