@@ -85,7 +85,6 @@ const BLOCK_KEYS: &[&str] = &[
     "src",
     "href",
     "targetPage",
-    "action",
     "align",
     "variant",
     "fit",
@@ -126,7 +125,6 @@ const SPEC_KEYS: &[&str] = &[
     "src",
     "href",
     "targetPage",
-    "action",
     "align",
     "variant",
     "fit",
@@ -177,7 +175,7 @@ const KINDS: &[Kind] = &[
     Kind { name: "treemap", dim: "required", metrics: (1, 1), size: (6, 7), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta showLegend labels sortBy crossFilter drill", hint: "Rectangles sized by the metric per category." },
     Kind { name: "heatmap", dim: "two", metrics: (1, 1), size: (6, 7), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta labels crossFilter drill", hint: "Matrix dimension (rows) x dimension2 (columns), colored by the metric." },
     Kind { name: "pivot", dim: "two", metrics: (1, 1), size: (6, 8), options: "showValue showPeriod colorOffset unit decimals totals dataBars crossFilter drill", hint: "Pivot table: rows = dimension, columns = dimension2, cells = metric, with row/column totals and optional color scale (dataBars). Classic BI cross-tab." },
-    Kind { name: "table", dim: "optional", metrics: (0, 6), size: (6, 7), options: "showValue showPeriod compare unit decimals invertDelta totals dataBars crossFilter drill columns rowActions", hint: "Raw result rows as table; mapping is optional. rowActions adds action buttons per row." },
+    Kind { name: "table", dim: "optional", metrics: (0, 6), size: (6, 7), options: "showValue showPeriod compare unit decimals invertDelta totals dataBars crossFilter drill columns", hint: "Raw result rows as table; mapping is optional." },
     Kind { name: "stat", dim: "none", metrics: (1, 2), size: (3, 3), options: "unit decimals template columns drill align", hint: "Plain number tile without sparkline for KPI strips: metrics[0] is the big number (first row), optional metrics[1] is shown small next to it (format it via options.columns), options.template is the caption line under it with {{column}} placeholders from the first row. Use kpi instead when a trend over time matters." },
     Kind { name: "share", dim: "required", metrics: (1, 1), size: (4, 5), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta showPercent sortBy crossFilter drill", hint: "Part of a whole as one stacked bar plus a list with share and value per category (spend breakdown, status mix). Keep it to <= 6 categories; options.colors pins colors per category." },
     Kind { name: "card", dim: "optional", metrics: (0, 6), size: (4, 6), options: "showPeriod template columns drill align", hint: "Markdown text card filled from the query: options.template with {{column}} placeholders from the first result row, formatted via options.columns. Supports headings, lists, bold, links and tables (| Label | {{value}} |). Use for recommendations, summaries and side panels." },
@@ -842,12 +840,9 @@ pub fn tool_definition() -> Value {
     ) {
         target.extend(extra);
     }
-    spec["properties"]["action"] =
-        nullable("link: name or id of a dashboard action; the button runs it");
-    spec["properties"]["options"]["properties"]["rowActions"] = json!({"type": ["array", "null"], "items": {"type": "string"}, "description": "table: action names shown as buttons in every row; params named like a result column are filled from that row"});
     json!({
         "name": "dashboard",
-        "description": "Dashboards from read-only SQL or a builder: filters, pages, theme, blocks, actions, database compare. Start with action=chart_types; kpi: never a bare number. Saving runs SQL; then arrange, run.",
+        "description": "Dashboards from read-only SQL or a builder: filters, pages, theme, blocks, database compare. Start with action=chart_types; kpi: never a bare number. Saving runs SQL; then arrange, run.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -877,7 +872,6 @@ pub fn tool_definition() -> Value {
                     "nav": {"type": ["string", "null"], "enum": choices("nav"), "description": "Page navigation style"}
                 }},
                 "compare": {"type": ["array", "null"], "items": {}, "description": "Compare every chart with these connections (max 5), [] off"},
-                "actions": {"type": ["array", "null"], "items": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string", "description": "Button label, max 60 chars"}, "sql": {"type": "string", "description": "One INSERT, UPDATE, DELETE or MERGE (UPDATE/DELETE need WHERE) with {{param}} placeholders, never quoted"}, "params": {"type": "array", "items": {"type": "object"}, "description": "[{name, label?, type: text|number|date|select, options?, default?, optional?}]; default: one text param per placeholder"}, "danger": {"type": "boolean", "description": "Red button"}}, "required": ["name", "sql"]}, "description": "Write actions for apps (see chart_types), update replaces the list"},
                 "chart": {"type": "string"},
                 "limit": {"type": "integer"},
                 "variables": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "label": {"type": "string"}, "type": {"type": "string", "enum": ["select", "text", "number", "date"]}, "default": {"type": ["string", "number"]}, "options": {"type": "array", "items": {"type": "string"}}, "optionsSql": {"type": "string"}, "multiple": {"type": "boolean", "description": "select only: several values, value is a JSON array, {{name}} expands to a quoted list for IN ({{name}})"}, "column": {"type": "object", "properties": {"schema": {"type": "string"}, "table": {"type": "string"}, "column": {"type": "string"}, "dataType": {"type": "string"}}, "required": ["table", "column"], "description": "select only: values come from this column and the filter applies to every builder chart whose base table or a join is exactly this table"}}, "required": ["name"]}, "description": "Filters, update replaces the list. Empty value means no filter: builder filters bound to it are skipped, in SQL it becomes NULL."},
@@ -1086,10 +1080,6 @@ pub fn mcp_dashboard_save(dashboard: Value) -> Result<String, String> {
     let compare = sources::clean(&dashboard["compare"]);
     if !compare.is_empty() {
         out["compare"] = json!(compare);
-    }
-    let kept = actions::keep(&dashboard["actions"]);
-    if !kept.is_empty() {
-        out["actions"] = json!(kept);
     }
     write(&out)
 }
@@ -1439,7 +1429,7 @@ fn check_options(
             "targetLabel" => value
                 .as_str()
                 .is_some_and(|label| label.chars().count() <= MAX_TARGET_LABEL),
-            "metricKeys" | "rowActions" => value
+            "metricKeys" => value
                 .as_array()
                 .is_some_and(|list| !list.is_empty() && list.iter().all(|v| v.is_string())),
             _ => value.is_boolean(),
@@ -1462,7 +1452,6 @@ fn check_options(
                     "template" => "Text mit höchstens 20000 Zeichen",
                     "targetLabel" => "Text mit höchstens 40 Zeichen",
                     "metricKeys" => "nicht-leere Liste von metrics",
-                    "rowActions" => "nicht-leere Liste von Aktionsnamen",
                     _ => "true oder false",
                 }
             ));
@@ -2112,7 +2101,7 @@ fn block_fields(block: &str) -> &'static [&'static str] {
     match block {
         "text" => &["text", "align", "variant"],
         "image" => &["text", "src", "fit", "href", "align", "variant"],
-        "link" => &["text", "href", "page", "action", "align", "variant"],
+        "link" => &["text", "href", "page", "align", "variant"],
         _ => &["text", "align", "variant"],
     }
 }
@@ -2215,11 +2204,6 @@ fn build_block(
             }
             "src" => json!(check_image(value, "src")?),
             "href" => json!(check_href(value)?),
-            "action" => json!(value
-                .as_str()
-                .map(str::trim)
-                .filter(|name| !name.is_empty())
-                .ok_or("action muss Name oder id einer Aktion sein.")?),
             "page" => json!(resolve_page(pages, value)
                 .map_err(|e| format!("targetPage: {e}"))?
                 .unwrap_or_default()),
@@ -2247,9 +2231,9 @@ fn build_block(
                 "{label} braucht src (data:image/…-URL, z. B. ein SVG-Logo)."
             ));
         }
-        "link" if !has("text") || !(has("href") || has("page") || has("action")) => {
+        "link" if !has("text") || !(has("href") || has("page")) => {
             return Err(format!(
-                "{label} braucht text (Beschriftung) und targetPage (Seite des Dashboards), href (externe Adresse, beginnt mit https) oder action (Aktion aus actions)."
+                "{label} braucht text (Beschriftung) und targetPage (Seite des Dashboards) oder href (externe Adresse, beginnt mit https)."
             ));
         }
         _ => {}
@@ -2378,28 +2362,17 @@ impl Server {
             self.prepare_variables(config, connection, args.get("variables"))
                 .await?
         );
-        let prepared = actions::prepare(
-            args.get("actions"),
-            &[],
-            &variables_of(&dashboard),
-            connection.kind,
-        )?;
-        if !prepared.is_empty() {
-            dashboard["actions"] = json!(prepared);
-        }
         let reports = self
             .add_all(config, connection, &mut dashboard, args.get("charts"), true)
             .await?;
-        actions::link(&mut dashboard, false)?;
         write(&dashboard)?;
         Ok((
             connection,
             name.clone(),
             format!(
-                "ok, Dashboard '{name}' angelegt (id {}), {} Charts{}{}{}. Sichtbar in l8db unter Dashboard von '{}'.{}{}",
+                "ok, Dashboard '{name}' angelegt (id {}), {} Charts{}{}. Sichtbar in l8db unter Dashboard von '{}'.{}{}",
                 dashboard["id"].as_str().unwrap_or(""),
                 reports.len(),
-                actions_note(&dashboard),
                 match pages_of(&dashboard).len() {
                     0 => String::new(),
                     n => format!(", {n} Seiten ({})", page_list(&pages_of(&dashboard))),
@@ -2868,7 +2841,6 @@ impl Server {
     ) -> Result<(&'a McpConnection, String, String), String> {
         let (mut dashboard, connection) =
             find_dashboard(config, server::arg_str(args, "dashboard"))?;
-        actions::link(&mut dashboard, true)?;
         let id = dashboard["id"].as_str().unwrap_or("").to_string();
         let name = dashboard["name"].as_str().unwrap_or("").to_string();
         let message = match action {
@@ -2904,35 +2876,6 @@ impl Server {
                     }
                     changed.push(format!("variables={}", next.len()));
                     dashboard["variables"] = json!(next);
-                }
-                let recheck = args.get("variables").is_some() && dashboard["actions"].is_array();
-                if args.get("actions").is_some() || recheck {
-                    let current = dashboard["actions"].as_array().cloned().unwrap_or_default();
-                    let raw = args
-                        .get("actions")
-                        .cloned()
-                        .unwrap_or_else(|| json!(current));
-                    let next = actions::prepare(
-                        Some(&raw),
-                        &current,
-                        &variables_of(&dashboard),
-                        connection.kind,
-                    )?;
-                    if next.is_empty() {
-                        if let Some(object) = dashboard.as_object_mut() {
-                            object.remove("actions");
-                        }
-                    } else {
-                        dashboard["actions"] = json!(next);
-                    }
-                    let dropped = actions::link(&mut dashboard, true)?;
-                    let mut note = format!("actions={}", next.len());
-                    if dropped > 0 {
-                        note.push_str(&format!(
-                            ", {dropped} Verweise auf entfernte Aktionen gelöscht"
-                        ));
-                    }
-                    changed.push(note);
                 }
                 if args.get("compare").is_some() {
                     let next = compare_of(config, connection, args.get("compare"))?;
@@ -2981,7 +2924,7 @@ impl Server {
                 }
                 if changed.is_empty() {
                     return Err(
-                        "update braucht name, refreshSec, variables, actions, compare, design, pages und/oder theme."
+                        "update braucht name, refreshSec, variables, compare, design, pages und/oder theme."
                             .into(),
                     );
                 }
@@ -3115,7 +3058,6 @@ impl Server {
                 format!("ok, Chart '{title}' entfernt.")
             }
         };
-        actions::link(&mut dashboard, false)?;
         write(&dashboard)?;
         Ok((connection, name, message))
     }
@@ -3913,12 +3855,6 @@ fn describe(dashboard: &Value, connection: &McpConnection) -> String {
     if !compare.is_empty() {
         out["compare"] = json!(compare);
     }
-    if let Some(list) = dashboard["actions"]
-        .as_array()
-        .filter(|list| !list.is_empty())
-    {
-        out["actions"] = json!(list);
-    }
     serde_json::to_string_pretty(&out).unwrap_or_default()
 }
 
@@ -3993,7 +3929,6 @@ fn chart_types() -> String {
         "Pages (create/update pages: [{id?, name, hidden?}], max 30): a dashboard can have several pages shown as tabs or a sidebar (theme.nav). update replaces the list; ids are generated from the name (\"Vertrieb\" -> vertrieb); charts and blocks on removed pages move to the first page. Every chart/block spec takes page (page id or name, default first page); update_chart with page moves it. arrange lays out each page on its own.".to_string(),
         "Theme (create/update theme, branding): {brand, tagline, logo, primary, background, surface, text, muted, border, palette: [1-8 colors], font: system|inter|serif|mono|rounded|condensed, radius: 0-32, card: outlined|elevated|flat|glass, density: compact|normal|spacious, header: true shows logo, brand and tagline, nav: tabs|sidebar}. Colors only as #hex or rgb()/rgba()/hsl()/hsla()/oklch()/oklab(). logo is a data:image/(png|jpeg|gif|webp|svg+xml) URL (max 512 KiB); remote image URLs are blocked by the app. update merges key by key, a key set to null or \"\" removes it, theme null resets all. Example: {\"brand\": \"Nordfrost GmbH\", \"tagline\": \"Kennzahlen Logistik\", \"primary\": \"#0f766e\", \"palette\": [\"#0f766e\", \"#f59e0b\", \"#6366f1\", \"#e11d48\"], \"radius\": 12, \"card\": \"elevated\", \"header\": true, \"nav\": \"tabs\"}. theme is the structured way to brand; design.css stays for free CSS on top.".to_string(),
         "Content blocks (chart spec type text|image|link|divider, no sql/builder/metrics/options): text = Markdown in text (headings, lists, bold, links; {{variable}} shows the current filter value, max 20000 chars), default 12x2; image = src data:image URL, fit contain|cover, optional href https://, default 3x3; link = button with text as label and targetPage (page id or name) or href (https://), default 3x1; divider = line with optional section label in text, default 12x1. All take align left|center|right and variant plain|card|accent; blocks may be as small as w 1 x h 1. Examples: {\"type\": \"text\", \"text\": \"# Willkommen\\nAktuelle Zahlen für **{{mandant}}**, täglich aktualisiert.\", \"variant\": \"accent\"} · {\"type\": \"image\", \"src\": \"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'><circle cx='20' cy='20' r='18' fill='%230f766e'/></svg>\", \"w\": 2, \"h\": 2} · {\"type\": \"link\", \"text\": \"Zu Vertrieb\", \"targetPage\": \"Vertrieb\"} · {\"type\": \"divider\", \"text\": \"Umsatz\"}. update_chart edits block fields, and switches between block and chart (block to chart needs sql or builder).".to_string(),
-        "Actions (apps that change data): dashboard field actions [{name, sql, params?, danger?}] (max 30, update replaces the list, ids come from the name). sql is one INSERT, UPDATE, DELETE or MERGE; UPDATE and DELETE need WHERE. {{param}} and {{filter}} placeholders become typed, quoted literals, so never quote them. params [{name, label, type: text|number|date|select, options, default, optional}] are form fields; without params every placeholder is a required text field. Table option rowActions [\"Erledigt\", \"Löschen\"] adds buttons per row and fills params named like a result column from that row (locked, except UPDATE params used only in SET, which stay editable like a new status), so select the key column and hide it (columns {\"id\": {\"hidden\": true}}). A link block with action runs one with a form (\"Neues Ticket\" for an INSERT). l8db never runs actions over MCP: the user approves each action once in the app, then every run shows the SQL and the affected rows first. danger true makes the button red. Patterns: ticket board (UPDATE tickets SET status = {{status}} WHERE id = {{id}}, status select), approvals (UPDATE expenses SET state = 'approved' WHERE id = {{id}} AND state = 'open'), entry form (INSERT INTO notes (title, due) VALUES ({{title}}, {{due}}), due date), cleanup (DELETE FROM sessions WHERE id = {{id}}, danger).".to_string(),
         "Choosing the chart (vary per question, never default to the same kpi + line + bars page): one current number -> stat (no history) or kpi (with trend); value vs. target -> gauge (one) or score (per category); development over time -> line (few series), area (volume, stacked parts), column (periods to compare); ranking of categories -> bars (long names, many items) or column (few, short); part of a whole -> donut (<= 6 slices), share (spend or status mix as one bar with values), treemap (many parts, hierarchy feel); stages that shrink -> funnel; relation of two or three measures -> scatter; two category axes -> heatmap (pattern) or pivot (exact numbers); flows from source to target -> sankey; profile over several dimensions -> radar; rings for few categories against a common max; exact rows and actions -> table with columns formats; explanation or recommendation -> card. Look at the data first (preview/run): many categories, long labels, negative values, sparse dates or one row change the best choice. Mix 3-6 chart kinds on a page when the questions differ.".to_string(),
         "Variants (action=choose): when two views fit equally well (e.g. a ranking as bars vs. a share bar, a detail table vs. a pivot, a dense KPI strip vs. a narrative card page), build both as separate dashboards (create, same connection, names like \"Vertrieb · Variante A\"), then call choose with variants [{dashboard, label, description}] x2 and a question. l8db opens a modal with both previews side by side; the call waits for the decision (wait, default 300 s), deletes the other variant (discard, default true) and returns which one the user picked. Do this only for real alternatives, not for every chart.".to_string(),
         "Interactions (BI): options.crossFilter (default true) - clicking a category, bar or slice filters every other chart that uses the same column, like Power BI; options.drill (default true) - click offers Details with the underlying rows; options.target + targetLabel - target/reference line on line, area, column, bars and a target marker on kpi; type pivot - cross-tab with rows = dimension, columns = dimension2, cells = metric, totals and dataBars color scale; table also takes totals and dataBars.".to_string(),
@@ -4051,13 +3986,3 @@ mod layout;
 
 #[path = "dashboard_sources.rs"]
 mod sources;
-
-#[path = "dashboard_actions.rs"]
-mod actions;
-
-fn actions_note(dashboard: &Value) -> String {
-    match dashboard["actions"].as_array().map_or(0, Vec::len) {
-        0 => String::new(),
-        n => format!(", {n} Aktionen (laufen erst nach Freigabe in l8db, nie über MCP)"),
-    }
-}

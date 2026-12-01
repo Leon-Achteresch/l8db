@@ -14,7 +14,6 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
   BLOCK_LABEL,
-  type DashboardAction,
   type DashboardPage,
   type DashboardVariable,
   isHttpsUrl,
@@ -40,20 +39,17 @@ const VARIANT: [NonNullable<WidgetBlock["variant"]>, string][] = [
 ];
 
 const URL_TARGET = "__url__";
-const ACTION_TARGET = "action:";
 
 export function BlockEditor({
   block,
   pages,
   variables,
-  actions,
   onSave,
   onClose,
 }: {
   block: WidgetBlock;
   pages: DashboardPage[];
   variables: DashboardVariable[];
-  actions: DashboardAction[];
   onSave: (block: WidgetBlock) => void;
   onClose: () => void;
 }) {
@@ -62,7 +58,7 @@ export function BlockEditor({
   const textId = useId();
   const patch = (next: Partial<WidgetBlock>) => setDraft((current) => ({ ...current, ...next }));
   const hrefInvalid = Boolean(draft.href) && !isHttpsUrl(draft.href);
-  const target = draft.action ? `${ACTION_TARGET}${draft.action}` : (draft.page ?? URL_TARGET);
+  const target = draft.page ?? URL_TARGET;
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-lg">
@@ -163,23 +159,11 @@ export function BlockEditor({
               items={[
                 ...pages.map((page): [string, string] => [page.id, `Seite: ${page.name}`]),
                 [URL_TARGET, "Webadresse (https)"],
-                ...actions.map((action): [string, string] => [
-                  `${ACTION_TARGET}${action.id}`,
-                  `Aktion: ${action.name}`,
-                ]),
               ]}
-              onChange={(next) =>
-                next.startsWith(ACTION_TARGET)
-                  ? patch({
-                      action: next.slice(ACTION_TARGET.length),
-                      page: undefined,
-                      href: undefined,
-                    })
-                  : patch({ action: undefined, page: next === URL_TARGET ? undefined : next })
-              }
+              onChange={(next) => patch({ page: next === URL_TARGET ? undefined : next })}
             />
           )}
-          {(draft.type === "image" || (draft.type === "link" && !draft.page && !draft.action)) && (
+          {(draft.type === "image" || (draft.type === "link" && !draft.page)) && (
             <BlockField
               label={draft.type === "image" ? "Link beim Klick (optional)" : "Webadresse"}
             >

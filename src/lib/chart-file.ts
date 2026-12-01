@@ -118,7 +118,6 @@ export function insertChartFile(
   const widget = settle(
     {
       ...source,
-      options: { ...source.options, rowActions: null },
       id: createId(),
       datasetId: dataset.id,
       title: chart.name,

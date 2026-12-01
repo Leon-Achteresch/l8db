@@ -65,7 +65,6 @@ export interface WidgetOptions {
   template: string;
   align: "left" | "center" | "right";
   columns: Record<string, ColumnFormat> | null;
-  rowActions: string[] | null;
 }
 
 export interface Threshold {
@@ -126,7 +125,6 @@ export const DEFAULT_OPTIONS: WidgetOptions = {
   template: "",
   align: "left",
   columns: null,
-  rowActions: null,
 };
 
 export function widgetOptions(widget: Pick<Widget, "options">): WidgetOptions {
@@ -290,24 +288,6 @@ export interface WidgetBlock {
   page?: string;
   align?: "left" | "center" | "right";
   variant?: "plain" | "card" | "accent";
-  action?: string;
-}
-
-export interface ActionParam {
-  name: string;
-  label?: string;
-  type?: VariableType;
-  options?: string[];
-  default?: string;
-  optional?: boolean;
-}
-
-export interface DashboardAction {
-  id: string;
-  name: string;
-  sql: string;
-  params?: ActionParam[];
-  danger?: boolean;
 }
 
 export interface DashboardPage {
@@ -363,7 +343,6 @@ export interface Dashboard {
   datasets: Dataset[];
   widgets: Widget[];
   variables?: DashboardVariable[];
-  actions?: DashboardAction[];
   design?: { css: string; enabled: boolean };
   pages?: DashboardPage[];
   theme?: DashboardTheme | null;
