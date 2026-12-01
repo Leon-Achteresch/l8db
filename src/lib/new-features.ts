@@ -201,6 +201,7 @@ export const NEW_FEATURES = {
   "dashboard.period-range": "0.19.0",
   "dashboard.filters.column": "0.19.0",
   "dashboard.filters.multiple": "0.19.0",
+  "dashboard.actions": NEXT_FEATURE_VERSION,
   "er-diagram.clusters": "0.8.0",
   "er-diagram.text-export": "0.10.0",
   "versioning.branches.swimlanes": "0.8.0",

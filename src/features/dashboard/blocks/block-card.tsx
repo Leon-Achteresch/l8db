@@ -16,6 +16,7 @@ import { LinkBlock } from "./link-block";
 import { TextBlock } from "./text-block";
 
 const NO_VARIABLES: never[] = [];
+const NO_ACTIONS: never[] = [];
 
 export const BlockCard = memo(function BlockCard({
   dashboardId,
@@ -36,6 +37,9 @@ export const BlockCard = memo(function BlockCard({
   const pages = useDashboardsStore((s) => s.dashboards.find((d) => d.id === dashboardId)?.pages);
   const variables = useDashboardsStore(
     (s) => s.dashboards.find((d) => d.id === dashboardId)?.variables ?? NO_VARIABLES,
+  );
+  const actions = useDashboardsStore(
+    (s) => s.dashboards.find((d) => d.id === dashboardId)?.actions ?? NO_ACTIONS,
   );
   const update = useDashboardsStore((s) => s.update);
   const block = widget?.block;
@@ -96,6 +100,7 @@ export const BlockCard = memo(function BlockCard({
           block={block}
           pages={dashboardPages({ pages })}
           variables={variables}
+          actions={actions}
           onSave={save}
           onClose={() => setEditing(false)}
         />

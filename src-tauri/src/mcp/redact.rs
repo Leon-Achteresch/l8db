@@ -268,6 +268,25 @@ pub fn tokenize(sql: &str) -> Vec<Token> {
     tokenize_as(sql, MYSQL)
 }
 
+pub fn word_depths(sql: &str, mysql: bool) -> Vec<(String, usize)> {
+    let mut depth = 0usize;
+    tokenize_as(sql, if mysql { MYSQL } else { STANDARD })
+        .into_iter()
+        .filter_map(|token| match token {
+            Token::Open => {
+                depth += 1;
+                None
+            }
+            Token::Close => {
+                depth = depth.saturating_sub(1);
+                None
+            }
+            Token::Word(word) => Some((word, depth)),
+            _ => None,
+        })
+        .collect()
+}
+
 fn readings(sql: &str) -> [Vec<Token>; 2] {
     [tokenize_as(sql, MYSQL), tokenize_as(sql, STANDARD)]
 }

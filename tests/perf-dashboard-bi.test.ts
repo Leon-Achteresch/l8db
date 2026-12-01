@@ -6,11 +6,16 @@ import { Bars } from "../src/features/dashboard/charts/bars";
 import { CardChart } from "../src/features/dashboard/charts/card-chart";
 import { DataTable } from "../src/features/dashboard/charts/data-table";
 import { PivotTable } from "../src/features/dashboard/charts/pivot-table";
+import { DashboardInteractionContext } from "../src/features/dashboard/dashboard-interaction";
 import {
+  actionKey,
+  actionProblem,
+  actionSql,
   applyCrossFilters,
   type CrossFilter,
   comparisonRange,
   crossField,
+  type DashboardAction,
   type DashboardVariable,
   type Dataset,
   DEFAULT_OPTIONS,
@@ -21,10 +26,12 @@ import {
   datasetTotalsSql,
   datasetTrendSql,
   emptyDataset,
+  initialValues,
   joinId,
   sanitizeTheme,
   staleFilter,
   themeCss,
+  useActionApprovals,
   useCrossFilterStore,
 } from "../src/lib/dashboards";
 import {
@@ -668,4 +675,86 @@ test("literal-heavy expert SQL keeps table detection linear and the token cache 
   expect(large.p95Ms).toBeLessThan(120);
   expect(large.medianMs / Math.max(small.medianMs, 0.05)).toBeLessThan(8);
   expect(cached).toBeLessThanOrEqual(64);
+});
+
+test("app table with row actions over 5000 rows keeps buttons bounded and builds SQL cheaply", async () => {
+  const actions: DashboardAction[] = [
+    {
+      id: "status",
+      name: "Erledigt",
+      sql: "UPDATE tickets SET status = {{status}} WHERE id = {{id}} AND mandant = {{mandant}}",
+      params: [
+        { name: "id", type: "number" },
+        { name: "status", type: "select", options: ["offen", "erledigt"] },
+      ],
+    },
+    { id: "ok", name: "Genehmigen", sql: "UPDATE tickets SET ok = true WHERE id = {{id}}" },
+    { id: "weg", name: "Löschen", sql: "DELETE FROM tickets WHERE id = {{id}}", danger: true },
+  ];
+  const rows = Array.from({ length: 5000 }, (_, index) => ({
+    id: index + 1,
+    title: `Ticket ${index} mit 'Zitat'`,
+    status: index % 3 ? "offen" : "erledigt",
+  }));
+  const shape = { dimension: null, dimension2: null, metrics: [], hasDate: false };
+  const options = {
+    ...DEFAULT_OPTIONS,
+    rowActions: ["status", "Genehmigen", "weg"],
+    columns: { id: { hidden: true } },
+  };
+  const scope = {
+    variables: [
+      { id: "m", name: "mandant", label: "Mandant", type: "text" as const, defaultValue: "A" },
+    ],
+    values: {},
+  };
+  let cells = 0;
+  let buttons = 0;
+  let statements = 0;
+  const render = await measureScenario(() => {
+    const table = renderToStaticMarkup(
+      createElement(
+        DashboardInteractionContext.Provider,
+        { value: { dashboardId: "app", presenting: false, goToPage: () => undefined, actions } },
+        createElement(DataTable, { rows, shape, options }),
+      ),
+    );
+    cells = table.split("dashboard-row-actions").length - 1;
+    buttons = table.split("<button").length - 1;
+  }, 9);
+  const build = await measureScenario(() => {
+    statements = 0;
+    for (const row of rows) {
+      const values = { ...initialValues(actions[0], row), status: "erledigt" };
+      const sql = actionSql(actions[0], values, scope, "postgres");
+      if (!actionProblem(sql, "postgres")) statements++;
+    }
+  }, 5);
+  const approvals = await measureScenario(() => {
+    useActionApprovals.setState({ approved: {} });
+    for (let index = 0; index < 2000; index++)
+      useActionApprovals
+        .getState()
+        .approve(actionKey("c1", null, { sql: `DELETE FROM t WHERE id = ${index}` }));
+  }, 3);
+  const kept = Object.keys(useActionApprovals.getState().approved).length;
+  await reportScenario("dashboard-app-actions", {
+    renderMedianMs: render.medianMs,
+    renderP95Ms: render.p95Ms,
+    buildMedianMs: build.medianMs,
+    buildP95Ms: build.p95Ms,
+    approvalsMedianMs: approvals.medianMs,
+    tableRows: rows.length,
+    actionCells: cells,
+    renderedButtons: buttons,
+    builtStatements: statements,
+    keptApprovals: kept,
+  });
+  expect(cells).toBe(40);
+  expect(buttons).toBe(120);
+  expect(statements).toBe(5000);
+  expect(kept).toBe(500);
+  expect(render.p95Ms).toBeLessThan(40);
+  expect(build.p95Ms).toBeLessThan(400);
+  expect(approvals.p95Ms).toBeLessThan(1500);
 });
