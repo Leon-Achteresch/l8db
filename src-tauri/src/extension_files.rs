@@ -405,10 +405,17 @@ pub fn extension_read_file_range(
 
 #[tauri::command(async)]
 pub fn extension_read_text_file(path: String, folders: Vec<String>) -> Result<String, String> {
-    let mut text = String::new();
+    let mut bytes = Vec::new();
     open_granted_file(&path, &folders)?
-        .read_to_string(&mut text)
+        .read_to_end(&mut bytes)
         .map_err(|error| error.to_string())?;
+    let mut text = match String::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(error) => String::from_utf8_lossy(error.as_bytes()).into_owned(),
+    };
+    if text.starts_with('\u{feff}') {
+        text.drain(..'\u{feff}'.len_utf8());
+    }
     Ok(text)
 }
 
@@ -505,6 +512,24 @@ mod tests {
         let listed = scan(dir, "dienst.*", false, 10).unwrap();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].name, "dienst.05f");
+    }
+
+    #[test]
+    fn granted_text_files_replace_invalid_utf8_like_dialog_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let folders = vec![temp.path().to_str().unwrap().to_owned()];
+        let file = temp.path().join("legacy.log");
+        for bytes in [
+            b"caf\xe9\r\nutf8: \xc3\xa9".as_slice(),
+            b"\xef\xbb\xbfcaf\xe9\r\nutf8: \xc3\xa9".as_slice(),
+        ] {
+            fs::write(&file, bytes).unwrap();
+            assert_eq!(
+                extension_read_text_file(file.to_str().unwrap().to_owned(), folders.clone())
+                    .unwrap(),
+                "caf\u{fffd}\r\nutf8: é"
+            );
+        }
     }
 
     #[test]
