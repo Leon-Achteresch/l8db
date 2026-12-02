@@ -104,6 +104,19 @@ unix("without a configured binary the installed app wins over the CLI link", () 
   expect(findBinary(undefined, () => false)).toBeNull();
 });
 
+test("on Windows the per-user install wins over the machine-wide one", () => {
+  const env = { LOCALAPPDATA: "C:\\Users\\me\\AppData\\Local", ProgramFiles: "C:\\Program Files" };
+  const user = "C:\\Users\\me\\AppData\\Local\\l8db\\l8db.exe";
+  const machine = "C:\\Program Files\\l8db\\l8db.exe";
+  const custom = "D:\\tools\\l8db.exe";
+  expect(findBinary(undefined, () => true, "win32", env)).toBe(user);
+  expect(findBinary("", (path) => path === machine, "win32", env)).toBe(machine);
+  expect(findBinary(undefined, () => false, "win32", env)).toBeNull();
+  expect(findBinary(undefined, () => true, "win32", {})).toBeNull();
+  expect(findBinary(custom, (path) => path === custom, "win32", env)).toBe(custom);
+  expect(findBinary(custom, (path) => path === user, "win32", env)).toBeNull();
+});
+
 test("error messages prefer what the CLI wrote to stderr", () => {
   expect(
     errorMessage({ stderr: " Verbindung „x“ nicht gefunden.\n", message: "Command failed" }),
