@@ -399,7 +399,7 @@ pub fn save(config: &McpConfig) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn mcp_config() -> McpConfig {
     load()
 }

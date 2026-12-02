@@ -58,11 +58,11 @@
   }
 
   [data-slot="tabs-content"][data-state="active"]:not([hidden]) {
-    animation: tab-content-arrive 340ms var(--motion-settle);
+    animation: tab-content-arrive 140ms ease-out;
   }
 
   [data-slot="dialog-content"]:is([data-state="open"], [data-open]) {
-    animation: dialog-arrive 420ms var(--motion-settle);
+    animation: dialog-arrive 220ms var(--motion-settle);
   }
 
   [data-slot="dialog-content"]:is([data-state="closed"], [data-closed]) {
@@ -105,18 +105,16 @@
 
 @keyframes tab-content-arrive {
   from {
-    opacity: 0.8;
-    transform: translateY(8px) scale(0.998);
+    opacity: 0.6;
   }
   to {
     opacity: 1;
-    transform: none;
   }
 }
 
 @keyframes dialog-arrive {
-  from { opacity: 0; transform: translateY(24px) scale(0.94); filter: blur(4px); }
-  to { opacity: 1; transform: none; filter: blur(0); }
+  from { opacity: 0; transform: translateY(12px) scale(0.97); }
+  to { opacity: 1; transform: none; }
 }
 
 @keyframes dialog-leave {

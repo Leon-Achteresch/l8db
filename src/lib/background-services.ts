@@ -1,3 +1,4 @@
+import { appRouter } from "@/lib/app-router";
 import { initAiActivity } from "@/lib/automation/ai-activity";
 import { initAutomationSync } from "@/lib/automation/sync";
 import { initCliPathCheck } from "@/lib/cli-path";
@@ -21,4 +22,9 @@ export function startBackgroundServices(main: boolean) {
       start();
     } catch {}
   }
+  const router = appRouter();
+  if (router)
+    void router
+      .loadRouteChunk(router.routesById["/_app/_workspace/tables/$schema/$table"])
+      ?.catch(() => undefined);
 }

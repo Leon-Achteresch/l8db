@@ -23,12 +23,8 @@ export function animateChange(element: HTMLElement, kind: ChangeAnimation = "vie
       ? [{ opacity: 0.8 }, { opacity: 1 }]
       : kind === "section"
         ? [{ opacity: 0.9 }, { opacity: 1 }]
-        : [
-            { opacity: 0.88, transform: `translateX(${24 * direction}px) scale(0.992)` },
-            { opacity: 1, transform: `translateX(${-direction}px) scale(1.001)`, offset: 0.8 },
-            { opacity: 1, transform: "none" },
-          ],
-    reduced ? 100 : 420,
+        : [{ opacity: 0.6 }, { opacity: 1 }],
+    reduced ? 100 : kind === "section" ? 420 : 140,
   );
 
   if (!reduced && kind === "section") {

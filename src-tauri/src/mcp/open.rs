@@ -83,7 +83,7 @@ pub(super) fn push(request: Value) -> Result<(), String> {
     writeln!(file, "{request}").map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn mcp_take_open_requests() -> Vec<Value> {
     let path = queue_path();
     let taken = path.with_extension(format!("{}.take", std::process::id()));
