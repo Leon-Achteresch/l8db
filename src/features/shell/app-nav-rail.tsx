@@ -5,6 +5,7 @@ import { Fragment, useId } from "react";
 import { SelectionHighlight } from "@/components/motion/selection-highlight";
 import { Tooltip } from "@/components/motion/tooltip";
 import { type AppSidebarNavItem, appSidebarData } from "@/features/sidebar/app-sidebar-data";
+import { warmQueryEditor } from "@/lib/app-router";
 import { useActiveConnection } from "@/lib/connections";
 import { useActiveCapabilities } from "@/lib/db-selection";
 import { isEasyModeRouteVisible } from "@/lib/easy-mode";
@@ -67,6 +68,8 @@ export function AppNavRail() {
               <Link
                 to={item.url}
                 preload={item.url === "/query" || item.url === "/compare" ? false : "intent"}
+                onPointerEnter={item.url === "/query" ? warmQueryEditor : undefined}
+                onFocus={item.url === "/query" ? warmQueryEditor : undefined}
                 preloadDelay={80}
                 aria-label={item.title}
                 data-feature={item.feature}

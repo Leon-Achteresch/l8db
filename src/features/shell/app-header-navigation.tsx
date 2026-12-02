@@ -13,6 +13,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { type AppSidebarNavItem, appSidebarData } from "@/features/sidebar/app-sidebar-data";
+import { warmQueryEditor } from "@/lib/app-router";
 import { useActiveConnection } from "@/lib/connections";
 import { useActiveCapabilities } from "@/lib/db-selection";
 import { isEasyModeRouteVisible } from "@/lib/easy-mode";
@@ -77,6 +78,8 @@ export function AppHeaderNavigation() {
         <Link
           to={item.url}
           preload={item.url === "/query" || item.url === "/compare" ? false : "intent"}
+          onPointerEnter={item.url === "/query" ? warmQueryEditor : undefined}
+          onFocus={item.url === "/query" ? warmQueryEditor : undefined}
           preloadDelay={80}
           aria-label={item.title}
           data-feature={item.feature}
@@ -178,6 +181,8 @@ export function AppHeaderNavigation() {
                 <Link
                   to={item.url}
                   preload={item.url === "/query" || item.url === "/compare" ? false : "intent"}
+                  onPointerEnter={item.url === "/query" ? warmQueryEditor : undefined}
+                  onFocus={item.url === "/query" ? warmQueryEditor : undefined}
                   preloadDelay={80}
                   aria-current={item.url === activeUrl ? "page" : undefined}
                 >
