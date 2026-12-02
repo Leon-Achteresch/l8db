@@ -301,7 +301,7 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
   async () => {
     const app = await open("/dashboard", ".l8-item");
     try {
-      expect(await app.page.locator(".monaco-editor").count()).toBe(0);
+      expect(await app.page.locator('.monaco-editor[role="code"]').count()).toBe(0);
       expect(
         await app.page.evaluate(() =>
           performance
@@ -313,9 +313,9 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
       if (await edit.count()) await edit.click();
       await app.page.getByRole("button", { name: "Chart erstellen", exact: true }).click();
       await app.page.getByRole("textbox", { name: "Chart-Titel", exact: true }).waitFor();
-      expect(await app.page.locator(".monaco-editor").count()).toBe(0);
+      expect(await app.page.locator('.monaco-editor[role="code"]').count()).toBe(0);
       await app.page.getByRole("tab", { name: "Eigenes SQL", exact: true }).click();
-      expect(await app.page.locator(".monaco-editor").count()).toBe(0);
+      expect(await app.page.locator('.monaco-editor[role="code"]').count()).toBe(0);
       await app.page.getByRole("button", { name: "Ich möchte selbst SQL schreiben" }).click();
       await app.page.locator('.monaco-editor[role="code"]').waitFor();
       expect(app.errors).toEqual([]);
@@ -569,7 +569,7 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
             ?.textContent?.includes(lastColumnTable),
         `table_${String(Math.min(TABLES, 500) - 1).padStart(4, "0")}`,
       );
-      expect(await app.page.locator(".monaco-editor").count()).toBe(0);
+      expect(await app.page.locator('.monaco-editor[role="code"]').count()).toBe(0);
       await app.page.locator('input[placeholder*="mehrere mit"]').fill("table_0000");
       await results.locator('[data-index="0"] button').click();
       await app.page.route(/\/assets\/sql-editor-[^/]+\.js$/, async (route) => {
@@ -613,7 +613,7 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
     );
     try {
       await app.page.getByRole("tab", { name: "Daten" }).waitFor();
-      expect(await app.page.locator(".monaco-editor").count()).toBe(0);
+      expect(await app.page.locator('.monaco-editor[role="code"]').count()).toBe(0);
       expect(
         await app.page.evaluate(() =>
           performance
@@ -1112,4 +1112,149 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
     }
   },
   120000,
+);
+
+test.skipIf(!process.env.L8DB_PERF_APP)(
+  "Dashboard zeigt die sichtbaren Charts nach dem Wechsel ohne Staffelpause",
+  async () => {
+    const app = await open("/", '[data-tour="sidebar-search"]', undefined, 8, {
+      setup: async (page) => {
+        await page.addInitScript(() => {
+          const state = { armed: false, t0: 0, ready: 0, frame: 0, queries: 0 };
+          Object.assign(window, { __dashboard: state });
+          const internals = (
+            window as unknown as {
+              __TAURI_INTERNALS__: {
+                invoke: (command: string, args?: unknown) => Promise<unknown>;
+              };
+            }
+          ).__TAURI_INTERNALS__;
+          const invoke = internals.invoke;
+          internals.invoke = (command, args) => {
+            if (command === "execute_query") state.queries++;
+            return invoke(command, args);
+          };
+          window.addEventListener(
+            "pointerdown",
+            () => {
+              if (!state.armed) return;
+              state.armed = false;
+              state.t0 = performance.now();
+              state.ready = 0;
+              state.frame = 0;
+              let last = state.t0;
+              const tick = () => {
+                const now = performance.now();
+                state.frame = Math.max(state.frame, now - last);
+                last = now;
+                const visible = [...document.querySelectorAll<HTMLElement>(".l8-item")].filter(
+                  (item) => {
+                    const box = item.getBoundingClientRect();
+                    return box.bottom > 0 && box.top < window.innerHeight;
+                  },
+                );
+                if (
+                  !state.ready &&
+                  visible.length > 0 &&
+                  visible.every(
+                    (item) =>
+                      item.querySelector(".dashboard-widget-content") &&
+                      !item.querySelector('[data-slot="skeleton"]'),
+                  )
+                )
+                  state.ready = now - state.t0;
+                if (now - state.t0 < 1200) requestAnimationFrame(tick);
+              };
+              requestAnimationFrame(tick);
+            },
+            true,
+          );
+        });
+      },
+    });
+    try {
+      const page = app.page;
+      const nav = (label: string) =>
+        page.locator(`nav[aria-label="Bereiche"] a[aria-label="${label}"]`);
+      const visit = async () => {
+        await nav("Dashboard").hover();
+        await page.evaluate(() => {
+          (window as unknown as { __dashboard: { armed: boolean } }).__dashboard.armed = true;
+        });
+        await nav("Dashboard").click();
+        await page.waitForTimeout(1400);
+        const sample = await page.evaluate(() => {
+          const { ready, frame, queries } = (
+            window as unknown as { __dashboard: { ready: number; frame: number; queries: number } }
+          ).__dashboard;
+          return { ready, frame, queries };
+        });
+        await nav("Übersicht").click();
+        await page.waitForTimeout(600);
+        return sample;
+      };
+      const first = await visit();
+      const samples: Awaited<ReturnType<typeof visit>>[] = [];
+      for (let round = 0; round < 5; round++) samples.push(await visit());
+      const ready = samples.map((sample) => sample.ready).sort((a, b) => a - b);
+      const result = {
+        visits: samples.length,
+        visibleReadyMedianMs: ready[2],
+        visibleReadyMaxMs: ready[4],
+        longestFrameMs: Math.max(...samples.map((sample) => sample.frame)),
+        repeatQueries: samples[4].queries - first.queries,
+      };
+      console.log(`perf dashboard-switch ${JSON.stringify(result)}`);
+      await reportScenario(
+        `dashboard-switch-${process.env.L8DB_PERF_ENGINE ?? "chromium"}`,
+        result,
+      );
+      expect(ready[0]).toBeGreaterThan(0);
+      expectFrame(result.visibleReadyMedianMs).toBeLessThan(250);
+      expectFrame(result.visibleReadyMaxMs).toBeLessThan(400);
+      expectFrame(result.longestFrameMs).toBeLessThan(80);
+      expect(result.repeatQueries).toBe(0);
+      expect(app.errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  },
+  60000,
+);
+
+test.skipIf(!process.env.L8DB_PERF_APP)(
+  "SQL-Editor öffnet beim ersten Besuch ohne Monaco nachzuladen",
+  async () => {
+    const app = await open("/", '[data-tour="sidebar-search"]');
+    try {
+      const page = app.page;
+      const scripts = () =>
+        page.evaluate(
+          () =>
+            performance
+              .getEntriesByType("resource")
+              .filter((entry) => entry.name.endsWith(".js") && !entry.name.includes("worker"))
+              .length,
+        );
+      const before = await scripts();
+      const started = Date.now();
+      await page.locator('nav[aria-label="Bereiche"] a[aria-label="SQL-Arbeitsplatz"]').click();
+      await page.locator(".monaco-editor .view-line").first().waitFor();
+      const result = {
+        firstEditorMs: Date.now() - started,
+        loadedScripts: (await scripts()) - before,
+      };
+      console.log(`perf sql-editor-first-visit ${JSON.stringify(result)}`);
+      await reportScenario(
+        `sql-editor-first-visit-${process.env.L8DB_PERF_ENGINE ?? "chromium"}`,
+        result,
+      );
+      expect(result.loadedScripts).toBeLessThanOrEqual(2);
+      expectFrame(result.firstEditorMs).toBeLessThan(450);
+      expect(app.errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  },
+  60000,
 );
