@@ -155,13 +155,17 @@ export function createConnectionOperations(ctx: ConnectionOperationsContext) {
     const started = performance.now();
     try {
       await withLiveUrl((liveKind, url) => testConnectionString(liveKind, url), controller.signal);
-      setResult({ status: "success", ms: Math.round(performance.now() - started) });
+      const ms = Math.round(performance.now() - started);
+      setResult({ status: "success", ms });
+      toast.success(`Verbindung erfolgreich · ${ms} ms`);
     } catch (error) {
-      setResult(
-        controller.signal.aborted
-          ? { status: "idle" }
-          : { status: "error", message: connectionError(error) },
-      );
+      if (controller.signal.aborted) {
+        setResult({ status: "idle" });
+      } else {
+        const message = connectionError(error);
+        setResult({ status: "error", message });
+        toast.error("Verbindung fehlgeschlagen", { description: message });
+      }
     } finally {
       abort.current = null;
       operation.current = false;
