@@ -4,6 +4,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { ExtensionPrompts } from "@/features/extensions/extension-prompts";
+import { afterFirstPaint } from "@/lib/after-first-paint";
 import { initAppearance } from "@/lib/appearance";
 import { initBootPaint } from "@/lib/boot-paint";
 import { persistConnectionSnapshots, restoreConnectionSnapshot } from "@/lib/connection-snapshot";
@@ -118,14 +119,12 @@ Promise.all([organizationReady, executionSettings.ready, initConnectionSecrets()
     if (import.meta.hot) import.meta.hot.dispose(disposeWindowIntegration);
     if (startupReady && windowConnectionId) void activateConnectionWithToast(windowConnectionId);
     if (startupReady)
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() =>
-          whenIdle(() => {
-            void import("@/lib/background-services")
-              .then(({ startBackgroundServices }) => startBackgroundServices(isMainWindow))
-              .catch(() => undefined);
-          }),
-        ),
+      afterFirstPaint(() =>
+        whenIdle(() => {
+          void import("@/lib/background-services")
+            .then(({ startBackgroundServices }) => startBackgroundServices(isMainWindow))
+            .catch(() => undefined);
+        }),
       );
     if (startupReady) {
       void extensionHost
