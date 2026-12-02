@@ -119,6 +119,7 @@ export const NEW_FEATURES = {
   "sidebar.rename-inline": "0.9.1",
   "sidebar.object-menu": "0.14.0",
   "sidebar.object-menu.times": "0.21.0",
+  "ai.chat.plus.attachments.images": NEXT_FEATURE_VERSION,
   "sidebar.packages.member-search": "0.14.0",
   "search.fuzzy": "0.10.0",
   "search.commands": "0.9.1",

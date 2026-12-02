@@ -17,10 +17,10 @@ export function AiPlusActions({
       <Action
         icon={<Paperclip className="size-3.5 text-muted-foreground" />}
         label="Datei anhängen"
-        hint="CSV, Excel, JSON oder Parquet"
+        hint="Daten oder Bild"
         disabled={disabled}
         onClick={onAttach}
-        featureId="ai.chat.plus.attachments"
+        featureId="ai.chat.plus.attachments.images"
       />
       {connectionName && (
         <Action

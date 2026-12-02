@@ -16,6 +16,7 @@ fn message(role: &str, text: &str) -> Message {
     Message {
         role: role.into(),
         text: text.into(),
+        ..Default::default()
     }
 }
 

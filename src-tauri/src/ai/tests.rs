@@ -1019,9 +1019,10 @@ async fn abrupt_http_eof_never_executes_a_partially_streamed_tool() {
     let address = listener.local_addr().unwrap();
     let fixture = tokio::spawn(async move {
         let (mut socket, _) = listener.accept().await.unwrap();
-        read_fixture_request(&mut socket).await;
+        let payload = read_fixture_payload(&mut socket).await;
         let body = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"fixture-call\",\"function\":{\"name\":\"execute\",\"arguments\":\"{}\"}}]}}]}\n\n";
         socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).as_bytes()).await.unwrap();
+        payload
     });
     let mut request = request();
     request.profile.id = super::new_id();
@@ -1029,6 +1030,12 @@ async fn abrupt_http_eof_never_executes_a_partially_streamed_tool() {
     request.messages.push(super::types::Message {
         role: "user".into(),
         text: "Fixture request".into(),
+        loaded: vec![super::images::Image {
+            mime: "image/png",
+            path: Default::default(),
+            data: "iVBORw0KGgo=".into(),
+        }],
+        ..Default::default()
     });
     let (run, events) = run(Some(true));
     let external = integrations::connect(&[], std::path::Path::new("."), &run)
@@ -1048,12 +1055,60 @@ async fn abrupt_http_eof_never_executes_a_partially_streamed_tool() {
     )
     .await;
     assert!(result.unwrap_err().contains("Abschluss"));
-    fixture.await.unwrap();
+    let payload = fixture.await.unwrap();
+    let message = &payload["messages"][1];
+    assert!(message.get("images").is_none());
+    assert_eq!(message["content"][0]["type"], "text");
+    assert_eq!(
+        message["content"][1]["image_url"]["url"],
+        "data:image/png;base64,iVBORw0KGgo="
+    );
     assert!(!events
         .lock()
         .unwrap()
         .iter()
         .any(|event| event["kind"] == "tool" || event["kind"] == "approval"));
+}
+
+#[test]
+fn user_images_convert_to_each_provider_protocol() {
+    let messages = vec![
+        json!({"role":"user","content":"Was zeigt der Screenshot?","images":[{"mime":"image/png","data":"iVBORw0KGgo="}]}),
+    ];
+    for provider in ["openai", "anthropic", "google"] {
+        let (_, payload) = byok::payload(&profile(provider), "fixture", &messages, &[]).unwrap();
+        match provider {
+            "anthropic" => {
+                let content = &payload["messages"][0]["content"];
+                assert_eq!(
+                    content[0],
+                    json!({"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgo="}})
+                );
+                assert_eq!(content[1]["text"], "Was zeigt der Screenshot?");
+                assert_eq!(content[1]["cache_control"]["type"], "ephemeral");
+            }
+            "google" => {
+                let parts = &payload["contents"][0]["parts"];
+                assert_eq!(
+                    parts[0],
+                    json!({"inlineData":{"mimeType":"image/png","data":"iVBORw0KGgo="}})
+                );
+                assert_eq!(parts[1]["text"], "Was zeigt der Screenshot?");
+            }
+            _ => {
+                let message = &payload["messages"][1];
+                assert!(message.get("images").is_none());
+                assert_eq!(
+                    message["content"][0],
+                    json!({"type":"text","text":"Was zeigt der Screenshot?"})
+                );
+                assert_eq!(
+                    message["content"][1]["image_url"]["url"],
+                    "data:image/png;base64,iVBORw0KGgo="
+                );
+            }
+        }
+    }
 }
 
 #[test]
@@ -2149,6 +2204,7 @@ async fn byok_discovery_and_failure_recovery_preserve_real_query_results() {
     request.messages.push(super::types::Message {
         role: "user".into(),
         text: "Inspect probe".into(),
+        ..Default::default()
     });
     let config = context::scoped_config(&request, McpConfig::default()).unwrap();
     let (run, events) = run(Some(false));

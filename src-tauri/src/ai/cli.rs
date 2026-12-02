@@ -1,5 +1,6 @@
 use super::{
     bridge::Bridge,
+    images::Image,
     rpc::Rpc,
     runtime::Run,
     types::{Profile, RunRequest},
@@ -567,6 +568,19 @@ fn conversation(request: &RunRequest, native_resume: bool) -> String {
     }
 }
 
+fn images(request: &RunRequest, native_resume: bool) -> impl Iterator<Item = &Image> {
+    let skip = if native_resume {
+        request.messages.len().saturating_sub(1)
+    } else {
+        0
+    };
+    request
+        .messages
+        .iter()
+        .skip(skip)
+        .flat_map(|message| &message.loaded)
+}
+
 async fn claude_fresh_prompt(profile: &Profile) -> bool {
     let Ok(mut command) = super::command(profile) else {
         return false;
@@ -639,7 +653,13 @@ async fn codex(
         .ok_or("Codex-Sitzungs-ID fehlt")?;
     run.emit("session", json!({"sessionId": id}));
     run.emit("metadata", json!({"model": session["model"]}));
-    let mut parameters = json!({"threadId": id, "input": [{"type": "text", "text": conversation(request, request.session_id.is_some())}], "model": optional(&request.profile.model), "effort": optional(&request.profile.effort), "serviceTier": if request.profile.fast { json!(CODEX_FAST_TIER) } else { Value::Null }, "approvalPolicy": approval, "sandboxPolicy": {"type": "readOnly", "networkAccess": false}});
+    let mut input =
+        vec![json!({"type": "text", "text": conversation(request, request.session_id.is_some())})];
+    input.extend(
+        images(request, request.session_id.is_some())
+            .map(|image| json!({"type": "localImage", "path": image.path})),
+    );
+    let mut parameters = json!({"threadId": id, "input": input, "model": optional(&request.profile.model), "effort": optional(&request.profile.effort), "serviceTier": if request.profile.fast { json!(CODEX_FAST_TIER) } else { Value::Null }, "approvalPolicy": approval, "sandboxPolicy": {"type": "readOnly", "networkAccess": false}});
     if plan_mode(&request.profile.mode) {
         parameters["input"][0]["text"] = json!(format!(
             "Plan only; do not execute writes or modify files.\n{}",
@@ -711,6 +731,20 @@ async fn acp(
             None
         };
     let resume = request.session_id.is_some() && resume_method.is_some();
+    let mut attached: Vec<Value> = images(request, resume).map(Image::acp).collect();
+    if capabilities["agentCapabilities"]["promptCapabilities"]["image"] != true {
+        if request
+            .messages
+            .last()
+            .is_some_and(|message| !message.loaded.is_empty())
+        {
+            return Err(
+                "Diese CLI nimmt keine Bilder an. Bild entfernen oder anderen Anbieter wählen."
+                    .into(),
+            );
+        }
+        attached.clear();
+    }
     let servers = if request.profile.provider == "copilot" {
         vec![]
     } else {
@@ -872,6 +906,7 @@ async fn acp(
     }
     let user = conversation(request, resume);
     let mut content = vec![json!({"type":"text", "text":user})];
+    content.extend(attached);
     if !user.trim_start().starts_with('/') {
         content.push(json!({"type":"text", "text":format!("Current l8db context and selected skills for this turn:\n{instructions}")}));
     }
@@ -928,7 +963,21 @@ async fn claude(
     }
     let mut rpc = Rpc::spawn(&mut command)?;
     run.emit("metadata", claude_init(&mut rpc).await?);
-    rpc.send(json!({"type": "user", "message": {"role": "user", "content": if fresh_prompt || request.session_id.is_none() { conversation(request, request.session_id.is_some()) } else { prompt(request, instructions, true) }}, "parent_tool_use_id": null, "session_id": request.session_id.as_deref().unwrap_or("")})).await?;
+    let text = if fresh_prompt || request.session_id.is_none() {
+        conversation(request, request.session_id.is_some())
+    } else {
+        prompt(request, instructions, true)
+    };
+    let mut content: Vec<Value> = images(request, request.session_id.is_some())
+        .map(Image::anthropic)
+        .collect();
+    let content = if content.is_empty() {
+        json!(text)
+    } else {
+        content.push(json!({"type": "text", "text": text}));
+        json!(content)
+    };
+    rpc.send(json!({"type": "user", "message": {"role": "user", "content": content}, "parent_tool_use_id": null, "session_id": request.session_id.as_deref().unwrap_or("")})).await?;
     let mut partial = false;
     loop {
         let event = rpc

@@ -9,6 +9,7 @@ pub mod complete;
 mod context;
 mod files;
 mod harness;
+mod images;
 mod integrations;
 pub mod knowledge;
 mod rpc;
@@ -181,6 +182,23 @@ pub async fn ai_environment() -> Result<Value, String> {
 }
 
 #[tauri::command]
+pub async fn ai_image_save(request: tauri::ipc::Request<'_>) -> Result<Value, String> {
+    match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => images::save(&images::dir(), bytes),
+        _ => Err("Bilddaten fehlen".into()),
+    }
+}
+
+#[tauri::command]
+pub async fn ai_images_prune(keep: Vec<String>) -> Result<usize, String> {
+    Ok(images::prune(
+        &images::dir(),
+        &keep.into_iter().collect(),
+        Duration::from_secs(86_400),
+    ))
+}
+
+#[tauri::command]
 pub async fn ai_status(profile: Profile) -> Result<ProviderStatus, String> {
     validate_id(&profile.id)?;
     let key_stored = crate::db::secrets::load_secret(format!("ai:{}:key", profile.id))
@@ -327,7 +345,7 @@ pub async fn ai_run(
     window: tauri::Window,
     state: tauri::State<'_, Arc<AiState>>,
     pool: tauri::State<'_, crate::db::pool::PoolState>,
-    request: RunRequest,
+    mut request: RunRequest,
     events: Channel<Event>,
 ) -> Result<(), String> {
     validate_id(&request.run_id)?;
@@ -351,6 +369,10 @@ pub async fn ai_run(
         || request.servers.len() > 20
         || request.skills.len() > 20
         || request.attachments.len() > 10
+        || request
+            .messages
+            .iter()
+            .any(|message| message.images.len() > 10)
     {
         return Err("Sitzungskontext ist zu groß. Neues Gespräch starten.".into());
     }
@@ -361,6 +383,7 @@ pub async fn ai_run(
     {
         return Err("Ungültiger Nachrichtenverlauf".into());
     }
+    images::attach(&images::dir(), &mut request.messages)?;
     let cwd = Path::new(&request.cwd)
         .canonicalize()
         .map_err(|_| "Arbeitsordner nicht verfügbar")?;

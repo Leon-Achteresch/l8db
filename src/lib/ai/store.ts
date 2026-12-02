@@ -151,6 +151,7 @@ function sanitizeMessage(
     durationMs,
     spend,
     attachments,
+    images,
     context,
     contextLabels,
   }: AiMessage,
@@ -170,6 +171,18 @@ function sanitizeMessage(
     ...(spend && typeof spend === "object" ? { spend: cleanSpend(spend) } : {}),
     ...(Array.isArray(attachments) && attachments.length
       ? { attachments: attachments.slice(0, 10) }
+      : {}),
+    ...(Array.isArray(images) && images.length
+      ? {
+          images: images
+            .filter((image) => typeof image?.id === "string" && typeof image.name === "string")
+            .slice(0, 10)
+            .map(({ thumb, ...image }) =>
+              typeof thumb === "string" && thumb.startsWith("data:image/") && thumb.length < 20_000
+                ? { ...image, thumb }
+                : image,
+            ),
+        }
       : {}),
     ...(typeof context === "string" && context ? { context } : {}),
     ...(Array.isArray(contextLabels) && contextLabels.length
@@ -422,6 +435,19 @@ export const aiSessionsLoaded = loadSessions().catch(() => {
   loadFailed = true;
   report();
 });
+export async function aiImageIds(): Promise<string[] | null> {
+  await aiSessionsLoaded;
+  if (loadFailed) return null;
+  return [
+    ...new Set(
+      useAiStore
+        .getState()
+        .sessions.flatMap((session) =>
+          session.messages.flatMap((message) => message.images?.map((image) => image.id) ?? []),
+        ),
+    ),
+  ];
+}
 if (typeof window !== "undefined" && typeof window.addEventListener === "function")
   window.addEventListener("pagehide", persistOnHide);
 syncAcrossWindows(KEY, (value) => {

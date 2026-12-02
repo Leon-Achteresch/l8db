@@ -286,6 +286,8 @@ pub fn run() {
             organization::organization_policy,
             mcp::server::validate_read_query,
             ai::ai_environment,
+            ai::ai_image_save,
+            ai::ai_images_prune,
             ai::ai_status,
             ai::ai_set_key,
             ai::ai_models,

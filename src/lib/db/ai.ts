@@ -60,6 +60,13 @@ export interface AiAttachment {
   rows: (string | null)[][];
   totalRows: number | null;
 }
+export interface AiImage {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  thumb?: string;
+}
 export interface AiInvariant {
   name: string;
   description: string;
@@ -87,6 +94,7 @@ export interface AiMessage {
   durationMs?: number;
   spend?: AiSpend;
   attachments?: AiAttachment[];
+  images?: AiImage[];
   context?: string;
   contextLabels?: string[];
 }
@@ -108,7 +116,7 @@ export interface AiRunRequest {
   profile: AiProfile;
   cwd: string;
   sessionId: string | null;
-  messages: AiMessage[];
+  messages: { role: "user" | "assistant"; text: string; images?: { id: string; name: string }[] }[];
   connections: AiConnection[];
   activeId: string | null;
   skills: string[];
@@ -140,6 +148,9 @@ export interface AiStatus {
   version: string | null;
   keyStored: boolean;
 }
+export const aiImageSave = (bytes: Uint8Array) =>
+  invoke<Omit<AiImage, "name">>("ai_image_save", bytes);
+export const aiImagesPrune = (keep: string[]) => invoke<number>("ai_images_prune", { keep });
 export const aiEnvironment = () => invoke<{ cwd: string }>("ai_environment");
 function guarded<T>(profile: AiProfile, consent: boolean, run: () => Promise<T>): Promise<T> {
   try {

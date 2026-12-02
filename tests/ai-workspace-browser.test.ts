@@ -450,6 +450,75 @@ test.skipIf(!enabled)(
           nodes.map((node) => Boolean(node.parentElement?.querySelector("svg.lucide, svg"))),
         ),
       ).toEqual([true, true]);
+      await panel.getByRole("button", { name: "Neues Gespräch", exact: true }).click();
+      const imageComposer = panel.getByLabel("Nachricht an AI");
+      await imageComposer.fill("Was zeigt das Bild?");
+      const pasted = await imageComposer.evaluate(async (node) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 3200;
+        canvas.height = 1800;
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("Canvas fehlt");
+        context.fillStyle = "#0a7";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        const blob = await new Promise<Blob | null>((resolve) =>
+          canvas.toBlob(resolve, "image/png"),
+        );
+        if (!blob) throw new Error("PNG fehlt");
+        const data = new DataTransfer();
+        data.items.add(new File([blob], "screenshot.png", { type: "image/png" }));
+        data.setData("text/plain", "");
+        const event = new ClipboardEvent("paste", {
+          clipboardData: data,
+          bubbles: true,
+          cancelable: true,
+        });
+        node.dispatchEvent(event);
+        return event.defaultPrevented;
+      });
+      expect(pasted).toBe(true);
+      const imageList = panel.getByRole("list", { name: "Angehängte Bilder" });
+      await imageList.getByRole("img", { name: "screenshot.png" }).waitFor();
+      await panel.getByRole("button", { name: "Nachricht senden", exact: true }).click();
+      await panel.getByText("Ein grünes Rechteck.", { exact: true }).waitFor();
+      const imageRun = await page.evaluate(async () => {
+        const fixture = (
+          window as unknown as {
+            aiFixture: {
+              requests: { messages: { images?: { id: string; name: string }[] }[] }[];
+              images: Map<string, Uint8Array>;
+            };
+          }
+        ).aiFixture;
+        const images = fixture.requests.at(-1)?.messages.at(-1)?.images ?? [];
+        const bytes = fixture.images.get(images[0]?.id ?? "");
+        const bitmap = bytes ? await createImageBitmap(new Blob([bytes.slice()])) : null;
+        return { images, width: bitmap?.width, height: bitmap?.height, size: bytes?.length };
+      });
+      expect(imageRun.images).toHaveLength(1);
+      expect(imageRun.images[0]).toEqual({ id: expect.any(String), name: "screenshot.png" });
+      expect({ width: imageRun.width, height: imageRun.height }).toEqual({
+        width: 2000,
+        height: 1125,
+      });
+      expect(imageRun.size).toBeLessThan(3_000_000);
+      await panel
+        .getByRole("article", { name: "Deine Nachricht" })
+        .last()
+        .getByRole("img", { name: "screenshot.png" })
+        .waitFor();
+      expect(await panel.getByLabel("Angehängte Bilder").count()).toBe(1);
+      await waitForHistory(page, (sessions) =>
+        JSON.stringify(sessions).includes(`"images":[{"id":"${imageRun.images[0].id}"`),
+      );
+      const imageSession = JSON.stringify(
+        (JSON.parse(await aiHistory(page)) as { title: string }[]).find(
+          (session) => session.title === "Was zeigt das Bild?",
+        ),
+      );
+      expect(imageSession).toContain('"thumb":"data:image/jpeg;base64,');
+      expect(imageSession.length).toBeLessThan(20_000);
+      await page.screenshot({ path: resolve(tmpdir(), "l8db-ai-image-paste.png") });
       expect(errors).toEqual([]);
     } finally {
       await browser.close();
