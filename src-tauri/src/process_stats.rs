@@ -1,0 +1,139 @@
+use serde::Serialize;
+use std::collections::HashSet;
+use std::sync::Mutex;
+use sysinfo::{MemoryRefreshKind, Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessStats {
+    pub memory_bytes: u64,
+    pub cpu_percent: Option<f32>,
+    pub processes: u32,
+    pub total_memory_bytes: u64,
+    pub cores: u32,
+}
+
+static SYSTEM: Mutex<Option<System>> = Mutex::new(None);
+
+#[tauri::command]
+pub async fn process_stats() -> Result<ProcessStats, String> {
+    tauri::async_runtime::spawn_blocking(sample)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+pub fn sample() -> Result<ProcessStats, String> {
+    let mut guard = SYSTEM
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let first = guard.is_none();
+    if first {
+        *guard = Some(System::new().map_err(|error| error.to_string())?);
+    }
+    let Some(system) = guard.as_mut() else {
+        return Err("Prozessdaten nicht verfügbar".into());
+    };
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing()
+            .with_memory()
+            .with_cpu()
+            .without_tasks(),
+    );
+    system.refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
+    let own = Pid::from_u32(std::process::id());
+    let mut members = HashSet::from([own]);
+    loop {
+        let before = members.len();
+        for (pid, process) in system.processes() {
+            if members.contains(pid) || process.thread_kind().is_some() {
+                continue;
+            }
+            let child = process.parent().is_some_and(|parent| {
+                members.contains(&parent)
+                    && system
+                        .process(parent)
+                        .is_some_and(|parent| process.start_time() >= parent.start_time())
+            });
+            if child || responsible_for(pid.as_u32()) == Some(own.as_u32()) {
+                members.insert(*pid);
+            }
+        }
+        if members.len() == before {
+            break;
+        }
+    }
+    let mut memory_bytes = 0;
+    let mut cpu = 0.0;
+    let mut processes = 0;
+    for pid in &members {
+        if let Some(process) = system.process(*pid) {
+            memory_bytes += process.memory();
+            cpu += process.cpu_usage();
+            processes += 1;
+        }
+    }
+    Ok(ProcessStats {
+        memory_bytes,
+        cpu_percent: (!first).then_some(cpu),
+        processes,
+        total_memory_bytes: system.total_memory(),
+        cores: std::thread::available_parallelism()
+            .map(|count| count.get() as u32)
+            .unwrap_or(0),
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn responsible_for(pid: u32) -> Option<u32> {
+    use std::sync::OnceLock;
+    type Responsible = unsafe extern "C" fn(libc::pid_t) -> libc::pid_t;
+    static FUNCTION: OnceLock<Option<Responsible>> = OnceLock::new();
+    let function = FUNCTION.get_or_init(|| {
+        let symbol = unsafe {
+            libc::dlsym(
+                libc::RTLD_DEFAULT,
+                c"responsibility_get_pid_responsible_for_pid".as_ptr(),
+            )
+        };
+        (!symbol.is_null())
+            .then(|| unsafe { std::mem::transmute::<*mut libc::c_void, Responsible>(symbol) })
+    });
+    let responsible = unsafe { function.as_ref()?(pid as libc::pid_t) };
+    (responsible > 0).then_some(responsible as u32)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn responsible_for(_pid: u32) -> Option<u32> {
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn samples_own_process_tree_quickly() {
+        let first = sample().unwrap();
+        assert!(first.memory_bytes > 0);
+        assert!(first.processes >= 1);
+        assert!(first.cpu_percent.is_none());
+        assert!(first.total_memory_bytes >= first.memory_bytes);
+        assert!(first.cores >= 1);
+        let mut timings = Vec::new();
+        for _ in 0..11 {
+            let started = Instant::now();
+            let next = sample().unwrap();
+            timings.push(started.elapsed().as_secs_f64() * 1000.0);
+            assert!(next.cpu_percent.is_some_and(|cpu| cpu >= 0.0));
+        }
+        timings.sort_by(f64::total_cmp);
+        let median = timings[timings.len() / 2];
+        let p95 = timings[timings.len() - 1];
+        eprintln!("process_stats median {median:.1} ms, max {p95:.1} ms");
+        assert!(median < 150.0, "median {median} ms");
+        assert!(p95 < 400.0, "p95 {p95} ms");
+    }
+}

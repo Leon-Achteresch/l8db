@@ -577,7 +577,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "about",
     title: "Nutzungs- und Leistungsdaten an Sentry senden",
     description:
-      "Bereiche, Bedienwege, aktive Vordergrundzeit, Sitzungen, Startzeit sowie Erfolg, Fehler, Abbrüche und Dauer von Datenbankbefehlen je DB-Typ (auch als Traces mit Ladezeiten) an Sentry (EU) senden. Nie SQL, Ergebnisdaten, Namen oder Verbindungsdaten.",
+      "Bereiche, Bedienwege, aktive Vordergrundzeit, Sitzungen, Startzeit, Erfolg, Fehler, Abbrüche und Dauer von Datenbankbefehlen je DB-Typ (auch als Traces mit Ladezeiten) sowie alle 5 Minuten RAM- und CPU-Verbrauch von l8db mit Betriebssystem und grober Geräteklasse (RAM, Kerne) an Sentry (EU) senden. Nie SQL, Ergebnisdaten, Namen oder Verbindungsdaten.",
     keywords: [
       "metriken",
       "metrics",
@@ -588,6 +588,9 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
       "sentry",
       "traces",
       "tracing",
+      "ram",
+      "cpu",
+      "speicher",
     ],
     key: "usageMetrics",
   },
