@@ -1395,6 +1395,7 @@ table[data-grid-layout] > * > tr {
 table[data-grid-layout] > * > tr > td,
 table[data-grid-layout] > * > tr > th {
   grid-row: 1;
+  min-width: 100%;
   align-content: center;
 }
 
