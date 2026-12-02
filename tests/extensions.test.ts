@@ -574,6 +574,7 @@ test("navigation, redaction and AI handoff are validated", async () => {
     { kind: "routine", schema: "S", name: "PKG", type: "package body", line: 123 },
   ]);
   await rpc("workspace.open", [{ kind: "table", schema: "S", table: "T", filter: "ID = 1" }]);
+  await rpc("workspace.open", [{ kind: "query", sql: "select 1", run: true }]);
   await expect(
     rpc("workspace.open", [{ kind: "routine", schema: "S", name: "PKG", line: 0 }]),
   ).rejects.toThrow("line");
@@ -589,6 +590,7 @@ test("navigation, redaction and AI handoff are validated", async () => {
   expect(workspace).toEqual([
     'open {"kind":"routine","schema":"S","name":"PKG","type":"PACKAGE BODY","line":123}',
     'open {"kind":"table","schema":"S","table":"T","filter":"ID = 1","view":false}',
+    'open {"kind":"query","sql":"select 1"}',
     "ai true c1:Ursache von ***?",
     "reveal test.panel",
   ]);

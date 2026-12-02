@@ -144,7 +144,7 @@ export type RoutineType = "PACKAGE" | "PACKAGE BODY" | "PROCEDURE" | "FUNCTION" 
 export type OpenTarget =
   | { kind: "routine"; schema: string; name: string; type?: RoutineType; line?: number; member?: string }
   | { kind: "table"; schema: string; table: string; filter?: string; view?: boolean }
-  | { kind: "query"; sql: string; title?: string; run?: boolean }
+  | { kind: "query"; sql: string; title?: string }
   | { kind: "jobs" };
 export interface AskAiOptions {
   send?: boolean;

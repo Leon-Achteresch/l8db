@@ -154,7 +154,6 @@ export function parseOpenTarget(value: Json | undefined): OpenTarget {
       kind: "query",
       sql: raw.sql,
       title: typeof raw.title === "string" ? raw.title.slice(0, 120) : undefined,
-      run: false,
     };
   }
   if (raw.kind === "jobs") return { kind: "jobs" };
