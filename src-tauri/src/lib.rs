@@ -34,6 +34,7 @@ mod organization;
 mod payments;
 mod pocketbase;
 mod process;
+mod process_stats;
 mod query_notification;
 #[cfg(debug_assertions)]
 mod routine_result_development;
@@ -309,6 +310,7 @@ pub fn run() {
             ai::knowledge::ai_knowledge_get,
             ai::knowledge::ai_knowledge_set,
             desktop::set_crash_reporting,
+            process_stats::process_stats,
             desktop::report_startup,
             automation::automation_sync_connections,
             automation::automation_list_tasks,

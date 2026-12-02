@@ -76,6 +76,7 @@ export interface SettingsState {
   crashReports: boolean;
   setCrashReports: (value: boolean) => void;
   usageMetrics: boolean;
+  usageMetricsConsent: number;
   setUsageMetrics: (value: boolean) => void;
   localUsageStats: boolean;
   setLocalUsageStats: (value: boolean) => void;
@@ -261,6 +262,8 @@ export const TABLE_APPEARANCE_DEFAULTS = {
   tableFilterMode: "simple",
 } satisfies Partial<SettingsState>;
 
+export const USAGE_METRICS_CONSENT = 2;
+
 export const UI_SCALE_MIN = 80;
 export const UI_SCALE_MAX = 150;
 export const UI_SCALE_STEP = 5;
@@ -294,6 +297,7 @@ export const DEFAULT_SETTINGS = {
   autoUpdateCheck: true,
   crashReports: false,
   usageMetrics: false,
+  usageMetricsConsent: 0,
   localUsageStats: false,
   autoUpdateInstall: false,
   updateChannel: "stable" as UpdateChannel,
@@ -411,7 +415,8 @@ export const useSettingsStore = create<SettingsState>()(
       setAutoUpdateInstall: (autoUpdateInstall) => set({ autoUpdateInstall }),
       setUpdateChannel: (updateChannel) => set({ updateChannel }),
       setCrashReports: (crashReports) => set({ crashReports }),
-      setUsageMetrics: (usageMetrics) => set({ usageMetrics }),
+      setUsageMetrics: (usageMetrics) =>
+        set({ usageMetrics, usageMetricsConsent: usageMetrics ? USAGE_METRICS_CONSENT : 0 }),
       setLocalUsageStats: (localUsageStats) => set({ localUsageStats }),
       setSkippedUpdateVersion: (skippedUpdateVersion) => set({ skippedUpdateVersion }),
       setTourFinished: (tourFinished) => set({ tourFinished }),
@@ -552,6 +557,10 @@ export const useSettingsStore = create<SettingsState>()(
           onboardingDone: saved?.onboardingDone === true,
           crashReports: saved?.crashReports === true,
           usageMetrics: saved?.usageMetrics === true,
+          usageMetricsConsent:
+            saved?.usageMetrics === true && typeof saved.usageMetricsConsent === "number"
+              ? saved.usageMetricsConsent
+              : 0,
           localUsageStats: saved?.localUsageStats === true,
           translateFilterOperators: saved?.translateFilterOperators !== false,
           uiScale: normalizeUiScale(saved?.uiScale),

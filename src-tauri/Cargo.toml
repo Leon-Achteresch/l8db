@@ -32,6 +32,7 @@ bytes = "1"
 tempfile = "3"
 rand = "0.10"
 libc = "0.2"
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 sha2 = "0.11"
 hmac = "0.13"
 argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
