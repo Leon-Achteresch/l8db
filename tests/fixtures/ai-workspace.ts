@@ -13,6 +13,7 @@ export async function seedAiWorkspace(page: Page): Promise<void> {
       cancels: [] as string[],
       keys: [] as string[],
       images: new Map<string, Uint8Array>(),
+      documents: new Map<string, { name: string; size: number }>(),
     };
     Object.assign(window, { aiFixture: mock });
     const runs = new Map<string, { events: Channel; resolve: () => void }>();
@@ -44,7 +45,11 @@ export async function seedAiWorkspace(page: Page): Promise<void> {
       .__TAURI_INTERNALS__;
     const wrap = (original: Record<string, unknown>) => ({
       ...original,
-      invoke: async (command: string, args: Record<string, unknown> = {}) => {
+      invoke: async (
+        command: string,
+        args: Record<string, unknown> = {},
+        options?: { headers?: Record<string, string> },
+      ) => {
         const profile = args.profile as { id: string; provider: string } | undefined;
         if (command === "ai_environment") return { cwd: "/tmp/ai-fixture" };
         if (command === "ai_image_save") {
@@ -52,6 +57,19 @@ export async function seedAiWorkspace(page: Page): Promise<void> {
           const id = `${String(mock.images.size + 1).padStart(32, "0")}.png`;
           mock.images.set(id, bytes);
           return { id, mime: bytes[0] === 0x89 ? "image/png" : "image/jpeg", size: bytes.length };
+        }
+        if (command === "ai_document_save") {
+          const bytes = new Uint8Array(args as unknown as Uint8Array);
+          const name = decodeURIComponent(options?.headers?.["x-name"] ?? "");
+          const id = `${String(mock.documents.size + 1).padStart(32, "0")}.txt`;
+          mock.documents.set(id, { name, size: bytes.length });
+          return {
+            id,
+            format: name.split(".").pop()?.toLowerCase(),
+            chars: 1200,
+            pages: 3,
+            truncated: false,
+          };
         }
         if (command === "ai_images_prune") return 0;
         if (command === "ai_status")
@@ -96,6 +114,10 @@ export async function seedAiWorkspace(page: Page): Promise<void> {
           const last = (request.messages as { role: string; text: string }[]).at(-1)?.text;
           if (last === "Was zeigt das Bild?") {
             events.onmessage({ kind: "text", data: { delta: "Ein grünes Rechteck." } });
+            return;
+          }
+          if (last === "Was steht im Bericht?") {
+            events.onmessage({ kind: "text", data: { delta: "Drei Prüfpunkte." } });
             return;
           }
           if (last === "Benenne das Gespräch.") {

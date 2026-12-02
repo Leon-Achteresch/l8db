@@ -88,9 +88,11 @@ pub struct Message {
     pub role: String,
     pub text: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub images: Vec<super::images::ImageRef>,
+    pub images: Vec<super::uploads::FileRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub documents: Vec<super::uploads::FileRef>,
     #[serde(skip)]
-    pub loaded: Vec<super::images::Image>,
+    pub loaded: Vec<super::uploads::Image>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]

@@ -100,6 +100,7 @@ export function aiThreadMarkdown(title: string, messages: AiMessage[]): string {
     parts.push(message.role === "user" ? "## Frage" : "## Antwort");
     for (const file of message.attachments ?? []) parts.push(`Anhang: ${file.name}`);
     for (const image of message.images ?? []) parts.push(`Bild: ${image.name}`);
+    for (const document of message.documents ?? []) parts.push(`Dokument: ${document.name}`);
     for (const block of message.rich ?? []) {
       if (block.type !== "tool" || !block.sql) continue;
       parts.push(`${block.title || block.name}:\n\n\`\`\`sql\n${block.sql}\n\`\`\``);

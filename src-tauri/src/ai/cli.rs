@@ -1,9 +1,9 @@
 use super::{
     bridge::Bridge,
-    images::Image,
     rpc::Rpc,
     runtime::Run,
     types::{Profile, RunRequest},
+    uploads::Image,
 };
 use serde_json::{json, Value};
 use std::time::Duration;

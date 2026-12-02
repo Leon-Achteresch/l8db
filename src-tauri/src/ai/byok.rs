@@ -811,7 +811,7 @@ pub async fn run(
                 value["images"] = message
                     .loaded
                     .iter()
-                    .map(super::images::Image::wire)
+                    .map(super::uploads::Image::wire)
                     .collect();
             }
             value

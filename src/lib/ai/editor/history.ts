@@ -2,6 +2,7 @@ export interface HistoryMessage {
   role: "user" | "assistant";
   text: string;
   images?: { id: string; name: string }[];
+  documents?: { id: string; name: string }[];
 }
 
 export interface HistoryOptions {

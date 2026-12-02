@@ -1030,7 +1030,7 @@ async fn abrupt_http_eof_never_executes_a_partially_streamed_tool() {
     request.messages.push(super::types::Message {
         role: "user".into(),
         text: "Fixture request".into(),
-        loaded: vec![super::images::Image {
+        loaded: vec![super::uploads::Image {
             mime: "image/png",
             path: Default::default(),
             data: "iVBORw0KGgo=".into(),

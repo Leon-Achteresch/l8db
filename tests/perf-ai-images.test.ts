@@ -4,6 +4,12 @@ import { arch, cpus, platform, release, totalmem } from "node:os";
 import { measureScenario, reportScenario } from "../scripts/performance-report";
 import { chatWireMessages } from "../src/lib/ai/chat-history";
 import {
+  AI_DOCUMENT_LIMIT,
+  addAiDocuments,
+  aiDocumentPath,
+  clipboardDocuments,
+} from "../src/lib/ai/documents";
+import {
   AI_IMAGE_EDGE,
   AI_IMAGE_LIMIT,
   addAiImages,
@@ -11,7 +17,7 @@ import {
   clipboardImages,
   fitImage,
 } from "../src/lib/ai/images";
-import type { AiImage, AiMessage } from "../src/lib/db/ai";
+import type { AiDocument, AiImage, AiMessage } from "../src/lib/db/ai";
 
 const thumb = `data:image/jpeg;base64,${"A".repeat(4_000)}`;
 
@@ -21,6 +27,15 @@ const image = (index: number): AiImage => ({
   mime: "image/png",
   size: 3_000_000,
   thumb,
+});
+
+const document = (index: number): AiDocument => ({
+  id: `${index.toString(16).padStart(32, "0")}.txt`,
+  name: `Spezifikation ${index}.pdf`,
+  format: "pdf",
+  chars: 180_000,
+  pages: 42,
+  truncated: false,
 });
 
 const environment = () => ({
@@ -62,11 +77,44 @@ test("image helpers fit, filter and bound attachments", () => {
   ).toHaveLength(AI_IMAGE_LIMIT);
 });
 
-test("images of a failed turn are not sent again", () => {
+test("document helpers route by extension and bound attachments", () => {
+  expect(
+    [
+      "Spez.PDF",
+      "C:\\Daten\\bericht.docx",
+      "/tmp/folien.pptx",
+      "pkg_kunde.pkb",
+      "notiz.md",
+      "tabelle.xlsx",
+      "bild.png",
+      "README",
+      "ordner.pdf/datei",
+    ].map(aiDocumentPath),
+  ).toEqual([true, true, true, true, true, false, false, false, false]);
+  const files = [
+    new File(["x"], "shot.png", { type: "image/png" }),
+    new File(["x"], "Vertrag.pdf", { type: "application/pdf" }),
+    new File(["x"], "daten.xlsx"),
+  ];
+  expect(clipboardDocuments({ files } as unknown as DataTransfer).map((file) => file.name)).toEqual(
+    ["Vertrag.pdf"],
+  );
+  expect(clipboardDocuments(null)).toEqual([]);
+  const first = addAiDocuments([document(1)], [document(1), document(2), document(2)]);
+  expect(first.map((entry) => entry.id)).toEqual([document(1).id, document(2).id]);
+  expect(
+    addAiDocuments(
+      first,
+      Array.from({ length: 20 }, (_, index) => document(index + 10)),
+    ),
+  ).toHaveLength(AI_DOCUMENT_LIMIT);
+});
+
+test("images and documents of a failed turn are not sent again", () => {
   const wire = chatWireMessages([
-    { id: "u1", role: "user", text: "Bild?", images: [image(1)] },
+    { id: "u1", role: "user", text: "Bild?", images: [image(1)], documents: [document(1)] },
     { id: "a1", role: "assistant", text: "", error: "HTTP 400" },
-    { id: "u2", role: "user", text: "Ohne Bild", images: [image(2)] },
+    { id: "u2", role: "user", text: "Ohne Bild", images: [image(2)], documents: [document(2)] },
     { id: "a2", role: "assistant", text: "Ok" },
     { id: "u3", role: "user", text: "Weiter" },
   ]).messages;
@@ -74,6 +122,13 @@ test("images of a failed turn are not sent again", () => {
     undefined,
     undefined,
     [image(2).id],
+    undefined,
+    undefined,
+  ]);
+  expect(wire.map((message) => message.documents)).toEqual([
+    undefined,
+    undefined,
+    [{ id: document(2).id, name: document(2).name }],
     undefined,
     undefined,
   ]);
@@ -88,6 +143,9 @@ test("image references keep chat wire and history small for long threads", async
       ? {}
       : {
           images: Array.from({ length: AI_IMAGE_LIMIT }, (_, offset) => image(index * 10 + offset)),
+          documents: Array.from({ length: AI_DOCUMENT_LIMIT }, (_, offset) =>
+            document(index * 10 + offset),
+          ),
         }),
   }));
   let wire = chatWireMessages(thread).messages;
@@ -103,7 +161,19 @@ test("image references keep chat wire and history small for long threads", async
   expect(wire.filter((message) => message.role === "assistant" && message.images)).toEqual([]);
   expect(images[0]).toEqual({ id: image(0).id, name: image(0).name });
   expect(wireBytesPerImage).toBeLessThan(100);
+  const documents = wire.flatMap((message) => message.documents ?? []);
+  const wireBytesPerDocument = JSON.stringify(documents).length / documents.length;
+  expect(documents).toHaveLength(200 * AI_DOCUMENT_LIMIT);
+  expect(documents[0]).toEqual({ id: document(0).id, name: document(0).name });
+  expect(wire.some((message) => message.text.includes("<document"))).toBe(false);
+  expect(wireBytesPerDocument).toBeLessThan(100);
   expect(historyBytesPerImage).toBeLessThan(6_000);
+  let addedDocuments: AiDocument[] = [];
+  const documentCandidates = Array.from({ length: 10_000 }, (_, index) => document(index));
+  const addingDocuments = await measureScenario(() => {
+    addedDocuments = addAiDocuments([], documentCandidates);
+  }, 30);
+  expect(addedDocuments).toHaveLength(AI_DOCUMENT_LIMIT);
   let added: AiImage[] = [];
   const candidates = Array.from({ length: 10_000 }, (_, index) => image(index));
   const adding = await measureScenario(() => {
@@ -118,9 +188,12 @@ test("image references keep chat wire and history small for long threads", async
   await reportScenario("ai-image-references", {
     messages: thread.length,
     images: 200 * AI_IMAGE_LIMIT,
+    documents: 200 * AI_DOCUMENT_LIMIT,
     building,
     adding,
+    addingDocuments,
     wireBytesPerImage,
+    wireBytesPerDocument,
     historyBytesPerImage,
     retainedBytes,
     dbRequests: 0,
@@ -130,5 +203,7 @@ test("image references keep chat wire and history small for long threads", async
   expect(building.p95Ms).toBeLessThan(5);
   expect(adding.medianMs).toBeLessThan(1);
   expect(adding.p95Ms).toBeLessThan(3);
+  expect(addingDocuments.medianMs).toBeLessThan(1);
+  expect(addingDocuments.p95Ms).toBeLessThan(3);
   expect(retainedBytes).toBeLessThan(2 * 1024 * 1024);
 });

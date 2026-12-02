@@ -124,6 +124,9 @@ pub fn run() {
     if std::env::args().nth(1).as_deref() == Some("--mcp-sandbox") {
         std::process::exit(mcp::sandbox());
     }
+    if std::env::args().nth(1).as_deref() == Some("--ai-document") {
+        std::process::exit(ai::document_worker());
+    }
     #[cfg(feature = "odbc")]
     db::configure_odbc();
     if std::env::args().any(|arg| arg == "--mcp") {
@@ -287,6 +290,7 @@ pub fn run() {
             mcp::server::validate_read_query,
             ai::ai_environment,
             ai::ai_image_save,
+            ai::ai_document_save,
             ai::ai_images_prune,
             ai::ai_status,
             ai::ai_set_key,

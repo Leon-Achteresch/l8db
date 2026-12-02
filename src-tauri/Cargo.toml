@@ -102,6 +102,8 @@ terminal_size = "0.4.4"
 iocraft = { version = "0.9.5", features = ["unstable-output-streams"] }
 crossterm = "0.29"
 unicode-width = "0.2"
+pdf-extract = "0.12"
+encoding_rs = "0.8"
 
 
 [features]

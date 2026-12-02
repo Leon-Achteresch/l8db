@@ -484,7 +484,7 @@ for line in sys.stdin:
     std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
     let images = directory.path().join("images");
     let image =
-        super::super::images::save(&images, b"\x89PNG\r\n\x1a\nfixture").unwrap()["id"].clone();
+        super::super::uploads::save(&images, b"\x89PNG\r\n\x1a\nfixture").unwrap()["id"].clone();
     let fixture_request = |provider: &str, mode: &str, session_id: Option<&str>, history: bool| {
         let current = json!({"role":"user", "text":"fixture input", "images":[{"id":image, "name":"shot.png"}]});
         let messages = if history {
@@ -493,7 +493,7 @@ for line in sys.stdin:
             json!([current])
         };
         let mut request: RunRequest = serde_json::from_value(json!({"runId":"fixture", "profile":{"id":"fixture", "provider":provider, "binary":binary, "model":"fixture-model", "mode":mode, "config":{"effort":"max"}}, "cwd":directory.path(), "sessionId":session_id, "messages":messages, "connections":[], "activeId":null})).unwrap();
-        super::super::images::attach(&images, &mut request.messages).unwrap();
+        super::super::uploads::attach(&images, &mut request.messages, 300_000).unwrap();
         request
     };
     for (provider, mode, session_id, accepts_images, history) in [
