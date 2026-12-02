@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 import manifest from "../raycast/package.json";
 import { APP_ACTIONS, errorMessage, findBinary } from "../raycast/src/lib/binary";
 import { keywords, parseConnections } from "../raycast/src/lib/connections";
@@ -112,9 +112,16 @@ test("on Windows the per-user install wins over the machine-wide one", () => {
   expect(findBinary(undefined, () => true, "win32", env)).toBe(user);
   expect(findBinary("", (path) => path === machine, "win32", env)).toBe(machine);
   expect(findBinary(undefined, () => false, "win32", env)).toBeNull();
-  expect(findBinary(undefined, () => true, "win32", {})).toBeNull();
   expect(findBinary(custom, (path) => path === custom, "win32", env)).toBe(custom);
   expect(findBinary(custom, (path) => path === user, "win32", env)).toBeNull();
+});
+
+test("on Windows the install is found without the variables Raycast withholds", () => {
+  const user = win32.join(homedir(), "AppData", "Local", "l8db", "l8db.exe");
+  const machine = "C:\\Program Files\\l8db\\l8db.exe";
+  expect(findBinary(undefined, () => true, "win32", {})).toBe(user);
+  expect(findBinary(undefined, (path) => path === machine, "win32", {})).toBe(machine);
+  expect(findBinary(undefined, () => false, "win32", {})).toBeNull();
 });
 
 test("error messages prefer what the CLI wrote to stderr", () => {

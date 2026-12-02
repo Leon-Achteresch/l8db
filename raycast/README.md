@@ -19,6 +19,6 @@ On Windows the shortcuts use `Ctrl` instead of `⌘`.
 
 ## Development
 
-The source lives in the `raycast` folder of the l8db repository. `bun install && bun run build` puts the extension into Raycast, `bun run dev` does the same with hot reloading, `bun run lint` runs the Raycast checks. Tests run from the repository root: `bun test tests/raycast-extension.test.ts tests/raycast-commands.test.ts tests/perf-raycast-extension.test.ts`.
+The source lives in the `raycast` folder of the l8db repository. `bun install && bun run build` puts the extension into Raycast, `bun run dev` does the same with hot reloading, `bun run lint` runs the Raycast checks. On Windows install with `npm install` instead: `ray` cannot start the launchers Bun writes there. Tests run from the repository root: `bun test tests/raycast-extension.test.ts tests/raycast-commands.test.ts tests/perf-raycast-extension.test.ts`.
 
 The Raycast Store builds with npm, so the copy submitted to `raycast/extensions` carries a `package-lock.json` instead of `bun.lock`.
