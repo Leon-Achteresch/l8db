@@ -25,6 +25,7 @@ import { initTeam } from "@/lib/team/sync";
 import { recordDuration, trackRoute } from "@/lib/telemetry";
 import { initUsageTracking } from "@/lib/usage-tracking";
 import { initWindowIntegration } from "@/lib/window-integration";
+import { initWindowSwitch } from "@/lib/window-switch";
 import { router } from "./router";
 
 performance.mark("l8db.modules");
@@ -117,6 +118,8 @@ Promise.all([organizationReady, executionSettings.ready, initConnectionSecrets()
     if (import.meta.hot) import.meta.hot.dispose(disposeBootPaint);
     const disposeWindowIntegration = initWindowIntegration();
     if (import.meta.hot) import.meta.hot.dispose(disposeWindowIntegration);
+    const disposeWindowSwitch = initWindowSwitch();
+    if (import.meta.hot) import.meta.hot.dispose(disposeWindowSwitch);
     if (startupReady && windowConnectionId) void activateConnectionWithToast(windowConnectionId);
     if (startupReady)
       afterFirstPaint(() =>

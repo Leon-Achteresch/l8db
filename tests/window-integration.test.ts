@@ -19,6 +19,16 @@ mock.module("@tauri-apps/api/core", () => ({
   PluginListener: class {},
 }));
 
+const switchListeners = new Map<string, (event: { payload: string }) => void>();
+mock.module("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({
+    listen: async (event: string, handler: (event: { payload: string }) => void) => {
+      switchListeners.set(event, handler);
+      return () => switchListeners.delete(event);
+    },
+  }),
+}));
+
 Object.defineProperty(globalThis, "window", {
   configurable: true,
   value: {
@@ -45,6 +55,8 @@ const { useConnectionsStore, syncConnectionsFromStorage } = await import(
 );
 const { mergeWindowTabs } = await import("../src/lib/table-tabs");
 const { dockEntries, initWindowIntegration } = await import("../src/lib/window-integration");
+const { initWindowSwitch } = await import("../src/lib/window-switch");
+const { setAppRouter } = await import("../src/lib/app-router");
 
 const base = { kind: "postgres" as const, sslMode: "disable" as const, ssh: null };
 
@@ -158,4 +170,71 @@ test("tab sync keeps this window's own connection tabs", () => {
     y: theirs,
   });
   expect(mergeWindowTabs({ x: theirs }, {}, "x")).toEqual({ x: theirs });
+});
+
+test("a switch request connects this window once, however many requests arrive", async () => {
+  const connections = ["one", "two", "three"].map((id) => ({
+    ...base,
+    id,
+    name: id,
+    connectionString: `postgres://u:pw@h/${id}`,
+  }));
+  useConnectionsStore.setState({ connections, recentIds: [], activeId: "one" });
+  const navigations: unknown[] = [];
+  setAppRouter({
+    state: { location: { pathname: "/connections" } },
+    navigate: async (options: unknown) => void navigations.push(options),
+  } as never);
+  const count = (command: string) => desktop.invokes.filter((name) => name === command).length;
+  const settle = async (id: string) => {
+    const deadline = Date.now() + 2000;
+    while (
+      (useConnectionsStore.getState().activeId !== id || navigations.length === 0) &&
+      Date.now() < deadline
+    )
+      await Bun.sleep(5);
+  };
+
+  initWindowSwitch();
+  await Bun.sleep(0);
+  expect(switchListeners.size).toBe(0);
+
+  desktop.enabled = true;
+  desktop.invokes.length = 0;
+  const dispose = initWindowSwitch();
+  try {
+    await Bun.sleep(0);
+    expect([...switchListeners.keys()]).toEqual(["switch-connection"]);
+    expect(desktop.invokes).toEqual([]);
+    const request = switchListeners.get("switch-connection");
+    if (!request) throw new Error("listener missing");
+
+    const started = performance.now();
+    for (let index = 0; index < 1000; index++) request({ payload: index % 2 ? "two" : "three" });
+    const elapsed = performance.now() - started;
+    await settle("three");
+    expect(useConnectionsStore.getState().activeId).toBe("three");
+    expect(count("test_connection_string")).toBe(1);
+    expect(navigations).toEqual([{ to: "/" }]);
+    expect(elapsed).toBeLessThan(100);
+
+    navigations.length = 0;
+    request({ payload: "missing" });
+    await Bun.sleep(30);
+    expect(useConnectionsStore.getState().activeId).toBe("three");
+    expect(navigations).toEqual([]);
+    expect(count("test_connection_string")).toBe(1);
+
+    request({ payload: "two" });
+    await settle("two");
+    expect(useConnectionsStore.getState().activeId).toBe("two");
+    expect(count("test_connection_string")).toBe(2);
+
+    dispose();
+    await Bun.sleep(0);
+    expect(switchListeners.size).toBe(0);
+  } finally {
+    dispose();
+    desktop.enabled = false;
+  }
 });

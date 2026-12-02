@@ -11,6 +11,8 @@ const MENU_ARG: &str = "--menu=";
 const DOCK_PREFIX: &str = "dock.";
 const DOCK_NEW_WINDOW: &str = "dock.new-window";
 const DOCK_CONNECTION_PREFIX: &str = "dock.connection:";
+const DOCK_SWITCH_PREFIX: &str = "dock.switch:";
+const SWITCH_EVENT: &str = "switch-connection";
 #[cfg(any(target_os = "macos", windows))]
 const QUICK_ACTIONS: [(&str, &str); 3] = [
     (DOCK_NEW_WINDOW, "Neues Fenster"),
@@ -170,6 +172,21 @@ pub fn open<R: Runtime>(app: &AppHandle<R>, connection: Option<&str>) -> tauri::
     Ok(())
 }
 
+fn switch_connection<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    let showing = app
+        .state::<WindowConnections>()
+        .window_with(id, None)
+        .and_then(|label| app.get_webview_window(&label));
+    if let Some(window) = showing {
+        focus(&window);
+    } else if let Some(window) = target_window(app) {
+        focus(&window);
+        let _ = app.emit_to(window.label(), SWITCH_EVENT, id);
+    } else if let Err(error) = open(app, Some(id)) {
+        log::error!("connection window failed: {error}");
+    }
+}
+
 pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
     if id == DOCK_NEW_WINDOW {
         if let Err(error) = open(app, None) {
@@ -181,6 +198,10 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
         if let Err(error) = open(app, Some(connection)) {
             log::error!("connection window failed: {error}");
         }
+        return;
+    }
+    if let Some(connection) = id.strip_prefix(DOCK_SWITCH_PREFIX) {
+        switch_connection(app, connection);
         return;
     }
     let Some(window) = target_window(app) else {
@@ -206,14 +227,21 @@ fn launch_actions(args: &[String], running: bool) -> Vec<&str> {
                     .filter(|id| id.starts_with(DOCK_PREFIX))
             }
         })
-        .filter(|id| running || id.starts_with(DOCK_CONNECTION_PREFIX))
+        .filter(|id| {
+            running || id.starts_with(DOCK_CONNECTION_PREFIX) || id.starts_with(DOCK_SWITCH_PREFIX)
+        })
         .collect()
 }
 
 pub fn handle_args<R: Runtime>(app: &AppHandle<R>, args: &[String], running: bool) -> bool {
     let actions = launch_actions(args, running);
     for id in &actions {
-        handle_menu_event(app, id);
+        match id.strip_prefix(DOCK_SWITCH_PREFIX) {
+            Some(connection) if !running => {
+                handle_menu_event(app, &format!("{DOCK_CONNECTION_PREFIX}{connection}"))
+            }
+            _ => handle_menu_event(app, id),
+        }
     }
     !actions.is_empty()
 }
@@ -506,6 +534,7 @@ mod tests {
             "l8db",
             "--new-window",
             "--menu=dock.connection:abc",
+            "--menu=dock.switch:abc",
             "--menu=dock.tab.newQuery",
             "--menu=query.run",
             "/tmp/a.db",
@@ -518,10 +547,14 @@ mod tests {
             vec![
                 "dock.new-window",
                 "dock.connection:abc",
+                "dock.switch:abc",
                 "dock.tab.newQuery"
             ]
         );
-        assert_eq!(launch_actions(&args, false), vec!["dock.connection:abc"]);
+        assert_eq!(
+            launch_actions(&args, false),
+            vec!["dock.connection:abc", "dock.switch:abc"]
+        );
     }
 
     #[test]

@@ -2346,7 +2346,7 @@ async fn open_in_app(global: &Global, name: Option<&str>) -> Result<(), String> 
     let exe = std::env::current_exe().map_err(|e| format!("Programmpfad unbekannt: {e}"))?;
     let mut command = crate::process::std_command(exe);
     command
-        .arg(format!("--menu=dock.connection:{}", target.id))
+        .arg(format!("--menu=dock.switch:{}", target.id))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
