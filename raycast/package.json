@@ -4,7 +4,7 @@
   "title": "l8db",
   "description": "Search your saved l8db database connections and open them in the app, test them, or start a new query or window.",
   "icon": "icon.png",
-  "author": "leon-achteresch",
+  "author": "goldenrage",
   "platforms": [
     "macOS"
   ],
