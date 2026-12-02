@@ -83,10 +83,14 @@ pub struct Attachment {
     pub total_rows: Option<u64>,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 pub struct Message {
     pub role: String,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<super::images::ImageRef>,
+    #[serde(skip)]
+    pub loaded: Vec<super::images::Image>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]

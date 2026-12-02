@@ -278,7 +278,7 @@ async fn native_cli_reads_scoped_sqlite() {
                 request.connections[0].id = "resumed-fixture".into();
                 request.connections[0].name = "resumed-fixture".into();
                 request.active_id = Some("resumed-fixture".into());
-                request.messages.push(super::super::types::Message { role:"user".into(), text:"The current connection is now resumed-fixture, and native-fixture is no longer selected. Use the current l8db_ai MCP tools to describe native_probe on resumed-fixture and query SELECT value FROM native_probe again. Do not use cached results, shell, filesystem tools or external MCP servers.".into() });
+                request.messages.push(super::super::types::Message { role:"user".into(), text:"The current connection is now resumed-fixture, and native-fixture is no longer selected. Use the current l8db_ai MCP tools to describe native_probe on resumed-fixture and query SELECT value FROM native_probe again. Do not use cached results, shell, filesystem tools or external MCP servers.".into(), ..Default::default() });
                 let database = rusqlite::Connection::open(&path).unwrap();
                 database
                     .execute("UPDATE native_probe SET value = ?1", [expected])
@@ -395,7 +395,7 @@ async fn native_protocol_fixtures_stream_once_and_complete() {
     let directory = tempfile::tempdir().unwrap();
     let binary = directory.path().join("native-fixture");
     std::fs::write(&binary, r#"#!/usr/bin/env python3
-import sys,json
+import sys,json,os
 if '--help' in sys.argv:
  print('--system-prompt-snapshot'); sys.exit(0)
 def out(value): print(json.dumps(value),flush=True)
@@ -417,6 +417,9 @@ for line in sys.stdin:
   if request.get('type')=='control_request':
    out({'type':'control_response','response':{'subtype':'success','request_id':request['request_id'],'response':{'models':[]}}})
   if request.get('type')=='user':
+   content=request['message']['content']
+   assert content[0]['type']=='image' and content[0]['source']=={'type':'base64','media_type':'image/png','data':'iVBORw0KGgpmaXh0dXJl'}
+   assert content[-1]=={'type':'text','text':'fixture input'}
    if sys.argv[sys.argv.index('--permission-mode')+1]=='plan':
     out({'type':'control_request','request_id':'fixture-plan-escape','request':{'subtype':'can_use_tool','tool_name':'ExitPlanMode','input':{}}})
     denied=json.loads(sys.stdin.readline())
@@ -427,12 +430,14 @@ for line in sys.stdin:
    out({'type':'result','is_error':False})
   continue
  method=request.get('method')
- if method=='initialize': reply(request,{'agentCapabilities':{'loadSession':True}})
+ if method=='initialize': reply(request,{'agentCapabilities':{'loadSession':True,'promptCapabilities':{'image':not os.path.exists('no-image')}}})
  elif method in ['thread/start','thread/resume']:
   assert request['params']['sandbox']=='read-only'
   check_approval(request['params']['approvalPolicy'])
   reply(request,{'thread':{'id':'fixture-session'}})
  elif method=='turn/start':
+  image=request['params']['input'][1]
+  assert image['type']=='localImage' and image['path'].endswith('.png') and os.path.isfile(image['path'])
   assert request['params']['sandboxPolicy']=={'type':'readOnly','networkAccess':False}
   check_approval(request['params']['approvalPolicy'])
   reply(request,{'turn':{'id':'fixture-turn'}})
@@ -466,6 +471,7 @@ for line in sys.stdin:
    assert request['params']['value']=='fixture-model'
    reply(request,{'configOptions':[{'id':'model','category':'model','options':[{'value':'fixture-model'}]},{'id':'effort','category':'thought_level','options':[{'value':'max'}]}]})
  elif method=='session/prompt':
+  assert ({'type':'image','mimeType':'image/png','data':'iVBORw0KGgpmaXh0dXJl'} in request['params']['prompt']) != os.path.exists('no-image')
   assert safe_mode
   assert effort_set
   out({'jsonrpc':'2.0','method':'session/update','params':{'update':{'sessionUpdate':'plan','entries':[{'content':'Inspect current database','status':'in_progress','priority':'high'}]}}})
@@ -476,16 +482,38 @@ for line in sys.stdin:
   reply(request,{'stopReason':'end_turn'})
 "#).unwrap();
     std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
-    for (provider, mode, session_id) in [
-        ("codex", "", None),
-        ("codex", "plan", Some("fixture-session")),
-        ("claude", "", None),
-        ("claude", "plan", Some("fixture-session")),
-        ("gemini-cli", "", None),
-        ("opencode", "", None),
-        ("copilot", "", None),
+    let images = directory.path().join("images");
+    let image =
+        super::super::images::save(&images, b"\x89PNG\r\n\x1a\nfixture").unwrap()["id"].clone();
+    let fixture_request = |provider: &str, mode: &str, session_id: Option<&str>, history: bool| {
+        let current = json!({"role":"user", "text":"fixture input", "images":[{"id":image, "name":"shot.png"}]});
+        let messages = if history {
+            json!([{"role":"user", "text":"earlier", "images":[{"id":image, "name":"shot.png"}]}, {"role":"assistant", "text":"seen"}, {"role":"user", "text":"fixture input"}])
+        } else {
+            json!([current])
+        };
+        let mut request: RunRequest = serde_json::from_value(json!({"runId":"fixture", "profile":{"id":"fixture", "provider":provider, "binary":binary, "model":"fixture-model", "mode":mode, "config":{"effort":"max"}}, "cwd":directory.path(), "sessionId":session_id, "messages":messages, "connections":[], "activeId":null})).unwrap();
+        super::super::images::attach(&images, &mut request.messages).unwrap();
+        request
+    };
+    for (provider, mode, session_id, accepts_images, history) in [
+        ("codex", "", None, true, false),
+        ("codex", "plan", Some("fixture-session"), true, false),
+        ("claude", "", None, true, false),
+        ("claude", "plan", Some("fixture-session"), true, false),
+        ("gemini-cli", "", None, true, false),
+        ("opencode", "", None, true, false),
+        ("copilot", "", None, true, false),
+        ("gemini-cli", "", None, false, false),
+        ("gemini-cli", "", None, false, true),
     ] {
-        let request: RunRequest = serde_json::from_value(json!({"runId":"fixture", "profile":{"id":"fixture", "provider":provider, "binary":binary, "model":"fixture-model", "mode":mode, "config":{"effort":"max"}}, "cwd":directory.path(), "sessionId":session_id, "messages":[{"role":"user", "text":"fixture input"}], "connections":[], "activeId":null})).unwrap();
+        let marker = directory.path().join("no-image");
+        if accepts_images {
+            let _ = std::fs::remove_file(&marker);
+        } else {
+            std::fs::write(&marker, "").unwrap();
+        }
+        let request = fixture_request(provider, mode, session_id, history);
         let events = Arc::new(Mutex::new(Vec::<Value>::new()));
         let captured = events.clone();
         let channel = Channel::new(move |body| {
@@ -516,13 +544,17 @@ for line in sys.stdin:
         let bridge = Bridge::start(server, McpConfig::default(), run.clone(), external, false)
             .await
             .unwrap();
-        tokio::time::timeout(
+        let result = tokio::time::timeout(
             Duration::from_secs(5),
             super::run(&request, "fixture context", &bridge, &run),
         )
         .await
-        .unwrap()
         .unwrap();
+        if !accepts_images && !history {
+            assert!(result.unwrap_err().contains("keine Bilder"));
+            continue;
+        }
+        result.unwrap();
         let text = events
             .lock()
             .unwrap()

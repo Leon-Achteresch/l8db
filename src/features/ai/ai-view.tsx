@@ -28,6 +28,15 @@ import { type ChatEditorTarget, handleChatEditorRequest } from "@/lib/ai/editor/
 import { editorAiController } from "@/lib/ai/editor/controller";
 import { useEditorAiSettings } from "@/lib/ai/editor/settings";
 import { AiFigureContext, useAiFigureNumbers } from "@/lib/ai/figures";
+import {
+  AI_IMAGE_EXTENSIONS,
+  AI_IMAGE_LIMIT,
+  addAiImages,
+  aiImage,
+  aiImageFromPath,
+  aiImagePath,
+  clipboardImages,
+} from "@/lib/ai/images";
 import { handleChatIssueRequest } from "@/lib/ai/issue";
 import { useAiLimits } from "@/lib/ai/limits";
 import { handleChatNotebookRequest } from "@/lib/ai/notebook";
@@ -36,18 +45,26 @@ import { aiFigures, aiThreadMarkdown } from "@/lib/ai/result";
 import { mergeAiRich, normalizeAiRich } from "@/lib/ai/rich";
 import { useAiSetupNeeded } from "@/lib/ai/setup";
 import { recordAiSpend, settleAiSpend } from "@/lib/ai/spend";
-import { AI_PROVIDERS, type AiSession, aiSessionConnection, useAiStore } from "@/lib/ai/store";
+import {
+  AI_PROVIDERS,
+  type AiSession,
+  aiImageIds,
+  aiSessionConnection,
+  useAiStore,
+} from "@/lib/ai/store";
 import { aiLatestLeaf, aiThread } from "@/lib/ai/thread";
 import { mergeAiUsage, summarizeAiUsage } from "@/lib/ai/usage";
 import { isReadOnlyConnection, type SavedConnection, useConnectionsStore } from "@/lib/connections";
 import {
   type AiAttachment,
   type AiEvent,
+  type AiImage,
   type AiMessage,
   type AiModels,
   type AiStatus,
   aiCancel,
   aiEnvironment,
+  aiImagesPrune,
   aiModels,
   aiRespond,
   aiRun,
@@ -79,6 +96,7 @@ import { AiContext } from "./ai-context";
 import { AiContextChips } from "./ai-context-chips";
 import { AiEmptyHero } from "./ai-empty-hero";
 import { AiFastToggle } from "./ai-fast-toggle";
+import { AiImageChips } from "./ai-image-chips";
 import { AiIssueIntro } from "./ai-issue-intro";
 import { AiKnowledgeDialog } from "./ai-knowledge-dialog";
 import { AiMentionChips } from "./ai-mention-chips";
@@ -98,6 +116,8 @@ import { AiTranscript } from "./ai-transcript";
 import { AiUsage } from "./ai-usage";
 import { ChatApp } from "./beui/agents/chat-app";
 import { PromptInput } from "./beui/agents/prompt-input";
+
+let imagesPruned = false;
 
 export function AiView({ fullPage = false }: { fullPage?: boolean }) {
   const navigate = useNavigate();
@@ -170,9 +190,17 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
   const [runId, setRunId] = useState<string | null>(null);
   const [approvals, setApprovals] = useState<AiEvent[]>([]);
   const [queue, setQueue] = useState<
-    { id: string; text: string; attachments: AiAttachment[]; context: ChatContextItem[] }[]
+    {
+      id: string;
+      text: string;
+      attachments: AiAttachment[];
+      images: AiImage[];
+      context: ChatContextItem[];
+    }[]
   >([]);
   const [attachments, setAttachments] = useState<AiAttachment[]>([]);
+  const [images, setImages] = useState<AiImage[]>([]);
+  const [preparing, setPreparing] = useState(0);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   const queryClient = useQueryClient();
   const plusNew = useHasNewFeatures("ai.chat.plus");
@@ -261,19 +289,45 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
     );
     input.current?.focus();
   }, []);
+  const addImages = useCallback(async (pending: Promise<AiImage>[]) => {
+    setPreparing((count) => count + pending.length);
+    const results = await Promise.allSettled(pending);
+    setPreparing((count) => count - pending.length);
+    for (const result of results)
+      if (result.status === "rejected") toast.error(`Bild nicht lesbar: ${String(result.reason)}`);
+    const added = results.flatMap((result) =>
+      result.status === "fulfilled" ? [result.value] : [],
+    );
+    setImages((current) => addAiImages(current, added));
+    input.current?.focus();
+  }, []);
+  const room = AI_IMAGE_LIMIT - images.length - preparing;
+  const fitting = <T,>(candidates: T[]) => {
+    if (candidates.length > room) toast.info(`Höchstens ${AI_IMAGE_LIMIT} Bilder pro Nachricht`);
+    return candidates.slice(0, Math.max(0, room));
+  };
+  const addPaths = (paths: string[]) => {
+    const pictures = paths.filter(aiImagePath);
+    const files = paths.filter((path) => !aiImagePath(path) && aiAttachable(path));
+    if (pictures.length) void addImages(fitting(pictures).map(aiImageFromPath));
+    if (files.length) void addFiles(files);
+    return pictures.length + files.length > 0;
+  };
+  const dropPaths = useRef(addPaths);
+  dropPaths.current = addPaths;
   const pickFiles = () =>
     void openDialog({
       multiple: true,
       directory: false,
       filters: [
         {
-          name: "Daten (CSV, Excel, JSON, Parquet)",
-          extensions: Object.values(IMPORT_FILE_EXTENSIONS).flat(),
+          name: "Daten und Bilder",
+          extensions: [...Object.values(IMPORT_FILE_EXTENSIONS).flat(), ...AI_IMAGE_EXTENSIONS],
         },
       ],
     }).then((picked) => {
       const paths = Array.isArray(picked) ? picked : picked ? [picked] : [];
-      if (paths.length) void addFiles(paths);
+      if (paths.length) addPaths(paths);
     });
   const visible = (state.open || fullPage) && !minimized;
   useEffect(() => {
@@ -281,12 +335,16 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
     return setAiDropHandler((paths, x, y) => {
       const rect = asideRef.current?.getBoundingClientRect();
       if (!rect || x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return false;
-      const files = paths.filter(aiAttachable);
-      if (!files.length) return false;
-      void addFiles(files);
-      return true;
+      return dropPaths.current(paths);
     });
-  }, [visible, addFiles]);
+  }, [visible]);
+  useEffect(() => {
+    if (imagesPruned) return;
+    imagesPruned = true;
+    void aiImageIds()
+      .then((ids) => ids && aiImagesPrune(ids))
+      .catch(() => undefined);
+  }, []);
   useEffect(() => {
     void aiEnvironment()
       .then((environment) => setCwd(environment.cwd))
@@ -370,6 +428,7 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
     setAllowDdl(false);
     setProductionGrant(null);
     setAttachments([]);
+    setImages([]);
   };
   const resolve = (id: string) =>
     setApprovals((entries) => entries.filter((entry) => String(entry.data.id) !== id));
@@ -788,16 +847,37 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
     }).catch(() => "");
     return context ? { context, contextLabels: items.map((item) => `@${item.label}`) } : {};
   };
-  const send = (text = prompt, files = attachments, items = contextItems) => {
+  const send = (
+    text = prompt,
+    files = attachments,
+    items = contextItems,
+    pictures = images,
+    composer = true,
+  ) => {
     if (!text.trim()) return;
+    if (composer && preparing) {
+      toast.info("Bild wird noch vorbereitet");
+      return;
+    }
+    const clear = () => {
+      if (!composer) return;
+      setPrompt("");
+      setAttachments([]);
+      setImages([]);
+      setContextItems([]);
+    };
     if (run.current) {
       setQueue((entries) => [
         ...entries,
-        { id: crypto.randomUUID(), text: text.trim(), attachments: files, context: items },
+        {
+          id: crypto.randomUUID(),
+          text: text.trim(),
+          attachments: files,
+          images: pictures,
+          context: items,
+        },
       ]);
-      setPrompt("");
-      setAttachments([]);
-      setContextItems([]);
+      clear();
       return;
     }
     const trimmed = text.trim();
@@ -812,21 +892,18 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
           text: trimmed,
           createdAt: Date.now(),
           ...(files.length ? { attachments: files } : {}),
+          ...(pictures.length ? { images: pictures } : {}),
           ...extra,
         },
-        () => {
-          setPrompt("");
-          setAttachments([]);
-          setContextItems([]);
-        },
+        clear,
       ),
     );
   };
-  const ask = (text: string) => send(text, [], []);
+  const ask = (text: string) => send(text, [], [], [], false);
   useEffect(() => {
     if (runId || !queue.length) return;
     setQueue(queue.slice(1));
-    send(queue[0].text, queue[0].attachments, queue[0].context);
+    send(queue[0].text, queue[0].attachments, queue[0].context, queue[0].images, false);
   });
   const pending = state.pendingPrompt;
   useEffect(() => {
@@ -837,7 +914,7 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
     if (setupNeeded) {
       setPrompt(pending);
       setContextItems(context);
-    } else send(pending, [], context);
+    } else send(pending, [], context, [], false);
   });
   const attached = state.pendingContext;
   useEffect(() => {
@@ -873,6 +950,7 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
       text: text.trim(),
       createdAt: Date.now(),
       ...(message.attachments ? { attachments: message.attachments } : {}),
+      ...(message.images ? { images: message.images } : {}),
       ...(message.context
         ? { context: message.context, contextLabels: message.contextLabels }
         : {}),
@@ -898,6 +976,7 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
     setQueue([]);
     setUsage({});
     setAttachments([]);
+    setImages([]);
     setView("chat");
     setPanelTab("chat");
     input.current?.focus();
@@ -1198,6 +1277,15 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
           onRemove={(id) => setMentioned((ids) => ids.filter((entry) => entry !== id))}
         />
       )}
+      {images.length + preparing > 0 && (
+        <div className="mb-2">
+          <AiImageChips
+            images={images}
+            preparing={preparing}
+            onRemove={(id) => setImages((current) => current.filter((image) => image.id !== id))}
+          />
+        </div>
+      )}
       {attachments.length > 0 && (
         <div className="mb-2">
           <AiAttachmentChips
@@ -1264,6 +1352,12 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
           onStop={cancel}
           disabled={loading || Boolean(runId && approvals.length) || missingSetup}
           onSubmit={(text) => send(text)}
+          onPaste={(event) => {
+            const pasted = clipboardImages(event.clipboardData);
+            if (!pasted.length || event.clipboardData.getData("text/plain")) return;
+            event.preventDefault();
+            void addImages(fitting(pasted).map((file) => aiImage(file, file.name)));
+          }}
           onKeyDown={(event) => {
             if (event.key === "Escape" && runId) {
               event.preventDefault();

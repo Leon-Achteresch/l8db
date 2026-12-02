@@ -12,6 +12,7 @@ export async function seedAiWorkspace(page: Page): Promise<void> {
       responses: [] as Record<string, unknown>[],
       cancels: [] as string[],
       keys: [] as string[],
+      images: new Map<string, Uint8Array>(),
     };
     Object.assign(window, { aiFixture: mock });
     const runs = new Map<string, { events: Channel; resolve: () => void }>();
@@ -46,6 +47,13 @@ export async function seedAiWorkspace(page: Page): Promise<void> {
       invoke: async (command: string, args: Record<string, unknown> = {}) => {
         const profile = args.profile as { id: string; provider: string } | undefined;
         if (command === "ai_environment") return { cwd: "/tmp/ai-fixture" };
+        if (command === "ai_image_save") {
+          const bytes = new Uint8Array(args as unknown as Uint8Array);
+          const id = `${String(mock.images.size + 1).padStart(32, "0")}.png`;
+          mock.images.set(id, bytes);
+          return { id, mime: bytes[0] === 0x89 ? "image/png" : "image/jpeg", size: bytes.length };
+        }
+        if (command === "ai_images_prune") return 0;
         if (command === "ai_status")
           return {
             provider: profile?.provider,
@@ -86,6 +94,10 @@ export async function seedAiWorkspace(page: Page): Promise<void> {
           const events = args.events as Channel;
           const runId = String(request.runId);
           const last = (request.messages as { role: string; text: string }[]).at(-1)?.text;
+          if (last === "Was zeigt das Bild?") {
+            events.onmessage({ kind: "text", data: { delta: "Ein grünes Rechteck." } });
+            return;
+          }
           if (last === "Benenne das Gespräch.") {
             events.onmessage({
               kind: "app",
