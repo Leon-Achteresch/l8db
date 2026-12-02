@@ -1,6 +1,6 @@
 ---
 name: canary
-description: Neue l8db-Canary-Version auslösen: canary per Fast-Forward auf development setzen, nach Bestätigung pushen und den Canary-Lauf verfolgen.
+description: Neue l8db-Canary-Version auslösen: Greptile-Review über einen PR development → canary abwarten, canary per Fast-Forward auf development setzen, nach Bestätigung pushen und den Canary-Lauf verfolgen.
 ---
 
 # l8db Canary
@@ -41,8 +41,17 @@ Grundregeln:
    ```
    - `failure`: nicht pushen, Fehler melden.
    - Läuft noch oder fehlt: melden. Pushen ist trotzdem möglich, weil der Canary-Lauf die schnelle CI vor der Veröffentlichung selbst ausführt. Breite Browser-/Integrations-/Performance-Prüfungen sind erst für Stable verpflichtend.
-4. Dem Nutzer melden: erwartete Version, Highlights aus `feat`/`fix`/`perf` und CI-Status. Auf Bestätigung warten.
-5. Nach Bestätigung pushen und den Lauf nennen:
+4. Greptile-Review über einen PR `development` → `canary`:
+   ```bash
+   gh pr list --base canary --head development --state open --json number,url
+   gh pr create --base canary --head development --title "canary: vX.Y.Z-canary.N" --body "Greptile-Review vor dem Canary-Push."
+   ```
+   - Gibt es den PR schon, ihn wiederverwenden und den Review per Kommentar `@greptileai` neu anstoßen, wenn neue Commits dazugekommen sind.
+   - Auf den Status-Check von Greptile warten (in T3 Code mit `watch_pull_request`, sonst `gh pr checks <nr> --watch`). Danach die Review-Kommentare lesen: `gh api repos/{owner}/{repo}/pulls/<nr>/comments` und `gh pr view <nr> --comments`.
+   - Jedes Finding im Code prüfen. Berechtigte Findings normal auf `development` beheben und `/canary` neu starten. Den Rest mit einem Satz Begründung verwerfen.
+   - Den PR nie über GitHub mergen. Der Fast-Forward-Push in Schritt 6 schließt ihn automatisch als gemergt.
+5. Dem Nutzer melden: erwartete Version, Highlights aus `feat`/`fix`/`perf`, CI-Status und das Greptile-Ergebnis (Findings mit Bewertung). Auf Bestätigung warten.
+6. Nach Bestätigung pushen und den Lauf nennen:
    ```bash
    git push origin origin/development:refs/heads/canary
    gh run list --workflow release.yml --branch canary --limit 1
