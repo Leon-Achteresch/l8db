@@ -1265,3 +1265,55 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
   },
   60000,
 );
+
+test.skipIf(!process.env.L8DB_PERF_APP || process.env.L8DB_PERF_ENGINE === "webkit")(
+  "SQL-Editor und Notebook geben geschlossene Editoren wieder frei",
+  async () => {
+    const app = await open("/", '[data-tour="sidebar-search"]');
+    try {
+      const page = app.page;
+      const session = await page.context().newCDPSession(page);
+      await session.send("Performance.enable");
+      const read = async () => {
+        await page.waitForTimeout(600);
+        await session.send("HeapProfiler.collectGarbage");
+        await session.send("HeapProfiler.collectGarbage");
+        const { metrics } = await session.send("Performance.getMetrics");
+        const get = (name: string) => metrics.find((metric) => metric.name === name)?.value ?? 0;
+        return { nodes: get("Nodes"), listeners: get("JSEventListeners") };
+      };
+      const nav = (label: string) =>
+        page.locator(`nav[aria-label="Bereiche"] a[aria-label="${label}"]`);
+      const visit = async (label: string, times: number) => {
+        for (let index = 0; index < times; index++) {
+          await nav(label).click();
+          await page.locator('.monaco-editor[role="code"]').first().waitFor();
+          await nav("Übersicht").click();
+          await page.locator('.monaco-editor[role="code"]').first().waitFor({ state: "detached" });
+        }
+      };
+      const VISITS = 8;
+      const result: Record<string, { nodesPerVisit: number; listenersPerVisit: number }> = {};
+      for (const label of ["SQL-Arbeitsplatz", "SQL-Notebooks"]) {
+        await visit(label, 3);
+        const before = await read();
+        await visit(label, VISITS);
+        const after = await read();
+        result[label] = {
+          nodesPerVisit: (after.nodes - before.nodes) / VISITS,
+          listenersPerVisit: (after.listeners - before.listeners) / VISITS,
+        };
+      }
+      console.log(`perf editor-retention ${JSON.stringify({ visits: VISITS, ...result })}`);
+      await reportScenario("editor-retention-chromium", { visits: VISITS, ...result });
+      for (const sample of Object.values(result)) {
+        expect(sample.nodesPerVisit).toBeLessThan(20);
+        expect(sample.listenersPerVisit).toBeLessThan(10);
+      }
+      expect(app.errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  },
+  120000,
+);
