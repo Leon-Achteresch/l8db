@@ -18,8 +18,8 @@ use super::{
     ColumnInfo, CompileErrorInfo, CompileResult, ConstraintInfo, CreateTableRequest,
     DatabaseAdapter, DatabaseOverview, DependencyInfo, DetailedColumnInfo, ForeignKeyInfo,
     FunctionInfo, IndexInfo, InvalidCompileOutcome, InvalidObjectInfo, LockInfo, ObjectGrantInfo,
-    PackageMemberInfo, ProxyUserInfo, QueryResult, SchedulerJobInfo, SchemaSize, SequenceInfo,
-    SessionInfo, SynonymInfo, TableData, TableInfo, TriggerInfo,
+    ObjectTimes, PackageMemberInfo, ProxyUserInfo, QueryResult, SchedulerJobInfo, SchemaSize,
+    SequenceInfo, SessionInfo, SynonymInfo, TableData, TableInfo, TriggerInfo,
 };
 
 pub struct OracleAdapter {
@@ -3830,6 +3830,26 @@ impl DatabaseAdapter for OracleAdapter {
             });
         }
         Ok(out)
+    }
+
+    async fn object_times(&self, schema: &str, name: &str) -> Result<Vec<ObjectTimes>, String> {
+        let sql = String::from(
+            "SELECT object_type, TO_CHAR(created, 'YYYY-MM-DD\"T\"HH24:MI:SS'), \
+             TO_CHAR(last_ddl_time, 'YYYY-MM-DD\"T\"HH24:MI:SS'), status \
+             FROM all_objects WHERE owner = :owner AND object_name = :name AND subobject_name IS NULL \
+             ORDER BY object_type",
+        );
+        Ok(self
+            .rows_bound(sql, binds(&[("owner", schema), ("name", name)]))
+            .await?
+            .iter()
+            .map(|r| ObjectTimes {
+                object_type: s(r, 0),
+                created: s(r, 1),
+                last_ddl: s(r, 2),
+                status: s(r, 3),
+            })
+            .collect())
     }
 
     async fn table_comment(&self, schema: &str, table: &str) -> Result<Option<String>, String> {

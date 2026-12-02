@@ -1659,3 +1659,146 @@ async fn live_catalog_stays_fast_with_many_tables() {
     assert!(percentile(&mut indexes, 0.95) < 1_000.0, "{indexes:?}");
     assert!(percentile(&mut keys, 0.95) < 1_500.0, "{keys:?}");
 }
+
+#[tokio::test]
+#[ignore]
+async fn live_object_times_follow_create_replace_and_compile() {
+    let Some(db) = adapter("live-object-times") else {
+        return;
+    };
+    let owner = text(
+        &db.execute_query("SELECT USER AS u FROM dual")
+            .await
+            .unwrap(),
+        "U",
+    );
+    let drop = "BEGIN
+      FOR o IN (SELECT object_name, object_type FROM user_objects
+                WHERE UPPER(object_name) LIKE 'L8OT%' AND object_type IN
+                ('PACKAGE','PROCEDURE','TABLE','MATERIALIZED VIEW','SEQUENCE')
+                AND NOT (object_type = 'TABLE' AND object_name IN (SELECT mview_name FROM user_mviews))
+                ORDER BY DECODE(object_type, 'MATERIALIZED VIEW', 0, 1)) LOOP
+        EXECUTE IMMEDIATE 'DROP ' || o.object_type || ' \"' || o.object_name || '\"'
+          || CASE WHEN o.object_type = 'TABLE' THEN ' PURGE' END;
+      END LOOP;
+    END;";
+    db.execute_query(drop).await.unwrap();
+    let times = |name: &'static str| {
+        let db = &db;
+        let owner = owner.clone();
+        async move { db.object_times(&owner, name).await.unwrap() }
+    };
+    let pick = |rows: &[super::ObjectTimes], t: &str| {
+        rows.iter()
+            .find(|r| r.object_type == t)
+            .unwrap_or_else(|| panic!("{t} fehlt: {rows:?}"))
+            .clone()
+    };
+    let wait = || tokio::time::sleep(Duration::from_millis(1_100));
+
+    db.execute_query("CREATE PACKAGE l8ot_pkg AS PROCEDURE p; END;")
+        .await
+        .unwrap();
+    wait().await;
+    db.execute_query("CREATE PACKAGE BODY l8ot_pkg AS PROCEDURE p IS BEGIN NULL; END; END;")
+        .await
+        .unwrap();
+    let first = times("L8OT_PKG").await;
+    assert_eq!(
+        first
+            .iter()
+            .map(|r| r.object_type.as_str())
+            .collect::<Vec<_>>(),
+        ["PACKAGE", "PACKAGE BODY"]
+    );
+    let iso = regex::Regex::new(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$").unwrap();
+    for row in &first {
+        assert!(
+            iso.is_match(&row.created) && iso.is_match(&row.last_ddl),
+            "{row:?}"
+        );
+        assert_eq!(row.status, "VALID");
+    }
+    let (spec, body) = (pick(&first, "PACKAGE"), pick(&first, "PACKAGE BODY"));
+    let now = text(
+        &db.execute_query("SELECT TO_CHAR(SYSDATE, 'YYYY-MM-DD\"T\"HH24:MI:SS') AS n FROM dual")
+            .await
+            .unwrap(),
+        "N",
+    );
+    assert!(spec.created < body.created, "{spec:?} {body:?}");
+    assert!(body.last_ddl <= now, "{body:?} {now}");
+    assert_eq!(spec.created, spec.last_ddl);
+
+    wait().await;
+    db.execute_query(
+        "CREATE OR REPLACE PACKAGE BODY l8ot_pkg AS PROCEDURE p IS n NUMBER; BEGIN n := 1; END; END;",
+    )
+    .await
+    .unwrap();
+    let replaced = times("L8OT_PKG").await;
+    let replaced_body = pick(&replaced, "PACKAGE BODY");
+    assert_eq!(pick(&replaced, "PACKAGE").last_ddl, spec.last_ddl);
+    assert_eq!(replaced_body.created, body.created);
+    assert!(replaced_body.last_ddl > body.last_ddl, "{replaced_body:?}");
+
+    wait().await;
+    db.execute_query("ALTER PACKAGE l8ot_pkg COMPILE BODY")
+        .await
+        .unwrap();
+    let compiled = pick(&times("L8OT_PKG").await, "PACKAGE BODY");
+    assert_eq!(compiled.created, body.created);
+    assert!(compiled.last_ddl > replaced_body.last_ddl, "{compiled:?}");
+
+    db.execute_query("CREATE PROCEDURE \"L8ot_Mixed\" AS BEGIN NULL; END;")
+        .await
+        .unwrap();
+    assert_eq!(times("L8ot_Mixed").await.len(), 1);
+    assert!(times("L8OT_MIXED").await.is_empty());
+    assert!(times("L8OT_NOPE").await.is_empty());
+
+    let _ = db
+        .execute_query("CREATE PROCEDURE l8ot_broken AS n NUMBER; BEGIN SELECT COUNT(*) INTO n FROM l8ot_missing; END;")
+        .await;
+    assert_eq!(
+        pick(&times("L8OT_BROKEN").await, "PROCEDURE").status,
+        "INVALID"
+    );
+
+    db.execute_query(
+        "CREATE TABLE l8ot_part (id NUMBER) PARTITION BY RANGE (id) \
+         (PARTITION p1 VALUES LESS THAN (10), PARTITION p2 VALUES LESS THAN (MAXVALUE))",
+    )
+    .await
+    .unwrap();
+    let part = times("L8OT_PART").await;
+    assert_eq!(part.len(), 1, "{part:?}");
+    assert_eq!(part[0].object_type, "TABLE");
+
+    db.execute_query("CREATE TABLE l8ot_base (id NUMBER PRIMARY KEY)")
+        .await
+        .unwrap();
+    db.execute_query("CREATE MATERIALIZED VIEW l8ot_mv AS SELECT id FROM l8ot_base")
+        .await
+        .unwrap();
+    let mv = times("L8OT_MV").await;
+    pick(&mv, "MATERIALIZED VIEW");
+    pick(&mv, "TABLE");
+
+    db.execute_query("CREATE SEQUENCE l8ot_seq").await.unwrap();
+    pick(&times("L8OT_SEQ").await, "SEQUENCE");
+
+    let mut samples = Vec::new();
+    for _ in 0..40 {
+        let started = Instant::now();
+        assert_eq!(times("L8OT_PKG").await.len(), 2);
+        samples.push(started.elapsed().as_secs_f64() * 1000.0);
+    }
+    db.execute_query(drop).await.unwrap();
+    let (median, p95) = (
+        percentile(&mut samples.clone(), 0.5),
+        percentile(&mut samples, 0.95),
+    );
+    println!("performance oracle-object-times: calls=40 median_ms={median:.1} p95_ms={p95:.1}");
+    assert!(p95 < 250.0, "{samples:?}");
+}

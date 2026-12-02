@@ -697,6 +697,7 @@ pub fn run() {
             db::commands::list_procedures,
             db::commands::compile_object,
             db::commands::list_invalid_objects,
+            db::commands::object_times,
             db::commands::list_compile_errors,
             db::commands::compile_invalid_objects,
             db::commands::server_info,
