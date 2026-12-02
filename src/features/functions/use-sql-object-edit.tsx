@@ -76,10 +76,13 @@ export function useSqlObjectEdit(
     try {
       await checkRoutine(edit);
       setState({ status: "checked" });
+      toast.success(`${label} fehlerfrei geprüft — nichts wurde übernommen.`);
     } catch (e) {
-      setState({ status: "error", scope: "check", message: String(e) });
+      const message = String(e);
+      setState({ status: "error", scope: "check", message });
+      toast.error("Prüfung fehlgeschlagen", { description: message.split("\n", 1)[0] });
     }
-  }, [routineEdit]);
+  }, [routineEdit, label]);
 
   const apply = useCallback(async () => {
     const edit = routineEdit();
