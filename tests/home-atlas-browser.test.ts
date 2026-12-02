@@ -79,6 +79,67 @@ test.skipIf(!process.env.L8DB_HOME_ATLAS_BROWSER)(
         p95FrameMs: p95,
       });
       if (!webkitEngine) expect(p95).toBeLessThanOrEqual(34);
+      const centers = await map.locator("[data-atlas-index]").evaluateAll((elements) =>
+        elements.map((element) => {
+          const rect = element.getBoundingClientRect();
+          return [rect.x + rect.width / 2, rect.y + rect.height / 2];
+        }),
+      );
+      const outside = [box.x - 24, box.y + 40] as const;
+      const running = () =>
+        document
+          .getAnimations()
+          .filter((animation) =>
+            ((animation.effect as KeyframeEffect | null)?.target as Element | null)?.closest(
+              'fieldset[aria-label^="Tabellenkarte"]',
+            ),
+          ).length;
+      let animations = 0;
+      for (const [x, y] of centers.slice(0, 12)) {
+        await page.mouse.move(x, y, { steps: 4 });
+        await page.waitForTimeout(140);
+        animations = Math.max(animations, await page.evaluate(running));
+      }
+      await page.waitForTimeout(300);
+      await page.evaluate(() => {
+        const state = window as unknown as { __atlasTouched: Set<Element> };
+        state.__atlasTouched = new Set();
+        new MutationObserver((records) => {
+          for (const record of records)
+            if ((record.target as Element).hasAttribute?.("data-atlas-index"))
+              state.__atlasTouched.add(record.target as Element);
+        }).observe(document.querySelector('fieldset[aria-label^="Tabellenkarte"]') as Element, {
+          subtree: true,
+          attributes: true,
+        });
+      });
+      const [homeX, homeY] = centers[11];
+      for (let round = 0; round < 5; round++) {
+        await page.mouse.move(outside[0], outside[1]);
+        await page.waitForTimeout(60);
+        animations = Math.max(animations, await page.evaluate(running));
+        await page.mouse.move(homeX, homeY);
+        await page.waitForTimeout(60);
+        animations = Math.max(animations, await page.evaluate(running));
+      }
+      const touched = await page.evaluate(
+        () => (window as unknown as { __atlasTouched: Set<Element> }).__atlasTouched.size,
+      );
+      await reportScenario("home-atlas-hover-work", {
+        engine: webkitEngine ? "webkit" : "chromium",
+        tiles,
+        retargets: 12,
+        reentries: 5,
+        maxAnimations: animations,
+        tilesTouchedOnReentry: touched,
+      });
+      expect(animations).toBeLessThanOrEqual(1);
+      expect(touched).toBe(0);
+      expect(
+        await map
+          .locator("[data-atlas-dim]")
+          .evaluate((element) => getComputedStyle(element).opacity),
+      ).not.toBe("0");
       const search = page.getByRole("searchbox", { name: /Tabellen in public finden/ });
       await search.fill("table_2999");
       await map.getByRole("button", { name: /^table_2999/ }).waitFor();

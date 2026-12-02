@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useElementSize } from "@/lib/hooks/use-element-size";
+import { cn } from "@/lib/utils";
 import {
   type AtlasDirection,
   type AtlasNeighbors,
@@ -27,6 +28,8 @@ interface AtlasMapProps {
 
 const ARROWS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
 const RETARGET_MS = 110;
+
+export const ATLAS_GROUND = "color-mix(in oklch, var(--border) 70%, var(--background))";
 
 export function AtlasMap({
   tables,
@@ -63,17 +66,15 @@ export function AtlasMap({
   };
 
   const tone = (tile: Tile): AtlasTone => {
-    if (!focus.key) return "idle";
     if (tile.key === focus.key) return "active";
-    if (related.has(tile.key)) return "neighbor";
-    return focus.live ? "dim" : "idle";
+    return related.has(tile.key) ? "neighbor" : "idle";
   };
 
   return (
     <fieldset
       ref={ref}
       aria-label={`Tabellenkarte, ${tiles.length} Tabellen. Pfeiltasten wechseln die Tabelle, Enter öffnet sie.`}
-      className="relative m-0 h-full w-full min-w-0 border-0 p-0"
+      className="relative isolate m-0 h-full w-full min-w-0 border-0 p-0"
       onPointerOver={(event) => {
         const hit = tileAt(event.target);
         if (!hit) return;
@@ -131,6 +132,15 @@ export function AtlasMap({
             focusable={index === focusable}
           />
         ))}
+      <div
+        aria-hidden="true"
+        data-atlas-dim=""
+        className={cn(
+          "pointer-events-none absolute inset-0 z-[5] opacity-0 transition-opacity duration-200 will-change-[opacity] motion-reduce:transition-none",
+          focus.key && focus.live && "opacity-60",
+        )}
+        style={{ backgroundColor: ATLAS_GROUND }}
+      />
     </fieldset>
   );
 }
