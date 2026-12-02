@@ -1,5 +1,6 @@
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { memo, useMemo, useState } from "react";
+import { ObjectTimesMenuFooter } from "@/components/object-times-menu-footer";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { SidebarMenuItem } from "@/components/ui/sidebar";
 import { ObjectDropDialog } from "@/features/object-admin/object-drop-dialog";
@@ -12,6 +13,7 @@ import type { SchemaCopyObjectType } from "@/lib/db";
 import { menuKeyHandler } from "@/lib/hotkeys";
 import { buildInvalidSet, isViewInvalid } from "@/lib/invalid-objects";
 import { middleClick } from "@/lib/middle-click";
+import { TABLE_TYPES, VIEW_TYPES } from "@/lib/object-times";
 import { useInvalidObjectsQuery } from "@/lib/queries";
 import { EntityConfirmDialog } from "./entity-confirm-dialog";
 import { EntityMatchingColumns } from "./entity-matching-columns";
@@ -152,6 +154,11 @@ export const SidebarEntityResults = memo(function SidebarEntityResults({
                         onCopyToConnection={() =>
                           setTableCopySource({ schema: item.schema, name: item.name })
                         }
+                      />
+                      <ObjectTimesMenuFooter
+                        schema={item.schema}
+                        name={item.name}
+                        types={type === "view" ? VIEW_TYPES : TABLE_TYPES}
                       />
                     </ContextMenuContent>
                   </ContextMenu>

@@ -243,6 +243,23 @@ export async function listInvalidObjects(
   });
 }
 
+export interface ObjectTimes {
+  object_type: string;
+  created: string;
+  last_ddl: string;
+  status: string;
+}
+
+export async function getObjectTimes(
+  kind: DatabaseKind,
+  connectionString: string,
+  schema: string,
+  name: string,
+  database?: string,
+): Promise<ObjectTimes[]> {
+  return invoke("object_times", { kind, connectionString, database, schema, name });
+}
+
 export async function listCompileErrors(
   kind: DatabaseKind,
   connectionString: string,

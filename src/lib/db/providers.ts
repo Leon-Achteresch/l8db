@@ -70,6 +70,7 @@ export interface Capabilities {
   procedures: boolean;
   compile_objects: boolean;
   invalid_objects: boolean;
+  object_times: boolean;
   debugger: boolean;
   bind_parameters: boolean;
   used_by: boolean;

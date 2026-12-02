@@ -2,6 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { ChevronRightIcon, PackageIcon } from "lucide-react";
 import { useState } from "react";
 import { CopyAsMenu } from "@/components/copy-as-menu";
+import { ObjectTimesMenuFooter } from "@/components/object-times-menu-footer";
 import { ToolsMenu } from "@/components/tools-menu";
 import {
   ContextMenu,
@@ -17,6 +18,7 @@ import { InvalidMarker } from "@/features/sidebar/invalid-marker";
 import { copyNameActions } from "@/lib/clipboard";
 import { formatMenuShortcut, MENU_KEYS, menuKeyHandler } from "@/lib/hotkeys";
 import { middleClick } from "@/lib/middle-click";
+import { PACKAGE_TYPES } from "@/lib/object-times";
 import { usePaneTabTarget } from "@/lib/pane-tab-target";
 import type { PackagePart } from "@/lib/plsql";
 import { useTableTabs } from "@/lib/table-tabs";
@@ -124,6 +126,7 @@ export function PackageNode({
             Package löschen…
             <ContextMenuShortcut>{formatMenuShortcut(MENU_KEYS.drop)}</ContextMenuShortcut>
           </ContextMenuItem>
+          <ObjectTimesMenuFooter schema={schema} name={name} types={PACKAGE_TYPES} />
         </ContextMenuContent>
       </ContextMenu>
       {matchingMembers?.length ? (

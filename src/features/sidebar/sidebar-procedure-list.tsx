@@ -2,6 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { SquareFunctionIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { CopyAsMenu } from "@/components/copy-as-menu";
+import { ObjectTimesMenuFooter } from "@/components/object-times-menu-footer";
 import { ToolsMenu } from "@/components/tools-menu";
 import {
   ContextMenu,
@@ -25,6 +26,7 @@ import { useActiveCapabilities } from "@/lib/db-selection";
 import { formatMenuShortcut, MENU_KEYS, menuKeyHandler } from "@/lib/hotkeys";
 import { buildInvalidSet, isProcedureInvalid } from "@/lib/invalid-objects";
 import { middleClick } from "@/lib/middle-click";
+import { PROCEDURE_TYPES } from "@/lib/object-times";
 import { usePaneTabTarget } from "@/lib/pane-tab-target";
 import { useInvalidObjectsQuery } from "@/lib/queries";
 import { useTableTabs } from "@/lib/table-tabs";
@@ -159,6 +161,11 @@ export function SidebarProcedureList({
                       </ContextMenuItem>
                     ) : null}
                   </ToolsMenu>
+                  <ObjectTimesMenuFooter
+                    schema={item.schema}
+                    name={item.name}
+                    types={PROCEDURE_TYPES}
+                  />
                 </ContextMenuContent>
               </ContextMenu>
             </SidebarMenuItem>
