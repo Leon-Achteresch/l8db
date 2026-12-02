@@ -21,6 +21,7 @@ export interface SqlEditorPaneProps {
   stateKey?: string;
   blame?: Omit<BlameTarget, "kind">;
   extensionEditor?: ExtensionEditorTarget;
+  autoFocus?: boolean;
 }
 
 export function SqlEditorPane({
@@ -32,6 +33,7 @@ export function SqlEditorPane({
   stateKey,
   blame,
   extensionEditor,
+  autoFocus,
 }: SqlEditorPaneProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const vimStatusRef = useRef<HTMLDivElement | null>(null);
@@ -114,7 +116,10 @@ export function SqlEditorPane({
     const editor = editorRef.current;
     if (!editor) return;
     editor.updateOptions({ readOnly, domReadOnly: readOnly });
-  }, [readOnly]);
+    if (!autoFocus) return;
+    const frame = requestAnimationFrame(() => editor.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [readOnly, autoFocus]);
 
   useEffect(() => {
     const editor = editorRef.current;
