@@ -20,9 +20,10 @@ export function findBinary(
   if (custom) return exists(custom) ? custom : null;
   const candidates =
     platform === "win32"
-      ? [env.LOCALAPPDATA, env.ProgramFiles]
-          .filter((folder): folder is string => Boolean(folder))
-          .map((folder) => win32.join(folder, "l8db", "l8db.exe"))
+      ? [
+          env.LOCALAPPDATA || win32.join(homedir(), "AppData", "Local"),
+          env.ProgramFiles || "C:\\Program Files",
+        ].map((folder) => win32.join(folder, "l8db", "l8db.exe"))
       : [
           join("/Applications", BUNDLE_BINARY),
           join(homedir(), "Applications", BUNDLE_BINARY),
