@@ -23,15 +23,12 @@ import {
   joinAtlas,
 } from "./atlas-layout";
 import { AtlasLens } from "./atlas-lens";
-import { type AtlasFocus, AtlasMap } from "./atlas-map";
+import { ATLAS_GROUND, type AtlasFocus, AtlasMap } from "./atlas-map";
 import { ContinueRail } from "./continue-rail";
 import { SchemaStrip } from "./schema-strip";
 import { useAtlasTrail } from "./use-atlas-trail";
 
 const NO_NEIGHBORS: AtlasNeighbors = { outgoing: [], incoming: [] };
-
-const ATLAS_GROUND =
-  "linear-gradient(color-mix(in oklch, var(--border) 70%, var(--background)), color-mix(in oklch, var(--border) 70%, var(--background)))";
 
 export function HomeAtlas({ connection }: { connection: SavedConnection }) {
   const database = useActiveDatabase();
@@ -200,7 +197,7 @@ export function HomeAtlas({ connection }: { connection: SavedConnection }) {
         <div
           ref={mapRef}
           className="h-[clamp(320px,calc(100vh-430px),640px)] overflow-hidden rounded-xl p-0.5"
-          style={{ backgroundImage: ATLAS_GROUND }}
+          style={{ backgroundColor: ATLAS_GROUND }}
         >
           {body}
         </div>

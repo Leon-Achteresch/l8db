@@ -9,7 +9,7 @@ const AURORA = [
   "linear-gradient(135deg, var(--chart-1), color-mix(in oklch, var(--chart-1) 45%, var(--card)))",
 ];
 
-export type AtlasTone = "idle" | "active" | "neighbor" | "dim";
+export type AtlasTone = "idle" | "active" | "neighbor";
 export type AtlasMark = "open" | "favorite" | null;
 
 interface AtlasTileProps {
@@ -65,13 +65,14 @@ export const AtlasTile = memo(function AtlasTile({
       className={cn(
         "group absolute flex flex-col items-start justify-between overflow-hidden rounded-[14px] border-4 border-transparent bg-clip-padding px-3 py-2.5 text-left outline-none",
         "shadow-[inset_0_1px_0_color-mix(in_oklch,white_18%,transparent)]",
-        "transition-[left,top,width,height,opacity,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
-        "focus-visible:z-10 focus-visible:shadow-[inset_0_0_0_2px_var(--primary)]",
+        "transition-[left,top,width,height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+        "focus-visible:z-20 focus-visible:shadow-[inset_0_0_0_2px_var(--primary)]",
+        tone === "idle" &&
+          "hover:shadow-[inset_0_0_0_1px_color-mix(in_oklch,var(--primary)_65%,transparent)]",
         tone === "active" &&
-          "z-10 shadow-[inset_0_0_0_1.5px_var(--primary),0_12px_32px_-12px_color-mix(in_oklch,var(--primary)_80%,transparent)]",
+          "z-20 shadow-[inset_0_0_0_1.5px_var(--primary),0_12px_32px_-12px_color-mix(in_oklch,var(--primary)_80%,transparent)]",
         tone === "neighbor" &&
-          "shadow-[inset_0_0_0_1px_color-mix(in_oklch,var(--primary)_65%,transparent)]",
-        tone === "dim" && "opacity-40",
+          "z-10 shadow-[inset_0_0_0_1px_color-mix(in_oklch,var(--primary)_65%,transparent)]",
       )}
       style={{
         left: `${(tile.x / width) * 100}%`,
