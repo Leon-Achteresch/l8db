@@ -6,7 +6,7 @@ import { initMcpDashboardSync } from "@/lib/dashboards/mcp-sync";
 import { initMcpSync } from "@/lib/mcp";
 import { initMcpOpen } from "@/lib/mcp-open";
 import { initProblemReports } from "@/lib/problem-reports";
-import { startProcessMetrics } from "@/lib/process-metrics";
+import { askProcessMetricsConsent, startProcessMetrics } from "@/lib/process-metrics";
 
 export function startBackgroundServices(main: boolean) {
   const services = [
@@ -16,7 +16,7 @@ export function startBackgroundServices(main: boolean) {
     initAiActivity,
     initProblemReports,
   ];
-  if (main) services.push(initMcpOpen, startProcessMetrics);
+  if (main) services.push(initMcpOpen, startProcessMetrics, askProcessMetricsConsent);
   services.push(() => initCliPathCheck(main && !import.meta.env.DEV));
   for (const start of services) {
     try {

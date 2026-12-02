@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { type ProcessStats, processStats } from "@/lib/db/process-stats";
 import { lockedSetting } from "@/lib/organization-state";
 import { USAGE_METRICS_CONSENT, useSettingsStore } from "@/lib/settings";
@@ -11,6 +12,33 @@ export function processMetricsAllowed(): boolean {
     (useSettingsStore.getState().usageMetricsConsent >= USAGE_METRICS_CONSENT ||
       lockedSetting("usageMetrics"))
   );
+}
+
+export const PROCESS_METRICS_DECLINED = 1;
+
+export function processMetricsConsentNeeded(): boolean {
+  const { usageMetrics, usageMetricsConsent } = useSettingsStore.getState();
+  return (
+    metricsEnabled() && usageMetrics && usageMetricsConsent === 0 && !lockedSetting("usageMetrics")
+  );
+}
+
+export function askProcessMetricsConsent(): void {
+  if (!processMetricsConsentNeeded()) return;
+  toast("RAM- und CPU-Werte teilen?", {
+    id: "process-metrics-consent",
+    duration: Number.POSITIVE_INFINITY,
+    description:
+      "Zusätzlich zu den Nutzungsdaten alle 5 Minuten RAM- und CPU-Verbrauch von l8db mit Betriebssystem und grober Geräteklasse an Sentry (EU).",
+    action: {
+      label: "Teilen",
+      onClick: () => useSettingsStore.getState().setUsageMetrics(true),
+    },
+    cancel: {
+      label: "Nein",
+      onClick: () => useSettingsStore.setState({ usageMetricsConsent: PROCESS_METRICS_DECLINED }),
+    },
+  });
 }
 
 interface ProcessMetricsOptions {
