@@ -1,6 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
 import type { ProcessStats } from "@/lib/db/process-stats";
-import { processMetricsAllowed, startProcessMetrics } from "@/lib/process-metrics";
+import {
+  PROCESS_METRICS_DECLINED,
+  processMetricsAllowed,
+  processMetricsConsentNeeded,
+  startProcessMetrics,
+} from "@/lib/process-metrics";
 import { useSettingsStore } from "@/lib/settings";
 import { recordProcessStats, setTelemetryClient } from "@/lib/telemetry";
 
@@ -114,4 +119,17 @@ test("older usage consent does not cover process metrics until confirmed again",
   useSettingsStore.getState().setUsageMetrics(false);
   expect(useSettingsStore.getState().usageMetricsConsent).toBe(0);
   expect(processMetricsAllowed()).toBe(false);
+});
+
+test("asks earlier opt-ins once and remembers a decline", () => {
+  useSettingsStore.setState({ usageMetrics: false, usageMetricsConsent: 0 });
+  expect(processMetricsConsentNeeded()).toBe(false);
+  useSettingsStore.setState({ usageMetrics: true, usageMetricsConsent: 0 });
+  expect(processMetricsConsentNeeded()).toBe(true);
+  useSettingsStore.setState({ usageMetricsConsent: PROCESS_METRICS_DECLINED });
+  expect(processMetricsConsentNeeded()).toBe(false);
+  expect(processMetricsAllowed()).toBe(false);
+  useSettingsStore.getState().setUsageMetrics(true);
+  expect(processMetricsConsentNeeded()).toBe(false);
+  expect(processMetricsAllowed()).toBe(true);
 });
