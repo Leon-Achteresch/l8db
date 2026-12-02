@@ -23,7 +23,8 @@ import {
   joinAtlas,
 } from "./atlas-layout";
 import { AtlasLens } from "./atlas-lens";
-import { ATLAS_GROUND, type AtlasFocus, AtlasMap } from "./atlas-map";
+import { type AtlasFocus, AtlasMap } from "./atlas-map";
+import { ATLAS_GROUND } from "./atlas-tile";
 import { ContinueRail } from "./continue-rail";
 import { SchemaStrip } from "./schema-strip";
 import { useAtlasTrail } from "./use-atlas-trail";
