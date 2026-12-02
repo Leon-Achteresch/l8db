@@ -609,12 +609,16 @@ fn limits_stop_runaway_code_and_leave_no_worker_behind() {
                 &lab.config,
                 &home,
                 "async () => { for (;;) { await sql`SELECT count(*) FROM customers`; } }",
-                &short(30),
+                &Limits {
+                    statements: usize::MAX,
+                    total_rows: usize::MAX,
+                    ..short(30)
+                },
             ),
         )
         .await
     });
-    assert!(dropped.is_err());
+    assert!(dropped.is_err(), "{dropped:?}");
     let pid = probe::PID.get();
     runtime.block_on(async {
         let started = Instant::now();
@@ -1022,7 +1026,7 @@ fn external_code_reaches_read_tools_only_and_hidden_tools_stay_callable() {
         "watch",
         "report_issue",
         "script",
-        "benchmark",
+        "transfer",
         "code",
         "sandbox",
         "import_file",
@@ -1034,6 +1038,11 @@ fn external_code_reaches_read_tools_only_and_hidden_tools_stay_callable() {
         );
         assert!(text.starts_with("undefined absent"), "{name}: {text}");
     }
+    let timed = lab.ok(
+        "Shop",
+        "async () => tools.benchmark({connection: 'Shop', sql: 'SELECT COUNT(*) FROM customers', repeats: 3})",
+    );
+    assert!(timed.contains("median"), "{timed}");
     let (error, text) = lab.code(
         "Shop",
         "async () => tools.execute({connection: 'Shop', sql: 'DELETE FROM customers', confirm: true})",

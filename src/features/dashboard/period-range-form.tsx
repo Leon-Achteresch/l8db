@@ -2,9 +2,9 @@ import { format, parseISO } from "date-fns";
 import { useId, useState } from "react";
 import type { DateRange } from "react-day-picker";
 import { de } from "react-day-picker/locale";
+import { DateInput } from "@/components/date-input";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
-import { Input } from "@/components/ui/input";
 import { type CustomPeriod, customPeriod, type Period, parseCustomPeriod } from "@/lib/dashboards";
 
 const iso = (date: Date | undefined) => (date ? format(date, "yyyy-MM-dd") : "");
@@ -44,13 +44,13 @@ export function PeriodRangeForm({
           className="space-y-1 text-[11px] font-medium text-muted-foreground"
         >
           <span>Von</span>
-          <Input
+          <DateInput
             id={`${id}-from`}
             type="date"
             value={start}
-            onChange={(event) => {
-              setStart(event.target.value);
-              follow(event.target.value);
+            onValueChange={(next) => {
+              setStart(next);
+              follow(next);
             }}
             className="h-8 text-xs"
           />
@@ -60,13 +60,13 @@ export function PeriodRangeForm({
           className="space-y-1 text-[11px] font-medium text-muted-foreground"
         >
           <span>Bis</span>
-          <Input
+          <DateInput
             id={`${id}-to`}
             type="date"
             value={end}
-            onChange={(event) => {
-              setEnd(event.target.value);
-              if (!day(start)) follow(event.target.value);
+            onValueChange={(next) => {
+              setEnd(next);
+              if (!day(start)) follow(next);
             }}
             className="h-8 text-xs"
           />

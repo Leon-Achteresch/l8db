@@ -19,6 +19,7 @@
     "dev": "vite",
     "dev:ai": "tauri dev --config src-tauri/tauri.ai-dev.conf.json",
     "build": "tsc -p tsconfig.app.json && vite build",
+    "build:transfer-native": "bun scripts/build-transfer-native.ts",
     "preview": "vite preview",
     "tauri": "tauri",
     "build:macos:signed": "tauri build --bundles app,dmg --config src-tauri/tauri.signing.conf.json -- --locked",

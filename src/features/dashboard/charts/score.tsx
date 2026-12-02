@@ -1,6 +1,6 @@
 import { toLabel, toNumber } from "@/lib/dashboards";
 import { useElementSize } from "@/lib/hooks/use-element-size";
-import { type ChartProps, color } from "./chart-utils";
+import { type ChartProps, color, namedColor, thresholdColor } from "./chart-utils";
 import { roundArcPath } from "./svg-geometry";
 
 const PAD = (3 * Math.PI) / 180;
@@ -8,12 +8,19 @@ const PAD = (3 * Math.PI) / 180;
 export function Score({ rows, shape, options }: ChartProps) {
   const { ref, width, height } = useElementSize<HTMLDivElement>();
   const [mv, mm] = shape.metrics;
-  const items = rows.map((row, i) => ({
-    name: shape.dimension ? toLabel(row[shape.dimension]) : `#${i + 1}`,
-    value: toNumber(row[mv?.key ?? ""]),
-    max: Math.max(toNumber(row[mm?.key ?? ""]), toNumber(row[mv?.key ?? ""]), 0),
-    color: color(i + options.colorOffset),
-  }));
+  const items = rows.map((row, i) => {
+    const name = shape.dimension ? toLabel(row[shape.dimension]) : `#${i + 1}`;
+    const value = toNumber(row[mv?.key ?? ""]);
+    return {
+      name,
+      value,
+      max: Math.max(toNumber(row[mm?.key ?? ""]), value, 0),
+      color:
+        thresholdColor(options, value) ??
+        namedColor(options, name) ??
+        color(i + options.colorOffset),
+    };
+  });
   const total = items.reduce((s, i) => s + i.value, 0);
   const totalMax = items.reduce((s, i) => s + i.max, 0) || 1;
   const slices = items

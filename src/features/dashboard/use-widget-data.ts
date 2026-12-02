@@ -2,12 +2,14 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { useMemo } from "react";
 import {
   applyOptions,
+  type ComparePlan,
   colorSeries,
   compareLabel,
   compareShortLabel,
   comparisonRange,
   currentBucketStart,
   type Dataset,
+  type DatasetShape,
   DIM_KEY,
   datasetMarginSql,
   datasetMetricAggs,
@@ -18,6 +20,7 @@ import {
   needsTotals,
   type Period,
   seriesGroups,
+  sourceMetricKeys,
   stepLabel,
   trendBucket,
   type Widget,
@@ -42,12 +45,13 @@ const EMPTY_ROWS: Row[] = [];
 const NO_COMPARE = ["gauge", "score"];
 
 export function useWidgetData({
-  widget,
+  widget: stored,
   dataset,
   period,
   query,
   refreshMs = 0,
   debounceMs = 0,
+  sources = null,
 }: {
   widget: Widget;
   dataset: Dataset | null;
@@ -55,11 +59,37 @@ export function useWidgetData({
   query: UseQueryResult<QueryResult>;
   refreshMs?: number;
   debounceMs?: number;
+  sources?: { plan: ComparePlan; shape: DatasetShape | null } | null;
 }) {
   const scope = useDashboardScope();
   const kind = useSqlDialect();
+  const merged = Boolean(sources);
+  const mergedChart = sources ? sources.plan.chart : null;
+  const mergedShape = sources?.shape ?? null;
+  const widget = useMemo(
+    () =>
+      mergedChart
+        ? {
+            ...stored,
+            chart: mergedChart === "sources" ? "bars" : mergedChart,
+            options: {
+              ...stored.options,
+              metricKeys:
+                stored.options?.metricKeys && mergedShape
+                  ? sourceMetricKeys(mergedShape, stored.options.metricKeys)
+                  : stored.options?.metricKeys,
+              stacked: false,
+              showValue: false,
+              drill: false,
+              compare: "none" as const,
+            },
+          }
+        : stored,
+    [stored, mergedChart, mergedShape],
+  );
   const options = useMemo(() => widgetOptions(widget), [widget]);
-  const baseShape = useMemo(() => (dataset ? datasetShape(dataset) : null), [dataset]);
+  const ownShape = useMemo(() => (dataset ? datasetShape(dataset) : null), [dataset]);
+  const baseShape = sources ? sources.shape : ownShape;
   const rawRows = query.data?.rows ?? EMPTY_ROWS;
   const current = useMemo(() => {
     if (!baseShape) return null;
@@ -68,8 +98,16 @@ export function useWidgetData({
   }, [baseShape, rawRows, options, widget.chart]);
   const shape = current?.shape ?? null;
   const rows = current?.rows ?? EMPTY_ROWS;
-  const problem = shape ? widgetFits(widget.chart, shape) : "Kein Datensatz zugewiesen";
-  const comparable = Boolean(dataset && baseShape?.hasDate && !NO_COMPARE.includes(widget.chart));
+  const problem = sources?.plan.problem
+    ? sources.plan.problem
+    : shape
+      ? widgetFits(widget.chart, shape)
+      : merged
+        ? null
+        : "Kein Datensatz zugewiesen";
+  const comparable = Boolean(
+    !merged && dataset && baseShape?.hasDate && !NO_COMPARE.includes(widget.chart),
+  );
   const range = useMemo(
     () => (comparable ? comparisonRange(period, options.compare) : null),
     [comparable, period, options.compare],
@@ -77,7 +115,7 @@ export function useWidgetData({
   const time = shape ? timeKind(rows, shape) : "category";
   const mode = resolveHeadline(widget.chart, options, time !== "category");
   const totals =
-    dataset && options.showValue && mode === "total" && query.isSuccess
+    !merged && dataset && options.showValue && mode === "total" && query.isSuccess
       ? needsTotals(dataset, rawRows.length)
       : false;
   const previousSql = useDebounced(
@@ -93,7 +131,12 @@ export function useWidgetData({
     debounceMs,
   );
   const trend = Boolean(
-    dataset && !problem && widget.chart === "kpi" && baseShape?.hasDate && !baseShape.dimension,
+    !merged &&
+      dataset &&
+      !problem &&
+      widget.chart === "kpi" &&
+      baseShape?.hasDate &&
+      !baseShape.dimension,
   );
   const trendSql = useDebounced(
     dataset && trend ? datasetTrendSql(dataset, kind, period, scope) : "",
@@ -105,7 +148,8 @@ export function useWidgetData({
   );
   const tabular = widget.chart === "table" || widget.chart === "pivot";
   const margins = Boolean(
-    dataset?.mode === "simple" &&
+    !merged &&
+      dataset?.mode === "simple" &&
       !problem &&
       options.totals &&
       baseShape?.dimension &&
@@ -141,14 +185,15 @@ export function useWidgetData({
   const columnMarginSql = useDebounced(columnWanted, debounceMs);
   const settling =
     grandSql !== grandWanted || rowMarginSql !== rowWanted || columnMarginSql !== columnWanted;
-  const grandQuery = useSqlQuery(grandSql, refreshMs);
-  const rowMargins = useSqlQuery(rowMarginSql, refreshMs);
-  const columnMargins = useSqlQuery(columnMarginSql, refreshMs);
-  const trendQuery = useSqlQuery(trendSql, refreshMs);
-  const previousTrend = useSqlQuery(previousTrendSql, refreshMs);
-  const previous = useSqlQuery(previousSql, refreshMs);
-  const totalsQuery = useSqlQuery(totalsSql, refreshMs);
-  const previousTotals = useSqlQuery(previousTotalsSql, refreshMs);
+  const own = (sql: string) => (merged ? "" : sql);
+  const grandQuery = useSqlQuery(own(grandSql), refreshMs);
+  const rowMargins = useSqlQuery(own(rowMarginSql), refreshMs);
+  const columnMargins = useSqlQuery(own(columnMarginSql), refreshMs);
+  const trendQuery = useSqlQuery(own(trendSql), refreshMs);
+  const previousTrend = useSqlQuery(own(previousTrendSql), refreshMs);
+  const previous = useSqlQuery(own(previousSql), refreshMs);
+  const totalsQuery = useSqlQuery(own(totalsSql), refreshMs);
+  const previousTotals = useSqlQuery(own(previousTotalsSql), refreshMs);
   const previousRows = previous.data?.rows ?? null;
 
   const view = useMemo(() => {

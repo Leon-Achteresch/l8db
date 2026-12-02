@@ -48,15 +48,19 @@ import { DashboardLibraryDrawer } from "./dashboard-library-drawer";
 import { DashboardPageNav } from "./dashboard-page-nav";
 import { DashboardPeriodContext } from "./dashboard-period";
 import { DashboardScopeContext } from "./dashboard-scope";
+import { DashboardSourcesBar } from "./dashboard-sources-bar";
 import { DashboardTabStrip } from "./dashboard-tab-strip";
 import { DashboardToolbar } from "./dashboard-toolbar";
 import { DashboardVariablesBar } from "./dashboard-variables-bar";
+import { retryDeclinedSources } from "./use-dataset-query";
 import { usePresentation } from "./use-presentation";
 import { useSqlDialect } from "./use-sql-dialect";
 import { WidgetDetailsDialog } from "./widget-details-dialog";
 
 const ChartStudio = lazy(() =>
-  import("./chart-studio/chart-studio").then((module) => ({ default: module.ChartStudio })),
+  import("./chart-studio/chart-studio-host").then((module) => ({
+    default: module.ChartStudioHost,
+  })),
 );
 
 const DashboardDesignPanel = lazy(() =>
@@ -363,6 +367,7 @@ export function DashboardEditor({
                     presentation.start();
                   }}
                   onReload={() => {
+                    retryDeclinedSources();
                     void queryClient.invalidateQueries({ queryKey: ["dashboard-data"] });
                     void reloadFile(false);
                   }}
@@ -378,16 +383,22 @@ export function DashboardEditor({
                 <DashboardBrandHeader theme={theme} fallbackName={dashboard.name} />
               )}
               {!activeTab && !sidebarNav && pageNav}
-              {!activeTab && (editing || variables.length > 0) && (
-                <div className="dashboard-filters shrink-0 border-b px-3 py-2">
-                  <DashboardVariablesBar
-                    dashboardId={dashboard.id}
-                    variables={variables}
-                    editing={editing}
-                    onChange={(next) => update({ variables: next })}
-                  />
-                </div>
-              )}
+              {!activeTab &&
+                (editing || variables.length > 0 || Boolean(dashboard.compare?.length)) && (
+                  <div className="dashboard-filters flex shrink-0 flex-wrap items-center gap-x-5 gap-y-2 border-b px-3 py-2">
+                    <DashboardSourcesBar
+                      dashboard={dashboard}
+                      editing={editing}
+                      onChange={update}
+                    />
+                    <DashboardVariablesBar
+                      dashboardId={dashboard.id}
+                      variables={variables}
+                      editing={editing}
+                      onChange={(next) => update({ variables: next })}
+                    />
+                  </div>
+                )}
               {!activeTab && <DashboardCrossFilterBar dashboardId={dashboard.id} />}
               <DashboardTabStrip
                 dashboardName={dashboard.name}

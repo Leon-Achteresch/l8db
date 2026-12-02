@@ -4,15 +4,18 @@ import { useElementSize } from "@/lib/hooks/use-element-size";
 import { CartesianAxes } from "./cartesian-axes";
 import { ChartTooltip } from "./chart-tooltip";
 import {
+  axisTicks,
   CHAR_WIDTH,
   type ChartProps,
+  clamped,
   dimAttr,
   dimensionLabels,
   series,
   seriesColor,
+  valueColor,
   xAxisLabels,
 } from "./chart-utils";
-import { barPath, niceTicks, scale, stackValues } from "./svg-geometry";
+import { barPath, scale, stackValues } from "./svg-geometry";
 import { TargetLine } from "./target-line";
 
 const MAX_BAR = 24;
@@ -49,10 +52,11 @@ export function Columns({ rows, shape, options, compare }: ChartProps) {
       min = Math.min(min, options.target);
       max = Math.max(max, options.target);
     }
-    const ticks = niceTicks(
+    const ticks = axisTicks(
       min,
       max,
       Math.max(2, Math.min(4, Math.floor((horizontal ? width : height) / 70))),
+      options,
     );
     const tickText = ticks.map((t) => fmtValueCompact(t, options));
     const categoryText = horizontal
@@ -69,8 +73,16 @@ export function Columns({ rows, shape, options, compare }: ChartProps) {
     const size = Math.max(1, Math.min(MAX_BAR, (band * 0.7 - GAP * (lanes - 1)) / lanes));
     const group = size * lanes + GAP * (lanes - 1);
     const value = horizontal
-      ? scale([ticks[0], ticks[ticks.length - 1]], [box.left, box.right])
-      : scale([ticks[0], ticks[ticks.length - 1]], [box.bottom, box.top]);
+      ? clamped(
+          scale([ticks[0], ticks[ticks.length - 1]], [box.left, box.right]),
+          box.left,
+          box.right,
+        )
+      : clamped(
+          scale([ticks[0], ticks[ticks.length - 1]], [box.bottom, box.top]),
+          box.bottom,
+          box.top,
+        );
     const zero = value(0);
     const center = (j: number) => catStart + j * band + band / 2;
     const valueLabels = ticks.map((t, i) => ({ pos: value(t), text: tickText[i] }));
@@ -87,7 +99,10 @@ export function Columns({ rows, shape, options, compare }: ChartProps) {
           !stacked || i === count - 1 || stacks.slice(i + 1).every((s) => s[j][1] === s[j][0]);
         return {
           key: `${shape.metrics[i].key}-${j}`,
-          fill: seriesColor(i, shape, options),
+          fill:
+            count === 1
+              ? valueColor(options, high - low, seriesColor(i, shape, options))
+              : seriesColor(i, shape, options),
           d: barPath(c0, size, from, to, top ? 4 : 0, horizontal),
           tip: to,
           mid: c0 + size / 2,

@@ -1,13 +1,28 @@
 import { invoke } from "@tauri-apps/api/core";
 import { validateDashboardDesign } from "@/lib/dashboard-design";
-import { confirmExpertSql, dashboardSqlParts, sanitizePages } from "@/lib/dashboard-file";
+import {
+  confirmExpertSql,
+  dashboardSourceParts,
+  dashboardSqlParts,
+  sanitizePages,
+  sanitizeSources,
+} from "@/lib/dashboard-file";
 import type { Dashboard } from "./model";
+import { sourceKey } from "./sources";
 import { useDashboardsStore, withoutDashboardHistory } from "./store";
 import { sanitizeTheme } from "./theme";
 
 type Content = Pick<
   Dashboard,
-  "name" | "datasets" | "widgets" | "refreshSec" | "variables" | "design" | "pages" | "theme"
+  | "name"
+  | "datasets"
+  | "widgets"
+  | "refreshSec"
+  | "variables"
+  | "design"
+  | "pages"
+  | "theme"
+  | "compare"
 >;
 
 export interface McpDashboardFile extends Omit<Content, "design"> {
@@ -25,8 +40,14 @@ const pending = new Map<string, ReturnType<typeof setTimeout>>();
 const dropping = new Set<string>();
 const declined = new Map<string, string>();
 
-function expertSql(dashboard: Pick<Dashboard, "datasets" | "variables">): string {
-  return JSON.stringify(dashboardSqlParts(dashboard).sort());
+function expertSql(dashboard: Pick<Dashboard, "datasets" | "variables" | "compare">): string {
+  const sources = [
+    ...sanitizeSources(dashboard.compare),
+    ...dashboard.datasets.flatMap((dataset) => sanitizeSources(dataset?.sources)),
+  ].map(sourceKey);
+  return JSON.stringify(
+    [...dashboardSqlParts(dashboard), ...dashboardSourceParts(dashboard), ...sources].sort(),
+  );
 }
 
 function approved(file: McpDashboardFile, current: Dashboard | undefined): boolean {
@@ -51,6 +72,7 @@ function content(dashboard: Content): string {
     dashboard.design ?? null,
     dashboard.pages ?? [],
     dashboard.theme ?? null,
+    dashboard.compare ?? [],
   ]);
 }
 
@@ -77,13 +99,17 @@ export function applyMcpDashboards(files: McpDashboardFile[]): void {
     if (!approved(file, current)) continue;
     const next = {
       name: file.name,
-      datasets: file.datasets,
+      datasets: file.datasets.map(({ sources: raw, ...dataset }) => {
+        const sources = sanitizeSources(raw);
+        return sources.length ? { ...dataset, sources } : dataset;
+      }),
       widgets: file.widgets,
       variables: file.variables ?? [],
       refreshSec: file.refreshSec ?? 0,
       design: file.design ?? undefined,
       pages: sanitizePages(file.pages),
       theme,
+      compare: sanitizeSources(file.compare),
       mcpStamp: file.stamp,
     };
     synced.set(file.id, content(next));
@@ -125,6 +151,7 @@ async function writeBack(mcpId: string): Promise<void> {
         ...(dashboard.design ? { design: dashboard.design } : {}),
         ...(dashboard.pages?.length ? { pages: dashboard.pages } : {}),
         ...(dashboard.theme ? { theme: dashboard.theme } : {}),
+        ...(dashboard.compare?.length ? { compare: dashboard.compare } : {}),
       },
     });
     useDashboardsStore.getState().update(dashboard.id, { mcpStamp: stamp });

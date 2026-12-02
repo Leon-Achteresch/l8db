@@ -23,8 +23,10 @@ const PAGE_COMMANDS = [
 const IDLE_TASK_MS = Number(process.env.L8DB_MCP_IDLE_TASK_MS ?? 60);
 const SETTLE_MS = Number(process.env.L8DB_MCP_SETTLE_MS ?? 20000);
 const TAB_P95_MS = Number(process.env.L8DB_MCP_TAB_P95 ?? 300);
+const ACTIVITY_MS = Number(process.env.L8DB_MCP_ACTIVITY_MS ?? 2600);
+const BEAMS = ".mcp-flow .mcp-surge";
 
-type McpLog = { calls: string[]; saves: number };
+type McpLog = { calls: string[]; saves: number; modified: number };
 
 function percentiles(samples: number[]) {
   const sorted = [...samples].sort((a, b) => a - b);
@@ -90,6 +92,7 @@ async function seedMcp(page: Page) {
         queryTimeout: 30,
         workflows: false,
         testViews: false,
+        autoIssues: true,
         redaction: { replacement: "***", columns: [], values: [] },
         connections: connections.map((connection, index) => ({
           ...connection,
@@ -128,14 +131,27 @@ async function seedMcp(page: Page) {
         ok: true,
         ms: index,
       }));
-      const log: McpLog = { calls: [], saves: 0 };
+      const log: McpLog = { calls: [], saves: 0, modified: 1 };
       const internals = (
         window as unknown as {
           __TAURI_INTERNALS__: { invoke: (command: string, args?: unknown) => Promise<unknown> };
         }
       ).__TAURI_INTERNALS__;
       const inner = internals.invoke;
-      Object.assign(window, { __mcp: log });
+      Object.assign(window, {
+        __mcp: log,
+        __mcpActivity: (connection: string) => {
+          audit.unshift({
+            ts: new Date().toISOString(),
+            connection,
+            tool: "query",
+            sql: "select 1",
+            ok: true,
+            ms: 1,
+          });
+          log.modified = Date.now();
+        },
+      });
       internals.invoke = async (command, args) => {
         log.calls.push(command);
         switch (command) {
@@ -151,6 +167,8 @@ async function seedMcp(page: Page) {
             return "l8db mcp";
           case "mcp_audit_tail":
             return audit;
+          case "mcp_audit_modified":
+            return log.modified;
           default:
             return inner(command, args);
         }
@@ -239,6 +257,31 @@ test.skipIf(!process.env.L8DB_PERF_BROWSER)(
       expect(idleCalls).toBe(0);
       if (cdp) expect(idleTaskMs).toBeLessThan(IDLE_TASK_MS);
       expect(animationSettleMs).toBeLessThan(SETTLE_MS);
+      const idlePolls = (await readLog(page)).calls
+        .slice(idleBefore)
+        .filter((call) => call === "mcp_audit_modified").length;
+      expect(idlePolls).toBeLessThanOrEqual(2);
+      expect(await page.locator(BEAMS).count()).toBe(0);
+
+      const tailsBefore = (await readLog(page)).calls.filter(
+        (call) => call === "mcp_audit_tail",
+      ).length;
+      const activityStarted = Date.now();
+      await page.evaluate(() =>
+        (window as unknown as { __mcpActivity: (name: string) => void }).__mcpActivity("db_0000"),
+      );
+      await page.locator(BEAMS).first().waitFor({ state: "attached", timeout: 10000 });
+      const activityMs = Date.now() - activityStarted;
+      const activityTails =
+        (await readLog(page)).calls.filter((call) => call === "mcp_audit_tail").length -
+        tailsBefore;
+      expect(activityMs).toBeLessThan(ACTIVITY_MS);
+      expect(activityTails).toBe(1);
+      const quietStarted = Date.now();
+      await page.waitForFunction((selector) => !document.querySelector(selector), BEAMS, {
+        timeout: 10000,
+      });
+      const quietMs = Date.now() - quietStarted;
 
       const switches = page.locator(TILE);
       const toggleSamples: number[] = [];
@@ -302,6 +345,10 @@ test.skipIf(!process.env.L8DB_PERF_BROWSER)(
         savesAfterToggles,
         burstSaves,
         idleCalls,
+        idlePolls,
+        activityMs,
+        activityTails,
+        quietMs,
         idleTaskMs,
         animationSettleMs,
         domNodes,

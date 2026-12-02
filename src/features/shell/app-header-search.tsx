@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   Compass,
-  Database,
   Keyboard,
   Plug,
   Puzzle,
@@ -26,9 +25,11 @@ import {
 import { toast } from "sonner";
 import type { CommandItem } from "@/components/motion/command-palette";
 import { NewBadge } from "@/components/new-badge";
+import { ProviderLogo } from "@/components/provider-logo";
 import { DynamicIsland } from "@/features/shell/dynamic-island";
 import { useAiEnabled } from "@/lib/ai/access";
 import { useAiStore } from "@/lib/ai/store";
+import { providerFor } from "@/lib/connection-url";
 import { useActiveConnection, useConnectionsStore } from "@/lib/connections";
 import { useActiveCapabilities } from "@/lib/db-selection";
 import { useExtensionHost } from "@/lib/extensions/react-context";
@@ -278,7 +279,13 @@ export function AppHeaderSearch() {
       label: connection.name,
       kind: "connection" as const,
       group: "Verbindungen",
-      icon: Database,
+      logo: (
+        <ProviderLogo
+          providerId={providerFor(connection).id}
+          kind={connection.kind}
+          className="size-4"
+        />
+      ),
       keywords: [connection.kind],
       badge:
         isSwitching && switchTargetId === connection.id

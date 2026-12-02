@@ -1,18 +1,27 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import {
   claimHolidayVisit,
+  claimSleigh,
   claimSpiderVisit,
   endSpiderVisit,
   holidayVisitedToday,
   isHalloween,
   leaveSpider,
   SPIDER_PREVIEW_QUIP,
+  sleighDue,
   spiderVisitedToday,
   useSeasonalStore,
   visitHoliday,
+  visitingHoliday,
   visitSpider,
 } from "@/lib/seasonal";
-import { easterSunday, HOLIDAYS, holidayForDate } from "@/lib/seasonal-calendar";
+import {
+  easterSunday,
+  HOLIDAYS,
+  hasStringLights,
+  holidayForDate,
+  isAdventSunday,
+} from "@/lib/seasonal-calendar";
 import { seasonalQuip } from "@/lib/seasonal-quip";
 import { DEFAULT_SETTINGS, useSettingsStore } from "@/lib/settings";
 import { spiderQuip } from "@/lib/spider-quip";
@@ -103,6 +112,46 @@ describe("Feiertagskalender", () => {
     expect(holidayForDate(new Date("invalid"))).toBeNull();
     expect(holidayForDate(new Date(2023, 11, 3))).toBe("advent");
     expect(holidayForDate(new Date(2023, 10, 26))).toBeNull();
+  });
+
+  test("Lichterkette die ganze Adventszeit, Stern nur an Adventssonntagen", () => {
+    const sundays = Array.from({ length: 365 }, (_, day) => new Date(2026, 0, day + 1, 23, 59))
+      .filter(isAdventSunday)
+      .map((date) => `${date.getMonth() + 1}-${date.getDate()}`);
+    expect(sundays).toEqual(["11-29", "12-6", "12-13", "12-20"]);
+    expect(isAdventSunday(new Date(2023, 11, 24))).toBe(true);
+    expect(isAdventSunday(new Date(2023, 11, 31))).toBe(false);
+    expect(isAdventSunday(new Date(2023, 10, 26))).toBe(false);
+    expect(isAdventSunday(new Date("invalid"))).toBe(false);
+    expect(HOLIDAYS.filter((holiday) => hasStringLights(holiday.id)).map(({ id }) => id)).toEqual([
+      "advent",
+      "nicholas",
+      "christmas",
+    ]);
+    expect(hasStringLights(null)).toBe(false);
+    expect(visitingHoliday(new Date(2026, 11, 13, 12))).toBe("advent");
+    expect(visitingHoliday(new Date(2026, 11, 14, 12))).toBeNull();
+    expect(visitingHoliday(new Date(2026, 11, 6, 12))).toBe("nicholas");
+    expect(visitingHoliday(new Date(2026, 11, 24, 12))).toBe("christmas");
+  });
+
+  test("der Schlitten fliegt nur an Adventssonntagen und einmal am Tag", () => {
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value),
+    };
+    const sunday = new Date(2026, 11, 13, 12);
+    expect(sleighDue(new Date(2026, 11, 14, 12), storage)).toBe(false);
+    expect(sleighDue(new Date(2026, 11, 24, 12), storage)).toBe(false);
+    expect(sleighDue(sunday, storage)).toBe(true);
+    expect(claimSleigh(sunday, storage)).toBe(true);
+    expect(sleighDue(sunday, storage)).toBe(false);
+    expect(claimSleigh(sunday, storage)).toBe(false);
+    expect(values.get("l8db.seasonal.sleigh")).toBe("2026-12-13");
+    expect(sleighDue(new Date(2026, 11, 20, 12), storage)).toBe(true);
+    expect(sleighDue(sunday, null)).toBe(false);
+    expect(claimSleigh(sunday, null)).toBe(false);
   });
 
   test("bewegliche Feste bleiben über Sommerzeitwechsel korrekt", () => {

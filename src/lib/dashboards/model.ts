@@ -24,7 +24,10 @@ export type ChartKind =
   | "treemap"
   | "heatmap"
   | "pivot"
-  | "table";
+  | "table"
+  | "stat"
+  | "share"
+  | "card";
 
 export interface WidgetOptions {
   horizontal: boolean;
@@ -51,6 +54,39 @@ export interface WidgetOptions {
   dataBars: boolean;
   target: number | null;
   targetLabel: string;
+  prefix: string;
+  colors: Record<string, string> | null;
+  thresholds: Threshold[];
+  yMin: number | null;
+  yMax: number | null;
+  hideTitle: boolean;
+  transparent: boolean;
+  background: string | null;
+  template: string;
+  align: "left" | "center" | "right";
+  columns: Record<string, ColumnFormat> | null;
+}
+
+export interface Threshold {
+  value: number;
+  color: string;
+}
+
+export interface ColumnFormat {
+  label?: string;
+  prefix?: string;
+  unit?: string;
+  decimals?: number;
+  thresholds?: Threshold[];
+  badges?: Record<string, string>;
+  style?: "text" | "badge" | "dot" | "steps";
+  stages?: string[];
+  max?: number;
+  sub?: string;
+  row?: boolean;
+  hidden?: boolean;
+  detail?: boolean;
+  total?: "sum" | "avg" | "min" | "max" | "count";
 }
 
 export const DEFAULT_OPTIONS: WidgetOptions = {
@@ -78,6 +114,17 @@ export const DEFAULT_OPTIONS: WidgetOptions = {
   dataBars: false,
   target: null,
   targetLabel: "",
+  prefix: "",
+  colors: null,
+  thresholds: [],
+  yMin: null,
+  yMax: null,
+  hideTitle: false,
+  transparent: false,
+  background: null,
+  template: "",
+  align: "left",
+  columns: null,
 };
 
 export function widgetOptions(widget: Pick<Widget, "options">): WidgetOptions {
@@ -191,6 +238,7 @@ export type CrossCondition =
 export interface SimpleDataset {
   [CROSS_WHERE]?: CrossCondition[];
   schema: string;
+  schemaOrigin?: string;
   table: string;
   join: DatasetJoin | null;
   joins?: DatasetJoin[];
@@ -211,6 +259,13 @@ export interface ExpertMapping {
   dateColumn: string | null;
 }
 
+export interface DatasetSource {
+  connectionId: string;
+  database?: string | null;
+  schema?: string | null;
+  name?: string;
+}
+
 export interface Dataset {
   [CROSS_WHERE]?: CrossCondition[];
   id: string;
@@ -219,6 +274,7 @@ export interface Dataset {
   simple: SimpleDataset;
   sql: string;
   mapping: ExpertMapping;
+  sources?: DatasetSource[];
 }
 
 export type BlockKind = "text" | "image" | "link" | "divider";
@@ -290,6 +346,8 @@ export interface Dashboard {
   design?: { css: string; enabled: boolean };
   pages?: DashboardPage[];
   theme?: DashboardTheme | null;
+  compare?: DatasetSource[];
+  compareOff?: string[];
   refreshSec: number;
   locked: boolean;
   createdAt: number;
@@ -302,6 +360,7 @@ export interface Dashboard {
 
 export const GRID_COLS = 12;
 export function minSize(kind: ChartKind): { minW: number; minH: number } {
+  if (kind === "stat" || kind === "card") return { minW: 2, minH: 2 };
   return kind === "kpi" || kind === "gauge" ? { minW: 2, minH: 3 } : { minW: 3, minH: 5 };
 }
 

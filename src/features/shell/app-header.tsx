@@ -16,6 +16,7 @@ import { AttentionDot } from "@/components/attention-dot";
 import { Tooltip } from "@/components/motion/tooltip";
 import { NewBadge } from "@/components/new-badge";
 import { HolidayAccessory } from "@/components/seasonal/holiday-accessory";
+import { StringLights } from "@/components/seasonal/string-lights";
 import { AppHeaderNavigation } from "@/features/shell/app-header-navigation";
 import { AppHeaderSearch } from "@/features/shell/app-header-search";
 import { EnvironmentBadge } from "@/features/shell/environment-badge";
@@ -149,6 +150,7 @@ export function AppHeader() {
             to="/"
             className="relative ml-3 inline-flex h-7 shrink-0 items-center px-1 text-sm font-semibold tracking-tight"
           >
+            <StringLights />
             {holiday ? (
               <HolidayAccessory
                 holiday={holiday}
@@ -156,7 +158,7 @@ export function AppHeader() {
               />
             ) : null}
             l8db
-            <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-normal text-muted-foreground tabular-nums">
+            <span className="ml-1.5 rounded bg-muted/50 px-1.5 py-0.5 font-mono text-[10px] font-normal text-muted-foreground tabular-nums">
               v{version}
             </span>
           </Link>

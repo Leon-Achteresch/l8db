@@ -1,4 +1,5 @@
 import {
+  type ColumnFormat,
   type CompareMode,
   PERIOD_LABEL,
   type Period,
@@ -8,7 +9,7 @@ import {
 } from "./model";
 import { isPresetPeriod, parseCustomPeriod } from "./sql";
 
-type ValueFormat = Pick<WidgetOptions, "unit" | "decimals">;
+type ValueFormat = Pick<WidgetOptions, "unit" | "decimals"> & { prefix?: string };
 
 const MONTHS = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
 const MONTHS_LONG = [
@@ -41,8 +42,9 @@ function numberFormat(min: number, max: number): Intl.NumberFormat {
   return format;
 }
 
-function withUnit(text: string, unit: string): string {
-  return unit ? `${text} ${unit}` : text;
+function withUnit(text: string, unit: string, prefix = ""): string {
+  const body = unit ? `${text} ${unit}` : text;
+  return prefix && body.startsWith("-") ? `-${prefix}${body.slice(1)}` : `${prefix}${body}`;
 }
 
 export function fmtNumber(value: number, decimals: number | null = null): string {
@@ -60,14 +62,14 @@ export function fmtCompact(value: number): string {
 }
 
 export function fmtValue(value: number, format: ValueFormat): string {
-  return withUnit(fmtNumber(value, format.decimals), format.unit);
+  return withUnit(fmtNumber(value, format.decimals), format.unit, format.prefix);
 }
 
 export function fmtValueCompact(value: number, format: ValueFormat): string {
   const abs = Math.abs(value);
   const text =
     abs < 1e4 && format.decimals !== null ? fmtNumber(value, format.decimals) : fmtCompact(value);
-  return withUnit(text, format.unit);
+  return withUnit(text, format.unit, format.prefix);
 }
 
 export function fmtShare(part: number, total: number): string {
@@ -226,4 +228,119 @@ export function autoSubtitle(
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+export function stepColor(steps: unknown, value: number | null): string | undefined {
+  if (value === null || !Number.isFinite(value) || !Array.isArray(steps)) return undefined;
+  let hit: string | undefined;
+  let best = -Infinity;
+  for (const step of steps as { value: number; color: string }[])
+    if (step && value >= step.value && step.value >= best) {
+      best = step.value;
+      hit = step.color;
+    }
+  return hit;
+}
+
+export function cellNumber(value: unknown): number | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "bigint") return Number(value);
+  if (typeof value !== "string" || value.trim() === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+export function fmtCell(value: unknown, format: ColumnFormat | undefined, numeric = false): string {
+  if (value === null || value === undefined) return "–";
+  const number = cellNumber(value);
+  if (
+    number !== null &&
+    (numeric ||
+      typeof value === "number" ||
+      format?.unit ||
+      format?.prefix ||
+      format?.decimals !== undefined)
+  )
+    return fmtValue(number, {
+      unit: format?.unit ?? "",
+      decimals: format?.decimals ?? null,
+      prefix: format?.prefix,
+    });
+  return typeof value === "object" ? JSON.stringify(value) : String(value);
+}
+
+export function cellColor(value: unknown, format: ColumnFormat | undefined): string | undefined {
+  if (!format || value === null || value === undefined) return undefined;
+  const badges = format.badges;
+  const key = String(value);
+  if (badges && typeof badges === "object" && Object.hasOwn(badges, key)) return badges[key];
+  return stepColor(format.thresholds, cellNumber(value));
+}
+
+export function columnFormat(
+  columns: Record<string, ColumnFormat> | null | undefined,
+  ...names: (string | undefined)[]
+): ColumnFormat | undefined {
+  if (!columns || typeof columns !== "object") return undefined;
+  for (const name of names)
+    if (name !== undefined && Object.hasOwn(columns, name)) return columns[name];
+  return undefined;
+}
+
+export function stageProgress(
+  value: unknown,
+  format: ColumnFormat | undefined,
+): { step: number; count: number } {
+  const stages = Array.isArray(format?.stages) ? format.stages : [];
+  const count = Math.min(12, Math.max(1, stages.length || Math.round(Number(format?.max) || 5)));
+  const named = stages.indexOf(String(value ?? ""));
+  const number = named >= 0 ? named + 1 : cellNumber(value);
+  return { step: Math.min(count, Math.max(0, Math.round(number ?? 0))), count };
+}
+
+export function columnTotal(values: unknown[], total: ColumnFormat["total"]): number | null {
+  if (total === "count")
+    return values.filter((value) => value !== null && value !== undefined).length;
+  const numbers = values.map(cellNumber).filter((value): value is number => value !== null);
+  if (!numbers.length) return null;
+  if (total === "sum") return numbers.reduce((sum, value) => sum + value, 0);
+  if (total === "avg") return numbers.reduce((sum, value) => sum + value, 0) / numbers.length;
+  if (total === "min") return Math.min(...numbers);
+  if (total === "max") return Math.max(...numbers);
+  return null;
+}
+
+export const MARK_OPEN = "\uE000";
+export const MARK_CLOSE = "\uE001";
+export const MARK_TOKEN = /\uE000(\d+)\uE001/g;
+
+export interface TemplateMark {
+  text: string;
+  color: string;
+}
+
+const TEMPLATE_TOKEN = /\{\{\s*([^{}\s][^{}]*?)\s*\}\}/g;
+
+export function fillTemplate(
+  template: string,
+  row: Record<string, unknown> | undefined,
+  columns: Record<string, ColumnFormat> | null | undefined,
+  markdown = false,
+  fallback: (name: string) => string | undefined = () => undefined,
+  marks?: TemplateMark[],
+): string {
+  const source = marks ? template.replace(/[\uE000\uE001]/g, "") : template;
+  if (!source.includes("{{")) return source;
+  return source.replace(TEMPLATE_TOKEN, (token, name: string) => {
+    const own = row && Object.hasOwn(row, name);
+    const format = own ? columnFormat(columns, name) : undefined;
+    const text = own ? fmtCell(row[name], format) : fallback(name);
+    if (text === undefined) return token;
+    const color = own && marks ? cellColor(row[name], format) : undefined;
+    if (color && marks) {
+      marks.push({ text: text.replace(/\n/g, " "), color });
+      return `${MARK_OPEN}${marks.length - 1}${MARK_CLOSE}`;
+    }
+    return markdown ? text.replace(/[\\`*[\]|#>-]/g, "\\$&").replace(/\n/g, " ") : text;
+  });
 }

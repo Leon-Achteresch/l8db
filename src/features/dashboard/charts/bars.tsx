@@ -1,6 +1,14 @@
 import { COMPARE_MARK, fmtShare, fmtValue, fmtValueCompact } from "@/lib/dashboards";
 import { CategoryRow } from "./category-row";
-import { accent, CHAR_WIDTH, type ChartProps, categories, dimAttr } from "./chart-utils";
+import {
+  accent,
+  CHAR_WIDTH,
+  type ChartProps,
+  categories,
+  dimAttr,
+  namedColor,
+  valueColor,
+} from "./chart-utils";
 
 export function Bars({ rows, shape, options, compare, interactive = false }: ChartProps) {
   const items = categories(rows, shape);
@@ -43,7 +51,14 @@ export function Bars({ rows, shape, options, compare, interactive = false }: Cha
               <div className="relative flex h-full items-center">
                 <div
                   className="h-3.5 min-w-0.5 rounded-r-[4px] transition-[width] duration-500"
-                  style={{ width: scaled(item.value), background: fill }}
+                  style={{
+                    width: scaled(item.value),
+                    background: valueColor(
+                      options,
+                      item.value,
+                      namedColor(options, item.name) ?? fill,
+                    ),
+                  }}
                 />
                 <span className="ml-2 whitespace-nowrap tabular-nums">
                   <span className="font-medium">{texts[i].value}</span>

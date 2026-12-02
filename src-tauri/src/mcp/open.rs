@@ -19,31 +19,31 @@ const TEST_MASTERS: usize = 3;
 const AUTO_REFRESH_SECONDS: [u64; 4] = [0, 5, 15, 30];
 
 fn auto_refresh_arg() -> Value {
-    json!({"type": "integer", "enum": AUTO_REFRESH_SECONDS, "description": "Auto-refresh seconds, 0 off; table only"})
+    json!({"type": "integer", "enum": AUTO_REFRESH_SECONDS, "description": "Seconds, 0 off; table only"})
 }
 
 pub fn tool_definition() -> Value {
     json!({
         "name": "open",
-        "description": "Show in the user's l8db window: a table (filter, saved view, auto-refresh), SQL in a new editor tab (not run), or a split view of tables/SQL with master-detail links. Only when asked; use query for answers.",
+        "description": "Show in the user's l8db window: a table, SQL in an editor tab (not run) or a master-detail split view. Only when asked; use query for answers.",
         "inputSchema": {"type": "object", "properties": {
             "connection": {"type": "string"},
             "database": super::server::database_arg(),
             "table": {"type": "string"},
             "filter": {"type": "string", "description": "WHERE condition; empty clears"},
-            "saveAs": {"type": "string", "description": "View name, only when asked"},
+            "saveAs": {"type": "string", "description": "Saved view name; only when asked"},
             "sql": {"type": "string"},
             "autoRefresh": auto_refresh_arg(),
-            "split": {"type": "array", "maxItems": MAX_SPLIT, "description": "Extra panes, numbered 2.. in order", "items": {"type": "object", "properties": {
+            "split": {"type": "array", "maxItems": MAX_SPLIT, "description": "Panes 2.. in order", "items": {"type": "object", "properties": {
                 "table": {"type": "string"},
                 "sql": {"type": "string"},
                 "filter": {"type": "string"},
-                "autoRefresh": {"type": "integer", "enum": AUTO_REFRESH_SECONDS},
-                "master": {"type": "integer", "description": "Earlier pane whose selected row drives this one"},
-                "link": {"type": "string", "description": "Detail SELECT using :master.COLUMN; omit for table panes (foreign key) or sql using :master.COLUMN"}
+                "autoRefresh": {"type": "integer"},
+                "master": {"type": "integer", "description": "Earlier pane whose selected row drives it"},
+                "link": {"type": "string", "description": "Detail SELECT with :master.COLUMN; omit if a foreign key or the pane's sql links"}
             }}},
             "orientation": {"type": "string", "enum": ["horizontal", "vertical"]},
-            "test": {"type": "boolean", "description": "Dry run, opens nothing: runs each pane and its link with the first master rows; returns rows, columns, errors. Use before opening master-detail"}
+            "test": {"type": "boolean", "description": "Dry run of each pane and link with the first master rows, opens nothing; use before master-detail"}
         }}
     })
 }
@@ -70,7 +70,7 @@ fn now_ms() -> u128 {
         .unwrap_or_default()
 }
 
-fn push(request: Value) -> Result<(), String> {
+pub(super) fn push(request: Value) -> Result<(), String> {
     let path = queue_path();
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -1360,7 +1360,9 @@ END;"
 
     #[test]
     fn takes_only_fresh_requests_once() {
-        let _guard = super::super::TEST_ENV_LOCK.lock().unwrap();
+        let _guard = super::super::TEST_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("l8db-open-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         std::env::set_var("L8DB_MCP_CONFIG", dir.join("mcp.json"));

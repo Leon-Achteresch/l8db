@@ -6,13 +6,18 @@ const errorLog: DiagnosticsError[] = [];
 
 const ERROR_LIMIT = 20;
 
+const listeners = new Set<(error: DiagnosticsError) => void>();
+
+export function onDiagnosticError(listener: (error: DiagnosticsError) => void): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
 export function recordDiagnosticError(source: string, message: string): void {
   const redacted = redactErrorMessage(message);
-  errorLog.unshift({
-    at: new Date().toISOString(),
-    source,
-    message: redacted,
-  });
+  const entry = { at: new Date().toISOString(), source, message: redacted };
+  errorLog.unshift(entry);
+  for (const listener of listeners) listener(entry);
   logError(`[${source}] ${redacted}`).catch(() => undefined);
   if (errorLog.length > ERROR_LIMIT) errorLog.length = ERROR_LIMIT;
 }

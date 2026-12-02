@@ -369,7 +369,7 @@ pub async fn ai_run(
     }
     let config = context::scoped_config(&request, crate::mcp::config::load())?;
     let (instructions, layout) =
-        context::instructions_with_layout(&request, &skill_context(&request)?);
+        context::instructions_with_layout(&request, &skill_context(&request)?, config.auto_issues);
     let key = format!("{}:{}", window.label(), request.run_id);
     let (cancel, mut cancelled) = tokio::sync::watch::channel(false);
     {

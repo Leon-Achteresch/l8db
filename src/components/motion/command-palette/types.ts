@@ -13,6 +13,7 @@ export type CommandItem = {
   summary?: string;
   keywords?: string[];
   icon?: LucideIcon;
+  logo?: ReactNode;
   badge?: ReactNode;
   featureId?: NewFeatureId;
   parentId?: string;

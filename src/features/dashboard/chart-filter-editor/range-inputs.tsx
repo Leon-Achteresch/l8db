@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/date-input";
 import { Input } from "@/components/ui/input";
 import { isDateType } from "@/lib/dashboards";
 import type { ChartFilterField } from "../chart-filter-editor";
@@ -17,30 +18,51 @@ export function ChartFilterRangeInputs({
   setUpper: (value: string) => void;
   boundsValid: boolean;
 }) {
+  const date = isDateType(field.dataType);
   return (
     <div className="space-y-2">
       <div className="grid grid-cols-2 gap-3">
         <label htmlFor="range-from" className="space-y-1 text-xs">
           <span>Von (einschließlich)</span>
-          <Input
-            id="range-from"
-            aria-label="Filter von"
-            type={isDateType(field.dataType) ? "date" : "number"}
-            value={lower}
-            onChange={(e) => setLower(e.target.value)}
-            placeholder="Keine Untergrenze"
-          />
+          {date ? (
+            <DateInput
+              id="range-from"
+              aria-label="Filter von"
+              value={lower}
+              onValueChange={setLower}
+              placeholder="Keine Untergrenze"
+            />
+          ) : (
+            <Input
+              id="range-from"
+              aria-label="Filter von"
+              type="number"
+              value={lower}
+              onChange={(e) => setLower(e.target.value)}
+              placeholder="Keine Untergrenze"
+            />
+          )}
         </label>
         <label htmlFor="range-to" className="space-y-1 text-xs">
           <span>Bis (einschließlich)</span>
-          <Input
-            id="range-to"
-            aria-label="Filter bis"
-            type={isDateType(field.dataType) ? "date" : "number"}
-            value={upper}
-            onChange={(e) => setUpper(e.target.value)}
-            placeholder="Keine Obergrenze"
-          />
+          {date ? (
+            <DateInput
+              id="range-to"
+              aria-label="Filter bis"
+              value={upper}
+              onValueChange={setUpper}
+              placeholder="Keine Obergrenze"
+            />
+          ) : (
+            <Input
+              id="range-to"
+              aria-label="Filter bis"
+              type="number"
+              value={upper}
+              onChange={(e) => setUpper(e.target.value)}
+              placeholder="Keine Obergrenze"
+            />
+          )}
         </label>
       </div>
       <p className="text-[11px] text-muted-foreground">

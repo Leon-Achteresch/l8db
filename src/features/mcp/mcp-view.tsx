@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { McpAuditSection } from "@/features/mcp/mcp-audit-section";
+import { McpAutoIssuesSection } from "@/features/mcp/mcp-auto-issues-section";
 import { McpClientsSection } from "@/features/mcp/mcp-clients-section";
 import { McpConnectionsSection } from "@/features/mcp/mcp-connections-section";
 import { McpFlow } from "@/features/mcp/mcp-flow";
@@ -30,6 +31,7 @@ import {
   type McpClient,
   type McpConfig,
   type McpConnection,
+  mcpAuditModified,
   mcpAuditTail,
   mcpServerCommand,
   registerMcpClient,
@@ -49,8 +51,13 @@ export function McpView() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const sandboxIsNew = useHasNewFeatures("mcp.sandbox");
   const workflowsIsNew = useHasNewFeatures("mcp.workflows");
+  const autoIssuesIsNew = useHasNewFeatures("mcp.auto-issues");
   const [loadError, setLoadError] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [busy, setBusy] = useState<{ names: ReadonlySet<string>; at: number }>({
+    names: new Set(),
+    at: 0,
+  });
   const pending = useRef<((current: McpConfig) => McpConfig)[]>([]);
 
   const refreshAudit = useCallback(() => {
@@ -79,6 +86,41 @@ export function McpView() {
       .catch(() => setCommand(""));
     refreshAudit();
   }, [refreshAudit, loadConfig]);
+
+  const enabled = config?.enabled ?? false;
+  useEffect(() => {
+    if (!enabled) return;
+    let last: number | null = null;
+    let quiet: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      if (document.hidden) return;
+      void mcpAuditModified()
+        .then((modified) => {
+          const since = last;
+          last = modified;
+          if (since === null || modified <= since) return;
+          return mcpAuditTail(50).then((entries) => {
+            setAudit(entries);
+            const names = new Set(
+              entries
+                .filter((entry) => Date.parse(entry.ts) >= since - 1000)
+                .map((entry) => entry.connection),
+            );
+            setBusy({ names, at: modified });
+            clearTimeout(quiet);
+            quiet = setTimeout(() => setBusy({ names: new Set(), at: 0 }), 4000);
+          });
+        })
+        .catch(() => {});
+    };
+    check();
+    const poll = setInterval(check, 2000);
+    return () => {
+      clearInterval(poll);
+      clearTimeout(quiet);
+      setBusy({ names: new Set(), at: 0 });
+    };
+  }, [enabled]);
 
   const active = tab ?? fallbackTab;
   const select = (next: McpTab) => {
@@ -181,7 +223,7 @@ export function McpView() {
       id: "advanced",
       label: "Erweitert",
       icon: Sparkles,
-      isNew: sandboxIsNew || workflowsIsNew,
+      isNew: sandboxIsNew || workflowsIsNew || autoIssuesIsNew,
     },
   ];
 
@@ -203,6 +245,8 @@ export function McpView() {
           enabled={config.enabled}
           clients={clients}
           connections={config.connections}
+          busy={busy.names}
+          burst={busy.at}
           onSelect={select}
         />
 
@@ -245,6 +289,10 @@ export function McpView() {
                     <McpSandboxSection
                       enabled={config.testViews}
                       onToggle={(testViews) => update((current) => ({ ...current, testViews }))}
+                    />
+                    <McpAutoIssuesSection
+                      enabled={config.autoIssues}
+                      onToggle={(autoIssues) => update((current) => ({ ...current, autoIssues }))}
                     />
                   </div>
                 </section>

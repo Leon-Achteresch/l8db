@@ -3,6 +3,7 @@ const MAX_TITLE = 200;
 const MAX_BODY = 60_000;
 const PNG_PREFIX = "iVBORw0KGgo";
 const LABELS = ["bug", "ai-report"];
+const AUTO_LABELS = ["bug", "ai-auto"];
 
 export default {
   async fetch(request, env) {
@@ -18,18 +19,23 @@ export default {
     if (problem) return reply({ error: problem }, 400);
     try {
       const token = await installationToken(env, request.signal);
-      const body = `${quiet(report.body)}\n\n_Automatisch aus l8db gemeldet._`;
+      const auto = report.auto === true;
+      const body = `${quiet(report.body)}\n\n_${auto ? "Von der KI ohne Bestätigung gemeldet" : "Automatisch aus l8db gemeldet"}._`;
       const issue = await github(
         token,
         `/repos/${env.REPOSITORY}/issues`,
         {
           method: "POST",
-          body: JSON.stringify({ title: quiet(report.title.trim()), body, labels: LABELS }),
+          body: JSON.stringify({
+            title: quiet(report.title.trim()),
+            body,
+            labels: auto ? AUTO_LABELS : LABELS,
+          }),
         },
         request.signal,
       );
       const base = env.SCREENSHOT_BASE_URL?.replace(/\/$/, "");
-      if (report.screenshot && base?.startsWith("https://") && !base.includes("REPLACE")) {
+      if (!auto && report.screenshot && base?.startsWith("https://") && !base.includes("REPLACE")) {
         const key = `${issue.number}-${crypto.randomUUID()}.png`;
         try {
           await env.SCREENSHOTS.put(key, decodeScreenshot(report.screenshot), {
@@ -67,7 +73,8 @@ function decodeScreenshot(base64) {
 
 export function invalid(report) {
   if (!report || typeof report !== "object") return "Ungültiger Bericht.";
-  const { title, body, screenshot } = report;
+  const { title, body, screenshot, auto } = report;
+  if (auto != null && typeof auto !== "boolean") return "Ungültiger Bericht.";
   if (typeof title !== "string" || !title.trim() || [...title].length > MAX_TITLE)
     return `Titel fehlt oder ist länger als ${MAX_TITLE} Zeichen.`;
   if (typeof body !== "string" || !body.trim() || [...body].length > MAX_BODY)
