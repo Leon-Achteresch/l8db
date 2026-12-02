@@ -27,12 +27,57 @@ export function previewQuery(
   return `SELECT * FROM ${table} LIMIT 100`;
 }
 
+const pad = (value: string) => value.padStart(2, "0");
+
+export function oracleMoment(
+  value: string,
+): { day: string; time: string; fraction: string; zone: string } | null {
+  const text = value.trim();
+  const iso =
+    /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2})(\.\d{1,9})?)?(?: ?(Z|[+-]\d{2}:\d{2}))?)?$/i.exec(
+      text,
+    );
+  const german = iso
+    ? null
+    : /^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:,? (\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(text);
+  const parts = iso
+    ? { year: iso[1], month: iso[2], date: iso[3], rest: iso.slice(4) }
+    : german
+      ? { year: german[3], month: pad(german[2]), date: pad(german[1]), rest: german.slice(4) }
+      : null;
+  if (!parts) return null;
+  const day = `${parts.year}-${parts.month}-${pad(parts.date)}`;
+  const time = Date.parse(`${day}T00:00:00Z`);
+  if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== day) return null;
+  const [hours, minutes, seconds = "00", fraction = "", zone = ""] = parts.rest;
+  if (hours === undefined) return { day, time: "", fraction: "", zone: "" };
+  if (Number(hours) > 23 || Number(minutes) > 59 || Number(seconds) > 59) return null;
+  return {
+    day,
+    time: `${pad(hours)}:${minutes}:${seconds}`,
+    fraction,
+    zone: zone.toUpperCase() === "Z" ? "+00:00" : zone,
+  };
+}
+
+function oracleTemporalLiteral(value: string, type: string): string | null {
+  if (!/^(?:date|timestamp)\b/.test(type)) return null;
+  const moment = oracleMoment(value);
+  if (!moment) return null;
+  if (!moment.time) return `DATE '${moment.day}'`;
+  if (type === "date" && !moment.fraction && !moment.zone)
+    return `TO_DATE('${moment.day} ${moment.time}', 'YYYY-MM-DD HH24:MI:SS')`;
+  return `TIMESTAMP '${moment.day} ${moment.time}${moment.fraction}${moment.zone ? ` ${moment.zone}` : ""}'`;
+}
+
 export function quoteLiteral(value: string, kind?: FilterKind, dataType?: string): string {
   const trimmed = value.trim();
   const type = (dataType?.toLowerCase() ?? "").replace(
     /^(?:nullable|lowcardinality)\((.*)\)$/,
     "$1",
   );
+  const temporal = kind === "oracle" ? oracleTemporalLiteral(trimmed, type.trim()) : null;
+  if (temporal) return temporal;
   if (
     kind === "cassandra" &&
     /^(time)?uuid$/.test(type) &&
