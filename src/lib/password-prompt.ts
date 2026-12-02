@@ -2,11 +2,13 @@ import { create } from "zustand";
 import { connectionSummary } from "@/lib/connection-url";
 import { USER_REQUIRED } from "@/lib/connection-url/constants";
 import { type SavedConnection, useConnectionsStore } from "@/lib/connections";
+import { loadSecret as readStoredSecret } from "@/lib/db";
 import {
   extractUrlPassword,
   injectUrlPassword,
   loadSecret,
   replaceUrlUser,
+  scrubUrlPassword,
   storeSecret,
 } from "@/lib/secrets";
 
@@ -19,12 +21,14 @@ export interface PasswordAnswer {
 interface PasswordPromptState {
   connection: SavedConnection | null;
   message: string | null;
+  store: boolean;
   resolve: ((answer: PasswordAnswer | null) => void) | null;
 }
 
 export const usePasswordPrompt = create<PasswordPromptState>(() => ({
   connection: null,
   message: null,
+  store: false,
   resolve: null,
 }));
 
@@ -59,19 +63,23 @@ export function needsPassword(connection: SavedConnection): boolean {
 interface PasswordRequest {
   connection: SavedConnection;
   message: string | null;
+  store: boolean;
   resolve: (answer: PasswordAnswer | null) => void;
 }
 
 const queue: PasswordRequest[] = [];
 
 function showNext() {
-  usePasswordPrompt.setState(queue[0] ?? { connection: null, message: null, resolve: null });
+  usePasswordPrompt.setState(
+    queue[0] ?? { connection: null, message: null, store: false, resolve: null },
+  );
 }
 
 export function requestPassword(
   connection: SavedConnection,
   message: string | null = null,
   signal?: AbortSignal,
+  store = false,
 ): Promise<PasswordAnswer | null> {
   if (signal?.aborted) return Promise.resolve(null);
   return new Promise((resolve) => {
@@ -79,6 +87,7 @@ export function requestPassword(
     const request: PasswordRequest = {
       connection,
       message,
+      store,
       resolve: (answer) => {
         const index = queue.indexOf(request);
         if (index < 0) return;
@@ -159,4 +168,30 @@ export async function ensurePassword(
     await storeSecret(id, answer.password).catch(() => undefined);
   }
   return true;
+}
+
+export async function ensureStoredPassword(connection: SavedConnection): Promise<boolean> {
+  const scrubbed = {
+    ...connection,
+    connectionString: scrubUrlPassword(connection.connectionString),
+  };
+  if (!needsPassword(scrubbed)) return true;
+  if (!needsUser(scrubbed) && (await readStoredSecret(connection.id).catch(() => null)))
+    return true;
+  const answer = await requestPassword(connection, null, undefined, true);
+  if (!answer?.password) return false;
+  const user = answer.user?.trim() ?? "";
+  useConnectionsStore.setState((state) => ({
+    connections: state.connections.map((entry) => {
+      if (entry.id !== connection.id) return entry;
+      const url = user ? replaceUrlUser(entry.connectionString, user) : entry.connectionString;
+      return { ...entry, connectionString: injectUrlPassword(url, answer.password) };
+    }),
+  }));
+  try {
+    await storeSecret(connection.id, answer.password);
+    return true;
+  } catch {
+    return false;
+  }
 }
