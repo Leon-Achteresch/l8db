@@ -70,10 +70,9 @@ export default function Command() {
       message: connection.name,
     });
     try {
-      const { stdout, stderr } = await cli(file as string, ["conn", "test", connection.id]);
+      await cli(file as string, ["conn", "test", connection.id]);
       toast.style = Toast.Style.Success;
       toast.title = "Connection Works";
-      toast.message = (stderr || stdout).trim().split("\n")[0];
     } catch (error) {
       toast.style = Toast.Style.Failure;
       toast.title = "Connection Failed";

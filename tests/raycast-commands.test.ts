@@ -218,7 +218,7 @@ unix("testing a connection reports success and failure in the toast", async () =
   await act(tree, 1, "Test Connection");
   expect(calls()).toEqual(["conn list -o json", "conn test id-prod", "conn test id-broken"]);
   expect(state.toasts).toEqual([
-    { style: "success", title: "Connection Works", message: "✓ Verbunden (12 ms)" },
+    { style: "success", title: "Connection Works", message: "APP@DEMO" },
     { style: "failure", title: "Connection Failed", message: "Fehler: Zugriff verweigert" },
   ]);
   expect(state.closed).toBe(0);
