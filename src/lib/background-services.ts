@@ -23,8 +23,17 @@ export function startBackgroundServices(main: boolean) {
     } catch {}
   }
   const router = appRouter();
-  if (router)
-    void router
-      .loadRouteChunk(router.routesById["/_app/_workspace/tables/$schema/$table"])
-      ?.catch(() => undefined);
+  if (!router) return;
+  const warm = (
+    id:
+      | "/_app/_workspace/tables/$schema/$table"
+      | "/_app/_workspace/query"
+      | "/_app/_workspace/query/$id",
+  ) => router.loadRouteChunk(router.routesById[id])?.catch(() => undefined);
+  void warm("/_app/_workspace/tables/$schema/$table")?.then(() =>
+    (window.requestIdleCallback ?? setTimeout)(() => {
+      void warm("/_app/_workspace/query");
+      void warm("/_app/_workspace/query/$id");
+    }),
+  );
 }
