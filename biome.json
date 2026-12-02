@@ -56,6 +56,10 @@
   },
   "overrides": [
     {
+      "includes": ["raycast/**"],
+      "formatter": { "lineWidth": 120 }
+    },
+    {
       "includes": ["src/components/ui/**"],
       "linter": { "enabled": false }
     },
