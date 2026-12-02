@@ -15,9 +15,13 @@ const MAX_DEPTH: usize = 6;
 const MAX_RANGE: u64 = 4 * 1024 * 1024;
 const MAX_VISITED: usize = 50_000;
 const MAX_SCAN_TIME: Duration = Duration::from_secs(2);
+const MAX_QUEUE_TIME: Duration = Duration::from_secs(6);
+const MAX_ACTIVE_SCANS: usize = 4;
+const MAX_SCAN_REQUESTS: usize = 64;
 const SCAN_LIMIT_ERROR: &str = "Directory scan limit reached; choose a smaller directory";
 const SCAN_CANCELLED: &str = "Directory scan cancelled";
-static SCAN_SLOTS: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::new(4)));
+static SCAN_SLOTS: LazyLock<Arc<Semaphore>> =
+    LazyLock::new(|| Arc::new(Semaphore::new(MAX_ACTIVE_SCANS)));
 static SCANS: LazyLock<Mutex<HashMap<String, CancellationToken>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -340,20 +344,29 @@ pub async fn extension_list_directory(
     limit: Option<usize>,
     request_id: String,
 ) -> Result<Vec<FileEntry>, String> {
-    let permit = Arc::clone(&SCAN_SLOTS)
-        .try_acquire_owned()
-        .map_err(|_| "Too many directory scans running")?;
     let token = CancellationToken::new();
     {
         let mut scans = SCANS.lock().map_err(|err| err.to_string())?;
         if scans.contains_key(&request_id) {
             return Err("Duplicate directory scan".into());
         }
+        if scans.len() >= MAX_SCAN_REQUESTS {
+            return Err("Directory scan queue is full".into());
+        }
         scans.insert(request_id.clone(), token.clone());
     }
     let active = ActiveScan {
         id: request_id,
         token,
+    };
+    let permit = tokio::select! {
+        biased;
+        _ = active.token.cancelled() => return Err(SCAN_CANCELLED.into()),
+        permit = tokio::time::timeout(MAX_QUEUE_TIME, Arc::clone(&SCAN_SLOTS).acquire_owned()) => {
+            permit
+                .map_err(|_| "Directory scan timed out in queue")?
+                .map_err(|error| error.to_string())?
+        }
     };
     let deadline = Instant::now() + MAX_SCAN_TIME;
     let scan_token = active.token.clone();
@@ -530,6 +543,88 @@ mod tests {
                 "caf\u{fffd}\r\nutf8: é"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn concurrent_directory_scans_queue_and_cancel() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().to_str().unwrap().to_owned();
+        let directories: Vec<_> = (0..8)
+            .map(|index| {
+                let folder = temp.path().join(format!("folder-{index}"));
+                fs::create_dir(&folder).unwrap();
+                for file in 0..2000 {
+                    fs::File::create(folder.join(format!("log-{file}.txt"))).unwrap();
+                }
+                folder.into_os_string().into_string().unwrap()
+            })
+            .collect();
+        let all_slots = Arc::clone(&SCAN_SLOTS)
+            .acquire_many_owned(MAX_ACTIVE_SCANS as u32)
+            .await
+            .unwrap();
+        let spawn = |index: usize, path: String| {
+            let root = root.clone();
+            tokio::spawn(async move {
+                let start = Instant::now();
+                let result = extension_list_directory(
+                    path,
+                    vec![root],
+                    Some("*.txt".into()),
+                    Some(false),
+                    Some(5),
+                    format!("scan-queue-test-{index}"),
+                )
+                .await;
+                (result, start.elapsed())
+            })
+        };
+        let scans: Vec<_> = directories
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(index, path)| spawn(index, path))
+            .collect();
+        let cancelled = spawn(8, directories[0].clone());
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while SCANS
+                .lock()
+                .unwrap()
+                .keys()
+                .filter(|id| id.starts_with("scan-queue-test-"))
+                .count()
+                < 9
+            {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(scans.iter().all(|task| !task.is_finished()));
+        extension_cancel_list_directory("scan-queue-test-8".into());
+        assert_eq!(cancelled.await.unwrap().0.unwrap_err(), SCAN_CANCELLED);
+        drop(all_slots);
+        let mut timings = Vec::new();
+        for task in scans {
+            let (result, elapsed) = task.await.unwrap();
+            assert_eq!(result.unwrap().len(), 5);
+            timings.push(elapsed);
+        }
+        timings.sort_unstable();
+        let median = (timings[3] + timings[4]) / 2;
+        let p95 = timings[7];
+        eprintln!(
+            "8 concurrent 2,000-file scans: median {:.1} ms, p95 {:.1} ms",
+            median.as_secs_f64() * 1000.0,
+            p95.as_secs_f64() * 1000.0
+        );
+        assert!(p95 < Duration::from_secs(2));
+        assert!(SCANS
+            .lock()
+            .unwrap()
+            .keys()
+            .all(|id| !id.starts_with("scan-queue-test-")));
+        assert_eq!(SCAN_SLOTS.available_permits(), MAX_ACTIVE_SCANS);
     }
 
     #[test]
