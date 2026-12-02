@@ -74,7 +74,48 @@ jobs:
           body: |
             Aktualisiert Homebrew, winget, AUR und die Flatpak-Vorlage aus dem veröffentlichten Release.
             Versionen, SHA-256 und MSI ProductCode stammen aus den verifizierten Artefakten.
-            Die Veröffentlichung in externen Paket-Repositories bleibt ein separater Schritt.
+            Homebrew-Tap und apt-Repository werden im selben Lauf direkt aktualisiert; winget, AUR und Flathub bleiben manuell.
+      - name: Publish Homebrew cask and apt repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+          TAP_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          APT_KEY: ${{ secrets.APT_DEPLOY_KEY }}
+          APT_GPG_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+          APT_GPG_FINGERPRINT: A5BA80371E916CCFD2A62FE7DDAF434C6703C66B
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/publish"
+          mkdir -p "$work"
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$work/known_hosts"
+          printf '%s\n' "$TAP_KEY" > "$work/tap_key"
+          printf '%s\n' "$APT_KEY" > "$work/apt_key"
+          chmod 600 "$work/tap_key" "$work/apt_key"
+          ssh_for() { echo "ssh -i $work/$1 -o IdentitiesOnly=yes -o UserKnownHostsFile=$work/known_hosts -o StrictHostKeyChecking=yes"; }
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          GIT_SSH_COMMAND="$(ssh_for tap_key)"; export GIT_SSH_COMMAND
+          git clone --depth 1 git@github.com:Leon-Achteresch/homebrew-tap.git "$work/tap"
+          cp packaging/homebrew/l8db.rb "$work/tap/Casks/l8db.rb"
+          git -C "$work/tap" add Casks/l8db.rb
+          git -C "$work/tap" diff --cached --quiet || { git -C "$work/tap" commit -m "l8db $VERSION"; git -C "$work/tap" push; }
+
+          command -v apt-ftparchive >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq apt-utils; }
+          export GNUPGHOME="$work/gnupg"
+          mkdir -m 700 "$GNUPGHOME"
+          printf '%s\n' "$APT_GPG_KEY" | gpg --batch --import
+          GIT_SSH_COMMAND="$(ssh_for apt_key)"; export GIT_SSH_COMMAND
+          git clone --depth 1 git@github.com:Leon-Achteresch/apt.git "$work/apt"
+          cd "$work/apt"
+          rm -f pool/main/l/l8db/*.deb
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "l8db_${VERSION}_amd64.deb" --dir pool/main/l/l8db
+          bash build.sh . "$APT_GPG_FINGERPRINT"
+          git checkout -q --orphan publish
+          git add -A
+          git commit -qm "l8db $VERSION"
+          git push -f origin publish:main
 
   feature-videos:
     needs: resolve
