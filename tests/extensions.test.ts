@@ -583,6 +583,11 @@ test("navigation, redaction and AI handoff are validated", async () => {
   ).rejects.toThrow("routine type");
   await expect(rpc("workspace.open", [{ kind: "shell" }])).rejects.toThrow("Unknown open target");
   expect(await rpc("database.redact", ["mail an a@b.de"])).toBe("c1:mail an ***");
+  const log = "trace\n".repeat(170_000);
+  expect(await rpc("database.redact", [log])).toBe(`c1:${log}`);
+  expect(await rpc("database.redact", ["\0\n".repeat(524_288)])).toHaveLength(1_048_579);
+  await expect(rpc("database.redact", ["x".repeat(1_048_577)])).rejects.toThrow("Expected string");
+  await expect(rpc("database.redact", [log, null])).rejects.toThrow("Invalid RPC arguments");
   await rpc("ai.ask", ["Ursache von a@b.de?", { send: true }]);
   await expect(rpc("panels.reveal", ["test.panel"])).rejects.toThrow(ExtensionError);
   await rpc("panels.open", ["test.panel", "<p>x</p>"]);

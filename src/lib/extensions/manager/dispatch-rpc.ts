@@ -42,23 +42,22 @@ export async function dispatchRpc(
   if ((!extension.enabled && method !== "logger" && method !== "dispose") || !sessions.has(id))
     throw new ExtensionError("ExtensionDisabledError", id);
   if (!Array.isArray(args)) throw new ExtensionError("ProtocolError", "Invalid RPC arguments");
+  const redact = method === "database.redact";
   const limit =
     method === "panels.openJson"
       ? 26 * 1024 * 1024
-      : method === "database.redact"
-        ? 1100000
-        : method === "workspace.open" || method === "ai.ask"
-          ? 300000
-          : method === "connections.save"
-            ? 2000000
-            : method === "panels.open"
-              ? 300000
-              : method === "views.setTree"
-                ? 280000
-                : method === "editor.setHiddenRanges"
-                  ? 600000
-                  : 65536;
-  if (JSON.stringify(args).length > limit)
+      : method === "workspace.open" || method === "ai.ask"
+        ? 300000
+        : method === "connections.save"
+          ? 2000000
+          : method === "panels.open"
+            ? 300000
+            : method === "views.setTree"
+              ? 280000
+              : method === "editor.setHiddenRanges"
+                ? 600000
+                : 65536;
+  if (redact ? args.length !== 1 : JSON.stringify(args).length > limit)
     throw new ExtensionError("ProtocolError", "Invalid RPC arguments");
   const text = (index: number, max = 4096) => {
     if (typeof args[index] !== "string" || (args[index] as string).length > max)
