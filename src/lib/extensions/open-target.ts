@@ -1,7 +1,9 @@
 import { useAiStore } from "@/lib/ai/store";
 import { useConnectionsStore } from "@/lib/connections/store";
 import { databaseFromConnectionString, useDbSelectionStore } from "@/lib/db-selection";
+import { supports } from "@/lib/providers";
 import { navigateToTab } from "@/lib/tab-navigation";
+import { sessionsTabScope, tabStateKey, writeTabState } from "@/lib/tab-state";
 import { useTableTabs } from "@/lib/table-tabs";
 import { tableViewStateKey, useTableViewStateStore } from "@/lib/table-view-state";
 import { router } from "@/router";
@@ -20,14 +22,20 @@ export async function openExtensionTarget(target: OpenTarget): Promise<void> {
     await navigate({ to: "/query/$id", params: { id } });
     return;
   }
+  const connections = useConnectionsStore.getState();
+  const connection = connections.connections.find((entry) => entry.id === connections.activeId);
+  if (!connection) throw new ExtensionError("DatabaseUnavailableError", "No active connection");
   if (target.kind === "jobs") {
+    if (!supports(connection, "scheduler_jobs"))
+      throw new ExtensionError(
+        "DatabaseUnavailableError",
+        "Die Verbindung unterstützt keine Jobs.",
+      );
+    writeTabState(tabStateKey(sessionsTabScope(connection.id), "tab"), "jobs");
     await navigate({ to: "/sessions" });
     return;
   }
   if (target.kind === "table") {
-    const connections = useConnectionsStore.getState();
-    const connection = connections.connections.find((entry) => entry.id === connections.activeId);
-    if (!connection) throw new ExtensionError("DatabaseUnavailableError", "No active connection");
     const entityType = target.view ? "view" : "table";
     tabs.openTab({ schema: target.schema, table: target.table, entityType });
     const database =
@@ -51,6 +59,8 @@ export async function openExtensionTarget(target: OpenTarget): Promise<void> {
     });
     return;
   }
+  if (connection.kind !== "oracle")
+    throw new ExtensionError("DatabaseUnavailableError", "Routine-Ziele benötigen Oracle.");
   const type = target.type ?? "PACKAGE BODY";
   const { schema, name, line } = target;
   if (type === "PACKAGE" || type === "PACKAGE BODY") {

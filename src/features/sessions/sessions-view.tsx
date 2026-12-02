@@ -28,7 +28,7 @@ import {
 } from "@/lib/session-filters";
 import { useSessionViewPrefs } from "@/lib/session-view-prefs";
 import { effectiveConnectionString } from "@/lib/ssh";
-import { tabStateKey, useTabState } from "@/lib/tab-state";
+import { sessionsTabScope, tabStateKey, useTabState } from "@/lib/tab-state";
 import { SchedulerJobsPanel } from "./scheduler-jobs-panel";
 import { SessionRow } from "./session-row";
 import { SessionsFilterBar } from "./sessions-filter-bar";
@@ -39,7 +39,7 @@ export function SessionsView() {
   const connection = useActiveConnection();
   const database = useActiveDatabase();
   const queryClient = useQueryClient();
-  const scope = `tool:sessions:${connection?.id ?? ""}`;
+  const scope = sessionsTabScope(connection?.id);
   const [tab, setTab] = useTabState(tabStateKey(scope, "tab"), "sessions");
   const [actingPid, setActingPid] = useState<number | null>(null);
   const [filters, setFilters] = useTabState<SessionFilters>(

@@ -26,6 +26,10 @@ export function queryTabScope(tabId: string): string {
   return `query:${tabId}`;
 }
 
+export function sessionsTabScope(connectionId = ""): string {
+  return `tool:sessions:${connectionId}`;
+}
+
 export function tabStateSize(): number {
   return states.size;
 }
