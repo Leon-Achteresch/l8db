@@ -214,6 +214,61 @@ export function usesIndexedDb() {
   return database !== undefined;
 }
 
+export async function readAppStorageValue(key: string): Promise<string | null> {
+  if (!database) return globalThis.localStorage?.getItem(key) ?? null;
+  const store = database.transaction(STORE, "readonly").objectStore(STORE);
+  return (await result(store.get(key))) ?? null;
+}
+
+export async function updateAppStorageValue(
+  key: string,
+  update: (previous: string | null) => string | null,
+): Promise<void> {
+  if (frozen) throw new Error("Speicher wird neu geladen");
+  if (!database) {
+    const change = () => {
+      const storage = globalThis.localStorage;
+      const previous = storage?.getItem(key) ?? null;
+      const next = update(previous);
+      if (next === previous) return;
+      if (next === null) storage?.removeItem(key);
+      else storage?.setItem(key, next);
+    };
+    const locks = globalThis.navigator?.locks;
+    if (locks) await locks.request(`l8db.storage:${key}`, change);
+    else change();
+    return;
+  }
+  const transaction = database.transaction(STORE, "readwrite");
+  const committed = done(transaction);
+  const store = transaction.objectStore(STORE);
+  const updated = new Promise<{ previous: string | null; next: string | null }>(
+    (resolve, reject) => {
+      const request = store.get(key);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        try {
+          const previous = request.result ?? null;
+          const next = update(previous);
+          if (next !== previous) {
+            if (next === null) store.delete(key);
+            else store.put(next, key);
+          }
+          resolve({ previous, next });
+        } catch (error) {
+          transaction.abort();
+          reject(error);
+        }
+      };
+    },
+  );
+  const [{ previous, next }] = await Promise.all([updated, committed]);
+  if (next === null) cache.delete(key);
+  else cache.set(key, next);
+  versions.set(key, (versions.get(key) ?? 0) + 1);
+  if (next !== previous) announce([key]);
+}
+
 export async function initAppStorage(
   target: Window = window,
   timeoutMs = 10_000,

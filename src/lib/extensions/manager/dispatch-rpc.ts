@@ -81,5 +81,6 @@ export async function dispatchRpc(
     text,
     optionalText,
     resources,
+    sessionActive: () => sessions.get(id) === resources,
   });
 }

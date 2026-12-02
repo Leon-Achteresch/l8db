@@ -28,6 +28,7 @@ export type RpcContext = {
   text: (index: number, max?: number) => string;
   optionalText: (index: number, max?: number) => string | undefined;
   resources: Map<string, Disposable>;
+  sessionActive: () => boolean;
   runtime: ExtensionRuntime;
   core: CoreServices;
   storage: ExtensionStorage;
@@ -52,5 +53,5 @@ export type RpcHandler = (ctx: RpcContext) => Promise<Json | void>;
 
 export type RpcDeps = Omit<
   RpcContext,
-  "extension" | "id" | "method" | "args" | "text" | "optionalText" | "resources"
+  "extension" | "id" | "method" | "args" | "text" | "optionalText" | "resources" | "sessionActive"
 >;

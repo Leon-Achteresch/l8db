@@ -128,8 +128,7 @@ async function handleWorkspaceReadfile(ctx: RpcContext): Promise<Json | void> {
   try {
     ctx.requireFs(id, path);
   } catch (error) {
-    if (!ctx.folders.list(id).length) throw error;
-    ctx.folders.require(id, path);
+    await ctx.folders.require(id, path, error);
   }
   return ctx.core.readTextFile(path);
 }

@@ -545,7 +545,7 @@ test("folder grants gate directory listing and byte ranges", async () => {
     "read C:\\Logs\\Dienst\\sub\\dienst.05f 0 3",
   ]);
   await manager.uninstallExtension("test.rich");
-  expect(manager.folders.list("test.rich")).toEqual([]);
+  expect(await manager.folders.list("test.rich")).toEqual([]);
 });
 test("navigation, redaction and AI handoff are validated", async () => {
   const { manager, runtime, workspace } = setup();

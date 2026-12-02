@@ -29,7 +29,11 @@ function identifier(value: Json | undefined, name: string): string {
 async function handleShowFolderDialog(ctx: RpcContext): Promise<Json | void> {
   ctx.permissions.require(ctx.extension, "filesystem");
   const path = await ctx.core.showFolderDialog(ctx.optionalText(0, 256));
-  if (path) ctx.folders.allow(ctx.id, path);
+  if (path) {
+    if (!ctx.extension.enabled || !ctx.sessionActive())
+      throw new ExtensionError("ExtensionDisabledError", ctx.id);
+    await ctx.folders.allow(ctx.id, path);
+  }
   return path;
 }
 
@@ -40,13 +44,13 @@ async function handleGrantedFolders(ctx: RpcContext): Promise<Json | void> {
 
 async function handleRevokeFolder(ctx: RpcContext): Promise<Json | void> {
   ctx.permissions.require(ctx.extension, "filesystem");
-  ctx.folders.revoke(ctx.id, ctx.text(0, 4096));
+  await ctx.folders.revoke(ctx.id, ctx.text(0, 4096));
 }
 
 async function handleListDirectory(ctx: RpcContext): Promise<Json | void> {
   ctx.permissions.require(ctx.extension, "filesystem");
   const path = ctx.text(0, 4096);
-  ctx.folders.require(ctx.id, path);
+  await ctx.folders.require(ctx.id, path);
   const raw = record(ctx.args[1]) ?? {};
   const options: ListDirectoryOptions = {};
   if (raw.pattern !== undefined && raw.pattern !== null) {
@@ -72,14 +76,14 @@ async function handleListDirectory(ctx: RpcContext): Promise<Json | void> {
 async function handleStat(ctx: RpcContext): Promise<Json | void> {
   ctx.permissions.require(ctx.extension, "filesystem");
   const path = ctx.text(0, 4096);
-  ctx.folders.require(ctx.id, path);
+  await ctx.folders.require(ctx.id, path);
   return (await ctx.core.statFile(path)) as unknown as Json;
 }
 
 async function handleReadFileRange(ctx: RpcContext): Promise<Json | void> {
   ctx.permissions.require(ctx.extension, "filesystem");
   const path = ctx.text(0, 4096);
-  ctx.folders.require(ctx.id, path);
+  await ctx.folders.require(ctx.id, path);
   const [offset, length] = [ctx.args[1], ctx.args[2]];
   if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0)
     throw new ExtensionError("ProtocolError", "Invalid offset");
