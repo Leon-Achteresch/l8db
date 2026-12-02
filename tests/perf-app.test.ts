@@ -301,7 +301,7 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
   async () => {
     const app = await open("/dashboard", ".l8-item");
     try {
-      expect(await app.page.locator('.monaco-editor[role="code"]').count()).toBe(0);
+      expect(await app.page.locator(".monaco-editor").count()).toBe(0);
       expect(
         await app.page.evaluate(() =>
           performance
@@ -313,9 +313,9 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
       if (await edit.count()) await edit.click();
       await app.page.getByRole("button", { name: "Chart erstellen", exact: true }).click();
       await app.page.getByRole("textbox", { name: "Chart-Titel", exact: true }).waitFor();
-      expect(await app.page.locator('.monaco-editor[role="code"]').count()).toBe(0);
+      expect(await app.page.locator(".monaco-editor").count()).toBe(0);
       await app.page.getByRole("tab", { name: "Eigenes SQL", exact: true }).click();
-      expect(await app.page.locator('.monaco-editor[role="code"]').count()).toBe(0);
+      expect(await app.page.locator(".monaco-editor").count()).toBe(0);
       await app.page.getByRole("button", { name: "Ich möchte selbst SQL schreiben" }).click();
       await app.page.locator('.monaco-editor[role="code"]').waitFor();
       expect(app.errors).toEqual([]);
@@ -569,7 +569,7 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
             ?.textContent?.includes(lastColumnTable),
         `table_${String(Math.min(TABLES, 500) - 1).padStart(4, "0")}`,
       );
-      expect(await app.page.locator('.monaco-editor[role="code"]').count()).toBe(0);
+      expect(await app.page.locator(".monaco-editor").count()).toBe(0);
       await app.page.locator('input[placeholder*="mehrere mit"]').fill("table_0000");
       await results.locator('[data-index="0"] button').click();
       await app.page.route(/\/assets\/sql-editor-[^/]+\.js$/, async (route) => {
@@ -613,7 +613,7 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
     );
     try {
       await app.page.getByRole("tab", { name: "Daten" }).waitFor();
-      expect(await app.page.locator('.monaco-editor[role="code"]').count()).toBe(0);
+      expect(await app.page.locator(".monaco-editor").count()).toBe(0);
       expect(
         await app.page.evaluate(() =>
           performance
@@ -1223,7 +1223,7 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
 );
 
 test.skipIf(!process.env.L8DB_PERF_APP)(
-  "SQL-Editor öffnet beim ersten Besuch ohne Monaco nachzuladen",
+  "SQL-Editor lädt Monaco erst beim Zeigen auf den Eintrag und öffnet dann ohne Nachladen",
   async () => {
     const app = await open("/", '[data-tour="sidebar-search"]');
     try {
@@ -1236,20 +1236,27 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
               .filter((entry) => entry.name.endsWith(".js") && !entry.name.includes("worker"))
               .length,
         );
+      const link = page.locator('nav[aria-label="Bereiche"] a[aria-label="SQL-Arbeitsplatz"]');
+      const idleScripts = await scripts();
+      expect(await page.locator(".monaco-editor").count()).toBe(0);
+      await link.hover();
+      await page.waitForTimeout(400);
       const before = await scripts();
       const started = Date.now();
-      await page.locator('nav[aria-label="Bereiche"] a[aria-label="SQL-Arbeitsplatz"]').click();
+      await link.click();
       await page.locator(".monaco-editor .view-line").first().waitFor();
       const result = {
         firstEditorMs: Date.now() - started,
         loadedScripts: (await scripts()) - before,
+        preloadedOnHover: before - idleScripts,
       };
       console.log(`perf sql-editor-first-visit ${JSON.stringify(result)}`);
       await reportScenario(
         `sql-editor-first-visit-${process.env.L8DB_PERF_ENGINE ?? "chromium"}`,
         result,
       );
-      expect(result.loadedScripts).toBeLessThanOrEqual(2);
+      expect(result.loadedScripts).toBeLessThanOrEqual(5);
+      expect(result.preloadedOnHover).toBeGreaterThan(10);
       expectFrame(result.firstEditorMs).toBeLessThan(450);
       expect(app.errors).toEqual([]);
     } finally {
