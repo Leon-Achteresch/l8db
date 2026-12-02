@@ -257,7 +257,7 @@ Die vollständigen Verträge stehen in [packages/extension-api/src/index.ts](pac
 | `views.setTreeData(viewId, items)` | Baum einer deklarierten Ansicht ersetzen (maximal 500 Knoten, Tiefe 8). Knoten können per `command` und `commandArguments` Commands auslösen. |
 | `views.reveal(viewId)` | Ansicht aktivieren; Extensions mit passendem `onView:`-Ereignis werden geladen. |
 | `statusBar.set(itemId, update)` / `statusBar.hide(itemId)` | Deklarierten Statusleisteneintrag setzen oder ausblenden. |
-| `panels.open(panelId, html?)` / `panels.close(panelId)` | Deklariertes Panel als Arbeitsbereich-Tab mit eigenem HTML öffnen oder schließen. Inline-`<script>`-Blöcke werden in der App-CSP über die Laufzeit `/extension-panel-runtime.js` ausgeführt; externe Scripts, Inline-Event-Attribute und Netzwerkzugriffe bleiben gesperrt. |
+| `panels.open(panelId, html?)` / `panels.close(panelId)` | Deklariertes Panel als Arbeitsbereich-Tab mit eigenem HTML öffnen oder schließen. Inline-`<script>`-Blöcke laufen in Dokumentreihenfolge vor `DOMContentLoaded`. `let` und `const` gelten jeweils im Skriptblock. Globale Werte lassen sich über `globalThis` teilen. Die Panel-CSP sperrt direkte Netzwerk-APIs wie `fetch`, `XMLHttpRequest` und `sendBeacon`. |
 | `panels.reveal(panelId)` | Ein geöffnetes Panel als aktiven Tab anzeigen (ab v1.3). |
 | Menüort `navigation` | Ein Eintrag in `contributes.menus` mit `"location": "navigation"` zeigt den Command als Icon in der Navigationsleiste. Das Icon ist das `icon` des Commands (z. B. `scroll-text`, `database`, `terminal`, `search`, sonst ein Puzzle-Symbol) (ab v1.3). |
 | `panels.postMessage(panelId, message)` / `panels.onDidReceiveMessage(panelId, listener)` | Nachrichten zwischen Extension und Panel-Webview austauschen. |

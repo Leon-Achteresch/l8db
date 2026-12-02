@@ -1,19 +1,19 @@
 import { expect, test } from "bun:test";
 import { validateManifest } from "../packages/extension-api/src/manifest";
-import { splitPanelScripts } from "../src/lib/extensions/panel-scripts";
+import { panelSrcDoc } from "../src/lib/extensions/panel-scripts";
 
 test("panel inline scripts move to the CSP-safe runtime", () => {
-  const result = splitPanelScripts(
+  const result = panelSrcDoc(
     '<!doctype html><html><head><script>var a = 1;</script><script src="https://x/y.js"></script></head><body><p>x</p><script type="text/javascript">\nrun("</p>")\n</script></body></html>',
   );
-  expect(result.scripts).toEqual(["var a = 1;", '\nrun("</p>")\n']);
-  expect(result.html).toBe(
-    '<!doctype html><html><head><script src="https://x/y.js"></script></head><body><p>x</p><script src="/extension-panel-runtime.js"></script></body></html>',
-  );
-  expect(splitPanelScripts("<p>static</p>")).toEqual({ html: "<p>static</p>", scripts: [] });
-  expect(splitPanelScripts("<p>x</p><script>go()</script>").html).toBe(
-    '<p>x</p><script src="/extension-panel-runtime.js"></script>',
-  );
+  expect(result.startsWith('<!doctype html><meta http-equiv="Content-Security-Policy"')).toBe(true);
+  expect(result).toContain("connect-src 'none'");
+  expect(result).toContain("<body><p>x</p></body>");
+  expect(result).toContain('src="/extension-panel-runtime.js" data-scripts="');
+  expect(result).toContain("var a = 1;");
+  expect(result).toContain("&quot;");
+  expect(panelSrcDoc("<p>static</p>")).toContain("connect-src 'none'");
+  expect(panelSrcDoc("<p>static</p>")).not.toContain("extension-panel-runtime.js");
 });
 
 test("commands can be placed in the navigation rail", () => {
