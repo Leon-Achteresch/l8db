@@ -77,6 +77,8 @@ fn application_context() -> tauri::Context<tauri::Wry> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    db::oracle::exec_with_client_lib();
     if std::env::args().any(|arg| arg == "--csv-check-development") {
         #[cfg(debug_assertions)]
         {
