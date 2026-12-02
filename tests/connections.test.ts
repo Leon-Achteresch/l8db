@@ -1225,6 +1225,22 @@ describe("Passwort-Abfrage", () => {
     expect(keychain.has(id)).toBe(false);
   });
 
+  test("speichert das Passwort für MCP im Schlüsselbund, auch wenn es nur im Speicher liegt", async () => {
+    const { ensureStoredPassword, usePasswordPrompt } = await import("../src/lib/password-prompt");
+    const id = "mcp-keychain-password";
+    const connection = { ...direct, id };
+    useConnectionsStore.setState({ connections: [connection] });
+    const pending = ensureStoredPassword(connection);
+    await tick();
+    expect(usePasswordPrompt.getState().connection?.id).toBe(id);
+    expect(usePasswordPrompt.getState().store).toBe(true);
+    usePasswordPrompt.getState().resolve?.({ password: "mcp-password", save: false });
+    expect(await pending).toBe(true);
+    expect(keychain.get(id)).toBe("mcp-password");
+    expect(await ensureStoredPassword(connection)).toBe(true);
+    expect(usePasswordPrompt.getState().connection).toBeNull();
+  });
+
   test.each(["abort", "remove", "retarget"] as const)(
     "verwirft verspätete Passwortantworten nach %s",
     async (action) => {

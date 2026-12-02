@@ -5,6 +5,7 @@ import { McpConnectionSettings } from "@/features/mcp/mcp-connection-settings";
 import { connectionSummary, providerFor } from "@/lib/connection-url";
 import type { SavedConnection } from "@/lib/connections";
 import { type McpConnection, mcpConnectionUnsupported } from "@/lib/mcp";
+import { ensureStoredPassword } from "@/lib/password-prompt";
 import { cn } from "@/lib/utils";
 
 interface McpConnectionTileProps {
@@ -59,7 +60,10 @@ export const McpConnectionTile = memo(function McpConnectionTile({
           id={id}
           checked={mcp.exposed}
           disabled={Boolean(disabledReason) && !mcp.exposed}
-          onCheckedChange={(exposed) => onUpdate(connection.id, { exposed })}
+          onCheckedChange={async (exposed) => {
+            if (exposed && !(await ensureStoredPassword(connection))) return;
+            onUpdate(connection.id, { exposed });
+          }}
           aria-label={`${connection.name} freigeben`}
         />
       </span>
