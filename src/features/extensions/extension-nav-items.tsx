@@ -12,6 +12,7 @@ import {
   SearchIcon,
   TerminalIcon,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Tooltip } from "@/components/motion/tooltip";
 import { useExtensionHost, useExtensionSnapshot } from "@/lib/extensions/react-context";
 import { useRouterSelect } from "@/lib/hooks/use-router-select";
@@ -36,6 +37,7 @@ export function ExtensionNavItems() {
     const commands = manager.commands.list();
     return manager.commands
       .menusFor("navigation")
+      .filter((menu) => manager.registry.get(menu.owner).enabled)
       .map((menu) => commands.find((command) => command.id === menu.command))
       .filter((command) => command !== undefined);
   });
@@ -52,7 +54,13 @@ export function ExtensionNavItems() {
             <button
               type="button"
               aria-label={command.title}
-              onClick={() => void host.executeCommand(command.id).catch(() => undefined)}
+              onClick={() =>
+                void host
+                  .executeCommand(command.id)
+                  .catch((error) =>
+                    toast.error(error instanceof Error ? error.message : String(error)),
+                  )
+              }
               className={cn(
                 "motion-nav-item relative isolate inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-colors",
                 "hover:bg-sidebar-accent hover:text-foreground",
