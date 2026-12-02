@@ -142,6 +142,7 @@ export function FunctionView({ schema, name, oid, line }: FunctionViewProps) {
         revealLine={compileResult?.line ?? line}
         error={objectError(compileResult?.message, edit.state)}
         stateKey={edit.key}
+        autoFocus
         extensionEditor={{ id: extensionEditorId, kind: "function" }}
       />
 

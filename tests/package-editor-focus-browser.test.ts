@@ -79,7 +79,18 @@ test.skipIf(!ENABLED)(
                   },
                 ];
               case "list_functions":
-                return Array.from({ length: packages }, (_, i) => {
+                return Array.from({ length: packages + 50 }, (_, i) => {
+                  if (i >= packages) {
+                    const name = `FN_${String(i - packages).padStart(4, "0")}`;
+                    return {
+                      schema: "APP",
+                      name,
+                      identity_args: "P_ID NUMBER",
+                      return_type: "NUMBER",
+                      language: "PLSQL",
+                      oid: `APP.${name}`,
+                    };
+                  }
                   const name = `PKG_${String(i).padStart(4, "0")}`;
                   return {
                     schema: "APP",
@@ -90,12 +101,26 @@ test.skipIf(!ENABLED)(
                     oid: `APP.${name}`,
                   };
                 });
+              case "list_procedures":
+                return Array.from({ length: 50 }, (_, i) => {
+                  const name = `PRC_${String(i).padStart(4, "0")}`;
+                  return {
+                    schema: "APP",
+                    name,
+                    identity_args: "P_ID NUMBER",
+                    return_type: "",
+                    language: "PLSQL",
+                    oid: `APP.${name}`,
+                  };
+                });
               case "list_invalid_objects":
               case "list_compile_errors":
                 return [];
               case "get_function_definition": {
                 const oid = String((args as { oid?: string })?.oid ?? "");
                 const name = oid.split(".")[1] ?? "PKG";
+                if (/FN_|PRC_/.test(oid))
+                  return `CREATE OR REPLACE ${oid.includes("FN_") ? "FUNCTION" : "PROCEDURE"} ${name} IS\nBEGIN\n  NULL;\nEND;`;
                 return oid.toLowerCase().includes("spec")
                   ? `PACKAGE ${name} AS\n  PROCEDURE p_0;\nEND;`
                   : body(name);
@@ -141,7 +166,7 @@ test.skipIf(!ENABLED)(
       for (let round = 0; round < ROUNDS; round++) {
         const name = `PKG_${String(round).padStart(4, "0")}`;
         const started = performance.now();
-        await row(name).click();
+        await row(name).click({ timeout: 3000 });
         await page.waitForFunction(
           () => Boolean(document.activeElement?.closest(".monaco-editor")),
           undefined,
@@ -151,6 +176,38 @@ test.skipIf(!ENABLED)(
         await page.getByRole("button", { name: "Kompilieren" }).waitFor();
         await page.getByRole("button", { name: "Bearbeiten" }).waitFor();
       }
+
+      for (const [tab, name] of [
+        ["Funktionen", "FN_0003"],
+        ["Prozeduren", "PRC_0004"],
+      ] as const) {
+        await page.locator(`[data-slot="tabs-trigger"][aria-label="${tab}"]`).click();
+        const started = performance.now();
+        await page
+          .locator('[data-sidebar="menu-button"]')
+          .filter({ hasText: new RegExp(`^${name}\\(`) })
+          .click();
+        await page.getByRole("button", { name: "Kompilieren" }).waitFor({ timeout: 5000 });
+        await page.waitForFunction(
+          (expected) =>
+            Boolean(
+              document.activeElement?.closest(".monaco-editor")?.textContent?.includes(expected),
+            ),
+          name,
+          { timeout: 5000 },
+        );
+        latencies.push(performance.now() - started);
+        await page.getByRole("button", { name: "Bearbeiten" }).click();
+        await page.waitForFunction(
+          () => Boolean(document.activeElement?.closest(".monaco-editor")),
+          undefined,
+          { timeout: 2000 },
+        );
+        await page.keyboard.type(`${name}_edit`);
+        await page.getByText(`${name}_edit`).first().waitFor({ timeout: 2000 });
+        await page.getByRole("button", { name: "Entwurf verwerfen" }).click();
+      }
+      await page.locator('[data-slot="tabs-trigger"][aria-label="Packages"]').click();
 
       await page.getByRole("button", { name: "Neue Abfrage öffnen" }).click();
       await page.waitForFunction(
@@ -205,7 +262,7 @@ test.skipIf(!ENABLED)(
       );
       expect(median).toBeLessThanOrEqual(FOCUS_BUDGET_MS);
       expect(p95).toBeLessThanOrEqual(FOCUS_BUDGET_MS * 2);
-      expect(counts.get_function_definition).toBeLessThanOrEqual((ROUNDS + 1) * 2);
+      expect(counts.get_function_definition).toBeLessThanOrEqual((ROUNDS + 1) * 2 + 2);
       expect(errors.filter((message) => !message.startsWith("ResizeObserver loop"))).toEqual([]);
     } finally {
       await browser.close();
