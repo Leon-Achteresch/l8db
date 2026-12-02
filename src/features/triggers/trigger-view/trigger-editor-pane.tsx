@@ -72,8 +72,10 @@ export function TriggerEditorPane({
 
     const formatAction = addSqlFormatAction(editor);
     const plsqlLint = attachPlsqlLint(editor);
+    const frame = requestAnimationFrame(() => editor.focus());
 
     return () => {
+      cancelAnimationFrame(frame);
       changeSub.dispose();
       plsqlLint.dispose();
       formatAction.dispose();

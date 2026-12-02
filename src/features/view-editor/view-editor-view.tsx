@@ -276,6 +276,7 @@ export function ViewEditorView({ schema, view }: ViewEditorViewProps) {
                   onRun={handleExecute}
                   registry={registry}
                   stateKey={editorStateKey}
+                  autoFocus
                 />
               </Suspense>
             </div>

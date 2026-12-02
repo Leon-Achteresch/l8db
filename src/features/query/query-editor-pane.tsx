@@ -60,6 +60,7 @@ export function QueryEditorPane({
   onBookmarkSlotChange,
   onSearchTabs,
   stateKey,
+  autoFocus,
   registry,
   extensionEditor,
   className,
@@ -321,8 +322,8 @@ export function QueryEditorPane({
   }, [stateKey, gotoBookmarkLine, toggleBookmarkAtCursor]);
 
   useEffect(() => {
-    if (stateKey && takeEditorFocus(stateKey)) editorRef.current?.focus();
-  }, [stateKey]);
+    if ((stateKey && takeEditorFocus(stateKey)) || autoFocus) editorRef.current?.focus();
+  }, [stateKey, autoFocus]);
 
   useEffect(() => {
     const editor = editorRef.current;
