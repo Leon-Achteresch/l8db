@@ -105,7 +105,7 @@ export interface CoreServices {
   clipboardWrite(value: string): Promise<void>;
   showOpenDialog(title?: string): Promise<string | null>;
   showSaveDialog(filename?: string): Promise<string | null>;
-  readTextFile(path: string): Promise<string>;
+  readTextFile(path: string, folders?: string[]): Promise<string>;
   writeTextFile(path: string, contents: string): Promise<void>;
   runProcess(request: { command: string; options: ProcessOptions }): Promise<ProcessResult>;
   startProcess(request: { command: string; options: ProcessOptions }): Promise<number>;
@@ -117,9 +117,19 @@ export interface CoreServices {
   saveConnections(items: VaultConnection[]): Promise<SaveConnectionsResult>;
   removeConnections(ids: string[]): Promise<number>;
   showFolderDialog(title?: string): Promise<string | null>;
-  listDirectory(path: string, options: ListDirectoryOptions): Promise<FileEntry[]>;
-  statFile(path: string): Promise<FileEntry>;
-  readFileRange(path: string, offset: number, length: number): Promise<FileRange>;
+  listDirectory(
+    path: string,
+    options: ListDirectoryOptions,
+    folders: string[],
+    signal: AbortSignal,
+  ): Promise<FileEntry[]>;
+  statFile(path: string, folders: string[]): Promise<FileEntry>;
+  readFileRange(
+    path: string,
+    offset: number,
+    length: number,
+    folders: string[],
+  ): Promise<FileRange>;
   redactText(connectionId: string | null, text: string): Promise<string>;
   openTarget(target: OpenTarget): Promise<void>;
   revealPanel(panel: { extensionId: string; panelId: string; title: string }): Promise<void>;

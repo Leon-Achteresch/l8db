@@ -1,14 +1,39 @@
 use base64::Engine;
 use serde::Serialize;
+use std::cmp::Ordering;
+use std::collections::{BinaryHeap, HashMap};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
-use std::sync::LazyLock;
-use std::time::UNIX_EPOCH;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::sync::Semaphore;
+use tokio_util::sync::CancellationToken;
 
 const MAX_ENTRIES: usize = 5000;
 const MAX_DEPTH: usize = 6;
 const MAX_RANGE: u64 = 4 * 1024 * 1024;
+const MAX_VISITED: usize = 50_000;
+const MAX_SCAN_TIME: Duration = Duration::from_secs(2);
+const SCAN_LIMIT_ERROR: &str = "Directory scan limit reached; choose a smaller directory";
+const SCAN_CANCELLED: &str = "Directory scan cancelled";
+static SCAN_SLOTS: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::new(4)));
+static SCANS: LazyLock<Mutex<HashMap<String, CancellationToken>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+struct ActiveScan {
+    id: String,
+    token: CancellationToken,
+}
+
+impl Drop for ActiveScan {
+    fn drop(&mut self) {
+        self.token.cancel();
+        if let Ok(mut scans) = SCANS.lock() {
+            scans.remove(&self.id);
+        }
+    }
+}
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -44,14 +69,23 @@ fn checked(path: &str) -> Result<PathBuf, String> {
     Ok(buf)
 }
 
-fn modified(meta: &fs::Metadata) -> Option<f64> {
-    meta.modified()
-        .ok()
-        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+fn resolve_granted(path: &Path, folders: &[String]) -> Result<(PathBuf, PathBuf), String> {
+    let resolved = path.canonicalize().map_err(|error| error.to_string())?;
+    let root = folders
+        .iter()
+        .filter_map(|folder| checked(folder).ok()?.canonicalize().ok())
+        .filter(|root| resolved.starts_with(root))
+        .min_by_key(|root| root.components().count())
+        .ok_or("Path resolves outside the granted folders")?;
+    Ok((resolved, root))
+}
+
+fn modified(time: Option<SystemTime>) -> Option<f64> {
+    time.and_then(|time| time.duration_since(UNIX_EPOCH).ok())
         .map(|d| d.as_millis() as f64)
 }
 
-fn entry(path: &Path, meta: &fs::Metadata) -> FileEntry {
+fn entry(path: &Path, meta: &fs::Metadata, time: Option<SystemTime>) -> FileEntry {
     FileEntry {
         path: path.to_string_lossy().into_owned(),
         name: path
@@ -59,7 +93,7 @@ fn entry(path: &Path, meta: &fs::Metadata) -> FileEntry {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default(),
         size: meta.len(),
-        modified: modified(meta),
+        modified: modified(time),
         directory: meta.is_dir(),
     }
 }
@@ -89,76 +123,186 @@ fn glob_match(pattern: &[char], name: &[char]) -> bool {
     p == pattern.len()
 }
 
-pub fn matches_pattern(patterns: &str, name: &str) -> bool {
-    let name: Vec<char> = name.chars().collect();
-    let list: Vec<&str> = patterns
+fn compile_patterns(patterns: &str) -> Vec<Vec<char>> {
+    patterns
         .split([';', ','])
         .map(str::trim)
         .filter(|p| !p.is_empty())
-        .collect();
-    list.is_empty()
-        || list
-            .iter()
-            .any(|p| glob_match(&p.chars().collect::<Vec<_>>(), &name))
+        .map(|p| p.chars().collect())
+        .collect()
 }
 
-fn walk(
-    dir: &Path,
-    pattern: &str,
-    recursive: bool,
-    depth: usize,
-    limit: usize,
-    out: &mut Vec<FileEntry>,
-) -> Result<(), String> {
-    let read = fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    for item in read.flatten() {
-        if out.len() >= limit {
-            return Ok(());
-        }
-        let path = item.path();
-        let Ok(meta) = item.metadata() else { continue };
-        if meta.is_dir() {
-            if recursive && depth < MAX_DEPTH && !meta.file_type().is_symlink() {
-                let _ = walk(&path, pattern, recursive, depth + 1, limit, out);
-            }
-            continue;
-        }
-        let name = item.file_name().to_string_lossy().into_owned();
-        if matches_pattern(pattern, &name) {
-            out.push(entry(&path, &meta));
-        }
+struct Candidate {
+    time: Option<SystemTime>,
+    entry: FileEntry,
+}
+
+impl Ord for Candidate {
+    fn cmp(&self, other: &Self) -> Ordering {
+        other
+            .time
+            .cmp(&self.time)
+            .then_with(|| self.entry.name.cmp(&other.entry.name))
+            .then_with(|| self.entry.path.cmp(&other.entry.path))
     }
-    Ok(())
 }
 
-pub fn list_directory(
+impl PartialOrd for Candidate {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for Candidate {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for Candidate {}
+
+struct DirectoryScan<'a> {
+    root: PathBuf,
+    patterns: Vec<Vec<char>>,
+    name: Vec<char>,
+    recursive: bool,
+    limit: usize,
+    remaining: usize,
+    deadline: Instant,
+    cancel: &'a CancellationToken,
+    newest: BinaryHeap<Candidate>,
+}
+
+impl DirectoryScan<'_> {
+    fn check(&self) -> Result<(), String> {
+        if self.cancel.is_cancelled() {
+            return Err(SCAN_CANCELLED.into());
+        }
+        if Instant::now() >= self.deadline {
+            return Err(SCAN_LIMIT_ERROR.into());
+        }
+        Ok(())
+    }
+
+    fn walk(&mut self, dir: fs::ReadDir, display_dir: &Path, depth: usize) -> Result<(), String> {
+        self.check()?;
+        for item in dir {
+            self.check()?;
+            self.remaining = self.remaining.checked_sub(1).ok_or(SCAN_LIMIT_ERROR)?;
+            let Ok(item) = item else { continue };
+            let Ok(kind) = item.file_type() else { continue };
+            if kind.is_dir() {
+                if self.recursive && depth < MAX_DEPTH {
+                    let children = item
+                        .path()
+                        .canonicalize()
+                        .ok()
+                        .filter(|path| path.starts_with(&self.root))
+                        .and_then(|path| fs::read_dir(path).ok());
+                    if let Some(children) = children {
+                        self.walk(children, &display_dir.join(item.file_name()), depth + 1)?;
+                    }
+                }
+                continue;
+            }
+            let name = item.file_name();
+            if !self.patterns.is_empty() {
+                self.name.clear();
+                self.name.extend(name.to_string_lossy().chars());
+                if !self.patterns.iter().any(|p| glob_match(p, &self.name)) {
+                    continue;
+                }
+            }
+            let meta = if kind.is_symlink() {
+                let Ok(path) = item.path().canonicalize() else {
+                    continue;
+                };
+                if !path.starts_with(&self.root) {
+                    continue;
+                }
+                fs::metadata(path)
+            } else if kind.is_file() {
+                item.metadata()
+            } else {
+                continue;
+            };
+            let Ok(meta) = meta else { continue };
+            if !meta.is_file() && !meta.is_dir() {
+                continue;
+            }
+            let time = meta.modified().ok();
+            if self.newest.len() == self.limit
+                && self.newest.peek().is_some_and(|item| time < item.time)
+            {
+                continue;
+            }
+            let candidate = Candidate {
+                time,
+                entry: entry(&display_dir.join(name), &meta, time),
+            };
+            if self.newest.len() < self.limit {
+                self.newest.push(candidate);
+            } else if let Some(mut worst) = self.newest.peek_mut() {
+                if candidate < *worst {
+                    *worst = candidate;
+                }
+            }
+        }
+        self.check()
+    }
+}
+
+fn list_directory(
     path: &str,
+    folders: &[String],
     pattern: &str,
     recursive: bool,
     limit: usize,
+    deadline: Instant,
+    cancel: &CancellationToken,
 ) -> Result<Vec<FileEntry>, String> {
-    let dir = checked(path)?;
-    let mut out = Vec::new();
-    walk(
-        &dir,
-        pattern,
+    if cancel.is_cancelled() {
+        return Err(SCAN_CANCELLED.into());
+    }
+    let display = checked(path)?;
+    let (dir, root) = resolve_granted(&display, folders)?;
+    let mut scan = DirectoryScan {
+        root,
+        patterns: compile_patterns(pattern),
+        name: Vec::new(),
         recursive,
-        0,
-        limit.clamp(1, MAX_ENTRIES),
-        &mut out,
-    )?;
-    out.sort_by(|a, b| {
-        b.modified
-            .partial_cmp(&a.modified)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.name.cmp(&b.name))
-    });
-    Ok(out)
+        limit: limit.clamp(1, MAX_ENTRIES),
+        remaining: MAX_VISITED,
+        deadline,
+        cancel,
+        newest: BinaryHeap::new(),
+    };
+    scan.check()?;
+    let entries = fs::read_dir(dir).map_err(|error| error.to_string())?;
+    scan.walk(entries, &display, 0)?;
+    Ok(scan
+        .newest
+        .into_sorted_vec()
+        .into_iter()
+        .map(|item| item.entry)
+        .collect())
 }
 
-pub fn read_range(path: &str, offset: u64, length: u64) -> Result<FileRange, String> {
-    let file_path = checked(path)?;
-    let mut file = fs::File::open(&file_path).map_err(|e| e.to_string())?;
+fn open_granted_file(path: &str, folders: &[String]) -> Result<fs::File, String> {
+    let (resolved, _) = resolve_granted(&checked(path)?, folders)?;
+    if !resolved.metadata().map_err(|e| e.to_string())?.is_file() {
+        return Err("Path is not a regular file".into());
+    }
+    fs::File::open(resolved).map_err(|e| e.to_string())
+}
+
+fn read_range(
+    path: &str,
+    folders: &[String],
+    offset: u64,
+    length: u64,
+) -> Result<FileRange, String> {
+    let mut file = open_granted_file(path, folders)?;
     let meta = file.metadata().map_err(|e| e.to_string())?;
     if meta.is_dir() {
         return Err("Path is a directory".into());
@@ -183,39 +327,89 @@ pub fn read_range(path: &str, offset: u64, length: u64) -> Result<FileRange, Str
         offset: start,
         length: read as u64,
         size,
-        modified: modified(&meta),
+        modified: modified(meta.modified().ok()),
     })
 }
 
-#[tauri::command(async)]
-pub fn extension_list_directory(
+#[tauri::command]
+pub async fn extension_list_directory(
     path: String,
+    folders: Vec<String>,
     pattern: Option<String>,
     recursive: Option<bool>,
     limit: Option<usize>,
+    request_id: String,
 ) -> Result<Vec<FileEntry>, String> {
-    list_directory(
-        &path,
-        pattern.as_deref().unwrap_or(""),
-        recursive.unwrap_or(false),
-        limit.unwrap_or(MAX_ENTRIES),
-    )
+    let permit = Arc::clone(&SCAN_SLOTS)
+        .try_acquire_owned()
+        .map_err(|_| "Too many directory scans running")?;
+    let token = CancellationToken::new();
+    {
+        let mut scans = SCANS.lock().map_err(|err| err.to_string())?;
+        if scans.contains_key(&request_id) {
+            return Err("Duplicate directory scan".into());
+        }
+        scans.insert(request_id.clone(), token.clone());
+    }
+    let active = ActiveScan {
+        id: request_id,
+        token,
+    };
+    let deadline = Instant::now() + MAX_SCAN_TIME;
+    let scan_token = active.token.clone();
+    let task = tauri::async_runtime::spawn_blocking(move || {
+        let _permit = permit;
+        list_directory(
+            &path,
+            &folders,
+            pattern.as_deref().unwrap_or(""),
+            recursive.unwrap_or(false),
+            limit.unwrap_or(MAX_ENTRIES),
+            deadline,
+            &scan_token,
+        )
+    });
+    tokio::select! {
+        _ = active.token.cancelled() => Err(SCAN_CANCELLED.into()),
+        _ = tokio::time::sleep_until(deadline.into()) => Err(SCAN_LIMIT_ERROR.into()),
+        result = task => result.map_err(|error| error.to_string()).and_then(|value| value),
+    }
+}
+
+#[tauri::command]
+pub fn extension_cancel_list_directory(request_id: String) {
+    if let Ok(scans) = SCANS.lock() {
+        if let Some(token) = scans.get(&request_id) {
+            token.cancel();
+        }
+    }
 }
 
 #[tauri::command(async)]
-pub fn extension_stat_file(path: String) -> Result<FileEntry, String> {
+pub fn extension_stat_file(path: String, folders: Vec<String>) -> Result<FileEntry, String> {
     let file_path = checked(&path)?;
-    let meta = fs::metadata(&file_path).map_err(|e| e.to_string())?;
-    Ok(entry(&file_path, &meta))
+    let (resolved, _) = resolve_granted(&file_path, &folders)?;
+    let meta = fs::metadata(resolved).map_err(|e| e.to_string())?;
+    Ok(entry(&file_path, &meta, meta.modified().ok()))
 }
 
 #[tauri::command(async)]
 pub fn extension_read_file_range(
     path: String,
+    folders: Vec<String>,
     offset: u64,
     length: u64,
 ) -> Result<FileRange, String> {
-    read_range(&path, offset, length)
+    read_range(&path, &folders, offset, length)
+}
+
+#[tauri::command(async)]
+pub fn extension_read_text_file(path: String, folders: Vec<String>) -> Result<String, String> {
+    let mut text = String::new();
+    open_granted_file(&path, &folders)?
+        .read_to_string(&mut text)
+        .map_err(|error| error.to_string())?;
+    Ok(text)
 }
 
 static FIELD: LazyLock<regex::Regex> = LazyLock::new(|| {
@@ -251,8 +445,31 @@ pub fn extension_redact_text(connection_id: Option<String>, text: String) -> Str
 mod tests {
     use super::*;
 
+    fn scan(
+        dir: &Path,
+        pattern: &str,
+        recursive: bool,
+        limit: usize,
+    ) -> Result<Vec<FileEntry>, String> {
+        let path = dir.to_str().unwrap();
+        list_directory(
+            path,
+            &[path.to_owned()],
+            pattern,
+            recursive,
+            limit,
+            Instant::now() + MAX_SCAN_TIME,
+            &CancellationToken::new(),
+        )
+    }
+
     #[test]
     fn glob_patterns_match_case_insensitive_lists() {
+        let matches_pattern = |pattern, name: &str| {
+            let patterns = compile_patterns(pattern);
+            let name: Vec<_> = name.chars().collect();
+            patterns.is_empty() || patterns.iter().any(|pattern| glob_match(pattern, &name))
+        };
         assert!(matches_pattern("dienst.*;*.log", "DIENST.04f"));
         assert!(matches_pattern("*.log", "a.log"));
         assert!(matches_pattern("", "anything"));
@@ -268,12 +485,13 @@ mod tests {
 
     #[test]
     fn reads_byte_ranges_and_lists_directories() {
-        let dir = std::env::temp_dir().join(format!("l8db-ext-files-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let folders = [dir.to_str().unwrap().to_owned()];
         let file = dir.join("dienst.05f");
         fs::write(&file, b"0123456789").unwrap();
         fs::write(dir.join("other.txt"), b"x").unwrap();
-        let range = read_range(file.to_str().unwrap(), 2, 4).unwrap();
+        let range = read_range(file.to_str().unwrap(), &folders, 2, 4).unwrap();
         assert_eq!(range.size, 10);
         assert_eq!(range.length, 4);
         assert_eq!(
@@ -282,11 +500,155 @@ mod tests {
                 .unwrap(),
             b"2345"
         );
-        let tail = read_range(file.to_str().unwrap(), 50, 4).unwrap();
+        let tail = read_range(file.to_str().unwrap(), &folders, 50, 4).unwrap();
         assert_eq!(tail.length, 0);
-        let listed = list_directory(dir.to_str().unwrap(), "dienst.*", false, 10).unwrap();
+        let listed = scan(dir, "dienst.*", false, 10).unwrap();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].name, "dienst.05f");
-        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn returns_the_newest_matches_across_directories() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let nested = dir.join("nested");
+        fs::create_dir(&nested).unwrap();
+        for index in (0..50).map(|index| (index * 17) % 50) {
+            let parent = if index % 2 == 0 { dir } else { &nested };
+            fs::File::create(parent.join(format!("log{index:02}")))
+                .unwrap()
+                .set_times(
+                    fs::FileTimes::new().set_modified(UNIX_EPOCH + Duration::from_secs(index + 1)),
+                )
+                .unwrap();
+        }
+        let entries = scan(dir, "log*", true, 5).unwrap();
+        assert_eq!(
+            entries
+                .iter()
+                .map(|item| item.name.as_str())
+                .collect::<Vec<_>>(),
+            ["log49", "log48", "log47", "log46", "log45"]
+        );
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn rejects_symlinks_outside_the_grant_and_reports_inside_targets() {
+        #[cfg(unix)]
+        use std::os::unix::fs::{symlink as symlink_dir, symlink as symlink_file};
+        #[cfg(windows)]
+        use std::os::windows::fs::{symlink_dir, symlink_file};
+        let temp = tempfile::tempdir().unwrap();
+        let granted = temp.path().join("granted");
+        let outside = temp.path().join("outside");
+        let nested = granted.join("nested");
+        fs::create_dir_all(&nested).unwrap();
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("secret.txt"), "secret").unwrap();
+        let inside = nested.join("inside.txt");
+        fs::write(&inside, "inside").unwrap();
+        let link = symlink_dir(&outside, granted.join("outside-link"));
+        #[cfg(windows)]
+        if link
+            .as_ref()
+            .is_err_and(|error| error.raw_os_error() == Some(1314))
+        {
+            eprintln!("Windows symlink privileges unavailable");
+            return;
+        }
+        link.unwrap();
+        symlink_file(outside.join("secret.txt"), granted.join("secret-link")).unwrap();
+        symlink_file(&inside, granted.join("file-link")).unwrap();
+        symlink_dir(&nested, granted.join("dir-link")).unwrap();
+        let entries = scan(&granted, "", false, 10).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert!(entries
+            .iter()
+            .any(|entry| entry.name == "file-link" && entry.size == 6));
+        assert!(entries
+            .iter()
+            .any(|entry| entry.name == "dir-link" && entry.directory));
+        let escaped = granted
+            .join("outside-link/secret.txt")
+            .to_str()
+            .unwrap()
+            .to_owned();
+        let folders = [granted.to_str().unwrap().to_owned()];
+        assert!(read_range(&escaped, &folders, 0, 6).is_err());
+        assert!(extension_stat_file(escaped.clone(), folders.to_vec()).is_err());
+        assert!(extension_read_text_file(escaped, folders.to_vec()).is_err());
+        assert!(list_directory(
+            granted.join("outside-link").to_str().unwrap(),
+            &folders,
+            "",
+            false,
+            10,
+            Instant::now() + MAX_SCAN_TIME,
+            &CancellationToken::new(),
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn directory_scan_performance_and_limits() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        for directory in 0..240 {
+            let nested = dir.join(format!("day-{directory}"));
+            fs::create_dir(&nested).unwrap();
+            for file in 0..50 {
+                fs::File::create(nested.join(format!("log-{file}.txt"))).unwrap();
+            }
+        }
+        for (pattern, expected, p95_budget) in [("*.trc", 0, 500), ("*.txt", 5, 1200)] {
+            let mut timings = Vec::new();
+            for _ in 0..7 {
+                let start = Instant::now();
+                let entries = scan(dir, pattern, true, 5).unwrap();
+                timings.push(start.elapsed());
+                assert_eq!(entries.len(), expected);
+            }
+            timings.sort_unstable();
+            let median_ms = timings[timings.len() / 2].as_secs_f64() * 1000.0;
+            let p95 = *timings.last().unwrap();
+            eprintln!(
+                "12,000 files, {pattern}: median {median_ms:.1} ms, p95 {:.1} ms (budget {p95_budget} ms)",
+                p95.as_secs_f64() * 1000.0,
+            );
+            assert!(p95 < Duration::from_millis(p95_budget));
+        }
+        let token = CancellationToken::new();
+        let mut scan = DirectoryScan {
+            root: dir.canonicalize().unwrap(),
+            patterns: compile_patterns("*.trc"),
+            name: Vec::new(),
+            recursive: true,
+            limit: 5,
+            remaining: 100,
+            deadline: Instant::now() + MAX_SCAN_TIME,
+            cancel: &token,
+            newest: BinaryHeap::new(),
+        };
+        assert_eq!(
+            scan.walk(fs::read_dir(dir).unwrap(), dir, 0).unwrap_err(),
+            SCAN_LIMIT_ERROR
+        );
+        assert!(scan.newest.is_empty());
+        scan.patterns.clear();
+        scan.remaining = MAX_VISITED;
+        scan.deadline = Instant::now() + MAX_SCAN_TIME;
+        scan.walk(fs::read_dir(dir).unwrap(), dir, 0).unwrap();
+        assert_eq!(scan.newest.len(), 5);
+        assert!(scan.newest.capacity() <= 8);
+        scan.deadline = Instant::now();
+        assert_eq!(scan.check().unwrap_err(), SCAN_LIMIT_ERROR);
+        token.cancel();
+        let remaining = scan.remaining;
+        assert_eq!(
+            scan.walk(fs::read_dir(dir).unwrap(), dir, 0).unwrap_err(),
+            SCAN_CANCELLED
+        );
+        assert_eq!(scan.remaining, remaining);
     }
 }

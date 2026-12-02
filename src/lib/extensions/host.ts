@@ -7,6 +7,12 @@ import { copyText, pasteText } from "@/lib/clipboard";
 import { mergeVaultConnections, toVaultConnection } from "@/lib/connection-export/vault";
 import { useConnectionsStore } from "@/lib/connections";
 import { executeQuery, executeQueryWithParams, isReadOnlyActive } from "@/lib/db";
+import {
+  listExtensionDirectory,
+  readExtensionFileRange,
+  readExtensionTextFile,
+  statExtensionFile,
+} from "@/lib/db/extension-files";
 import { databaseFromConnectionString, useDbSelectionStore } from "@/lib/db-selection";
 import { gridCellText } from "@/lib/grid-search";
 import { loadSecret, rememberSecret } from "@/lib/secrets";
@@ -16,8 +22,6 @@ import { version } from "../../../package.json";
 import type {
   CoreServices,
   DatabaseInfo,
-  FileEntry,
-  FileRange,
   ProcessOptions,
   ProcessOutput,
   ProcessResult,
@@ -117,9 +121,9 @@ export function createExtensionHost() {
       const path = await save({ defaultPath: filename ?? undefined });
       return typeof path === "string" ? path : null;
     },
-    async readTextFile(path) {
+    async readTextFile(path, folders) {
       try {
-        return await readTextFile(path);
+        return folders ? await readExtensionTextFile(path, folders) : await readTextFile(path);
       } catch (error) {
         throw new ExtensionError("FilesystemError", String(error));
       }
@@ -206,28 +210,23 @@ export function createExtensionHost() {
       const path = await open({ multiple: false, directory: true, title });
       return typeof path === "string" ? path : null;
     },
-    async listDirectory(path, options) {
+    async listDirectory(path, options, folders, signal) {
       try {
-        return await tauriInvoke<FileEntry[]>("extension_list_directory", {
-          path,
-          pattern: options.pattern ?? null,
-          recursive: options.recursive ?? false,
-          limit: options.limit ?? null,
-        });
+        return await listExtensionDirectory(path, options, folders, signal);
       } catch (error) {
         throw new ExtensionError("FilesystemError", String(error));
       }
     },
-    async statFile(path) {
+    async statFile(path, folders) {
       try {
-        return await tauriInvoke<FileEntry>("extension_stat_file", { path });
+        return await statExtensionFile(path, folders);
       } catch (error) {
         throw new ExtensionError("FilesystemError", String(error));
       }
     },
-    async readFileRange(path, offset, length) {
+    async readFileRange(path, offset, length, folders) {
       try {
-        return await tauriInvoke<FileRange>("extension_read_file_range", { path, offset, length });
+        return await readExtensionFileRange(path, offset, length, folders);
       } catch (error) {
         throw new ExtensionError("FilesystemError", String(error));
       }

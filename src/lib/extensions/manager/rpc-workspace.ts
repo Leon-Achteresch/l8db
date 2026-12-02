@@ -50,7 +50,7 @@ async function handleRevokeFolder(ctx: RpcContext): Promise<Json | void> {
 async function handleListDirectory(ctx: RpcContext): Promise<Json | void> {
   ctx.permissions.require(ctx.extension, "filesystem");
   const path = ctx.text(0, 4096);
-  await ctx.folders.require(ctx.id, path);
+  const folders = await ctx.folders.require(ctx.id, path);
   const raw = record(ctx.args[1]) ?? {};
   const options: ListDirectoryOptions = {};
   if (raw.pattern !== undefined && raw.pattern !== null) {
@@ -70,26 +70,39 @@ async function handleListDirectory(ctx: RpcContext): Promise<Json | void> {
       throw new ExtensionError("ProtocolError", "Invalid limit");
     options.limit = raw.limit;
   }
-  return (await ctx.core.listDirectory(path, options)) as unknown as Json;
+  if (!ctx.sessionActive()) throw new ExtensionError("ExtensionDisabledError", ctx.id);
+  const controller = new AbortController();
+  const resource = `directory:${crypto.randomUUID()}`;
+  ctx.resources.set(resource, { dispose: () => controller.abort() });
+  try {
+    return (await ctx.core.listDirectory(
+      path,
+      options,
+      folders,
+      controller.signal,
+    )) as unknown as Json;
+  } finally {
+    ctx.resources.delete(resource);
+  }
 }
 
 async function handleStat(ctx: RpcContext): Promise<Json | void> {
   ctx.permissions.require(ctx.extension, "filesystem");
   const path = ctx.text(0, 4096);
-  await ctx.folders.require(ctx.id, path);
-  return (await ctx.core.statFile(path)) as unknown as Json;
+  const folders = await ctx.folders.require(ctx.id, path);
+  return (await ctx.core.statFile(path, folders)) as unknown as Json;
 }
 
 async function handleReadFileRange(ctx: RpcContext): Promise<Json | void> {
   ctx.permissions.require(ctx.extension, "filesystem");
   const path = ctx.text(0, 4096);
-  await ctx.folders.require(ctx.id, path);
+  const folders = await ctx.folders.require(ctx.id, path);
   const [offset, length] = [ctx.args[1], ctx.args[2]];
   if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0)
     throw new ExtensionError("ProtocolError", "Invalid offset");
   if (typeof length !== "number" || !Number.isSafeInteger(length) || length < 0 || length > 4194304)
     throw new ExtensionError("ProtocolError", "Invalid length");
-  return (await ctx.core.readFileRange(path, offset, length)) as unknown as Json;
+  return (await ctx.core.readFileRange(path, offset, length, folders)) as unknown as Json;
 }
 
 export function parseOpenTarget(value: Json | undefined): OpenTarget {
