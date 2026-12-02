@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { AiAttachmentChips } from "./ai-attachment-chips";
 import { AiBranchSwitcher } from "./ai-branch-switcher";
 import { AiCopyAction } from "./ai-copy-action";
+import { AiDocumentChips } from "./ai-document-chips";
 import { AiImageChips } from "./ai-image-chips";
 import { AiMessageTime } from "./ai-message-time";
 import { ResponseAction } from "./beui/agents/streaming-response";
@@ -83,6 +84,7 @@ export function AiUserMessage({
       className="group/message relative flex flex-col items-end gap-1.5 pl-10"
     >
       {message.images?.length ? <AiImageChips images={message.images} /> : null}
+      {message.documents?.length ? <AiDocumentChips documents={message.documents} /> : null}
       {message.attachments?.length ? <AiAttachmentChips files={message.attachments} /> : null}
       {message.contextLabels?.length ? (
         <p className="text-[11px] text-muted-foreground" title="Mitgeschickter Kontext">

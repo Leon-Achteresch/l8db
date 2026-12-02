@@ -152,6 +152,7 @@ function sanitizeMessage(
     spend,
     attachments,
     images,
+    documents,
     context,
     contextLabels,
   }: AiMessage,
@@ -182,6 +183,14 @@ function sanitizeMessage(
                 ? { ...image, thumb }
                 : image,
             ),
+        }
+      : {}),
+    ...(Array.isArray(documents) && documents.length
+      ? {
+          documents: documents
+            .filter((entry) => typeof entry?.id === "string" && typeof entry.name === "string")
+            .slice(0, 10)
+            .map((entry) => ({ ...entry, chars: Number(entry.chars) || 0 })),
         }
       : {}),
     ...(typeof context === "string" && context ? { context } : {}),
@@ -435,7 +444,7 @@ export const aiSessionsLoaded = loadSessions().catch(() => {
   loadFailed = true;
   report();
 });
-export async function aiImageIds(): Promise<string[] | null> {
+export async function aiUploadIds(): Promise<string[] | null> {
   await aiSessionsLoaded;
   if (loadFailed) return null;
   return [
@@ -443,7 +452,9 @@ export async function aiImageIds(): Promise<string[] | null> {
       useAiStore
         .getState()
         .sessions.flatMap((session) =>
-          session.messages.flatMap((message) => message.images?.map((image) => image.id) ?? []),
+          session.messages
+            .flatMap((message) => [...(message.images ?? []), ...(message.documents ?? [])])
+            .map((upload) => upload.id),
         ),
     ),
   ];
