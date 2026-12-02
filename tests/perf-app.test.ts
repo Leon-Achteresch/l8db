@@ -170,9 +170,7 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
       expectFrame(sidebarScroll.p95).toBeLessThan(MAX_P95_MS);
 
       const overviewScroll = await measure("overview-atlas-hover", app.page, async () => {
-        const box = await app.page
-          .locator('fieldset[aria-label^="Tabellenkarte"]')
-          .boundingBox();
+        const box = await app.page.locator('fieldset[aria-label^="Tabellenkarte"]').boundingBox();
         if (!box) throw new Error("Tabellenkarte fehlt");
         for (let step = 0; step < 40; step++)
           await app.page.mouse.move(
@@ -949,4 +947,169 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
     }
   },
   60000,
+);
+
+test.skipIf(!process.env.L8DB_PERF_APP)(
+  "Seiten- und Tab-Wechsel mit 3000 Tabellen und 10 offenen Tabs bleiben kurz",
+  async () => {
+    const app = await open("/", '[data-tour="sidebar-search"]', { rows: 500, columns: 24 }, 8, {
+      setup: async (page) => {
+        await page.addInitScript(() => {
+          const state = { armed: false, t0: 0, mutations: [] as number[], frames: [] as number[] };
+          const fetches: string[] = [];
+          Object.assign(window, { __switch: state, __fetches: fetches });
+          const internals = (
+            window as unknown as {
+              __TAURI_INTERNALS__: {
+                invoke: (command: string, args?: unknown) => Promise<unknown>;
+              };
+            }
+          ).__TAURI_INTERNALS__;
+          const invoke = internals.invoke;
+          internals.invoke = (command, args) => {
+            if (command === "fetch_table_rows" || command.startsWith("count_table_rows"))
+              fetches.push(command);
+            return invoke(command, args);
+          };
+          window.addEventListener(
+            "pointerdown",
+            () => {
+              if (!state.armed) return;
+              state.armed = false;
+              state.t0 = performance.now();
+              state.mutations = [];
+              state.frames = [];
+              const observer = new MutationObserver(() =>
+                state.mutations.push(performance.now() - state.t0),
+              );
+              observer.observe(document.querySelector('[data-slot="app-workspace-shell"]')!, {
+                childList: true,
+                subtree: true,
+              });
+              let last = state.t0;
+              const tick = () => {
+                const now = performance.now();
+                state.frames.push(now - last);
+                last = now;
+                if (now - state.t0 < 600) requestAnimationFrame(tick);
+                else observer.disconnect();
+              };
+              requestAnimationFrame(tick);
+            },
+            true,
+          );
+        });
+      },
+    });
+    try {
+      const page = app.page;
+      for (let index = 1; index <= 10; index++) {
+        await page
+          .getByText(`table_${String(index).padStart(4, "0")}`, { exact: true })
+          .first()
+          .click();
+        await page.locator('tbody tr[data-index="0"]').first().waitFor();
+      }
+      const nav = (label: string) =>
+        page.locator(`nav[aria-label="Bereiche"] a[aria-label="${label}"]`);
+      const tab = (index: number) =>
+        page
+          .locator('header[data-focus-region="tabs"] [data-tab-key^="table:"] [role="tab"]')
+          .nth(index);
+      const targets = [
+        () => nav("Health"),
+        () => tab(2),
+        () => nav("Gespeicherte Pläne"),
+        () => tab(7),
+        () => nav("Übersicht"),
+        () => tab(4),
+      ];
+      const nodes = () => page.evaluate(() => document.querySelectorAll("*").length);
+      const switchTo = async (target: () => ReturnType<typeof nav>) => {
+        await target().hover();
+        await page.evaluate(() => {
+          (window as unknown as { __switch: { armed: boolean } }).__switch.armed = true;
+        });
+        await target().click();
+        await page.waitForTimeout(150);
+        const surface = await page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>('[data-slot="change-surface"]')].flatMap(
+            (element) =>
+              element.getAnimations().map((animation) => ({
+                duration: Number(animation.effect?.getTiming().duration ?? 0),
+                spatial: (animation.effect as KeyframeEffect)
+                  .getKeyframes()
+                  .some((frame) => frame.transform && frame.transform !== "none"),
+              })),
+          ),
+        );
+        await page.waitForTimeout(550);
+        const sample = await page.evaluate(() => {
+          const state = (
+            window as unknown as { __switch: { mutations: number[]; frames: number[] } }
+          ).__switch;
+          let settled = 0;
+          for (let index = 0; index < state.mutations.length; index++) {
+            settled = state.mutations[index];
+            const next = state.mutations[index + 1];
+            if (next === undefined || next - settled > 250) break;
+          }
+          return {
+            settled,
+            changed: state.mutations.length > 0,
+            frame: Math.max(0, ...state.frames),
+          };
+        });
+        return { ...sample, surface };
+      };
+      for (const target of targets) await switchTo(target);
+      const startNodes = await nodes();
+      await page.evaluate(() => {
+        (window as unknown as { __fetches: string[] }).__fetches.length = 0;
+      });
+      const samples: Awaited<ReturnType<typeof switchTo>>[] = [];
+      for (let round = 0; round < 5; round++)
+        for (const target of targets) samples.push(await switchTo(target));
+      const settled = samples.map((sample) => sample.settled).sort((a, b) => a - b);
+      const frames = samples.map((sample) => sample.frame).sort((a, b) => a - b);
+      const result = {
+        switches: samples.length,
+        settledMedianMs: settled[Math.floor(settled.length / 2)],
+        settledP95Ms: settled[Math.floor(settled.length * 0.95)],
+        frameP95Ms: frames[Math.floor(frames.length * 0.95)],
+        nodeGrowth: (await nodes()) - startNodes,
+        rowRequests: await page.evaluate(
+          () => (window as unknown as { __fetches: string[] }).__fetches.length,
+        ),
+        idleAnimations: await page.evaluate(
+          () =>
+            document
+              .getAnimations()
+              .filter((animation) =>
+                (animation.effect as KeyframeEffect | null)?.target?.closest(
+                  '[data-slot="change-surface"], [data-motion-highlight]',
+                ),
+              ).length,
+        ),
+      };
+      console.log(`perf page-switch ${JSON.stringify(result)}`);
+      await reportScenario(`page-switch-${process.env.L8DB_PERF_ENGINE ?? "chromium"}`, result);
+      expect(samples.every((sample) => sample.changed)).toBe(true);
+      expect(
+        samples.every((sample) =>
+          sample.surface.every((animation) => !animation.spatial && animation.duration <= 160),
+        ),
+      ).toBe(true);
+      expectFrame(result.settledMedianMs).toBeLessThan(120);
+      expectFrame(result.settledP95Ms).toBeLessThan(250);
+      expectFrame(result.frameP95Ms).toBeLessThan(70);
+      expect(Math.abs(result.nodeGrowth)).toBeLessThan(100);
+      expect(result.rowRequests).toBe(0);
+      expect(result.idleAnimations).toBe(0);
+      expect(app.errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  },
+  120000,
 );
