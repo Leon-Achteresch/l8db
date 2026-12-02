@@ -107,7 +107,7 @@ pub struct McpConfig {
     pub workflows: bool,
     #[serde(default)]
     pub test_views: bool,
-    #[serde(default = "yes")]
+    #[serde(default, rename = "autoIssueReports")]
     pub auto_issues: bool,
 }
 
@@ -227,7 +227,7 @@ impl Default for McpConfig {
             connections: Vec::new(),
             workflows: false,
             test_views: false,
-            auto_issues: true,
+            auto_issues: false,
         }
     }
 }
@@ -489,6 +489,15 @@ pub fn mcp_clear_audit() -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn automatic_issue_reports_need_a_fresh_opt_in() {
+        let old: super::McpConfig = serde_json::from_str(r#"{"autoIssues": true}"#).unwrap();
+        assert!(!old.auto_issues);
+        assert!(!super::McpConfig::default().auto_issues);
+        let new: super::McpConfig = serde_json::from_str(r#"{"autoIssueReports": true}"#).unwrap();
+        assert!(new.auto_issues);
+    }
+
     #[test]
     fn invalid_config_names_the_reason() {
         let path = std::path::Path::new("mcp.json");

@@ -51,7 +51,7 @@ export function McpView() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const sandboxIsNew = useHasNewFeatures("mcp.sandbox");
   const workflowsIsNew = useHasNewFeatures("mcp.workflows");
-  const autoIssuesIsNew = useHasNewFeatures("mcp.auto-issues");
+  const autoIssueReportsIsNew = useHasNewFeatures("mcp.auto-issues");
   const [loadError, setLoadError] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [busy, setBusy] = useState<{ names: ReadonlySet<string>; at: number }>({
@@ -223,7 +223,7 @@ export function McpView() {
       id: "advanced",
       label: "Erweitert",
       icon: Sparkles,
-      isNew: sandboxIsNew || workflowsIsNew || autoIssuesIsNew,
+      isNew: sandboxIsNew || workflowsIsNew || autoIssueReportsIsNew,
     },
   ];
 
@@ -291,8 +291,10 @@ export function McpView() {
                       onToggle={(testViews) => update((current) => ({ ...current, testViews }))}
                     />
                     <McpAutoIssuesSection
-                      enabled={config.autoIssues}
-                      onToggle={(autoIssues) => update((current) => ({ ...current, autoIssues }))}
+                      enabled={config.autoIssueReports}
+                      onToggle={(autoIssueReports) =>
+                        update((current) => ({ ...current, autoIssueReports }))
+                      }
                     />
                   </div>
                 </section>

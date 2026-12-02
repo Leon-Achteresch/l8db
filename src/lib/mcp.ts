@@ -41,7 +41,7 @@ export interface McpConfig {
   connections: McpConnection[];
   workflows: boolean;
   testViews: boolean;
-  autoIssues: boolean;
+  autoIssueReports: boolean;
 }
 
 export interface McpClient {
