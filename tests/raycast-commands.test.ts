@@ -104,10 +104,14 @@ mock.module("@raycast/utils", () => ({
     options: { execute: boolean; parseOutput: (output: { stdout: string }) => unknown },
   ) => {
     state.executed.push(options.execute);
-    const data = options.execute
-      ? options.parseOutput({ stdout: execFileSync(file, args, { encoding: "utf8" }) })
-      : undefined;
-    return { data, isLoading: false, revalidate() {} };
+    try {
+      const data = options.execute
+        ? options.parseOutput({ stdout: execFileSync(file, args, { encoding: "utf8" }) })
+        : undefined;
+      return { data, isLoading: false, revalidate() {} };
+    } catch (error) {
+      return { data: undefined, error, isLoading: false, revalidate() {} };
+    }
   },
   useFrecencySorting: (data: { id: string }[]) => ({
     data,
@@ -266,4 +270,18 @@ unix("an empty connection list shows the empty state with a way into the app", a
   expect(empty.props.title).toBe("No Connections Found");
   await (elements(empty.props.actions, Action)[0].props.onAction as () => Promise<void>)();
   expect(await waitForCalls(2)).toEqual(["conn list -o json", "--menu=dock.go.connections"]);
+});
+
+unix("a failed load shows the error instead of an empty list", async () => {
+  writeFileSync(join(directory, "connections.json"), "{}");
+  const tree = await list();
+  writeFileSync(join(directory, "connections.json"), JSON.stringify(connections));
+  expect(elements(tree, List.Item)).toEqual([]);
+  const views = elements(tree, List.EmptyView);
+  expect(views.map((view) => [view.props.title, view.props.description])).toEqual([
+    ["Could Not Load Connections", "l8db returned no valid connection list."],
+  ]);
+  expect(elements(views[0].props.actions, Action).map((action) => action.props.title)).toEqual([
+    "Reload Connections",
+  ]);
 });

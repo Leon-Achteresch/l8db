@@ -89,6 +89,10 @@ unix("a configured binary is used as is and never replaced by a fallback", () =>
   expect(findBinary(" /opt/l8db ", (path) => path === "/opt/l8db")).toBe("/opt/l8db");
   expect(findBinary("/opt/missing", () => false)).toBeNull();
   expect(findBinary("/opt/missing", (path) => path.startsWith("/Applications"))).toBeNull();
+  expect(findBinary("/opt/l8db.app", (path) => path === "/opt/l8db.app/Contents/MacOS/l8db")).toBe(
+    "/opt/l8db.app/Contents/MacOS/l8db",
+  );
+  expect(findBinary("/opt/l8db.app/", (path) => path === "/opt/l8db.app")).toBeNull();
   expect(findBinary("~/bin/l8db", (path) => path === join(homedir(), "bin/l8db"))).toBe(
     join(homedir(), "bin/l8db"),
   );
