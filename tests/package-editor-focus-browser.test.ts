@@ -113,6 +113,22 @@ test.skipIf(!ENABLED)(
                     oid: `APP.${name}`,
                   };
                 });
+              case "list_triggers":
+                return [
+                  {
+                    trigger_name: "TRG_AUDIT",
+                    table_schema: "APP",
+                    table_name: "ORDERS",
+                    event: "INSERT",
+                    timing: "BEFORE",
+                    orientation: "ROW",
+                    function_schema: "",
+                    function_name: "",
+                    enabled: "ENABLED",
+                    definition:
+                      "CREATE OR REPLACE TRIGGER TRG_AUDIT\nBEFORE INSERT ON ORDERS\nFOR EACH ROW\nBEGIN\n  NULL;\nEND;",
+                  },
+                ];
               case "list_invalid_objects":
               case "list_compile_errors":
                 return [];
@@ -207,6 +223,43 @@ test.skipIf(!ENABLED)(
         await page.getByText(`${name}_edit`).first().waitFor({ timeout: 2000 });
         await page.getByRole("button", { name: "Entwurf verwerfen" }).click();
       }
+      await page.locator('[data-slot="tabs-trigger"][aria-label="Views"]').click();
+      await page
+        .locator('[data-sidebar="menu-button"]')
+        .filter({ hasText: /^v_table_0002$/ })
+        .click();
+      await page.getByRole("tab", { name: "Definition" }).click();
+      const viewStarted = performance.now();
+      await page.waitForFunction(
+        () =>
+          Boolean(
+            document.activeElement?.closest(".monaco-editor")?.textContent?.includes("table_0002"),
+          ),
+        undefined,
+        { timeout: 5000 },
+      );
+      latencies.push(performance.now() - viewStarted);
+      await page.keyboard.type("view_edit");
+      await page.getByText("view_edit").first().waitFor({ timeout: 2000 });
+
+      await page.locator('[data-sidebar="menu-button"]').first().focus();
+      const triggerStarted = performance.now();
+      await page.evaluate(() => {
+        history.pushState({}, "", "/triggers/APP/ORDERS/TRG_AUDIT");
+        dispatchEvent(new PopStateEvent("popstate"));
+      });
+      await page.waitForFunction(
+        () =>
+          Boolean(
+            document.activeElement?.closest(".monaco-editor")?.textContent?.includes("TRG_AUDIT"),
+          ),
+        undefined,
+        { timeout: 5000 },
+      );
+      latencies.push(performance.now() - triggerStarted);
+      await page.keyboard.type("trigger_edit");
+      await page.getByText("trigger_edit").first().waitFor({ timeout: 2000 });
+
       await page.locator('[data-slot="tabs-trigger"][aria-label="Packages"]').click();
 
       await page.getByRole("button", { name: "Neue Abfrage öffnen" }).click();
