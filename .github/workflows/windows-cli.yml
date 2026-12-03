@@ -51,7 +51,7 @@ jobs:
         run: scripts/test-windows-mcp-policy.ps1
       - name: Policy unit tests
         if: ${{ !cancelled() }}
-        run: cargo test --locked --no-default-features --lib -- organization_policy group_policy::
+        run: cargo test --locked --no-default-features --lib -- organization_policy group_policy::tests
         working-directory: src-tauri
       - name: CLI unit tests
         if: ${{ !cancelled() }}
