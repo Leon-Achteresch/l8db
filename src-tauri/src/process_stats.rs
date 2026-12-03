@@ -135,5 +135,56 @@ mod tests {
         eprintln!("process_stats median {median:.1} ms, max {p95:.1} ms");
         assert!(median < 150.0, "median {median} ms");
         assert!(p95 < 400.0, "p95 {p95} ms");
+        #[cfg(unix)]
+        counts_child_tree_and_drops_exited_children();
+    }
+
+    #[cfg(unix)]
+    fn counts_child_tree_and_drops_exited_children() {
+        const CHILDREN: u32 = 40;
+        let before = sample().unwrap();
+        let mut children: Vec<_> = (0..CHILDREN)
+            .map(|_| {
+                std::process::Command::new("sleep")
+                    .arg("30")
+                    .spawn()
+                    .unwrap()
+            })
+            .collect();
+        let mut timings = Vec::new();
+        let mut during = None;
+        for _ in 0..11 {
+            let started = Instant::now();
+            let next = sample().unwrap();
+            timings.push(started.elapsed().as_secs_f64() * 1000.0);
+            during = Some(next);
+        }
+        let during = during.unwrap();
+        for child in &mut children {
+            child.kill().unwrap();
+            child.wait().unwrap();
+        }
+        let after = sample().unwrap();
+        timings.sort_by(f64::total_cmp);
+        let median = timings[timings.len() / 2];
+        let p95 = timings[timings.len() - 1];
+        eprintln!(
+            "process_stats with {CHILDREN} children: median {median:.1} ms, max {p95:.1} ms, processes {} -> {} -> {}",
+            before.processes, during.processes, after.processes
+        );
+        assert!(during.processes >= before.processes + CHILDREN);
+        assert!(after.processes + CHILDREN <= during.processes);
+        assert!(median < 150.0, "median {median} ms");
+        assert!(p95 < 400.0, "p95 {p95} ms");
+        let guard = SYSTEM
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let retained = guard.as_ref().unwrap().processes().len();
+        drop(guard);
+        let all = System::new_all().unwrap().processes().len();
+        assert!(
+            retained <= all + CHILDREN as usize,
+            "retained {retained}, live {all}"
+        );
     }
 }
