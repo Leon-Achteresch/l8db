@@ -355,7 +355,7 @@ pub fn load() -> McpConfig {
     )
 }
 
-fn locked() -> bool {
+pub fn locked() -> bool {
     writes_locked(crate::organization::current(false))
 }
 

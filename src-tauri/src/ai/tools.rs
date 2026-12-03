@@ -25,6 +25,7 @@ impl Catalog {
             .into_iter()
             .filter(|tool| match tool["name"].as_str().unwrap_or("") {
                 "script" => false,
+                "workflow" => !crate::mcp::config::locked(),
                 "report_issue" => crate::issues::relay().is_ok(),
                 "execute" => config
                     .connections
