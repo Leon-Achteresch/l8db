@@ -20,6 +20,7 @@ pub const VALUES: &[(&str, Kind, bool)] = &[
     ("AllowExtensions", Kind::Flag, false),
     ("AllowPersonalSync", Kind::Flag, false),
     ("AllowMcp", Kind::Flag, false),
+    ("AllowMcpWrites", Kind::Flag, false),
     ("Connections", Kind::Json, false),
     ("ProductionReadOnly", Kind::Flag, true),
     ("ProductionConfirmCommit", Kind::Flag, true),

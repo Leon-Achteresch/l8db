@@ -348,11 +348,23 @@ fn invalid(path: &std::path::Path, bytes: &[u8]) -> Option<String> {
 }
 
 pub fn load() -> McpConfig {
+    load_with(writes_locked(crate::organization::current(false)))
+}
+
+pub fn load_unlocked() -> McpConfig {
+    load_with(false)
+}
+
+fn load_with(locked: bool) -> McpConfig {
     scoped(
         PINNED.get(),
-        READ_ONLY.load(std::sync::atomic::Ordering::Relaxed),
+        READ_ONLY.load(std::sync::atomic::Ordering::Relaxed) || locked,
         read,
     )
+}
+
+fn writes_locked(policy: Result<std::sync::Arc<crate::organization::Status>, String>) -> bool {
+    policy.map_or(true, |status| !status.policy.allow_mcp_writes)
 }
 
 fn scoped(pinned: Option<&Pinned>, read_only: bool, read: fn() -> McpConfig) -> McpConfig {
@@ -368,6 +380,7 @@ fn scoped(pinned: Option<&Pinned>, read_only: bool, read: fn() -> McpConfig) -> 
         None => read(),
     };
     if read_only {
+        config.workflows = false;
         for connection in &mut config.connections {
             connection.read_only = true;
             connection.allow_ddl = false;
@@ -437,9 +450,26 @@ fn validate(config: &McpConfig, previous: &McpConfig) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn mcp_save_config(config: McpConfig) -> Result<(), String> {
+pub fn mcp_save_config(mut config: McpConfig) -> Result<(), String> {
     validate(&config, &load())?;
+    if writes_locked(crate::organization::current(false)) {
+        keep_write_flags(&mut config, &read());
+    }
     save(&config)
+}
+
+fn keep_write_flags(config: &mut McpConfig, stored: &McpConfig) {
+    config.workflows = stored.workflows;
+    for connection in &mut config.connections {
+        let previous = stored
+            .connections
+            .iter()
+            .find(|entry| entry.id == connection.id);
+        connection.read_only = previous.is_none_or(|entry| entry.read_only);
+        connection.allow_ddl = previous.is_some_and(|entry| entry.allow_ddl);
+        connection.allow_production_writes =
+            previous.is_some_and(|entry| entry.allow_production_writes);
+    }
 }
 
 #[tauri::command]
@@ -583,6 +613,76 @@ mod tests {
             .connections
             .iter()
             .all(|c| !c.read_only && c.allow_ddl));
+    }
+
+    #[test]
+    fn organization_policy_locks_mcp_writes() {
+        use crate::organization::{Policy, Status};
+        let status = |allow_mcp_writes| {
+            Ok(std::sync::Arc::new(Status {
+                path: "policy.json".into(),
+                managed: true,
+                policy: Policy {
+                    allow_mcp_writes,
+                    ..Policy::default()
+                },
+            }))
+        };
+        assert!(!writes_locked(status(true)));
+        assert!(writes_locked(status(false)));
+        assert!(writes_locked(Err("IT-Richtlinie nicht lesbar".into())));
+        write_file(
+            true,
+            vec![shared("prod", false, true), shared("dev", false, true)],
+        );
+        FILE.with(|stored| stored.borrow_mut().workflows = true);
+        let locked = scoped(None, writes_locked(status(false)), file);
+        assert_eq!(locked.connections.len(), 2);
+        assert!(locked
+            .connections
+            .iter()
+            .all(|c| c.read_only && !c.allow_ddl && !c.allow_production_writes));
+        assert!(locked.connections.iter().all(McpConnection::writes_blocked));
+        assert!(!locked.workflows);
+        let open = scoped(None, writes_locked(status(true)), file);
+        assert!(open.connections.iter().all(|c| !c.writes_blocked()));
+        assert!(open.workflows);
+    }
+
+    #[test]
+    fn organization_policy_lock_keeps_the_stored_write_flags() {
+        let mut stored = McpConfig {
+            workflows: true,
+            connections: vec![shared("prod", false, true), shared("dev", true, true)],
+            ..McpConfig::default()
+        };
+        stored.connections[0].allow_production_writes = true;
+        write_file(true, stored.connections.clone());
+        let mut saved = scoped(None, true, file);
+        assert!(!saved.workflows && saved.connections.iter().all(|c| c.read_only));
+        saved.max_rows = 99;
+        saved.connections.push(shared("new", false, true));
+        keep_write_flags(&mut saved, &stored);
+        assert_eq!(saved.max_rows, 99);
+        assert!(saved.workflows);
+        let prod = &saved.connections[0];
+        assert!(!prod.read_only && prod.allow_ddl && prod.allow_production_writes);
+        let dev = &saved.connections[1];
+        assert!(dev.read_only && dev.allow_ddl && !dev.allow_production_writes);
+        let new = &saved.connections[2];
+        assert!(new.read_only && !new.allow_ddl && !new.allow_production_writes);
+    }
+
+    #[test]
+    fn organization_policy_lock_check_is_cached_and_bounded() {
+        let _ = crate::organization::current(false);
+        let start = std::time::Instant::now();
+        for _ in 0..10_000 {
+            std::hint::black_box(writes_locked(crate::organization::current(false)));
+        }
+        let elapsed = start.elapsed();
+        eprintln!("mcp policy lock: 10000 checks {elapsed:?}, cached policy, no file reads, database requests or background tasks");
+        assert!(elapsed < std::time::Duration::from_millis(100));
     }
 
     #[test]

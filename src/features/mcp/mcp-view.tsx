@@ -39,6 +39,7 @@ import {
   syncMcpConfig,
 } from "@/lib/mcp";
 import { useHasNewFeatures } from "@/lib/new-features";
+import { useOrganizationStore } from "@/lib/organization-state";
 
 export function McpView() {
   const { tab } = useSearch({ from: "/mcp" });
@@ -52,6 +53,9 @@ export function McpView() {
   const sandboxIsNew = useHasNewFeatures("mcp.sandbox");
   const workflowsIsNew = useHasNewFeatures("mcp.workflows");
   const autoIssueReportsIsNew = useHasNewFeatures("mcp.auto-issues");
+  const writesLocked = useOrganizationStore(
+    (state) => state.policy?.managed === true && state.policy.allowMcpWrites === false,
+  );
   const [loadError, setLoadError] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [busy, setBusy] = useState<{ names: ReadonlySet<string>; at: number }>({
@@ -284,6 +288,7 @@ export function McpView() {
                   <div className="space-y-1">
                     <McpWorkflowsSection
                       enabled={config.workflows}
+                      locked={writesLocked}
                       onToggle={(workflows) => update((current) => ({ ...current, workflows }))}
                     />
                     <McpSandboxSection
