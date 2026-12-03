@@ -151,7 +151,7 @@
     "examples/*"
   ],
   "overrides": {
-    "minimatch": "^11.0.1",
+    "minimatch": "^11.0.9",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "dompurify": "^3.4.17",
@@ -171,7 +171,8 @@
     "seroval-plugins": "^1.6.11",
     "@hono/node-server": "^2.1.6",
     "systeminformation": "^5.33.16",
-    "deepmerge": "file:packages/secure-deepmerge"
+    "deepmerge": "file:packages/secure-deepmerge",
+    "cross-spawn": "^7.1.0"
   },
   "packageManager": "bun@1.3.10",
   "patchedDependencies": {
