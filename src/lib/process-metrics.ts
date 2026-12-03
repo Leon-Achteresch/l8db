@@ -1,8 +1,10 @@
+import { createElement } from "react";
 import { toast } from "sonner";
 import { type ProcessStats, processStats } from "@/lib/db/process-stats";
 import { lockedSetting } from "@/lib/organization-state";
 import { USAGE_METRICS_CONSENT, useSettingsStore } from "@/lib/settings";
 import { metricsEnabled, recordProcessStats } from "@/lib/telemetry";
+import { websiteUrl } from "@/lib/website";
 
 export const PROCESS_METRICS_INTERVAL_MS = 5 * 60_000;
 
@@ -28,8 +30,21 @@ export function askProcessMetricsConsent(): void {
   toast("RAM- und CPU-Werte teilen?", {
     id: "process-metrics-consent",
     duration: Number.POSITIVE_INFINITY,
-    description:
-      "Zusätzlich zu den Nutzungsdaten alle 5 Minuten RAM- und CPU-Verbrauch von l8db mit Betriebssystem und grober Geräteklasse an Sentry (EU).",
+    description: createElement(
+      "span",
+      null,
+      "Zusätzlich zu den Nutzungsdaten alle 5 Minuten RAM- und CPU-Verbrauch von l8db mit Betriebssystem und grober Geräteklasse an Sentry (EU). ",
+      createElement(
+        "a",
+        {
+          href: websiteUrl("/datenschutz"),
+          target: "_blank",
+          rel: "noreferrer",
+          className: "underline underline-offset-2",
+        },
+        "Datenschutzerklärung",
+      ),
+    ),
     action: {
       label: "Teilen",
       onClick: () => useSettingsStore.getState().setUsageMetrics(true),
