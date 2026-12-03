@@ -19,6 +19,7 @@ import {
   useSettingsStore,
 } from "@/lib/settings";
 import { cn } from "@/lib/utils";
+import { websiteUrl } from "@/lib/website";
 
 export function Onboarding() {
   const done = useSettingsStore((s) => s.onboardingDone);
@@ -144,8 +145,20 @@ export function Onboarding() {
     {
       id: "crash-reports",
       title: "Diagnosedaten teilen?",
-      subtitle:
-        "Hilft, Fehler schneller zu beheben und l8db gezielt zu verbessern. Du kannst das jederzeit in den Einstellungen unter Über & Updates ändern.",
+      subtitle: (
+        <>
+          Hilft, Fehler schneller zu beheben und l8db gezielt zu verbessern. Du kannst das jederzeit
+          in den Einstellungen unter Über & Updates ändern.{" "}
+          <a
+            href={websiteUrl("/datenschutz")}
+            target="_blank"
+            rel="noreferrer"
+            className="underline underline-offset-2 hover:text-foreground"
+          >
+            Datenschutzerklärung
+          </a>
+        </>
+      ),
       value: usageMetrics ? "all" : crashReports ? "crash" : "off",
       select: (value: string) => {
         setCrashReports(value !== "off");
