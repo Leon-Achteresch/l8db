@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useActiveConnection } from "@/lib/connections";
 import { reportCrash } from "@/lib/crash-reporting";
 import { useDashboardsStore } from "@/lib/dashboards";
-import { useActiveDatabase } from "@/lib/db-selection";
+import { useActiveDatabase, useDbSelectionStore } from "@/lib/db-selection";
 import { recordDiagnosticError } from "@/lib/diagnostics";
 import { errorMessageOf } from "@/lib/error-details";
 import { DashboardCrashFallback } from "./dashboard-crash-fallback";
@@ -75,7 +75,16 @@ export function DashboardView() {
           {library}
           <DashboardCrashFallback
             {...props}
-            name={dashboard.name}
+            dashboard={dashboard}
+            siblings={mine}
+            database={database}
+            onSelect={(id) => {
+              const target = mine.find((item) => item.id === id);
+              if (target?.database)
+                useDbSelectionStore.getState().setDatabase(connection.id, target.database);
+              store.setActive(connection.id, id);
+            }}
+            onCreate={() => store.add(connection.id, database)}
             onDelete={() => store.remove(dashboard.id)}
             onOpenLibrary={() => setLibraryOpen(true)}
           />
