@@ -2,6 +2,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { readTextFile, stat, writeTextFile } from "@tauri-apps/plugin-fs";
 import { useConnectionsStore } from "@/lib/connections";
 import { validateDashboardDesign } from "@/lib/dashboard-design";
+import { CHARTS } from "@/lib/dashboards/charts";
 import type { Dashboard, DashboardPage, DatasetSource } from "@/lib/dashboards/model";
 import { MAX_SOURCES } from "@/lib/dashboards/sources";
 import { sanitizeTheme } from "@/lib/dashboards/theme";
@@ -13,7 +14,14 @@ export type DashboardFile = Omit<
 
 export function parseDashboard(text: string): DashboardFile {
   const parsed = JSON.parse(text) as DashboardFile;
-  if (!Array.isArray(parsed.widgets) || !Array.isArray(parsed.datasets))
+  if (
+    !Array.isArray(parsed.widgets) ||
+    !Array.isArray(parsed.datasets) ||
+    !parsed.widgets.every(validWidget) ||
+    !parsed.datasets.every(hasId) ||
+    (parsed.variables != null &&
+      (!Array.isArray(parsed.variables) || !parsed.variables.every(hasId)))
+  )
     throw new Error("Ungültiges Dashboard-Format");
   if (parsed.design != null) validateDashboardDesign(parsed.design);
   else delete parsed.design;
@@ -33,6 +41,21 @@ export function parseDashboard(text: string): DashboardFile {
     else if (dataset) delete dataset.sources;
   }
   return parsed;
+}
+
+function hasId(value: unknown): value is { id: string } {
+  return !!value && typeof value === "object" && typeof (value as { id?: unknown }).id === "string";
+}
+
+function validWidget(value: unknown): boolean {
+  if (!hasId(value)) return false;
+  const { chart, options, x, y, w, h } = value as Record<string, unknown>;
+  return (
+    typeof chart === "string" &&
+    Object.hasOwn(CHARTS, chart) &&
+    (options == null || (typeof options === "object" && !Array.isArray(options))) &&
+    [x, y, w, h].every(Number.isFinite)
+  );
 }
 
 export function sanitizeSources(value: unknown): DatasetSource[] {
