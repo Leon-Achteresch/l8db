@@ -4616,7 +4616,7 @@ pub fn exec_with_client_lib() {
     let Some(name) = args.next() else {
         return;
     };
-    let _ = std::process::Command::new("/proc/self/exe")
+    let _ = crate::process::std_command("/proc/self/exe")
         .arg0(name)
         .args(args)
         .env("LD_LIBRARY_PATH", paths)
