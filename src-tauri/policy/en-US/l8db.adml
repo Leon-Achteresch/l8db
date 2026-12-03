@@ -40,7 +40,7 @@ Enabled or Not Configured: allowed.</string>
       <string id="AllowMcpWrites">Allow MCP writes</string>
       <string id="AllowMcpWrites_Help">Write access for AI: MCP clients, including "l8db mcp", and the AI assistant in l8db. Manual SQL in l8db is not affected.
 
-Disabled: AI can only read; MCP clients cannot control workflows, and users cannot turn MCP read-only off or allow DDL or production writes.
+Disabled: AI can only read; MCP clients cannot run scripts or control workflows, and users cannot turn MCP read-only off or allow DDL or production writes.
 
 Enabled or Not Configured: users decide per connection.</string>
       <string id="RequireSignedReleases">Require signed releases</string>

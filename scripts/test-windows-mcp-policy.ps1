@@ -57,19 +57,25 @@ function Mcp([object[]]$calls) {
     $id++
   }
   $responses = @{}
-  foreach ($request in $requests) {
-    $process.StandardInput.WriteLine(($request | ConvertTo-Json -Compress -Depth 10))
-    $process.StandardInput.Flush()
-    if (-not $request.ContainsKey('id')) { continue }
-    while ($true) {
-      $line = $process.StandardOutput.ReadLine()
-      if ($null -eq $line) { throw "l8db mcp exited early: $($process.StandardError.ReadToEnd())" }
-      $response = $line | ConvertFrom-Json
-      if ($response.id -eq $request.id) { $responses[[int]$request.id] = $response; break }
+  try {
+    foreach ($request in $requests) {
+      $process.StandardInput.WriteLine(($request | ConvertTo-Json -Compress -Depth 10))
+      $process.StandardInput.Flush()
+      if (-not $request.ContainsKey('id')) { continue }
+      while ($true) {
+        $read = $process.StandardOutput.ReadLineAsync()
+        if (-not $read.Wait(60000)) { throw "l8db mcp did not answer request $($request.id) within 60 s" }
+        $line = $read.Result
+        if ($null -eq $line) { throw "l8db mcp exited early: $($process.StandardError.ReadToEnd())" }
+        $response = $line | ConvertFrom-Json
+        if ($response.id -eq $request.id) { $responses[[int]$request.id] = $response; break }
+      }
     }
+    $process.StandardInput.Close()
+    if (-not $process.WaitForExit(30000)) { throw 'l8db mcp did not exit' }
+  } finally {
+    if (-not $process.HasExited) { $process.Kill($true) }
   }
-  $process.StandardInput.Close()
-  if (-not $process.WaitForExit(30000)) { $process.Kill(); throw 'l8db mcp did not exit' }
   $responses
 }
 

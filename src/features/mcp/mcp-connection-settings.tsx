@@ -138,7 +138,8 @@ export function McpConnectionSettings({
               </div>
             </div>
             <Switch
-              checked={connection.allowScripts}
+              checked={connection.allowScripts && !locked}
+              disabled={locked}
               onCheckedChange={(allowScripts) => onUpdate({ allowScripts })}
               aria-label={`${connection.name} Skripte erlauben`}
             />

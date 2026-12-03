@@ -369,6 +369,7 @@ fn with_lock(mut config: McpConfig, locked: bool) -> McpConfig {
         for connection in &mut config.connections {
             connection.read_only = true;
             connection.allow_ddl = false;
+            connection.allow_scripts = false;
             connection.allow_production_writes = false;
         }
     }
@@ -471,6 +472,7 @@ fn keep_write_flags(config: &mut McpConfig, stored: &McpConfig) {
             .find(|entry| entry.id == connection.id);
         connection.read_only = previous.is_none_or(|entry| entry.read_only);
         connection.allow_ddl = previous.is_some_and(|entry| entry.allow_ddl);
+        connection.allow_scripts = previous.is_some_and(|entry| entry.allow_scripts);
         connection.allow_production_writes =
             previous.is_some_and(|entry| entry.allow_production_writes);
     }
@@ -661,6 +663,7 @@ mod tests {
             ..McpConfig::default()
         };
         stored.connections[0].allow_production_writes = true;
+        stored.connections[1].allow_scripts = true;
         write_file(true, stored.connections.clone());
         let mut saved = scoped(None, true, file);
         assert!(!saved.workflows && saved.connections.iter().all(|c| c.read_only));
@@ -672,9 +675,13 @@ mod tests {
         let prod = &saved.connections[0];
         assert!(!prod.read_only && prod.allow_ddl && prod.allow_production_writes);
         let dev = &saved.connections[1];
-        assert!(dev.read_only && dev.allow_ddl && !dev.allow_production_writes);
+        assert!(
+            dev.read_only && dev.allow_ddl && dev.allow_scripts && !dev.allow_production_writes
+        );
         let new = &saved.connections[2];
-        assert!(new.read_only && !new.allow_ddl && !new.allow_production_writes);
+        assert!(
+            new.read_only && !new.allow_ddl && !new.allow_scripts && !new.allow_production_writes
+        );
     }
 
     #[test]
@@ -688,12 +695,14 @@ mod tests {
             ..McpConfig::default()
         };
         config.connections[0].allow_production_writes = true;
+        config.connections[1].allow_scripts = true;
         let open = with_lock(config.clone(), false);
         assert_eq!(open, config);
         let locked = with_lock(config, true);
         assert!(!locked.workflows);
         assert!(locked.connections.iter().all(|c| c.read_only
             && !c.allow_ddl
+            && !c.allow_scripts
             && !c.allow_production_writes
             && c.writes_blocked()));
     }

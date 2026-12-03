@@ -163,7 +163,7 @@ test.skipIf(!process.env.L8DB_ENTERPRISE_BROWSER)(
               exposed: true,
               readOnly: true,
               allowDdl: false,
-              allowScripts: false,
+              allowScripts: true,
               redactColumns: [],
               maskRules: [],
               environment: "production",
@@ -207,9 +207,11 @@ test.skipIf(!process.env.L8DB_ENTERPRISE_BROWSER)(
       await readOnly.waitFor();
       expect(await readOnly.isChecked()).toBe(true);
       expect(await readOnly.isDisabled()).toBe(true);
-      const ddl = page.getByRole("switch", { name: /DDL erlauben$/ });
-      expect(await ddl.isChecked()).toBe(false);
-      expect(await ddl.isDisabled()).toBe(true);
+      for (const name of [/DDL erlauben$/, /Skripte erlauben$/]) {
+        const toggle = page.getByRole("switch", { name });
+        expect(await toggle.isChecked()).toBe(false);
+        expect(await toggle.isDisabled()).toBe(true);
+      }
       expect(await page.getByText("Von IT verwaltet", { exact: true }).count()).toBe(1);
       await readOnly.click({ force: true });
       expect(await readOnly.isChecked()).toBe(true);
