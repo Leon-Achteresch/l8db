@@ -1,4 +1,4 @@
-import { Check, Copy, Terminal } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -23,46 +23,20 @@ export function McpCommandBox({ command }: McpCommandBoxProps) {
   };
 
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-border/80 bg-card/60 p-4 shadow-2xs">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0 space-y-1">
-          <div className="flex items-center gap-2">
-            <Terminal className="size-4 text-primary" />
-            <h3 className="text-sm font-semibold text-foreground">
-              Manueller Startbefehl / Andere Clients
-            </h3>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Verwende diesen Befehl, wenn dein Tool nicht automatisch aufgelistet wird oder du den
-            MCP-Server manuell konfigurieren möchtest.
-          </p>
-        </div>
-
-        <Button
-          variant={copied ? "default" : "outline"}
-          size="sm"
-          className="h-8 shrink-0 text-xs transition-all"
-          onClick={copy}
-        >
-          {copied ? (
-            <>
-              <Check className="size-3.5" />
-              Kopiert
-            </>
-          ) : (
-            <>
-              <Copy className="size-3.5" />
-              Kopieren
-            </>
-          )}
-        </Button>
-      </div>
-
-      <div className="mt-3 overflow-x-auto rounded-xl border border-border/60 bg-muted/70 p-3">
-        <code className="block font-mono text-[11px] text-foreground/90 whitespace-pre">
-          {command}
-        </code>
-      </div>
+    <div className="flex items-center gap-3 rounded-xl bg-muted/40 py-1.5 pr-1.5 pl-3.5">
+      <span className="shrink-0 text-xs font-medium text-muted-foreground">Manuell</span>
+      <code className="min-w-0 flex-1 truncate font-mono text-[11px]" title={command}>
+        {command}
+      </code>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        onClick={copy}
+        aria-label="Befehl kopieren"
+        title="Befehl kopieren"
+      >
+        {copied ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
+      </Button>
     </div>
   );
 }

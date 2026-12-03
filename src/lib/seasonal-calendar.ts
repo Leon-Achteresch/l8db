@@ -205,9 +205,25 @@ export function holidayForDate(date: Date): HolidayId | null {
   if (sinceEaster === 49 || sinceEaster === 50) return "pentecost";
   if (sinceEaster === 60) return "corpus-christi";
   if (month === 5 && day >= 8 && day <= 14 && date.getDay() === 0) return "mothers-day";
-  const christmas = new Date(date.getFullYear(), 11, 25);
-  const firstAdvent = calendarDay(christmas) - (christmas.getDay() || 7) - 21;
-  if (calendarDay(date) >= firstAdvent && (month === 11 || (month === 12 && day <= 23)))
+  if (
+    calendarDay(date) >= firstAdvent(date.getFullYear()) &&
+    (month === 11 || (month === 12 && day <= 23))
+  )
     return "advent";
   return null;
+}
+
+function firstAdvent(year: number): number {
+  const christmas = new Date(year, 11, 25);
+  return calendarDay(christmas) - (christmas.getDay() || 7) - 21;
+}
+
+export function isAdventSunday(date: Date): boolean {
+  if (!Number.isFinite(date.getTime())) return false;
+  const since = calendarDay(date) - firstAdvent(date.getFullYear());
+  return since >= 0 && since <= 21 && since % 7 === 0;
+}
+
+export function hasStringLights(holiday: HolidayId | null): boolean {
+  return holiday === "advent" || holiday === "nicholas" || holiday === "christmas";
 }

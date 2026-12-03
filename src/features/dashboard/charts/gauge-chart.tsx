@@ -1,6 +1,6 @@
 import { fmtNumber, fmtValueCompact, periodProgress, toNumber } from "@/lib/dashboards";
 import { useElementSize } from "@/lib/hooks/use-element-size";
-import { accent, type ChartProps } from "./chart-utils";
+import { accent, type ChartProps, valueColor } from "./chart-utils";
 import { arcPath, polar } from "./svg-geometry";
 
 const STROKE = 12;
@@ -36,7 +36,7 @@ export function GaugeChart({ rows, shape, options, period }: ChartProps) {
             <path
               d={arcPath(cx, cy, r, FROM, angle(Math.max(pct, 0.005)))}
               fill="none"
-              stroke={accent(options)}
+              stroke={valueColor(options, value, accent(options))}
               strokeWidth={STROKE}
               strokeLinecap="round"
             />

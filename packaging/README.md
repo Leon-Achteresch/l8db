@@ -1,8 +1,8 @@
 # Paket-Kanaele
 
-Manifeste fuer die Distributionskanaele von l8db. **Das Publizieren ist bewusst manuell** -
-hier liegen nur die Vorlagen, die pro Release aktualisiert und in das jeweilige Zielrepo
-kopiert werden.
+Manifeste fuer die Distributionskanaele von l8db. Homebrew-Tap und apt-Repository
+aktualisiert **Release follow-up** nach jedem stabilen Release automatisch; winget, AUR und
+Flathub bleiben manuell.
 
 | Kanal | Datei(en) | Artefakt | Zielrepo |
 | --- | --- | --- | --- |
@@ -10,6 +10,7 @@ kopiert werden.
 | winget (Windows) | `winget/*.yaml` | `l8db_<version>_x64_en-US.msi` | `microsoft/winget-pkgs` (PR) |
 | AUR (Arch Linux) | `aur/PKGBUILD`, `aur/.SRCINFO` | `l8db_<version>_amd64.deb` | `aur.archlinux.org/l8db-bin.git` |
 | Flatpak (Linux) | `flatpak/com.leon.l8db.yml` | `l8db_<version>_amd64.deb` | `flathub/com.leon.l8db` (PR) |
+| apt (Debian/Ubuntu) | - | `l8db_<version>_amd64.deb` | `Leon-Achteresch/apt` (GitHub Pages) |
 
 ## Woher die Artefaktnamen kommen
 
@@ -73,7 +74,8 @@ certutil -hashfile l8db_0.1.7_x64_en-US.msi SHA256   # Windows
 Einmalig: Repo `Leon-Achteresch/homebrew-tap` anlegen (der Name **muss** mit `homebrew-` beginnen)
 mit Ordner `Casks/`.
 
-Pro Release:
+Pro Release automatisch per Release follow-up (Deploy-Key `HOMEBREW_TAP_DEPLOY_KEY`).
+Manuell:
 
 ```bash
 # 1. Version/sha256 aktualisieren (manuell oder per Script)
@@ -191,6 +193,23 @@ Submission:
 4. Nach Freigabe wird `flathub/com.leon.l8db` angelegt; ab dann laeuft jedes Release ueber einen
    PR/Push in dieses Repo (Version + sha256 anpassen).
 
+## Kanal 5: apt
+
+`https://leon-achteresch.github.io/apt` (Repo `Leon-Achteresch/apt`, GitHub Pages, Suite
+`stable`, Komponente `main`, nur amd64). Release follow-up laedt das `.deb` des Releases,
+erzeugt den Index mit `build.sh` aus dem Repo, signiert ihn mit dem Schluessel aus
+`APT_GPG_PRIVATE_KEY` (Fingerprint `A5BA80371E916CCFD2A62FE7DDAF434C6703C66B`) und pusht per
+`APT_DEPLOY_KEY` einen neuen Einzelcommit. Es bleibt nur die aktuelle Version im Repo.
+
+Endnutzer:
+
+```sh
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://leon-achteresch.github.io/apt/l8db.gpg | sudo tee /etc/apt/keyrings/l8db.gpg >/dev/null
+echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/l8db.gpg] https://leon-achteresch.github.io/apt stable main" | sudo tee /etc/apt/sources.list.d/l8db.list
+sudo apt update && sudo apt install l8db
+```
+
 ---
 
 ## Hilfsscript
@@ -209,4 +228,4 @@ Die Version im Beispiel durch den gewünschten neuen Release ersetzen. Ohne `--d
 
 Fehlende Installer, ungültige oder widersprüchliche Hashes, fremde Download-URLs, ein falscher LICENSE-Hash, ein fehlender MSI ProductCode oder eine unvollständige Vorlage lassen das Script vor jeder Dateiveränderung fehlschlagen. Es gibt keinen Fallback auf alte Hashes. Bei lokalen Artefakten können `--artifacts` beziehungsweise `--checksums` die Hashes liefern; sie müssen weiterhin zu den Release-Metadaten passen. `--license-file` akzeptiert die lokale LICENSE des Tags und prüft ihren Hash.
 
-Die Vorlagen im Repository werden nicht automatisch in Homebrew-Tap, winget-pkgs, AUR oder Flathub veröffentlicht. Die Schritte zur externen Einreichung oben bleiben gültig. Der Flatpak-Eintrag bleibt bis zur Behebung der dort beschriebenen offenen Punkte eine Vorlage.
+Die Vorlagen werden nicht automatisch in winget-pkgs, AUR oder Flathub veröffentlicht. Die Schritte zur externen Einreichung oben bleiben gültig. Der Flatpak-Eintrag bleibt bis zur Behebung der dort beschriebenen offenen Punkte eine Vorlage.

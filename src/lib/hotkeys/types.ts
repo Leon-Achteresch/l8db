@@ -1,4 +1,4 @@
-import type { Hotkey } from "@tanstack/react-hotkeys";
+import type { HotkeyChord as Hotkey } from "@tanstack/react-hotkeys";
 import type { FeatureCapability } from "@/lib/discovery/types";
 
 export type { Hotkey };

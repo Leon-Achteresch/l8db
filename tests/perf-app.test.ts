@@ -170,9 +170,7 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
       expectFrame(sidebarScroll.p95).toBeLessThan(MAX_P95_MS);
 
       const overviewScroll = await measure("overview-atlas-hover", app.page, async () => {
-        const box = await app.page
-          .locator('fieldset[aria-label^="Tabellenkarte"]')
-          .boundingBox();
+        const box = await app.page.locator('fieldset[aria-label^="Tabellenkarte"]').boundingBox();
         if (!box) throw new Error("Tabellenkarte fehlt");
         for (let step = 0; step < 40; step++)
           await app.page.mouse.move(
@@ -949,4 +947,373 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
     }
   },
   60000,
+);
+
+test.skipIf(!process.env.L8DB_PERF_APP)(
+  "Seiten- und Tab-Wechsel mit 3000 Tabellen und 10 offenen Tabs bleiben kurz",
+  async () => {
+    const app = await open("/", '[data-tour="sidebar-search"]', { rows: 500, columns: 24 }, 8, {
+      setup: async (page) => {
+        await page.addInitScript(() => {
+          const state = { armed: false, t0: 0, mutations: [] as number[], frames: [] as number[] };
+          const fetches: string[] = [];
+          Object.assign(window, { __switch: state, __fetches: fetches });
+          const internals = (
+            window as unknown as {
+              __TAURI_INTERNALS__: {
+                invoke: (command: string, args?: unknown) => Promise<unknown>;
+              };
+            }
+          ).__TAURI_INTERNALS__;
+          const invoke = internals.invoke;
+          internals.invoke = (command, args) => {
+            if (command === "fetch_table_rows" || command.startsWith("count_table_rows"))
+              fetches.push(command);
+            return invoke(command, args);
+          };
+          window.addEventListener(
+            "pointerdown",
+            () => {
+              if (!state.armed) return;
+              state.armed = false;
+              state.t0 = performance.now();
+              state.mutations = [];
+              state.frames = [];
+              const observer = new MutationObserver(() =>
+                state.mutations.push(performance.now() - state.t0),
+              );
+              observer.observe(document.querySelector('[data-slot="app-workspace-shell"]')!, {
+                childList: true,
+                subtree: true,
+              });
+              let last = state.t0;
+              const tick = () => {
+                const now = performance.now();
+                state.frames.push(now - last);
+                last = now;
+                if (now - state.t0 < 600) requestAnimationFrame(tick);
+                else observer.disconnect();
+              };
+              requestAnimationFrame(tick);
+            },
+            true,
+          );
+        });
+      },
+    });
+    try {
+      const page = app.page;
+      for (let index = 1; index <= 10; index++) {
+        await page
+          .getByText(`table_${String(index).padStart(4, "0")}`, { exact: true })
+          .first()
+          .click();
+        await page.locator('tbody tr[data-index="0"]').first().waitFor();
+      }
+      const nav = (label: string) =>
+        page.locator(`nav[aria-label="Bereiche"] a[aria-label="${label}"]`);
+      const tab = (index: number) =>
+        page
+          .locator('header[data-focus-region="tabs"] [data-tab-key^="table:"] [role="tab"]')
+          .nth(index);
+      const targets = [
+        () => nav("Health"),
+        () => tab(2),
+        () => nav("Gespeicherte Pläne"),
+        () => tab(7),
+        () => nav("Übersicht"),
+        () => tab(4),
+      ];
+      const nodes = () => page.evaluate(() => document.querySelectorAll("*").length);
+      const switchTo = async (target: () => ReturnType<typeof nav>) => {
+        await target().hover();
+        await page.evaluate(() => {
+          (window as unknown as { __switch: { armed: boolean } }).__switch.armed = true;
+        });
+        await target().click();
+        await page.waitForTimeout(150);
+        const surface = await page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>('[data-slot="change-surface"]')].flatMap(
+            (element) =>
+              element.getAnimations().map((animation) => ({
+                duration: Number(animation.effect?.getTiming().duration ?? 0),
+                spatial: (animation.effect as KeyframeEffect)
+                  .getKeyframes()
+                  .some((frame) => frame.transform && frame.transform !== "none"),
+              })),
+          ),
+        );
+        await page.waitForTimeout(550);
+        const sample = await page.evaluate(() => {
+          const state = (
+            window as unknown as { __switch: { mutations: number[]; frames: number[] } }
+          ).__switch;
+          let settled = 0;
+          for (let index = 0; index < state.mutations.length; index++) {
+            settled = state.mutations[index];
+            const next = state.mutations[index + 1];
+            if (next === undefined || next - settled > 250) break;
+          }
+          return {
+            settled,
+            changed: state.mutations.length > 0,
+            frame: Math.max(0, ...state.frames),
+          };
+        });
+        return { ...sample, surface };
+      };
+      for (const target of targets) await switchTo(target);
+      const startNodes = await nodes();
+      await page.evaluate(() => {
+        (window as unknown as { __fetches: string[] }).__fetches.length = 0;
+      });
+      const samples: Awaited<ReturnType<typeof switchTo>>[] = [];
+      for (let round = 0; round < 5; round++)
+        for (const target of targets) samples.push(await switchTo(target));
+      const settled = samples.map((sample) => sample.settled).sort((a, b) => a - b);
+      const frames = samples.map((sample) => sample.frame).sort((a, b) => a - b);
+      const result = {
+        switches: samples.length,
+        settledMedianMs: settled[Math.floor(settled.length / 2)],
+        settledP95Ms: settled[Math.floor(settled.length * 0.95)],
+        frameP95Ms: frames[Math.floor(frames.length * 0.95)],
+        nodeGrowth: (await nodes()) - startNodes,
+        rowRequests: await page.evaluate(
+          () => (window as unknown as { __fetches: string[] }).__fetches.length,
+        ),
+        idleAnimations: await page.evaluate(
+          () =>
+            document
+              .getAnimations()
+              .filter((animation) =>
+                (animation.effect as KeyframeEffect | null)?.target?.closest(
+                  '[data-slot="change-surface"], [data-motion-highlight]',
+                ),
+              ).length,
+        ),
+      };
+      console.log(`perf page-switch ${JSON.stringify(result)}`);
+      await reportScenario(`page-switch-${process.env.L8DB_PERF_ENGINE ?? "chromium"}`, result);
+      expect(samples.every((sample) => sample.changed)).toBe(true);
+      expect(
+        samples.every((sample) =>
+          sample.surface.every((animation) => !animation.spatial && animation.duration <= 160),
+        ),
+      ).toBe(true);
+      expectFrame(result.settledMedianMs).toBeLessThan(120);
+      expectFrame(result.settledP95Ms).toBeLessThan(250);
+      expectFrame(result.frameP95Ms).toBeLessThan(70);
+      expect(Math.abs(result.nodeGrowth)).toBeLessThan(100);
+      expect(result.rowRequests).toBe(0);
+      expect(result.idleAnimations).toBe(0);
+      expect(app.errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  },
+  120000,
+);
+
+test.skipIf(!process.env.L8DB_PERF_APP)(
+  "Dashboard zeigt die sichtbaren Charts nach dem Wechsel ohne Staffelpause",
+  async () => {
+    const app = await open("/", '[data-tour="sidebar-search"]', undefined, 8, {
+      setup: async (page) => {
+        await page.addInitScript(() => {
+          const state = { armed: false, t0: 0, ready: 0, frame: 0, queries: 0 };
+          Object.assign(window, { __dashboard: state });
+          const internals = (
+            window as unknown as {
+              __TAURI_INTERNALS__: {
+                invoke: (command: string, args?: unknown) => Promise<unknown>;
+              };
+            }
+          ).__TAURI_INTERNALS__;
+          const invoke = internals.invoke;
+          internals.invoke = (command, args) => {
+            if (command === "execute_query") state.queries++;
+            return invoke(command, args);
+          };
+          window.addEventListener(
+            "pointerdown",
+            () => {
+              if (!state.armed) return;
+              state.armed = false;
+              state.t0 = performance.now();
+              state.ready = 0;
+              state.frame = 0;
+              let last = state.t0;
+              const tick = () => {
+                const now = performance.now();
+                state.frame = Math.max(state.frame, now - last);
+                last = now;
+                const visible = [...document.querySelectorAll<HTMLElement>(".l8-item")].filter(
+                  (item) => {
+                    const box = item.getBoundingClientRect();
+                    return box.bottom > 0 && box.top < window.innerHeight;
+                  },
+                );
+                if (
+                  !state.ready &&
+                  visible.length > 0 &&
+                  visible.every(
+                    (item) =>
+                      item.querySelector(".dashboard-widget-content") &&
+                      !item.querySelector('[data-slot="skeleton"]'),
+                  )
+                )
+                  state.ready = now - state.t0;
+                if (now - state.t0 < 1200) requestAnimationFrame(tick);
+              };
+              requestAnimationFrame(tick);
+            },
+            true,
+          );
+        });
+      },
+    });
+    try {
+      const page = app.page;
+      const nav = (label: string) =>
+        page.locator(`nav[aria-label="Bereiche"] a[aria-label="${label}"]`);
+      const visit = async () => {
+        await nav("Dashboard").hover();
+        await page.evaluate(() => {
+          (window as unknown as { __dashboard: { armed: boolean } }).__dashboard.armed = true;
+        });
+        await nav("Dashboard").click();
+        await page.waitForTimeout(1400);
+        const sample = await page.evaluate(() => {
+          const { ready, frame, queries } = (
+            window as unknown as { __dashboard: { ready: number; frame: number; queries: number } }
+          ).__dashboard;
+          return { ready, frame, queries };
+        });
+        await nav("Übersicht").click();
+        await page.waitForTimeout(600);
+        return sample;
+      };
+      const first = await visit();
+      const samples: Awaited<ReturnType<typeof visit>>[] = [];
+      for (let round = 0; round < 5; round++) samples.push(await visit());
+      const ready = samples.map((sample) => sample.ready).sort((a, b) => a - b);
+      const result = {
+        visits: samples.length,
+        visibleReadyMedianMs: ready[2],
+        visibleReadyMaxMs: ready[4],
+        longestFrameMs: Math.max(...samples.map((sample) => sample.frame)),
+        repeatQueries: samples[4].queries - first.queries,
+      };
+      console.log(`perf dashboard-switch ${JSON.stringify(result)}`);
+      await reportScenario(
+        `dashboard-switch-${process.env.L8DB_PERF_ENGINE ?? "chromium"}`,
+        result,
+      );
+      expect(ready[0]).toBeGreaterThan(0);
+      expectFrame(result.visibleReadyMedianMs).toBeLessThan(250);
+      expectFrame(result.visibleReadyMaxMs).toBeLessThan(400);
+      expectFrame(result.longestFrameMs).toBeLessThan(80);
+      expect(result.repeatQueries).toBe(0);
+      expect(app.errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  },
+  60000,
+);
+
+test.skipIf(!process.env.L8DB_PERF_APP)(
+  "SQL-Editor lädt Monaco erst beim Zeigen auf den Eintrag und öffnet dann ohne Nachladen",
+  async () => {
+    const app = await open("/", '[data-tour="sidebar-search"]');
+    try {
+      const page = app.page;
+      const scripts = () =>
+        page.evaluate(
+          () =>
+            performance
+              .getEntriesByType("resource")
+              .filter((entry) => entry.name.endsWith(".js") && !entry.name.includes("worker"))
+              .length,
+        );
+      const link = page.locator('nav[aria-label="Bereiche"] a[aria-label="SQL-Arbeitsplatz"]');
+      const idleScripts = await scripts();
+      expect(await page.locator(".monaco-editor").count()).toBe(0);
+      await link.hover();
+      await page.waitForTimeout(400);
+      const before = await scripts();
+      const started = Date.now();
+      await link.click();
+      await page.locator(".monaco-editor .view-line").first().waitFor();
+      const result = {
+        firstEditorMs: Date.now() - started,
+        loadedScripts: (await scripts()) - before,
+        preloadedOnHover: before - idleScripts,
+      };
+      console.log(`perf sql-editor-first-visit ${JSON.stringify(result)}`);
+      await reportScenario(
+        `sql-editor-first-visit-${process.env.L8DB_PERF_ENGINE ?? "chromium"}`,
+        result,
+      );
+      expect(result.loadedScripts).toBeLessThanOrEqual(5);
+      expect(result.preloadedOnHover).toBeGreaterThan(10);
+      expectFrame(result.firstEditorMs).toBeLessThan(450);
+      expect(app.errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  },
+  60000,
+);
+
+test.skipIf(!process.env.L8DB_PERF_APP || process.env.L8DB_PERF_ENGINE === "webkit")(
+  "SQL-Editor und Notebook geben geschlossene Editoren wieder frei",
+  async () => {
+    const app = await open("/", '[data-tour="sidebar-search"]');
+    try {
+      const page = app.page;
+      const session = await page.context().newCDPSession(page);
+      await session.send("Performance.enable");
+      const read = async () => {
+        await page.waitForTimeout(600);
+        await session.send("HeapProfiler.collectGarbage");
+        await session.send("HeapProfiler.collectGarbage");
+        const { metrics } = await session.send("Performance.getMetrics");
+        const get = (name: string) => metrics.find((metric) => metric.name === name)?.value ?? 0;
+        return { nodes: get("Nodes"), listeners: get("JSEventListeners") };
+      };
+      const nav = (label: string) =>
+        page.locator(`nav[aria-label="Bereiche"] a[aria-label="${label}"]`);
+      const visit = async (label: string, times: number) => {
+        for (let index = 0; index < times; index++) {
+          await nav(label).click();
+          await page.locator('.monaco-editor[role="code"]').first().waitFor();
+          await nav("Übersicht").click();
+          await page.locator('.monaco-editor[role="code"]').first().waitFor({ state: "detached" });
+        }
+      };
+      const VISITS = 8;
+      const result: Record<string, { nodesPerVisit: number; listenersPerVisit: number }> = {};
+      for (const label of ["SQL-Arbeitsplatz", "SQL-Notebooks"]) {
+        await visit(label, 3);
+        const before = await read();
+        await visit(label, VISITS);
+        const after = await read();
+        result[label] = {
+          nodesPerVisit: (after.nodes - before.nodes) / VISITS,
+          listenersPerVisit: (after.listeners - before.listeners) / VISITS,
+        };
+      }
+      console.log(`perf editor-retention ${JSON.stringify({ visits: VISITS, ...result })}`);
+      await reportScenario("editor-retention-chromium", { visits: VISITS, ...result });
+      for (const sample of Object.values(result)) {
+        expect(sample.nodesPerVisit).toBeLessThan(20);
+        expect(sample.listenersPerVisit).toBeLessThan(10);
+      }
+      expect(app.errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  },
+  120000,
 );

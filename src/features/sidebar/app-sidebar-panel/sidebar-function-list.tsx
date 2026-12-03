@@ -2,6 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { BracesIcon, PackageIcon } from "lucide-react";
 import { useDeferredValue, useMemo, useState } from "react";
 import { CopyAsMenu } from "@/components/copy-as-menu";
+import { ObjectTimesMenuFooter } from "@/components/object-times-menu-footer";
 import { SidebarSearchInput } from "@/components/sidebar-search-input";
 import { ToolsMenu } from "@/components/tools-menu";
 import {
@@ -26,6 +27,7 @@ import { useActiveCapabilities } from "@/lib/db-selection";
 import { formatMenuShortcut, MENU_KEYS, menuKeyHandler } from "@/lib/hotkeys";
 import { buildInvalidSet, isFunctionInvalid, isPackageInvalid } from "@/lib/invalid-objects";
 import { middleClick } from "@/lib/middle-click";
+import { FUNCTION_TYPES } from "@/lib/object-times";
 import { usePaneTabTarget } from "@/lib/pane-tab-target";
 import { packageOid } from "@/lib/plsql";
 import { useInvalidObjectsQuery } from "@/lib/queries";
@@ -259,6 +261,11 @@ export function SidebarFunctionList({
                         </ContextMenuItem>
                       )}
                     </ToolsMenu>
+                    <ObjectTimesMenuFooter
+                      schema={item.schema}
+                      name={item.name}
+                      types={FUNCTION_TYPES}
+                    />
                   </ContextMenuContent>
                 </ContextMenu>
               </SidebarMenuItem>

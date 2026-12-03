@@ -1,5 +1,6 @@
 import {
   Blocks,
+  Bug,
   ChartNoAxesCombined,
   CodeXml,
   Compass,
@@ -78,6 +79,11 @@ export const SETTINGS_TABS: SettingsTabItem[] = [
     id: "statistics",
     label: "Nutzungsstatistik",
     icon: ChartNoAxesCombined,
+  },
+  {
+    id: "reports",
+    label: "Fehlerberichte",
+    icon: Bug,
   },
   {
     id: "about",

@@ -107,7 +107,8 @@ test("devices with at most four cores skip the spatial view travel", () => {
   stop();
   host.navigator = { hardwareConcurrency: 8 };
   const full = animateChange(element);
-  expect(animations.at(-1)!.options.duration).toBe(420);
+  expect(animations.at(-1)!.options.duration).toBe(140);
+  expect(animations.at(-1)!.frames.every((frame) => frame.transform === undefined)).toBe(true);
   full();
   delete host.navigator;
 });

@@ -4,6 +4,7 @@ import { LayersIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { CopyAsMenu } from "@/components/copy-as-menu";
+import { ObjectTimesMenuFooter } from "@/components/object-times-menu-footer";
 import { ToolsMenu } from "@/components/tools-menu";
 import { Button } from "@/components/ui/button";
 import {
@@ -33,6 +34,7 @@ import { useActiveConnection } from "@/lib/connections";
 import { createMaterializedView } from "@/lib/db";
 import { useActiveDatabase } from "@/lib/db-selection";
 import { formatMenuShortcut, MENU_KEYS, menuKeyHandler } from "@/lib/hotkeys";
+import { MATVIEW_TYPES } from "@/lib/object-times";
 import { usePaneTabTarget } from "@/lib/pane-tab-target";
 import { effectiveConnectionString } from "@/lib/ssh";
 
@@ -146,6 +148,11 @@ export function SidebarMatviewList({
                       objectType="materialized_view"
                     />
                   </ToolsMenu>
+                  <ObjectTimesMenuFooter
+                    schema={item.schema}
+                    name={item.name}
+                    types={MATVIEW_TYPES}
+                  />
                 </ContextMenuContent>
               </ContextMenu>
             </SidebarMenuItem>

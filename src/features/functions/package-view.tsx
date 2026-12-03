@@ -90,7 +90,11 @@ export function PackageView({ schema, name, part, member, highlight, line }: Pac
   const restored = useMemo(() => readViewStates()[edit.key] !== undefined, [edit.key]);
   const revealLine =
     activeLine ??
-    (activeMember ? memberLine : (highlightLine ?? (restored ? undefined : members[0]?.line)));
+    (edit.editing
+      ? undefined
+      : activeMember
+        ? memberLine
+        : (highlightLine ?? (restored ? undefined : members[0]?.line)));
   const outlineWidth = usePackageViewPrefs(
     (state) => state.widths[outlineKey] ?? PACKAGE_OUTLINE_DEFAULT_WIDTH,
   );
@@ -230,6 +234,7 @@ export function PackageView({ schema, name, part, member, highlight, line }: Pac
               revealLine={compileResult?.line ?? revealLine}
               error={objectError(compileResult?.message, edit.state)}
               stateKey={edit.key}
+              autoFocus
               extensionEditor={{
                 id: extensionEditorId,
                 kind: activePart === "spec" ? "package-spec" : "package-body",

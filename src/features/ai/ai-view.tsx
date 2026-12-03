@@ -8,10 +8,10 @@ import { MorphIcon } from "morphicons/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { IconButton } from "@/components/icon-button";
-import { IconMenuItem, IconMenuSeparator } from "@/components/icon-menu";
 import { NewBadge } from "@/components/new-badge";
 import { SidebarNav } from "@/components/primitives/sidebar-nav";
 import { Button } from "@/components/ui/button";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { aiEnabled, requestAiConsent } from "@/lib/ai/access";
 import { handleAppRequest } from "@/lib/ai/app-companion";
@@ -23,11 +23,29 @@ import {
 } from "@/lib/ai/chat-context";
 import { chatWireMessages, summarizeChat } from "@/lib/ai/chat-history";
 import { aiConnections, fastSupported, mergeAiModels } from "@/lib/ai/context";
+import {
+  AI_DOCUMENT_EXTENSIONS,
+  AI_DOCUMENT_LIMIT,
+  addAiDocuments,
+  aiDocumentFromFile,
+  aiDocumentFromPath,
+  aiDocumentPath,
+  clipboardDocuments,
+} from "@/lib/ai/documents";
 import { setAiDropHandler } from "@/lib/ai/drop-target";
 import { type ChatEditorTarget, handleChatEditorRequest } from "@/lib/ai/editor/chat-edit";
 import { editorAiController } from "@/lib/ai/editor/controller";
 import { useEditorAiSettings } from "@/lib/ai/editor/settings";
 import { AiFigureContext, useAiFigureNumbers } from "@/lib/ai/figures";
+import {
+  AI_IMAGE_EXTENSIONS,
+  AI_IMAGE_LIMIT,
+  addAiImages,
+  aiImage,
+  aiImageFromPath,
+  aiImagePath,
+  clipboardImages,
+} from "@/lib/ai/images";
 import { handleChatIssueRequest } from "@/lib/ai/issue";
 import { useAiLimits } from "@/lib/ai/limits";
 import { handleChatNotebookRequest } from "@/lib/ai/notebook";
@@ -36,18 +54,27 @@ import { aiFigures, aiThreadMarkdown } from "@/lib/ai/result";
 import { mergeAiRich, normalizeAiRich } from "@/lib/ai/rich";
 import { useAiSetupNeeded } from "@/lib/ai/setup";
 import { recordAiSpend, settleAiSpend } from "@/lib/ai/spend";
-import { AI_PROVIDERS, type AiSession, aiSessionConnection, useAiStore } from "@/lib/ai/store";
+import {
+  AI_PROVIDERS,
+  type AiSession,
+  aiSessionConnection,
+  aiUploadIds,
+  useAiStore,
+} from "@/lib/ai/store";
 import { aiLatestLeaf, aiThread } from "@/lib/ai/thread";
 import { mergeAiUsage, summarizeAiUsage } from "@/lib/ai/usage";
 import { isReadOnlyConnection, type SavedConnection, useConnectionsStore } from "@/lib/connections";
 import {
   type AiAttachment,
+  type AiDocument,
   type AiEvent,
+  type AiImage,
   type AiMessage,
   type AiModels,
   type AiStatus,
   aiCancel,
   aiEnvironment,
+  aiImagesPrune,
   aiModels,
   aiRespond,
   aiRun,
@@ -61,6 +88,7 @@ import { isProduction, isProductionLocked } from "@/lib/environments";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { IMPORT_FILE_EXTENSIONS } from "@/lib/import-file";
 import { useHasNewFeatures } from "@/lib/new-features";
+import { useOrganizationStore } from "@/lib/organization-state";
 import { useQueryHistoryStore } from "@/lib/query-history";
 import { queryTabLabel } from "@/lib/query-tab-title";
 import { scrollBehavior } from "@/lib/scroll-behavior";
@@ -77,8 +105,10 @@ import { AiChatIcon } from "./ai-chat-icon";
 import { AiComposerFrame } from "./ai-composer-frame";
 import { AiContext } from "./ai-context";
 import { AiContextChips } from "./ai-context-chips";
+import { AiDocumentChips } from "./ai-document-chips";
 import { AiEmptyHero } from "./ai-empty-hero";
 import { AiFastToggle } from "./ai-fast-toggle";
+import { AiImageChips } from "./ai-image-chips";
 import { AiIssueIntro } from "./ai-issue-intro";
 import { AiKnowledgeDialog } from "./ai-knowledge-dialog";
 import { AiMentionChips } from "./ai-mention-chips";
@@ -98,6 +128,8 @@ import { AiTranscript } from "./ai-transcript";
 import { AiUsage } from "./ai-usage";
 import { ChatApp } from "./beui/agents/chat-app";
 import { PromptInput } from "./beui/agents/prompt-input";
+
+let imagesPruned = false;
 
 export function AiView({ fullPage = false }: { fullPage?: boolean }) {
   const navigate = useNavigate();
@@ -170,9 +202,20 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
   const [runId, setRunId] = useState<string | null>(null);
   const [approvals, setApprovals] = useState<AiEvent[]>([]);
   const [queue, setQueue] = useState<
-    { id: string; text: string; attachments: AiAttachment[]; context: ChatContextItem[] }[]
+    {
+      id: string;
+      text: string;
+      attachments: AiAttachment[];
+      images: AiImage[];
+      documents: AiDocument[];
+      context: ChatContextItem[];
+    }[]
   >([]);
   const [attachments, setAttachments] = useState<AiAttachment[]>([]);
+  const [images, setImages] = useState<AiImage[]>([]);
+  const [preparing, setPreparing] = useState(0);
+  const [documents, setDocuments] = useState<AiDocument[]>([]);
+  const [reading, setReading] = useState(0);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   const queryClient = useQueryClient();
   const plusNew = useHasNewFeatures("ai.chat.plus");
@@ -261,19 +304,74 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
     );
     input.current?.focus();
   }, []);
+  const addImages = useCallback(async (pending: Promise<AiImage>[]) => {
+    setPreparing((count) => count + pending.length);
+    const results = await Promise.allSettled(pending);
+    setPreparing((count) => count - pending.length);
+    for (const result of results)
+      if (result.status === "rejected") toast.error(`Bild nicht lesbar: ${String(result.reason)}`);
+    const added = results.flatMap((result) =>
+      result.status === "fulfilled" ? [result.value] : [],
+    );
+    setImages((current) => addAiImages(current, added));
+    input.current?.focus();
+  }, []);
+  const addDocuments = useCallback(async (pending: Promise<AiDocument>[]) => {
+    setReading((count) => count + pending.length);
+    const results = await Promise.allSettled(pending);
+    setReading((count) => count - pending.length);
+    for (const result of results)
+      if (result.status === "rejected")
+        toast.error(`Dokument nicht lesbar: ${String(result.reason)}`);
+    const added = results.flatMap((result) =>
+      result.status === "fulfilled" ? [result.value] : [],
+    );
+    setDocuments((current) => addAiDocuments(current, added));
+    input.current?.focus();
+  }, []);
+  const room = AI_IMAGE_LIMIT - images.length - preparing;
+  const fitting = <T,>(candidates: T[]) => {
+    if (candidates.length > room) toast.info(`Höchstens ${AI_IMAGE_LIMIT} Bilder pro Nachricht`);
+    return candidates.slice(0, Math.max(0, room));
+  };
+  const documentRoom = AI_DOCUMENT_LIMIT - documents.length - reading;
+  const fittingDocuments = <T,>(candidates: T[]) => {
+    if (candidates.length > documentRoom)
+      toast.info(`Höchstens ${AI_DOCUMENT_LIMIT} Dokumente pro Nachricht`);
+    return candidates.slice(0, Math.max(0, documentRoom));
+  };
+  const addPaths = (paths: string[]) => {
+    const pictures = paths.filter(aiImagePath);
+    const files = paths.filter((path) => !aiImagePath(path) && aiAttachable(path));
+    const texts = paths.filter(
+      (path) => !aiImagePath(path) && !aiAttachable(path) && aiDocumentPath(path),
+    );
+    if (pictures.length) void addImages(fitting(pictures).map(aiImageFromPath));
+    if (files.length) void addFiles(files);
+    if (texts.length) void addDocuments(fittingDocuments(texts).map(aiDocumentFromPath));
+    return pictures.length + files.length + texts.length > 0;
+  };
+  const dropPaths = useRef(addPaths);
+  dropPaths.current = addPaths;
   const pickFiles = () =>
     void openDialog({
       multiple: true,
       directory: false,
       filters: [
         {
-          name: "Daten (CSV, Excel, JSON, Parquet)",
-          extensions: Object.values(IMPORT_FILE_EXTENSIONS).flat(),
+          name: "Daten, Bilder und Dokumente",
+          extensions: [
+            ...new Set([
+              ...Object.values(IMPORT_FILE_EXTENSIONS).flat(),
+              ...AI_IMAGE_EXTENSIONS,
+              ...AI_DOCUMENT_EXTENSIONS,
+            ]),
+          ],
         },
       ],
     }).then((picked) => {
       const paths = Array.isArray(picked) ? picked : picked ? [picked] : [];
-      if (paths.length) void addFiles(paths);
+      if (paths.length) addPaths(paths);
     });
   const visible = (state.open || fullPage) && !minimized;
   useEffect(() => {
@@ -281,12 +379,16 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
     return setAiDropHandler((paths, x, y) => {
       const rect = asideRef.current?.getBoundingClientRect();
       if (!rect || x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return false;
-      const files = paths.filter(aiAttachable);
-      if (!files.length) return false;
-      void addFiles(files);
-      return true;
+      return dropPaths.current(paths);
     });
-  }, [visible, addFiles]);
+  }, [visible]);
+  useEffect(() => {
+    if (imagesPruned) return;
+    imagesPruned = true;
+    void aiUploadIds()
+      .then((ids) => ids && aiImagesPrune(ids))
+      .catch(() => undefined);
+  }, []);
   useEffect(() => {
     void aiEnvironment()
       .then((environment) => setCwd(environment.cwd))
@@ -370,6 +472,8 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
     setAllowDdl(false);
     setProductionGrant(null);
     setAttachments([]);
+    setImages([]);
+    setDocuments([]);
   };
   const resolve = (id: string) =>
     setApprovals((entries) => entries.filter((entry) => String(entry.data.id) !== id));
@@ -788,16 +892,40 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
     }).catch(() => "");
     return context ? { context, contextLabels: items.map((item) => `@${item.label}`) } : {};
   };
-  const send = (text = prompt, files = attachments, items = contextItems) => {
+  const send = (
+    text = prompt,
+    files = attachments,
+    items = contextItems,
+    pictures = images,
+    texts = documents,
+    composer = true,
+  ) => {
     if (!text.trim()) return;
+    if (composer && (preparing || reading)) {
+      toast.info(preparing ? "Bild wird noch vorbereitet" : "Dokument wird noch gelesen");
+      return;
+    }
+    const clear = () => {
+      if (!composer) return;
+      setPrompt("");
+      setAttachments([]);
+      setImages([]);
+      setDocuments([]);
+      setContextItems([]);
+    };
     if (run.current) {
       setQueue((entries) => [
         ...entries,
-        { id: crypto.randomUUID(), text: text.trim(), attachments: files, context: items },
+        {
+          id: crypto.randomUUID(),
+          text: text.trim(),
+          attachments: files,
+          images: pictures,
+          documents: texts,
+          context: items,
+        },
       ]);
-      setPrompt("");
-      setAttachments([]);
-      setContextItems([]);
+      clear();
       return;
     }
     const trimmed = text.trim();
@@ -812,21 +940,26 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
           text: trimmed,
           createdAt: Date.now(),
           ...(files.length ? { attachments: files } : {}),
+          ...(pictures.length ? { images: pictures } : {}),
+          ...(texts.length ? { documents: texts } : {}),
           ...extra,
         },
-        () => {
-          setPrompt("");
-          setAttachments([]);
-          setContextItems([]);
-        },
+        clear,
       ),
     );
   };
-  const ask = (text: string) => send(text, [], []);
+  const ask = (text: string) => send(text, [], [], [], [], false);
   useEffect(() => {
     if (runId || !queue.length) return;
     setQueue(queue.slice(1));
-    send(queue[0].text, queue[0].attachments, queue[0].context);
+    send(
+      queue[0].text,
+      queue[0].attachments,
+      queue[0].context,
+      queue[0].images,
+      queue[0].documents,
+      false,
+    );
   });
   const pending = state.pendingPrompt;
   useEffect(() => {
@@ -837,7 +970,7 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
     if (setupNeeded) {
       setPrompt(pending);
       setContextItems(context);
-    } else send(pending, [], context);
+    } else send(pending, [], context, [], [], false);
   });
   const attached = state.pendingContext;
   useEffect(() => {
@@ -873,6 +1006,8 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
       text: text.trim(),
       createdAt: Date.now(),
       ...(message.attachments ? { attachments: message.attachments } : {}),
+      ...(message.images ? { images: message.images } : {}),
+      ...(message.documents ? { documents: message.documents } : {}),
       ...(message.context
         ? { context: message.context, contextLabels: message.contextLabels }
         : {}),
@@ -898,6 +1033,8 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
     setQueue([]);
     setUsage({});
     setAttachments([]);
+    setImages([]);
+    setDocuments([]);
     setView("chat");
     setPanelTab("chat");
     input.current?.focus();
@@ -1020,23 +1157,19 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
     },
     menu: (item: { id: string; label: string }, rename: () => void) => (
       <>
-        <IconMenuItem
-          icon={<Pencil />}
-          label="Umbenennen"
-          disabled={Boolean(runId)}
-          onSelect={rename}
-        />
-        <IconMenuItem
-          icon={<Download />}
-          label="Als Markdown exportieren"
-          onSelect={() => exportSession(item.id)}
-        />
-        <IconMenuSeparator />
-        <IconMenuItem
-          icon={<Trash2 />}
-          label={`${item.label} löschen`}
+        <DropdownMenuItem disabled={Boolean(runId)} onSelect={rename}>
+          <Pencil />
+          Umbenennen
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => exportSession(item.id)}>
+          <Download />
+          Als Markdown exportieren
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
           variant="destructive"
           disabled={Boolean(runId)}
+          aria-label={`${item.label} löschen`}
           onSelect={() => {
             const entry = state.sessions.find((session) => session.id === item.id);
             if (entry)
@@ -1050,7 +1183,10 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
                 updatedAt: Date.now(),
               });
           }}
-        />
+        >
+          <Trash2 />
+          Löschen
+        </DropdownMenuItem>
       </>
     ),
   };
@@ -1073,8 +1209,12 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
     status &&
       (provider.cli ? !status.installed : profile.provider !== "compatible" && !status.keyStored),
   );
+  const policyLocked = useOrganizationStore(
+    (state) => state.policy?.managed === true && state.policy.allowMcpWrites === false,
+  );
   const locked = Boolean(
-    active && (active.readOnly || isReadOnlyConnection(active) || isProductionLocked(active)),
+    policyLocked ||
+      (active && (active.readOnly || isReadOnlyConnection(active) || isProductionLocked(active))),
   );
   const cap = accessCap(active);
   const level: AiAccessLevel = locked
@@ -1199,6 +1339,26 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
           onRemove={(id) => setMentioned((ids) => ids.filter((entry) => entry !== id))}
         />
       )}
+      {images.length + preparing > 0 && (
+        <div className="mb-2">
+          <AiImageChips
+            images={images}
+            preparing={preparing}
+            onRemove={(id) => setImages((current) => current.filter((image) => image.id !== id))}
+          />
+        </div>
+      )}
+      {documents.length + reading > 0 && (
+        <div className="mb-2">
+          <AiDocumentChips
+            documents={documents}
+            reading={reading}
+            onRemove={(id) =>
+              setDocuments((current) => current.filter((document) => document.id !== id))
+            }
+          />
+        </div>
+      )}
       {attachments.length > 0 && (
         <div className="mb-2">
           <AiAttachmentChips
@@ -1265,6 +1425,16 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
           onStop={cancel}
           disabled={loading || Boolean(runId && approvals.length) || missingSetup}
           onSubmit={(text) => send(text)}
+          onPaste={(event) => {
+            const pasted = clipboardImages(event.clipboardData);
+            const texts = clipboardDocuments(event.clipboardData);
+            if ((!pasted.length && !texts.length) || event.clipboardData.getData("text/plain"))
+              return;
+            event.preventDefault();
+            if (pasted.length)
+              void addImages(fitting(pasted).map((file) => aiImage(file, file.name)));
+            if (texts.length) void addDocuments(fittingDocuments(texts).map(aiDocumentFromFile));
+          }}
           onKeyDown={(event) => {
             if (event.key === "Escape" && runId) {
               event.preventDefault();

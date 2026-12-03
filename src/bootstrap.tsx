@@ -4,6 +4,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { ExtensionPrompts } from "@/features/extensions/extension-prompts";
+import { afterFirstPaint } from "@/lib/after-first-paint";
 import { initAppearance } from "@/lib/appearance";
 import { initBootPaint } from "@/lib/boot-paint";
 import { persistConnectionSnapshots, restoreConnectionSnapshot } from "@/lib/connection-snapshot";
@@ -24,6 +25,7 @@ import { initTeam } from "@/lib/team/sync";
 import { recordDuration, trackRoute } from "@/lib/telemetry";
 import { initUsageTracking } from "@/lib/usage-tracking";
 import { initWindowIntegration } from "@/lib/window-integration";
+import { initWindowSwitch } from "@/lib/window-switch";
 import { router } from "./router";
 
 performance.mark("l8db.modules");
@@ -116,16 +118,16 @@ Promise.all([organizationReady, executionSettings.ready, initConnectionSecrets()
     if (import.meta.hot) import.meta.hot.dispose(disposeBootPaint);
     const disposeWindowIntegration = initWindowIntegration();
     if (import.meta.hot) import.meta.hot.dispose(disposeWindowIntegration);
+    const disposeWindowSwitch = initWindowSwitch();
+    if (import.meta.hot) import.meta.hot.dispose(disposeWindowSwitch);
     if (startupReady && windowConnectionId) void activateConnectionWithToast(windowConnectionId);
     if (startupReady)
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() =>
-          whenIdle(() => {
-            void import("@/lib/background-services")
-              .then(({ startBackgroundServices }) => startBackgroundServices(isMainWindow))
-              .catch(() => undefined);
-          }),
-        ),
+      afterFirstPaint(() =>
+        whenIdle(() => {
+          void import("@/lib/background-services")
+            .then(({ startBackgroundServices }) => startBackgroundServices(isMainWindow))
+            .catch(() => undefined);
+        }),
       );
     if (startupReady) {
       void extensionHost

@@ -7,6 +7,7 @@ mod byok_e2e_tests;
 mod cli;
 pub mod complete;
 mod context;
+mod documents;
 mod files;
 mod harness;
 mod integrations;
@@ -16,6 +17,7 @@ mod rules;
 mod runtime;
 pub(crate) mod tools;
 mod types;
+mod uploads;
 
 pub use runtime::AiState;
 use serde_json::{json, Value};
@@ -181,6 +183,47 @@ pub async fn ai_environment() -> Result<Value, String> {
 }
 
 #[tauri::command]
+pub async fn ai_image_save(request: tauri::ipc::Request<'_>) -> Result<Value, String> {
+    match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => uploads::save(&uploads::dir(), bytes),
+        _ => Err("Bilddaten fehlen".into()),
+    }
+}
+
+#[tauri::command]
+pub async fn ai_document_save(request: tauri::ipc::Request<'_>) -> Result<Value, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Dokumentdaten fehlen".into());
+    };
+    let name = request
+        .headers()
+        .get("x-name")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| {
+            percent_encoding::percent_decode_str(value)
+                .decode_utf8()
+                .ok()
+        })
+        .map(|value| value.into_owned())
+        .ok_or("Dateiname fehlt")?;
+    let document = documents::extract_isolated(&name, bytes).await?;
+    uploads::save_document(&uploads::dir(), document)
+}
+
+pub fn document_worker() -> i32 {
+    documents::serve()
+}
+
+#[tauri::command]
+pub async fn ai_images_prune(keep: Vec<String>) -> Result<usize, String> {
+    Ok(uploads::prune(
+        &uploads::dir(),
+        &keep.into_iter().collect(),
+        Duration::from_secs(86_400),
+    ))
+}
+
+#[tauri::command]
 pub async fn ai_status(profile: Profile) -> Result<ProviderStatus, String> {
     validate_id(&profile.id)?;
     let key_stored = crate::db::secrets::load_secret(format!("ai:{}:key", profile.id))
@@ -327,7 +370,7 @@ pub async fn ai_run(
     window: tauri::Window,
     state: tauri::State<'_, Arc<AiState>>,
     pool: tauri::State<'_, crate::db::pool::PoolState>,
-    request: RunRequest,
+    mut request: RunRequest,
     events: Channel<Event>,
 ) -> Result<(), String> {
     validate_id(&request.run_id)?;
@@ -351,6 +394,10 @@ pub async fn ai_run(
         || request.servers.len() > 20
         || request.skills.len() > 20
         || request.attachments.len() > 10
+        || request
+            .messages
+            .iter()
+            .any(|message| message.images.len() > 10 || message.documents.len() > 10)
     {
         return Err("Sitzungskontext ist zu groß. Neues Gespräch starten.".into());
     }
@@ -361,15 +408,20 @@ pub async fn ai_run(
     {
         return Err("Ungültiger Nachrichtenverlauf".into());
     }
+    let budget = uploads::document_budget(&request.profile);
+    uploads::attach(&uploads::dir(), &mut request.messages, budget)?;
     let cwd = Path::new(&request.cwd)
         .canonicalize()
         .map_err(|_| "Arbeitsordner nicht verfügbar")?;
     if !cwd.is_dir() {
         return Err("Arbeitsordner ist kein Verzeichnis".into());
     }
-    let config = context::scoped_config(&request, crate::mcp::config::load())?;
+    let config = crate::mcp::config::enforce_policy(context::scoped_config(
+        &request,
+        crate::mcp::config::load(),
+    )?);
     let (instructions, layout) =
-        context::instructions_with_layout(&request, &skill_context(&request)?);
+        context::instructions_with_layout(&request, &skill_context(&request)?, config.auto_issues);
     let key = format!("{}:{}", window.label(), request.run_id);
     let (cancel, mut cancelled) = tokio::sync::watch::channel(false);
     {

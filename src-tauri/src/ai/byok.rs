@@ -428,6 +428,13 @@ fn blocks(messages: &[Value], provider: &str) -> Vec<Value> {
                 result.push(json!({"role": "assistant", "content": blocks}));
                 continue;
             }
+            for image in message["images"].as_array().into_iter().flatten() {
+                content.push(if provider == "anthropic" {
+                    json!({"type": "image", "source": {"type": "base64", "media_type": image["mime"], "data": image["data"]}})
+                } else {
+                    json!({"inlineData": {"mimeType": image["mime"], "data": image["data"]}})
+                });
+            }
             if let Some(text) = message["content"].as_str().filter(|text| !text.is_empty()) {
                 content.push(if provider == "anthropic" {
                     json!({"type": "text", "text": text})
@@ -663,6 +670,16 @@ pub(super) fn payload(
         _ => {
             let mut messages = messages.to_vec();
             for message in &mut messages {
+                if let Some(images) = message
+                    .as_object_mut()
+                    .and_then(|object| object.remove("images"))
+                {
+                    let mut parts = vec![json!({"type": "text", "text": message["content"]})];
+                    parts.extend(images.as_array().into_iter().flatten().map(|image| {
+                        json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", image["mime"].as_str().unwrap_or_default(), image["data"].as_str().unwrap_or_default())}})
+                    }));
+                    message["content"] = json!(parts);
+                }
                 if message["role"] == "tool" {
                     if let Some(object) = message.as_object_mut() {
                         object.remove("name");
@@ -788,7 +805,17 @@ pub async fn run(
     let mut messages: Vec<Value> = request
         .messages
         .iter()
-        .map(|message| json!({"role": message.role, "content": message.text}))
+        .map(|message| {
+            let mut value = json!({"role": message.role, "content": message.text});
+            if !message.loaded.is_empty() {
+                value["images"] = message
+                    .loaded
+                    .iter()
+                    .map(super::uploads::Image::wire)
+                    .collect();
+            }
+            value
+        })
         .collect();
     let catalog =
         super::tools::Catalog::new(config, !request.attachments.is_empty(), &external.tools);

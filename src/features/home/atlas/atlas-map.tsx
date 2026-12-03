@@ -63,17 +63,16 @@ export function AtlasMap({
   };
 
   const tone = (tile: Tile): AtlasTone => {
-    if (!focus.key) return "idle";
     if (tile.key === focus.key) return "active";
-    if (related.has(tile.key)) return "neighbor";
-    return focus.live ? "dim" : "idle";
+    return related.has(tile.key) ? "neighbor" : "idle";
   };
 
   return (
     <fieldset
       ref={ref}
       aria-label={`Tabellenkarte, ${tiles.length} Tabellen. Pfeiltasten wechseln die Tabelle, Enter öffnet sie.`}
-      className="relative m-0 h-full w-full min-w-0 border-0 p-0"
+      data-live={focus.key && focus.live ? "" : undefined}
+      className="group/atlas relative isolate m-0 h-full w-full min-w-0 border-0 p-0"
       onPointerOver={(event) => {
         const hit = tileAt(event.target);
         if (!hit) return;

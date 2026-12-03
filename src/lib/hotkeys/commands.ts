@@ -1,4 +1,4 @@
-import type { Hotkey } from "@tanstack/react-hotkeys";
+import type { HotkeyChord as Hotkey } from "@tanstack/react-hotkeys";
 import { GENERAL_COMMANDS } from "./commands-general";
 import { GRID_COMMANDS } from "./commands-grid";
 import { NAVIGATION_COMMANDS } from "./commands-navigation";

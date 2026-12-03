@@ -212,6 +212,10 @@ fn dialect(kind: DatabaseKind) -> Result<Dialect, String> {
     Dialect::from_kind(kind).ok_or_else(|| "Transfer unterstützt diesen Datenbanktyp nicht.".into())
 }
 
+pub fn supported(kind: DatabaseKind) -> bool {
+    Dialect::from_kind(kind).is_some()
+}
+
 pub fn atomic(dialect: Dialect) -> bool {
     matches!(
         dialect,
@@ -1923,6 +1927,24 @@ pub async fn plan(
     request: &PlanRequest,
     pool: PoolState,
 ) -> Result<TransferPlan, String> {
+    plan_with(target, request, None, pool).await
+}
+
+pub async fn plan_complete(
+    target: &Endpoint,
+    request: &PlanRequest,
+    picked: &HashMap<String, Vec<String>>,
+    pool: PoolState,
+) -> Result<TransferPlan, String> {
+    plan_with(target, request, Some(picked), pool).await
+}
+
+async fn plan_with(
+    target: &Endpoint,
+    request: &PlanRequest,
+    structure: Option<&HashMap<String, Vec<String>>>,
+    pool: PoolState,
+) -> Result<TransferPlan, String> {
     dialect(request.source.kind)?;
     let target_dialect = dialect(target.kind)?;
     ensure_writable(target)?;
@@ -2063,6 +2085,9 @@ pub async fn plan(
             fold_names,
         )
         .await;
+    }
+    if let (Some(picked), true) = (structure, native && content != Content::Data) {
+        native::structure(&mut plan, source.as_ref(), request.source.kind, picked).await?;
     }
     check_names(target_dialect, &plan)?;
     ensure_planning()?;
@@ -3751,6 +3776,9 @@ mod oracle_copy;
 
 #[path = "transfer_backup.rs"]
 mod backup;
+
+#[path = "transfer_native.rs"]
+mod native;
 
 #[cfg(test)]
 #[path = "transfer_tests.rs"]

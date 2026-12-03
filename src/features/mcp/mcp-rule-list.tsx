@@ -1,21 +1,22 @@
-import { Plus, Shield } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useRef } from "react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { McpRuleItem } from "@/features/mcp/mcp-rule-item";
 import type { RedactRule } from "@/lib/mcp";
 
 interface McpRuleListProps {
   title: string;
-  description: string;
   rules: RedactRule[];
   onChange: (rules: RedactRule[]) => void;
 }
 
-export function McpRuleList({ title, description, rules, onChange }: McpRuleListProps) {
+export function McpRuleList({ title, rules, onChange }: McpRuleListProps) {
   const latest = useRef(rules);
   latest.current = rules;
+  const nextId = useRef(0);
+  const ids = useRef<number[]>([]);
+  if (ids.current.length !== rules.length) ids.current = rules.map(() => nextId.current++);
   const activeCount = rules.filter((r) => r.enabled).length;
 
   const setRule = (index: number, patch: Partial<RedactRule>) => {
@@ -24,12 +25,15 @@ export function McpRuleList({ title, description, rules, onChange }: McpRuleList
 
   const removeRule = (index: number) => {
     const removed = rules[index];
+    const removedId = ids.current[index];
+    ids.current = ids.current.filter((_, i) => i !== index);
     onChange(rules.filter((_, i) => i !== index));
     toast(`Regel „${removed.name}“ gelöscht`, {
       action: {
         label: "Rückgängig",
         onClick: () => {
           const current = latest.current;
+          ids.current = [...ids.current.slice(0, index), removedId, ...ids.current.slice(index)];
           onChange([...current.slice(0, index), removed, ...current.slice(index)]);
         },
       },
@@ -37,48 +41,39 @@ export function McpRuleList({ title, description, rules, onChange }: McpRuleList
   };
 
   const addRule = () => {
+    ids.current = [...ids.current, nextId.current++];
     onChange([...rules, { name: "Neue Regel", pattern: "", enabled: true }]);
   };
 
   return (
-    <div className="space-y-3 rounded-2xl border border-border/80 bg-card/60 p-4 shadow-2xs">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <Shield className="size-4 text-primary" />
-            <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-            <Badge variant="secondary" className="text-[10px]">
-              {activeCount} von {rules.length} aktiv
-            </Badge>
-          </div>
-          <p className="text-xs text-muted-foreground mt-0.5">{description}</p>
-        </div>
-
-        <Button variant="outline" size="sm" className="h-8 text-xs shrink-0" onClick={addRule}>
+    <div className="space-y-2 rounded-2xl bg-muted/30 p-3">
+      <div className="flex items-center justify-between gap-2 pl-1">
+        <h3 className="flex items-baseline gap-2 text-[13px] font-semibold">
+          {title}
+          <span className="font-mono text-[11px] font-normal tabular-nums text-muted-foreground">
+            {activeCount}/{rules.length}
+          </span>
+        </h3>
+        <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={addRule}>
           <Plus className="size-3.5" />
-          Regel hinzufügen
+          Regel
         </Button>
       </div>
 
-      <div className="space-y-2">
-        {rules.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-border/70 p-4 text-center text-xs text-muted-foreground">
-            Keine Regeln hinterlegt. Klicke auf „Regel hinzufügen“.
-          </p>
-        ) : (
-          rules.map((rule, index) => {
-            const occurrence = rules.slice(0, index).filter((r) => r.name === rule.name).length;
-            return (
-              <McpRuleItem
-                key={`${rule.name}:${rule.pattern}:${occurrence}`}
-                rule={rule}
-                onUpdate={(patch) => setRule(index, patch)}
-                onRemove={() => removeRule(index)}
-              />
-            );
-          })
-        )}
-      </div>
+      {rules.length === 0 ? (
+        <p className="px-1 py-3 text-xs text-muted-foreground">Keine Regeln</p>
+      ) : (
+        <div className="space-y-1">
+          {rules.map((rule, index) => (
+            <McpRuleItem
+              key={ids.current[index]}
+              rule={rule}
+              onUpdate={(patch) => setRule(index, patch)}
+              onRemove={() => removeRule(index)}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

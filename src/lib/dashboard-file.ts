@@ -1,7 +1,10 @@
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { readTextFile, stat, writeTextFile } from "@tauri-apps/plugin-fs";
+import { useConnectionsStore } from "@/lib/connections";
 import { validateDashboardDesign } from "@/lib/dashboard-design";
-import type { Dashboard, DashboardPage } from "@/lib/dashboards/model";
+import { CHARTS } from "@/lib/dashboards/charts";
+import type { Dashboard, DashboardPage, DatasetSource } from "@/lib/dashboards/model";
+import { MAX_SOURCES } from "@/lib/dashboards/sources";
 import { sanitizeTheme } from "@/lib/dashboards/theme";
 
 export type DashboardFile = Omit<
@@ -11,7 +14,14 @@ export type DashboardFile = Omit<
 
 export function parseDashboard(text: string): DashboardFile {
   const parsed = JSON.parse(text) as DashboardFile;
-  if (!Array.isArray(parsed.widgets) || !Array.isArray(parsed.datasets))
+  if (
+    !Array.isArray(parsed.widgets) ||
+    !Array.isArray(parsed.datasets) ||
+    !parsed.widgets.every(validWidget) ||
+    !parsed.datasets.every(hasId) ||
+    (parsed.variables != null &&
+      (!Array.isArray(parsed.variables) || !parsed.variables.every(hasId)))
+  )
     throw new Error("Ungültiges Dashboard-Format");
   if (parsed.design != null) validateDashboardDesign(parsed.design);
   else delete parsed.design;
@@ -22,7 +32,74 @@ export function parseDashboard(text: string): DashboardFile {
   if (pages.length) parsed.pages = pages;
   else delete parsed.pages;
   parsed.refreshSec = sanitizeRefresh(parsed.refreshSec);
+  const compare = sanitizeSources(parsed.compare);
+  parsed.compare = compare.length ? compare : undefined;
+  delete parsed.compareOff;
+  for (const dataset of parsed.datasets) {
+    const sources = sanitizeSources(dataset?.sources);
+    if (sources.length) dataset.sources = sources;
+    else if (dataset) delete dataset.sources;
+  }
   return parsed;
+}
+
+function hasId(value: unknown): value is { id: string } {
+  return !!value && typeof value === "object" && typeof (value as { id?: unknown }).id === "string";
+}
+
+function validWidget(value: unknown): boolean {
+  if (!hasId(value)) return false;
+  const { chart, options, x, y, w, h } = value as Record<string, unknown>;
+  return (
+    typeof chart === "string" &&
+    Object.hasOwn(CHARTS, chart) &&
+    (options == null || (typeof options === "object" && !Array.isArray(options))) &&
+    [x, y, w, h].every(Number.isFinite)
+  );
+}
+
+export function sanitizeSources(value: unknown): DatasetSource[] {
+  if (!Array.isArray(value)) return [];
+  const text = (entry: unknown) => {
+    const trimmed = typeof entry === "string" ? entry.trim() : "";
+    return trimmed && trimmed.length <= 200 ? trimmed : undefined;
+  };
+  const sources: DatasetSource[] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object") continue;
+    const { connectionId, database, schema, name } = entry as Record<string, unknown>;
+    const id = text(connectionId);
+    if (!id) continue;
+    sources.push({
+      connectionId: id,
+      ...(text(database) ? { database: text(database) } : {}),
+      ...(text(schema) ? { schema: text(schema) } : {}),
+      ...(text(name) ? { name: text(name) } : {}),
+    });
+  }
+  return sources.slice(0, MAX_SOURCES);
+}
+
+export function dashboardSourceParts(
+  dashboard: Pick<Dashboard, "datasets"> & Pick<Partial<Dashboard>, "compare">,
+): string[] {
+  const connections = useConnectionsStore.getState().connections;
+  const label = (source: DatasetSource) =>
+    [
+      connections.find((entry) => entry.id === source.connectionId)?.name ??
+        source.name ??
+        source.connectionId,
+      source.database,
+      source.schema,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  return [
+    ...new Set([
+      ...sanitizeSources(dashboard.compare).map(label),
+      ...dashboard.datasets.flatMap((dataset) => sanitizeSources(dataset?.sources).map(label)),
+    ]),
+  ];
 }
 
 export function sanitizeRefresh(value: unknown): number {
@@ -66,16 +143,25 @@ export function dashboardSqlParts(dashboard: Pick<Dashboard, "datasets" | "varia
 
 export function confirmExpertSql(dashboard: DashboardFile): boolean {
   const queries = dashboardSqlParts(dashboard);
-  if (!queries.length) return true;
-  return window.confirm(
-    `Das Dashboard enthält ${queries.length} SQL-Abfrage(n), die direkt auf der Datenbank ausgeführt werden:\n\n${queries.join("\n\n")}\n\nFortfahren?`,
-  );
+  const sources = dashboardSourceParts(dashboard);
+  if (!queries.length && !sources.length) return true;
+  const parts = [
+    ...(queries.length
+      ? [
+          `Das Dashboard enthält ${queries.length} SQL-Abfrage(n), die direkt auf der Datenbank ausgeführt werden:\n\n${queries.join("\n\n")}`,
+        ]
+      : []),
+    ...(sources.length
+      ? [`Das Dashboard liest aus weiteren Verbindungen:\n\n${sources.join("\n")}`]
+      : []),
+  ];
+  return window.confirm(`${parts.join("\n\n")}\n\nFortfahren?`);
 }
 
 export function serializeDashboard(dashboard: Dashboard): string {
-  const { name, datasets, widgets, variables, refreshSec, locked, design, pages, theme } =
+  const { name, datasets, widgets, variables, refreshSec, locked, design, pages, theme, compare } =
     dashboard;
-  return `${JSON.stringify({ name, datasets, widgets, ...(variables?.length ? { variables } : {}), ...(pages?.length ? { pages } : {}), ...(theme ? { theme } : {}), refreshSec, locked, ...(design ? { design } : {}) }, null, 2)}\n`;
+  return `${JSON.stringify({ name, datasets, widgets, ...(variables?.length ? { variables } : {}), ...(pages?.length ? { pages } : {}), ...(theme ? { theme } : {}), ...(compare?.length ? { compare } : {}), refreshSec, locked, ...(design ? { design } : {}) }, null, 2)}\n`;
 }
 
 export async function fileStamp(path: string): Promise<string> {

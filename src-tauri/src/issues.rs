@@ -1,12 +1,15 @@
 use serde_json::{json, Value};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, OnceLock};
-use std::time::Duration;
+use std::sync::{LazyLock, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 static LOG_DIR: OnceLock<PathBuf> = OnceLock::new();
 const LOG_TAIL_BYTES: u64 = 256 * 1024;
 const LOG_LINES: usize = 30;
+const AUTO_LOG_LINES: usize = 5;
+const AUTO_PER_HOUR: usize = 3;
+static AUTO_SENT: Mutex<Vec<(Instant, String)>> = Mutex::new(Vec::new());
 
 static QUOTED: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(r#"(^|[\s=(,:\[])(?:'(?:[^'\n]|'')*'|"[^"\n]*")"#).expect("quoted pattern")
@@ -28,7 +31,7 @@ static LINE_PREFIX: LazyLock<regex::Regex> = LazyLock::new(|| {
     )
     .expect("prefix pattern")
 });
-const PLAIN_UPPERCASE: &str = " AI ALL ALTER AND API AS BEGIN BETWEEN BIGINT BLOB BODY BOOLEAN BY CALL CASE CHAR CHECK CLASS CLOB COLUMN COMMIT CONSTRAINT CREATE CSV DATABASE DATE DB DEBUG DECLARE DEFAULT DELETE DIRECTORY DISTINCT DROP ELSE END EOF ERROR EXCEPTION EXECUTE EXISTS FATAL FOREIGN FROM FUNCTION GRANT GROUP HAVING HTTP HTTPS ID IN INDEX INFO INNER INSERT INT INTEGER INTO IO IS JAVA JDBC JOIN JSON KEY LEFT LIBRARY LIKE LIMIT LINK MATERIALIZED MCP MERGE NOT NULL NUMBER NUMERIC NVARCHAR ODBC OFFSET OK ON OR ORA ORDER OS OUTER PACKAGE PL PLS PRIMARY PROCEDURE REFERENCES REPLACE RETURNING REVOKE RIGHT ROLE ROLLBACK SCHEMA SELECT SEQUENCE SET SOURCE SQL SQLSTATE SSH SSL SYNONYM TABLE TCP TEXT THEN TIMESTAMP TLS TNS TRIGGER TRUNCATE TYPE UNION UNIQUE UPDATE URL USER UTF VALUES VARCHAR VARCHAR2 VIEW WARN WARNING WHEN WHERE WITH XML ";
+const PLAIN_UPPERCASE: &str = " AI ALL ARRAY ASC AVG BIT BYTEA COUNT DATETIME DECIMAL DESC DOUBLE ENUM FLOAT JSONB KI MAX MIN NCHAR NCLOB NULLS RAW REAL ROWID SMALLINT SUM TIMESTAMPTZ TINYINT UUID ALTER AND API AS BEGIN BETWEEN BIGINT BLOB BODY BOOLEAN BY CALL CASE CHAR CHECK CLASS CLOB COLUMN COMMIT CONSTRAINT CREATE CSV DATABASE DATE DB DEBUG DECLARE DEFAULT DELETE DIRECTORY DISTINCT DROP ELSE END EOF ERROR EXCEPTION EXECUTE EXISTS FATAL FOREIGN FROM FUNCTION GRANT GROUP HAVING HTTP HTTPS ID IN INDEX INFO INNER INSERT INT INTEGER INTO IO IS JAVA JDBC JOIN JSON KEY LEFT LIBRARY LIKE LIMIT LINK MATERIALIZED MCP MERGE NOT NULL NUMBER NUMERIC NVARCHAR ODBC OFFSET OK ON OR ORA ORDER OS OUTER PACKAGE PL PLS PRIMARY PROCEDURE REFERENCES REPLACE RETURNING REVOKE RIGHT ROLE ROLLBACK SCHEMA SELECT SEQUENCE SET SOURCE SQL SQLSTATE SSH SSL SYNONYM TABLE TCP TEXT THEN TIMESTAMP TLS TNS TRIGGER TRUNCATE TYPE UNION UNIQUE UPDATE URL USER UTF VALUES VARCHAR VARCHAR2 VIEW WARN WARNING WHEN WHERE WITH XML ";
 
 fn is_object_name(line: &str, word: regex::Match) -> bool {
     let text = word.as_str();
@@ -105,7 +108,7 @@ pub fn log_dir() -> Option<PathBuf> {
     LOG_DIR.get().cloned()
 }
 
-fn recent_log(dir: &Path) -> String {
+fn recent_log(dir: &Path, limit: usize) -> String {
     let newest = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -129,38 +132,62 @@ fn recent_log(dir: &Path) -> String {
         .lines()
         .filter(|line| line.contains("][ERROR][") || line.contains("][WARN]["))
         .collect();
-    lines[lines.len().saturating_sub(LOG_LINES)..]
+    lines[lines.len().saturating_sub(limit)..]
         .iter()
         .map(|line| scrub_log_line(line))
         .collect::<Vec<_>>()
         .join("\n")
 }
 
+const FORMAT: &str = "Title: under 80 chars in the user's language, \"<area>: <symptom and trigger>\", no prefix like Bug:, no emoji. Body: GitHub Markdown in the user's language, no top heading, exactly these sections in order:\n### Beschreibung: one or two sentences on what fails and where.\n### Schritte: numbered concrete actions a maintainer can repeat on their own database, starting with database family, version and involved column types instead of the user's object names.\n### Erwartet: one sentence.\n### Tatsächlich: what happened; exact error messages verbatim in a ```text block; then how often or what avoids it, if known.\nNothing that does not help to reproduce: no tables, chat summary, guessed causes, business context, notes on unknown details. Never include passwords, hosts, connection strings, names of tables, columns, schemas, connections or customers, or row values.";
+
 pub fn tool_definition() -> Value {
     json!({
         "name": "report_issue",
-        "description": "Create a public GitHub issue in the l8db repository for a defect in l8db itself, only after the user agreed. l8db shows the draft as a GitHub issue preview and the user confirms before sending. Title: under 80 characters in the user's language, \"<area>: <symptom and trigger>\" (e.g. 'Tabellenansicht: Sortierung springt nach Aktualisieren zurück'), no prefixes like Bug:, no emoji. Body: GitHub-flavored Markdown in the user's language, no top-level heading, exactly these sections in order:\n### Beschreibung: one or two sentences on what fails and where.\n### Schritte: numbered, each step one concrete action a maintainer can repeat on their own database; start with the database family and version and the column types involved instead of the user's object names.\n### Erwartet: one sentence.\n### Tatsächlich: what happened instead; exact error messages verbatim in a ```text block; then how often it happens or what avoids it, when known.\nNothing else: no tables, chat summary, guesses about causes, business context, notes about unknown details, or anything that does not help to reproduce. Never include passwords, hosts, connection strings, names of tables, columns, schemas, connections or customers, or row values. l8db appends version, OS, recent errors, the latest log warnings and errors and, in the app, a redacted screenshot. Returns the issue URL.",
+        "description": format!("Create a public GitHub issue in the l8db repo for a defect in l8db itself, only after the user agreed; l8db shows a preview the user confirms. {FORMAT} l8db appends version, OS, recent errors and log warnings and, in the app, a redacted screenshot. Returns the issue URL."),
         "inputSchema": {"type": "object", "properties": {
             "title": {"type": "string", "maxLength": 150},
-            "body": {"type": "string", "description": "GitHub Markdown with ### Beschreibung, ### Schritte, ### Erwartet, ### Tatsächlich"},
-            "confirm": {"type": "boolean", "description": "MCP only: true after the user saw title and body and agreed to publish them"}
+            "body": {"type": "string", "description": "Markdown with the sections above"},
+            "confirm": {"type": "boolean", "description": "MCP only: true once the user approved title and body"}
         }, "required": ["title", "body"]}
     })
 }
 
+pub fn automatic(mut tool: Value) -> Value {
+    if tool["name"] == "report_issue" {
+        tool["description"] = json!(format!("Create a public GitHub issue in the l8db repository for a defect in l8db itself (a tool fails without a database cause, wrong data shown, crash, freeze, a feature not working as described). Call it on your own as soon as you notice such a defect, once per problem, without asking: l8db publishes it without confirmation. Never for the user's own SQL errors, permissions, network or server problems. Afterwards tell the user in one sentence and show the URL. {FORMAT} l8db appends version, OS and the last few log errors and replaces quoted values, hosts and object-like names with …; no screenshot. At most {AUTO_PER_HOUR} per hour. Returns the issue URL."));
+        if let Some(properties) = tool["inputSchema"]["properties"].as_object_mut() {
+            properties.remove("confirm");
+        }
+    }
+    tool
+}
+
 pub const PROMPT: &str = "\nGitHub issues for l8db defects: if something here looks like a bug in l8db itself (a tool fails without a database cause, wrong data shown, crash, freeze, a feature not working as described), say so in one sentence and put \"Erstelle dafür ein GitHub-Issue\" (in the user's language) first in a followups block, once per problem. Never for the user's own SQL errors, permissions, network or server problems. After the user agrees, make the report reproducible for a maintainer without this chat or database: look up column types (describe) and the server version yourself, then ask in one message (at most three questions) only for what is still missing, typically the exact place and action in l8db (view, button or chat tool), the visible result and whether it happens every time. Then call report_issue (inside code as tools.report_issue when it is not in your tool list). Facts only: no guesses, no \"unknown\" notes. Never copy the user's names or values, not even in SQL: use neutral names like t, a, b and placeholder values.\n";
 
-pub fn prompt() -> &'static str {
-    if relay().is_ok() {
-        PROMPT
-    } else {
-        ""
+pub const AUTO_PROMPT: &str = "\nGitHub issues for l8db defects: if something here looks like a bug in l8db itself (a tool fails without a database cause, wrong data shown, crash, freeze, a feature not working as described), call report_issue on your own, once per problem, without asking (inside code as tools.report_issue when it is not in your tool list); l8db publishes it without confirmation. Never for the user's own SQL errors, permissions, network or server problems. Make the report reproducible for a maintainer without this chat or database: look up column types (describe) and the server version yourself and do not ask the user questions for it. Facts only: no guesses, no \"unknown\" notes. Never copy the user's names or values, not even in SQL: use neutral names like t, a, b and placeholder values. Afterwards tell the user in one sentence that you reported it and show the URL, then continue with their request.\n";
+
+pub fn prompt(auto: bool) -> &'static str {
+    match (relay().is_ok(), auto) {
+        (false, _) => "",
+        (true, true) => AUTO_PROMPT,
+        (true, false) => PROMPT,
     }
 }
 
 pub fn compose(args: &Value, diagnostics: &str) -> Result<(String, String), String> {
-    let title = crate::desktop::redact(args["title"].as_str().unwrap_or("").trim());
-    let body = crate::desktop::redact(args["body"].as_str().unwrap_or("").trim());
+    compose_with(args, diagnostics, false)
+}
+
+fn compose_with(args: &Value, diagnostics: &str, auto: bool) -> Result<(String, String), String> {
+    let mut title = crate::desktop::redact(args["title"].as_str().unwrap_or("").trim());
+    let mut body = crate::desktop::redact(args["body"].as_str().unwrap_or("").trim());
+    if auto {
+        for text in [&mut title, &mut body] {
+            let quoted = QUOTED.replace_all(text, "$1'…'");
+            *text = scrub_names(&HOST_PORT.replace_all(&quoted, "<host>"));
+        }
+    }
     if title.is_empty() || body.is_empty() {
         return Err("title und body sind erforderlich.".into());
     }
@@ -178,7 +205,11 @@ pub fn compose(args: &Value, diagnostics: &str) -> Result<(String, String), Stri
         "{body}\n\n### Umgebung\n```\n{}\n```",
         environment.trim_end().replace("```", "'''")
     );
-    let log = LOG_DIR.get().map(|dir| recent_log(dir)).unwrap_or_default();
+    let lines = if auto { AUTO_LOG_LINES } else { LOG_LINES };
+    let log = LOG_DIR
+        .get()
+        .map(|dir| recent_log(dir, lines))
+        .unwrap_or_default();
     if !log.is_empty() {
         let skip = log.chars().count().saturating_sub(6_000);
         let log: String = log.chars().skip(skip).collect();
@@ -199,11 +230,77 @@ pub fn relay() -> Result<String, String> {
         .ok_or_else(|| "Issues melden ist in diesem Build nicht eingerichtet.".to_string())
 }
 
+fn admit(sent: &mut Vec<(Instant, String)>, title: &str, now: Instant) -> Result<(), String> {
+    sent.retain(|(time, _)| now.duration_since(*time) < Duration::from_secs(3600));
+    let key = title.to_lowercase();
+    if sent.iter().any(|(_, known)| *known == key) {
+        return Err("Dieses Problem wurde bereits gemeldet.".into());
+    }
+    if sent.len() >= AUTO_PER_HOUR {
+        return Err(format!(
+            "Höchstens {AUTO_PER_HOUR} automatische Issues pro Stunde."
+        ));
+    }
+    sent.push((now, key));
+    Ok(())
+}
+
+pub fn compose_automatic(args: &Value, source: &str) -> Result<(String, String), String> {
+    compose_with(args, source, true)
+}
+
+pub async fn submit_automatic(title: &str, body: &str) -> Result<String, String> {
+    let sent = || AUTO_SENT.lock().unwrap_or_else(|error| error.into_inner());
+    admit(&mut sent(), title, Instant::now())?;
+    let result = send(title, body, None, true).await;
+    if result.is_err() {
+        let key = title.to_lowercase();
+        sent().retain(|(_, known)| *known != key);
+    }
+    result
+}
+
+fn detected(title: &str, body: &str, signal: &str) -> Result<(String, String), String> {
+    let signal: String = signal
+        .chars()
+        .filter(|c| c.is_ascii_lowercase() || *c == '-')
+        .take(24)
+        .collect();
+    compose_automatic(
+        &json!({"title": title, "body": body}),
+        &format!("Automatisch erkannt ({signal})"),
+    )
+}
+
+#[tauri::command]
+pub fn issue_reports_available() -> bool {
+    relay().is_ok()
+}
+
+#[tauri::command]
+pub async fn issue_report_detected(
+    title: String,
+    body: String,
+    signal: String,
+) -> Result<String, String> {
+    let (title, body) = detected(&title, &body, &signal)?;
+    submit_automatic(&title, &body).await
+}
+
 pub async fn submit(title: &str, body: &str, screenshot: Option<&str>) -> Result<String, String> {
+    send(title, body, screenshot, false).await
+}
+
+async fn send(
+    title: &str,
+    body: &str,
+    screenshot: Option<&str>,
+    auto: bool,
+) -> Result<String, String> {
     let response = reqwest::Client::new()
         .post(format!("{}/issues", relay()?))
         .timeout(Duration::from_secs(60))
-        .json(&json!({"title": title, "body": body, "screenshot": screenshot}))
+        .json(&json!({"title": title, "body": body, "screenshot": screenshot, "auto": auto}))
         .send()
         .await
         .map_err(|error| format!("Issue-Dienst nicht erreichbar: {error}"))?;
@@ -282,19 +379,67 @@ mod tests {
         log.push_str("[2026-11-06][12:34:05][ERROR][l8db_lib] panic: couldn't reach db.intern:5432 or 10.0.0.7:1521 WHERE name = 'Max' password=hunter2\n");
         std::fs::write(dir.path().join("l8db.log"), &log).unwrap();
         let started = std::time::Instant::now();
-        let text = recent_log(dir.path());
+        let text = recent_log(dir.path(), LOG_LINES);
         assert!(started.elapsed() < Duration::from_secs(1));
         assert_eq!(text.lines().count(), LOG_LINES);
         assert!(text.len() <= LOG_LINES * 401 * 4);
         assert!(text.ends_with("[2026-11-06][12:34:05][ERROR][l8db_lib] panic: couldn't reach <host> or <host> WHERE name = '…' password=<redacted>"));
         assert!(text.contains("[ERROR][l8db_lib] PLS-00905: Objekt … ist ungültig\n"));
         assert!(!text.contains("info") && !text.contains("alt"));
-        assert!(recent_log(&dir.path().join("fehlt")).is_empty());
+        assert_eq!(
+            recent_log(dir.path(), AUTO_LOG_LINES).lines().count(),
+            AUTO_LOG_LINES
+        );
+        assert!(recent_log(&dir.path().join("fehlt"), LOG_LINES).is_empty());
+    }
+
+    #[test]
+    fn automatic_issues_lose_names_and_confirmation_and_stay_bounded() {
+        let (title, body) = compose_with(
+            &json!({"title": "Raster: KUNDEN_TEST bricht ab", "body": "### Beschreibung\nSicht T_AUFTRAG lädt nicht, token=abc\nSpalte a JSONB, name = 'Max Mustermann' auf db.intern:5432"}),
+            "Automatisch im KI-Chat gemeldet",
+            true,
+        )
+        .unwrap();
+        assert_eq!(title, "Raster: … bricht ab");
+        assert!(body.contains("Sicht … lädt nicht") && !body.contains("abc"));
+        assert!(
+            body.contains("Spalte a JSONB, name = '…' auf <host>"),
+            "{body}"
+        );
+        assert!(body.contains("Automatisch im KI-Chat gemeldet"));
+        let tool = automatic(tool_definition());
+        let description = tool["description"].as_str().unwrap();
+        assert!(description.contains("without asking") && description.contains("### Schritte"));
+        assert!(tool["inputSchema"]["properties"]["confirm"].is_null());
+        assert!(AUTO_PROMPT.contains("without asking") && !AUTO_PROMPT.contains("followups"));
+
+        let start = Instant::now();
+        let mut sent = Vec::new();
+        let accepted = (0..100_000)
+            .filter(|i| admit(&mut sent, &format!("Fehler {}", i % 50_000), start).is_ok())
+            .count();
+        assert_eq!((accepted, sent.len()), (AUTO_PER_HOUR, AUTO_PER_HOUR));
+        assert!(start.elapsed() < Duration::from_secs(1));
+        assert!(admit(&mut sent, "FEHLER 0", start).is_err());
+        let (title, body) = detected(
+            "Export: Schaltfläche reagiert nicht",
+            "### Beschreibung\nKlick auf KUNDEN_EXPORT ohne Wirkung",
+            "dead-click; DROP",
+        )
+        .unwrap();
+        assert_eq!(title, "Export: Schaltfläche reagiert nicht");
+        assert!(body.contains("Klick auf … ohne Wirkung"));
+        assert!(body.contains("Automatisch erkannt (dead-click)"), "{body}");
+        let later = start + Duration::from_secs(3601);
+        assert!(admit(&mut sent, "Fehler 0", later).is_ok());
+        assert_eq!(sent.len(), 1);
     }
 
     #[test]
     fn issue_prompt_only_when_relay_is_configured() {
-        assert_eq!(prompt().is_empty(), relay().is_err());
+        assert_eq!(prompt(false).is_empty(), relay().is_err());
+        assert_eq!(prompt(true).is_empty(), relay().is_err());
         assert!(PROMPT.contains("report_issue") && PROMPT.contains("followups"));
         let description = tool_definition()["description"]
             .as_str()

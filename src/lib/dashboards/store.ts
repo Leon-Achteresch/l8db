@@ -26,6 +26,7 @@ type History = Pick<DashboardsState, "dashboards">;
 
 const VOLATILE = [
   "locked",
+  "compareOff",
   "refreshSec",
   "filePath",
   "fileStamp",

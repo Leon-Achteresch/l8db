@@ -400,6 +400,14 @@ pub struct CompileResult {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct ObjectTimes {
+    pub object_type: String,
+    pub created: String,
+    pub last_ddl: String,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct InvalidObjectInfo {
     pub schema: String,
     pub name: String,
@@ -703,6 +711,10 @@ pub trait DatabaseAdapter: Send + Sync {
     ) -> Result<Vec<InvalidObjectInfo>, String> {
         let _ = schema;
         Err(unsupported("Invalide Objekte"))
+    }
+    async fn object_times(&self, schema: &str, name: &str) -> Result<Vec<ObjectTimes>, String> {
+        let _ = (schema, name);
+        Err(unsupported("Objektzeiten"))
     }
     async fn list_debug_compiled(
         &self,

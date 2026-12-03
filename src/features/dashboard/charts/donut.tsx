@@ -18,6 +18,7 @@ import {
   dimAttr,
   goodness,
   hoveredIndex,
+  namedColor,
 } from "./chart-utils";
 import { DeltaBadge } from "./delta-badge";
 import { NoPositiveValues } from "./no-positive-values";
@@ -43,7 +44,10 @@ export function Donut({ rows, shape, options, compare }: ChartProps) {
   const head = all.filter((item) => top.has(item));
   const rest = all.filter((item) => !top.has(item));
   const items = [
-    ...head.map((item, i) => ({ ...item, color: color(i + options.colorOffset) })),
+    ...head.map((item, i) => ({
+      ...item,
+      color: namedColor(options, item.name) ?? color(i + options.colorOffset),
+    })),
     ...(rest.length
       ? [
           {

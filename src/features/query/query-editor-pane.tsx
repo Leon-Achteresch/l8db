@@ -60,6 +60,7 @@ export function QueryEditorPane({
   onBookmarkSlotChange,
   onSearchTabs,
   stateKey,
+  autoFocus,
   registry,
   extensionEditor,
   className,
@@ -206,7 +207,10 @@ export function QueryEditorPane({
     });
     container.addEventListener("keydown", keydown, true);
 
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyF, () => {
+    editor.onKeyDown((event) => {
+      if (!event.equals(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyF)) return;
+      event.preventDefault();
+      event.stopPropagation();
       onSearchTabsRef.current?.();
     });
 
@@ -318,8 +322,8 @@ export function QueryEditorPane({
   }, [stateKey, gotoBookmarkLine, toggleBookmarkAtCursor]);
 
   useEffect(() => {
-    if (stateKey && takeEditorFocus(stateKey)) editorRef.current?.focus();
-  }, [stateKey]);
+    if ((stateKey && takeEditorFocus(stateKey)) || autoFocus) editorRef.current?.focus();
+  }, [stateKey, autoFocus]);
 
   useEffect(() => {
     const editor = editorRef.current;

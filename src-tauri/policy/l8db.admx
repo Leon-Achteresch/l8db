@@ -48,6 +48,12 @@
       <enabledValue><decimal value="1" /></enabledValue>
       <disabledValue><decimal value="0" /></disabledValue>
     </policy>
+    <policy name="AllowMcpWrites" class="Machine" displayName="$(string.AllowMcpWrites)" explainText="$(string.AllowMcpWrites_Help)" key="SOFTWARE\Policies\l8db" valueName="AllowMcpWrites">
+      <parentCategory ref="l8db" />
+      <supportedOn ref="SUPPORTED_l8db" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
     <policy name="RequireSignedReleases" class="Machine" displayName="$(string.RequireSignedReleases)" explainText="$(string.RequireSignedReleases_Help)" key="SOFTWARE\Policies\l8db" valueName="RequireSignedReleases" presentation="$(presentation.RequireSignedReleases)">
       <parentCategory ref="l8db" />
       <supportedOn ref="SUPPORTED_l8db" />

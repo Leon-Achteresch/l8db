@@ -26,6 +26,7 @@ import {
 } from "@/lib/dashboards";
 import { exportRowsCsv } from "@/lib/dashboards/csv";
 import type { QueryResult } from "@/lib/db";
+import { useActiveDatabase } from "@/lib/db-selection";
 import { applyMasks, resolveMasks } from "@/lib/masking";
 import { connectionMaskRules, useMaskingDisplay } from "@/lib/masking-display";
 import { loadMcpConfig } from "@/lib/mcp";
@@ -100,6 +101,7 @@ export function useWidgetInteractions({
   const dashboardId = interaction?.dashboardId ?? null;
   const filters = useCrossFilters(dashboardId);
   const connection = useActiveConnection();
+  const database = useActiveDatabase();
   const scope = useDashboardScope();
   const queryClient = useQueryClient();
   const scopeId = useId();
@@ -116,9 +118,14 @@ export function useWidgetInteractions({
       if (!effective) return;
       const sql = datasetDetailSql(effective, conditions, kind, period, scope);
       if (!sql) return;
-      useWidgetDetailsStore.getState().open({ title, subtitle, sql });
+      useWidgetDetailsStore.getState().open({
+        title,
+        subtitle,
+        sql,
+        source: connection ? { home: false, connectionId: connection.id, database } : undefined,
+      });
     },
-    [effective, kind, period, scope, title],
+    [effective, kind, period, scope, title, connection, database],
   );
 
   const openPoint = (

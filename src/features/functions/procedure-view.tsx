@@ -177,6 +177,7 @@ export function ProcedureView({ schema, name, oid, line }: ProcedureViewProps) {
         revealLine={revealLine}
         error={objectError(compileResult?.message, edit.state)}
         stateKey={edit.key}
+        autoFocus
         extensionEditor={{ id: extensionEditorId, kind: "procedure" }}
       />
 

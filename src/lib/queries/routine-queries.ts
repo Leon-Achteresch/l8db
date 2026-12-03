@@ -3,6 +3,7 @@ import { useActiveConnection } from "@/lib/connections";
 import {
   compileInvalidObjects,
   getFunctionDefinition,
+  getObjectTimes,
   listCompileErrors,
   listExtensions,
   listFunctions,
@@ -202,5 +203,23 @@ export function useRolePrivilegesQuery(roleName: string) {
         database ?? undefined,
       ),
     enabled: supports(connection, "privileges") && Boolean(roleName),
+  });
+}
+
+export function useObjectTimesQuery(schema: string, name: string) {
+  const connection = useActiveConnection();
+  const database = useActiveDatabase();
+  return useQuery({
+    queryKey: ["object-times", connection?.id, database, schema, name],
+    queryFn: () =>
+      getObjectTimes(
+        connection!.kind,
+        effectiveConnectionString(connection!),
+        schema,
+        name,
+        database ?? undefined,
+      ),
+    enabled: supports(connection, "object_times") && Boolean(schema && name),
+    staleTime: 5_000,
   });
 }

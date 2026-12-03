@@ -78,7 +78,7 @@ Variable: {"name","kind":"text|number|boolean|date|choice|secret","defaultValue"
 pub fn tool_definition() -> Value {
     json!({
         "name": "workflow",
-        "description": "l8db automation workflows, changes appear live. Call step_types first. Edits take spec with changed fields (arrays replace); add_step takes after (step or \"start\") and parent (loop step); run takes vars, environment, fromStep, wait. Workflows by id/name, steps by id/name/number.",
+        "description": "Automation workflows, changes appear live. Call step_types first. Edits: spec with changed fields (arrays replace); add_step: after (step or \"start\"), parent (loop step); run: vars, environment, fromStep, wait. Workflows (task) by id/name, steps by id/name/number.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -87,7 +87,7 @@ pub fn tool_definition() -> Value {
                 "step": {"type": "string"},
                 "after": {"type": "string"},
                 "parent": {"type": "string"},
-                "spec": {"type": "object", "description": "Workflow or step fields, see step_types"},
+                "spec": {"type": "object"},
                 "run": {"type": "string"},
                 "vars": {"type": "object", "additionalProperties": {"type": "string"}},
                 "environment": {"type": "string"},

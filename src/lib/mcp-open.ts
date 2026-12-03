@@ -4,6 +4,13 @@ import { useAutoRefreshStore } from "@/lib/auto-refresh";
 import { useAiFlashStore } from "@/lib/automation/ai-activity";
 import type { SavedConnection } from "@/lib/connections";
 import { useConnectionsStore } from "@/lib/connections/store";
+import {
+  type DashboardChoiceRequest,
+  declineChoice,
+  isChoiceClosed,
+  isChoiceRequest,
+  useDashboardChoiceStore,
+} from "@/lib/dashboards/choice";
 import { listForeignKeys } from "@/lib/db";
 import { databaseFromConnectionString, useDbSelectionStore } from "@/lib/db-selection";
 import { formatPaneSourceKey, masterDetailKey, useMasterDetail } from "@/lib/master-detail";
@@ -184,6 +191,18 @@ export async function applyMcpOpen(request: McpOpenRequest): Promise<void> {
   }
 }
 
+async function askChoice(request: DashboardChoiceRequest): Promise<void> {
+  const choices = useDashboardChoiceStore.getState();
+  if (
+    useConnectionsStore.getState().activeId !== request.connectionId &&
+    !(await activateConnectionWithToast(request.connectionId))
+  ) {
+    await declineChoice(request.id);
+    return;
+  }
+  choices.ask(request);
+}
+
 let started = false;
 let queue = Promise.resolve();
 
@@ -193,12 +212,17 @@ export function initMcpOpen(): void {
   setInterval(() => {
     void invoke<McpOpenRequest[]>("mcp_take_open_requests")
       .then((requests) => {
-        for (const request of requests)
+        for (const request of requests) {
+          if (isChoiceClosed(request)) {
+            useDashboardChoiceStore.getState().close(request.id);
+            continue;
+          }
           queue = queue
-            .then(() => applyMcpOpen(request))
+            .then(() => (isChoiceRequest(request) ? askChoice(request) : applyMcpOpen(request)))
             .catch((error) => {
               toast.error(error instanceof Error ? error.message : String(error));
             });
+        }
       })
       .catch(() => undefined);
   }, POLL_MS);

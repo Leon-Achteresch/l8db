@@ -1,4 +1,4 @@
-import { type Hotkey, matchesKeyboardEvent } from "@tanstack/react-hotkeys";
+import { type HotkeyChord as Hotkey, matchesKeyboardEvent } from "@tanstack/react-hotkeys";
 import {
   FEATURE_CATALOG,
   type FeatureArea,
@@ -7,6 +7,7 @@ import {
   featureAvailable,
   searchFeatures,
 } from "@/lib/discovery/catalog";
+import { EASY_MODE_HIDDEN_HOTKEYS } from "@/lib/hotkeys/constants";
 import { filterHotkeyCommands, isCommandVisibleInRoute } from "@/lib/hotkeys/filter";
 import type { HotkeyArea, HotkeyCommand } from "@/lib/hotkeys/types";
 
@@ -59,7 +60,8 @@ export function cheatsheetCommands(
 ): { area: HotkeyArea; commands: HotkeyCommand[] }[] {
   const matching = filterHotkeyCommands(term).filter(
     (command) =>
-      isCommandVisibleInRoute(command, pathname) && !(easyMode && command.id === "view.split"),
+      isCommandVisibleInRoute(command, pathname) &&
+      !(easyMode && EASY_MODE_HIDDEN_HOTKEYS.includes(command.id)),
   );
   return cheatsheetAreas(pathname)
     .map((area) => ({ area, commands: matching.filter((command) => command.area === area) }))

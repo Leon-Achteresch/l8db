@@ -1,0 +1,6 @@
+{
+  "strictness": 2,
+  "commentTypes": ["logic", "syntax"],
+  "ignorePatterns": "src/routeTree.gen.ts\nsrc-tauri/src/db/transfer_native.js\nsrc-tauri/gen/**\nbun.lock\nsrc-tauri/Cargo.lock",
+  "instructions": "Follow the rules in AGENTS.md. Code must not contain comments. All invoke() calls belong in src/lib/db/ and must use the effective connection URL. SSH tunnels must never fall back to a direct connection."
+}

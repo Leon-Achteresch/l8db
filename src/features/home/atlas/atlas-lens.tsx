@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, SquareTerminal, Star, Table2, Workflow, X } from
 import type { ReactNode } from "react";
 import { IconButton } from "@/components/icon-button";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { describeAtlasTable } from "./atlas-format";
 import {
   type AtlasMetric,
@@ -11,7 +12,7 @@ import {
   splitAtlasKey,
 } from "./atlas-layout";
 
-const CHIP_LIMIT = 6;
+const CHIP_LIMIT = 4;
 
 interface AtlasLensProps {
   table: AtlasTable | null;
@@ -46,7 +47,7 @@ export function AtlasLens({
 }: AtlasLensProps) {
   if (!table)
     return (
-      <p className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+      <p className="flex h-[4.5rem] flex-wrap content-start items-center gap-x-4 gap-y-1 overflow-hidden text-[11px] text-muted-foreground">
         <span>
           {sizesPending
             ? "Größen werden geladen"
@@ -102,15 +103,22 @@ export function AtlasLens({
         );
       })}
       {keys.length > CHIP_LIMIT && (
-        <span className="text-[11px] text-muted-foreground">+{keys.length - CHIP_LIMIT}</span>
+        <span className="shrink-0 text-[11px] text-muted-foreground">
+          +{keys.length - CHIP_LIMIT}
+        </span>
       )}
     </>
   );
 
-  const relation = (icon: ReactNode, label: string, keys: string[]) =>
+  const relation = (icon: ReactNode, label: string, keys: string[], indent = false) =>
     keys.length > 0 && (
-      <span className="flex min-w-0 flex-wrap items-center gap-x-0.5 gap-y-0.5">
-        <span className="mr-1 flex items-center gap-1 text-[11px] text-muted-foreground">
+      <span className="contents">
+        <span
+          className={cn(
+            "mr-1 flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground",
+            indent && "ml-4",
+          )}
+        >
           {icon}
           {label}
         </span>
@@ -119,20 +127,29 @@ export function AtlasLens({
     );
 
   return (
-    <div className="flex min-h-14 flex-wrap items-start justify-between gap-x-6 gap-y-2">
+    <div className="flex h-[4.5rem] items-start justify-between gap-x-6 overflow-hidden">
       <div className="min-w-0 flex-1">
         <p className="flex min-w-0 items-baseline gap-3">
-          <span className="truncate font-mono text-sm font-semibold">{table.name}</span>
+          <span className="max-w-[60%] shrink-0 truncate font-mono text-sm font-semibold">
+            {table.name}
+          </span>
           {facts && (
             <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{facts}</span>
           )}
+          {table.comment && (
+            <span title={table.comment} className="min-w-0 truncate text-xs text-muted-foreground">
+              {table.comment}
+            </span>
+          )}
         </p>
-        {table.comment && (
-          <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">{table.comment}</p>
-        )}
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-5 gap-y-1">
+        <div className="mt-1.5 flex max-h-[2.875rem] flex-wrap items-center gap-0.5 overflow-hidden">
           {relation(<ArrowRight className="size-3" />, "verweist auf", outgoing)}
-          {relation(<ArrowLeft className="size-3" />, "referenziert von", incoming)}
+          {relation(
+            <ArrowLeft className="size-3" />,
+            "referenziert von",
+            incoming,
+            outgoing.length > 0,
+          )}
           {showRelations && outgoing.length + incoming.length === 0 && (
             <span className="text-[11px] text-muted-foreground">Keine Fremdschlüssel</span>
           )}

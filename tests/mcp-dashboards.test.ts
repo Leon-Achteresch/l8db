@@ -39,7 +39,7 @@ mock.module("@tauri-apps/api/core", () => ({
   },
 }));
 
-const { CHARTS, useDashboardsStore } = await import("@/lib/dashboards");
+const { CHARTS, STYLE_OPTIONS, useDashboardsStore } = await import("@/lib/dashboards");
 const { applyMcpDashboards, pollMcpDashboards, trackMcpEdits } = await import(
   "@/lib/dashboards/mcp-sync"
 );
@@ -267,6 +267,45 @@ test("deleting in the app deletes the file, duplicates are plain dashboards", as
   expect(useDashboardsStore.getState().dashboards.map((d) => d.name)).toEqual(["Copy edited"]);
 });
 
+test("compared databases synchronize both ways, switched-off ones stay local, new sources need approval", async () => {
+  const compare = [{ connectionId: "stage", name: "Staging" }];
+  const pinned = { ...dataset, sources: [{ connectionId: "lite", name: "Kasse", junk: 1 }] };
+  applyMcpDashboards([{ ...file("s1"), compare, datasets: [pinned] }]);
+  const board = mcpBoards()[0];
+  expect(board.compare).toEqual(compare);
+  expect(board.datasets[0].sources).toEqual([{ connectionId: "lite", name: "Kasse" }]);
+
+  const store = useDashboardsStore.getState();
+  store.update(board.id, { compareOff: ["stage\u0000"] });
+  await Bun.sleep(450);
+  expect(writes()).toEqual([]);
+
+  store.update(board.id, { compare: [...compare, { connectionId: "eu", name: "EU" }] });
+  await Bun.sleep(450);
+  expect(writes()).toHaveLength(1);
+  const written = writes()[0].args.dashboard as Record<string, unknown>;
+  expect(written.compare).toEqual([...compare, { connectionId: "eu", name: "EU" }]);
+  expect(written).not.toHaveProperty("compareOff");
+
+  applyMcpDashboards([
+    { ...file("s3"), trusted: false, compare: [{ connectionId: "fremd", name: "Fremd" }] },
+  ]);
+  expect(prompts).toHaveLength(1);
+  expect(prompts[0]).toContain("liest aus weiteren Verbindungen");
+  expect(prompts[0]).toContain("Fremd");
+  expect(mcpBoards()[0].compare).toHaveLength(2);
+
+  applyMcpDashboards([
+    {
+      ...file("s4"),
+      compare: "stage",
+      datasets: [{ ...dataset, sources: "lite" }],
+    } as unknown as ReturnType<typeof file>,
+  ]);
+  expect(mcpBoards()[0]).toMatchObject({ mcpStamp: "s4", compare: [] });
+  expect(mcpBoards()[0].datasets[0]).not.toHaveProperty("sources");
+});
+
 test("rust chart catalogue matches CHARTS", async () => {
   const source = await Bun.file(`${import.meta.dir}/../src-tauri/src/mcp/dashboard.rs`).text();
   const pattern =
@@ -296,4 +335,8 @@ test("rust chart catalogue matches CHARTS", async () => {
     ]),
   );
   expect(rust).toEqual(ts);
+  const style = source.match(/const STYLE_OPTIONS: &\[&str\] = &\[([^\]]*)\]/)?.[1] ?? "";
+  expect([...style.matchAll(/"(\w+)"/g)].map((m) => m[1]).sort()).toEqual(
+    [...STYLE_OPTIONS].sort(),
+  );
 });

@@ -18,8 +18,8 @@ use super::{
     ColumnInfo, CompileErrorInfo, CompileResult, ConstraintInfo, CreateTableRequest,
     DatabaseAdapter, DatabaseOverview, DependencyInfo, DetailedColumnInfo, ForeignKeyInfo,
     FunctionInfo, IndexInfo, InvalidCompileOutcome, InvalidObjectInfo, LockInfo, ObjectGrantInfo,
-    PackageMemberInfo, ProxyUserInfo, QueryResult, SchedulerJobInfo, SchemaSize, SequenceInfo,
-    SessionInfo, SynonymInfo, TableData, TableInfo, TriggerInfo,
+    ObjectTimes, PackageMemberInfo, ProxyUserInfo, QueryResult, SchedulerJobInfo, SchemaSize,
+    SequenceInfo, SessionInfo, SynonymInfo, TableData, TableInfo, TriggerInfo,
 };
 
 pub struct OracleAdapter {
@@ -3832,6 +3832,26 @@ impl DatabaseAdapter for OracleAdapter {
         Ok(out)
     }
 
+    async fn object_times(&self, schema: &str, name: &str) -> Result<Vec<ObjectTimes>, String> {
+        let sql = String::from(
+            "SELECT object_type, TO_CHAR(created, 'YYYY-MM-DD\"T\"HH24:MI:SS'), \
+             TO_CHAR(last_ddl_time, 'YYYY-MM-DD\"T\"HH24:MI:SS'), status \
+             FROM all_objects WHERE owner = :owner AND object_name = :name AND subobject_name IS NULL \
+             ORDER BY object_type",
+        );
+        Ok(self
+            .rows_bound(sql, binds(&[("owner", schema), ("name", name)]))
+            .await?
+            .iter()
+            .map(|r| ObjectTimes {
+                object_type: s(r, 0),
+                created: s(r, 1),
+                last_ddl: s(r, 2),
+                status: s(r, 3),
+            })
+            .collect())
+    }
+
     async fn table_comment(&self, schema: &str, table: &str) -> Result<Option<String>, String> {
         let sql = String::from(
             "SELECT comments FROM all_tab_comments WHERE owner = :owner AND table_name = :tbl",
@@ -4540,12 +4560,68 @@ pub fn ensure_client_lib() {
     for dir in client_lib_candidates() {
         if has_client_lib(&dir)
             && oracle::InitParams::new()
-                .oracle_client_lib_dir(dir)
+                .oracle_client_lib_dir(&dir)
                 .is_ok_and(|params| params.init().is_ok())
         {
+            #[cfg(not(test))]
+            remember_client_lib(&remembered_path(), &dir);
             return;
         }
     }
+}
+
+fn remembered_path() -> PathBuf {
+    crate::mcp::config::config_dir().join("oracle-client")
+}
+
+fn remembered_client_lib(file: &Path) -> Option<PathBuf> {
+    let text = std::fs::read_to_string(file).ok()?;
+    let dir = text.trim();
+    (!dir.is_empty()).then(|| PathBuf::from(dir))
+}
+
+#[cfg_attr(test, allow(dead_code))]
+fn remember_client_lib(file: &Path, dir: &Path) {
+    if remembered_client_lib(file).as_deref() == Some(dir) {
+        return;
+    }
+    if let Some(parent) = file.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(file, dir.to_string_lossy().as_bytes());
+}
+
+#[cfg(target_os = "linux")]
+pub fn exec_with_client_lib() {
+    use std::os::unix::process::CommandExt;
+    const MARK: &str = "L8DB_ORACLE_CLIENT_EXEC";
+    if std::env::var_os(MARK).is_some() {
+        return;
+    }
+    let Some(dir) = find_client_lib_dir() else {
+        return;
+    };
+    let current = std::env::var_os("LD_LIBRARY_PATH").unwrap_or_default();
+    let mut paths: Vec<PathBuf> = std::env::split_paths(&current)
+        .filter(|path| !path.as_os_str().is_empty())
+        .collect();
+    if paths.contains(&dir) {
+        return;
+    }
+    paths.push(dir);
+    let Ok(paths) = std::env::join_paths(paths) else {
+        return;
+    };
+    let mut args = std::env::args_os();
+    let Some(name) = args.next() else {
+        return;
+    };
+    let _ = crate::process::std_command("/proc/self/exe")
+        .arg0(name)
+        .args(args)
+        .env("LD_LIBRARY_PATH", paths)
+        .env(MARK, "1")
+        .exec();
 }
 
 pub(super) fn is_client_lib(file: &str) -> bool {
@@ -4604,6 +4680,7 @@ pub(super) fn client_lib_candidates() -> impl Iterator<Item = PathBuf> {
             dirs.extend(std::env::split_paths(&paths));
         }
     }
+    dirs.extend(remembered_client_lib(&remembered_path()));
     dirs.extend(["/opt/homebrew/lib", "/usr/local/lib"].map(PathBuf::from));
     if let Some(home) = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
@@ -4847,6 +4924,19 @@ mod tests {
             create_script("DEV", "X", "FUNCTION", "irgendwas"),
             "CREATE OR REPLACE irgendwas"
         );
+    }
+
+    #[test]
+    fn remembers_client_lib_dir_for_other_processes() {
+        let root = std::env::temp_dir().join(format!("l8db-oracle-memo-{}", std::process::id()));
+        let file = root.join("config").join("oracle-client");
+        assert_eq!(super::remembered_client_lib(&file), None);
+        super::remember_client_lib(&file, &root.join("a"));
+        super::remember_client_lib(&file, &root.join("b"));
+        assert_eq!(super::remembered_client_lib(&file), Some(root.join("b")));
+        std::fs::write(&file, " \n").unwrap();
+        assert_eq!(super::remembered_client_lib(&file), None);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -108,10 +108,14 @@ pub fn instructions(request: &RunRequest) -> String {
 
 #[cfg(test)]
 pub fn instructions_with_skills(request: &RunRequest, skills: &str) -> String {
-    instructions_with_layout(request, skills).0
+    instructions_with_layout(request, skills, false).0
 }
 
-pub fn instructions_with_layout(request: &RunRequest, skills: &str) -> (String, Value) {
+pub fn instructions_with_layout(
+    request: &RunRequest,
+    skills: &str,
+    auto_issues: bool,
+) -> (String, Value) {
     let connections: Vec<Value> = request
         .connections
         .iter()
@@ -132,7 +136,7 @@ pub fn instructions_with_layout(request: &RunRequest, skills: &str) -> (String, 
     let files = super::files::prompt(&request.attachments);
     let text = format!(
         "{INSTRUCTIONS}{}{skills}\nCurrent connections: {}{knowledge}{files}",
-        crate::issues::prompt(),
+        crate::issues::prompt(auto_issues),
         serde_json::to_string(&connections).unwrap_or_default(),
     );
     let layout = json!({
@@ -230,6 +234,9 @@ pub(crate) async fn call_in(
     if !args.is_object() {
         return json!({"content": [{"type": "text", "text": "Tool-Argumente müssen ein Objekt sein."}], "isError": true});
     }
+    if name == "transfer" {
+        return text_result(Err("Unbekanntes Tool 'transfer'.".into()));
+    }
     if name == "execute" {
         let target = args["connection"].as_str().unwrap_or("");
         let policy = config.connections.iter().find(|connection| {
@@ -311,7 +318,7 @@ pub(crate) async fn call_in(
         return notebook(config, run, args).await;
     }
     if name == "report_issue" {
-        return report_issue(run, args).await;
+        return report_issue(run, args, config.auto_issues).await;
     }
     if name == "sandbox" {
         return sandbox(server, config, run, args).await;
@@ -331,6 +338,11 @@ pub(crate) async fn call_in(
     }
     if name == "import_file" {
         return super::files::call(server, config, run, args).await;
+    }
+    if name == "workflow" && crate::mcp::config::locked() {
+        return text_result(Err(
+            "Workflows sind durch die IT-Richtlinie für KI gesperrt.".into(),
+        ));
     }
     if name == "workflow" {
         let run_action = args["action"] == "run";
@@ -510,9 +522,27 @@ async fn notebook(config: &McpConfig, run: &Run, mut args: Value) -> Value {
     result
 }
 
-async fn report_issue(run: &Run, args: Value) -> Value {
+async fn report_issue(run: &Run, args: Value, auto: bool) -> Value {
     if run.plan_only {
         return text_result(Err("Issues melden ist im Plan-Modus gesperrt.".into()));
+    }
+    if auto {
+        let (title, body) =
+            match crate::issues::compose_automatic(&args, "Automatisch im KI-Chat gemeldet") {
+                Ok(issue) => issue,
+                Err(error) => return text_result(Err(error)),
+            };
+        let id = super::new_id();
+        run.emit(
+            "tool",
+            json!({"id": id, "name": "report_issue", "arguments": {"title": title, "body": body}, "status": "running"}),
+        );
+        let result = text_result(crate::issues::submit_automatic(&title, &body).await);
+        run.emit(
+            "tool",
+            json!({"id": id, "name": "report_issue", "result": result, "status": status(&result)}),
+        );
+        return result;
     }
     if let Err(error) = crate::issues::compose(&args, "") {
         return text_result(Err(error));
@@ -614,7 +644,7 @@ pub fn tool_definitions() -> Vec<Value> {
         .as_array()
         .cloned()
         .unwrap_or_default();
-    tools.retain(|tool| tool["name"] != "watch");
+    tools.retain(|tool| tool["name"] != "watch" && tool["name"] != "transfer");
     tools.push(json!({
         "name": "visualize",
         "description": "Run a read-only query and show the result to the user as a chart or table in the chat. Use it whenever the answer is a list, ranking, trend, comparison or breakdown. Aggregate in SQL so the result stays small. Returns the same TSV as query.",

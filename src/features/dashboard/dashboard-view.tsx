@@ -1,10 +1,15 @@
 import { Link } from "@tanstack/react-router";
 import { DatabaseIcon } from "lucide-react";
 import { useState } from "react";
+import { ErrorBoundary } from "react-error-boundary";
 import { Button } from "@/components/ui/button";
 import { useActiveConnection } from "@/lib/connections";
+import { reportCrash } from "@/lib/crash-reporting";
 import { useDashboardsStore } from "@/lib/dashboards";
-import { useActiveDatabase } from "@/lib/db-selection";
+import { useActiveDatabase, useDbSelectionStore } from "@/lib/db-selection";
+import { recordDiagnosticError } from "@/lib/diagnostics";
+import { errorMessageOf } from "@/lib/error-details";
+import { DashboardCrashFallback } from "./dashboard-crash-fallback";
 import { DashboardEditor } from "./dashboard-editor";
 import { DashboardLibraryDrawer } from "./dashboard-library-drawer";
 import { DashboardWelcome } from "./dashboard-welcome";
@@ -33,17 +38,21 @@ export function DashboardView() {
       </div>
     );
 
+  const library = (
+    <DashboardLibraryDrawer
+      open={libraryOpen}
+      onOpenChange={setLibraryOpen}
+      dashboard={null}
+      dashboards={mine}
+      connectionId={connection.id}
+      database={database}
+    />
+  );
+
   if (!dashboard)
     return (
       <>
-        <DashboardLibraryDrawer
-          open={libraryOpen}
-          onOpenChange={setLibraryOpen}
-          dashboard={null}
-          dashboards={mine}
-          connectionId={connection.id}
-          database={database}
-        />
+        {library}
         <DashboardWelcome
           connectionName={connection.name}
           onCreate={() => store.add(connection.id, database)}
@@ -55,12 +64,40 @@ export function DashboardView() {
   if (switching) return null;
 
   return (
-    <DashboardEditor
-      key={dashboard.id}
-      dashboard={dashboard}
-      siblings={mine}
-      connectionId={connection.id}
-      database={database}
-    />
+    <ErrorBoundary
+      resetKeys={[dashboard]}
+      onError={(error) => {
+        recordDiagnosticError("panel.dashboard", errorMessageOf(error));
+        reportCrash(error);
+      }}
+      fallbackRender={(props) => (
+        <>
+          {library}
+          <DashboardCrashFallback
+            {...props}
+            dashboard={dashboard}
+            siblings={mine}
+            database={database}
+            onSelect={(id) => {
+              const target = mine.find((item) => item.id === id);
+              if (target?.database)
+                useDbSelectionStore.getState().setDatabase(connection.id, target.database);
+              store.setActive(connection.id, id);
+            }}
+            onCreate={() => store.add(connection.id, database)}
+            onDelete={() => store.remove(dashboard.id)}
+            onOpenLibrary={() => setLibraryOpen(true)}
+          />
+        </>
+      )}
+    >
+      <DashboardEditor
+        key={dashboard.id}
+        dashboard={dashboard}
+        siblings={mine}
+        connectionId={connection.id}
+        database={database}
+      />
+    </ErrorBoundary>
   );
 }

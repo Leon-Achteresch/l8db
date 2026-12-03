@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/date-input";
 import { SegmentedControl } from "@/components/motion/segmented-control";
 import { Input } from "@/components/ui/input";
 import { FormRow } from "../form-row";
@@ -61,10 +62,10 @@ export function WaitStepForm({ action, onChange }: StepFormProps<"wait">) {
           hint="Heute, oder morgen, falls schon vorbei."
           className="max-w-48"
         >
-          <Input
+          <DateInput
             type="time"
             value={action.until ?? ""}
-            onChange={(event) => onChange({ ...action, until: event.target.value })}
+            onValueChange={(next) => onChange({ ...action, until: next })}
           />
         </FormRow>
       )}

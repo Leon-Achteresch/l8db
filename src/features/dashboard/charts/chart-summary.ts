@@ -19,6 +19,7 @@ import {
   change,
   color,
   goodness,
+  namedColor,
   type Row,
   seriesColor,
 } from "./chart-utils";
@@ -152,7 +153,7 @@ export function summarize({
     deltaLabel: null,
     good: null,
   };
-  if (kind === "table") return empty;
+  if (kind === "table" || kind === "stat" || kind === "card") return empty;
   if (kind === "score") return { ...empty, text: grade(current.rows, shape) };
   if (kind === "gauge") return empty;
   const time = timeKind(current.rows, shape) !== "category";
@@ -256,7 +257,12 @@ export function legendFor(
   if (kind === "scatter" && shape.dimension) {
     const groups = [...new Set(rows.map((r) => toLabel(r[shape.dimension as string])))];
     if (groups.length > 1 && groups.length <= 12)
-      items.push(...groups.map((name, i) => ({ name, color: color(i + options.colorOffset) })));
+      items.push(
+        ...groups.map((name, i) => ({
+          name,
+          color: namedColor(options, name) ?? color(i + options.colorOffset),
+        })),
+      );
   }
   if (compare && GHOST_KINDS.includes(kind) && kind !== "kpi")
     items.push({

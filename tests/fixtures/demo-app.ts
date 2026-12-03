@@ -201,6 +201,7 @@ export async function seedDemoApp(
               allowExtensions: true,
               allowPersonalSync: true,
               allowMcp: true,
+              allowMcpWrites: true,
               connections: [],
             };
           case "load_secret":

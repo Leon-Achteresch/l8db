@@ -8,7 +8,7 @@ import { roundArcPath } from "./svg-geometry";
 export function Rings({ rows, shape, options, interactive = false }: ChartProps) {
   const { ref, width, height } = useElementSize<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
-  const items = categories(rows, shape, options.colorOffset).sort((a, b) => a.value - b.value);
+  const items = categories(rows, shape, options).sort((a, b) => a.value - b.value);
   const max = Math.max(1, ...items.map((i) => i.value));
   const cx = width / 2;
   const cy = height / 2;

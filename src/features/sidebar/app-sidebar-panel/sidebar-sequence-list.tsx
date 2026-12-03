@@ -1,6 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { ListOrderedIcon } from "lucide-react";
 import { CopyAsMenu } from "@/components/copy-as-menu";
+import { ObjectTimesMenuFooter } from "@/components/object-times-menu-footer";
 import { ToolsMenu } from "@/components/tools-menu";
 import {
   ContextMenu,
@@ -17,6 +18,7 @@ import { SidebarQueryError } from "@/features/sidebar/sidebar-query-error";
 import { SidebarWindow } from "@/features/sidebar/sidebar-window";
 import { copyNameActions } from "@/lib/clipboard";
 import { formatMenuShortcut, MENU_KEYS, menuKeyHandler } from "@/lib/hotkeys";
+import { SEQUENCE_TYPES } from "@/lib/object-times";
 import { usePaneTabTarget } from "@/lib/pane-tab-target";
 
 export interface SidebarSequenceListProps {
@@ -88,6 +90,11 @@ export function SidebarSequenceList({
                     objectType="sequence"
                   />
                 </ToolsMenu>
+                <ObjectTimesMenuFooter
+                  schema={item.schema}
+                  name={item.name}
+                  types={SEQUENCE_TYPES}
+                />
               </ContextMenuContent>
             </ContextMenu>
           </SidebarMenuItem>

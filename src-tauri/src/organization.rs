@@ -43,6 +43,8 @@ pub struct Policy {
     pub allow_personal_sync: bool,
     #[serde(default = "yes")]
     pub allow_mcp: bool,
+    #[serde(default = "yes")]
+    pub allow_mcp_writes: bool,
     #[serde(default, skip_serializing)]
     pub connections: Vec<Value>,
     #[serde(default)]
@@ -62,6 +64,7 @@ impl Default for Policy {
             allow_extensions: true,
             allow_personal_sync: true,
             allow_mcp: true,
+            allow_mcp_writes: true,
             connections: Vec::new(),
             trusted_release_signers: Vec::new(),
             require_signed_releases: false,
@@ -142,16 +145,10 @@ fn trusted(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn read(path: &Path, check_permissions: bool) -> Result<Status, String> {
+fn bytes(path: &Path, check_permissions: bool) -> Result<Option<Vec<u8>>, String> {
     let metadata = match std::fs::metadata(path) {
         Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(Status {
-                path: path.into(),
-                managed: false,
-                policy: Policy::default(),
-            })
-        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err("IT-Richtlinie nicht lesbar. Bitte die IT kontaktieren.".into()),
     };
     if !metadata.is_file() || metadata.len() > 4 * 1024 * 1024 {
@@ -167,6 +164,17 @@ fn read(path: &Path, check_permissions: bool) -> Result<Status, String> {
     if bytes.len() > 4 * 1024 * 1024 {
         return Err("IT-Richtlinie ist zu groß.".into());
     }
+    Ok(Some(bytes))
+}
+
+fn read(path: &Path, check_permissions: bool) -> Result<Status, String> {
+    let Some(bytes) = bytes(path, check_permissions)? else {
+        return Ok(Status {
+            path: path.into(),
+            managed: false,
+            policy: Policy::default(),
+        });
+    };
     let policy = serde_json::from_slice(&bytes).map_err(|_| INVALID_FIELDS)?;
     Ok(Status {
         path: path.into(),
@@ -206,25 +214,128 @@ fn validate(policy: Policy) -> Result<Policy, String> {
     Ok(policy)
 }
 
+struct Native {
+    kind: &'static str,
+    source: &'static str,
+    document: crate::group_policy::Document,
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn group_policy(document: crate::group_policy::Document) -> Native {
+    Native {
+        kind: "Gruppenrichtlinie",
+        source: crate::group_policy::KEY,
+        document,
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub const PROFILE: &str = "/Library/Managed Preferences/com.leon.l8db.plist";
+
+#[cfg(target_os = "macos")]
+fn plain(value: plist::Value) -> Result<Value, String> {
+    Ok(match value {
+        plist::Value::Boolean(flag) => Value::Bool(flag),
+        plist::Value::String(text) => Value::String(text),
+        plist::Value::Integer(number) => match (number.as_signed(), number.as_unsigned()) {
+            (Some(signed), _) => signed.into(),
+            (_, Some(unsigned)) => unsigned.into(),
+            _ => return Err("enthält eine ungültige Zahl".into()),
+        },
+        plist::Value::Real(real) => serde_json::Number::from_f64(real)
+            .map(Value::Number)
+            .ok_or("enthält eine ungültige Zahl")?,
+        plist::Value::Array(items) => {
+            Value::Array(items.into_iter().map(plain).collect::<Result<_, _>>()?)
+        }
+        plist::Value::Dictionary(entries) => Value::Object(
+            entries
+                .into_iter()
+                .map(|(key, value)| Ok((key, plain(value)?)))
+                .collect::<Result<_, String>>()?,
+        ),
+        _ => return Err("enthält Datums- oder Binärwerte".into()),
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn without_profile_keys(value: plist::Value) -> plist::Value {
+    match value {
+        plist::Value::Dictionary(mut entries) => {
+            entries.retain(|key, _| !key.starts_with("Payload") && !key.starts_with('_'));
+            plist::Value::Dictionary(entries)
+        }
+        other => other,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn profile_document(value: plist::Value) -> Result<Value, String> {
+    let preferences = without_profile_keys(value);
+    let forced = preferences
+        .as_dictionary()
+        .filter(|entries| entries.len() == 1)
+        .and_then(|entries| entries.get("Forced"))
+        .and_then(plist::Value::as_array)
+        .filter(|forced| forced.len() == 1)
+        .and_then(|forced| forced[0].as_dictionary())
+        .filter(|entry| entry.keys().all(|key| key.starts_with("mcx_")))
+        .and_then(|entry| entry.get("mcx_preference_settings"))
+        .cloned();
+    match plain(match forced {
+        Some(settings) => without_profile_keys(settings),
+        None => preferences,
+    })? {
+        Value::Object(entries) => Ok(Value::Object(entries)),
+        _ => Err("muss ein Dictionary sein".into()),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn profile(path: &Path, check_permissions: bool) -> Result<Option<Native>, String> {
+    let parsed = bytes(path, check_permissions).and_then(|bytes| {
+        bytes
+            .map(|bytes| {
+                plist::Value::from_reader(std::io::Cursor::new(bytes))
+                    .map_err(|_| "ist keine gültige Property List".to_string())
+                    .and_then(profile_document)
+            })
+            .transpose()
+    });
+    parsed
+        .map(|document| {
+            document.map(|value| Native {
+                kind: "Konfigurationsprofil",
+                source: PROFILE,
+                document: crate::group_policy::Document::Template(value),
+            })
+        })
+        .map_err(|error| format!("Konfigurationsprofil {PROFILE}: {error}"))
+}
+
 fn load(
     path: &Path,
     file: Result<Status, String>,
-    group_policy: Result<Option<crate::group_policy::Document>, String>,
+    native: Result<Option<Native>, String>,
 ) -> Result<Status, String> {
-    let Some(document) = group_policy? else {
+    let Some(Native {
+        kind,
+        source,
+        document,
+    }) = native?
+    else {
         return file;
     };
     if file?.managed {
-        return Err(format!("IT-Richtlinie ist doppelt verteilt: als Gruppenrichtlinie unter {} und als Datei {}. Bitte die IT kontaktieren, damit nur ein Weg verwendet wird.", crate::group_policy::KEY, path.display()));
+        return Err(format!("IT-Richtlinie ist doppelt verteilt: als {kind} unter {source} und als Datei {}. Bitte die IT kontaktieren, damit nur ein Weg verwendet wird.", path.display()));
     }
-    let source = crate::group_policy::KEY;
     let policy = match document {
         crate::group_policy::Document::Template(value) => serde_json::from_value(value),
         crate::group_policy::Document::Json(text) => serde_json::from_str(&text),
     }
     .map_err(|_| INVALID_FIELDS.to_string())
     .and_then(validate)
-    .map_err(|error| format!("Gruppenrichtlinie {source}: {error}"))?;
+    .map_err(|error| format!("{kind} {source}: {error}"))?;
     Ok(Status {
         path: source.into(),
         managed: true,
@@ -260,10 +371,12 @@ pub fn current(refresh: bool) -> Result<Arc<Status>, String> {
     cached_status(&mut cache, refresh, || {
         let path = policy_path()?;
         #[cfg(windows)]
-        let group_policy = crate::group_policy::read();
-        #[cfg(not(windows))]
-        let group_policy = Ok(None);
-        load(&path, read(&path, true), group_policy).map(Arc::new)
+        let native = crate::group_policy::read().map(|document| document.map(group_policy));
+        #[cfg(target_os = "macos")]
+        let native = profile(Path::new(PROFILE), true);
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let native = Ok(None);
+        load(&path, read(&path, true), native).map(Arc::new)
     })
 }
 
@@ -356,27 +469,35 @@ mod tests {
         let status = load(
             &path,
             unmanaged(),
-            Ok(Some(Document::Template(
+            Ok(Some(group_policy(Document::Template(
                 serde_json::from_str(&registry).unwrap(),
-            ))),
+            )))),
         )
         .unwrap();
         assert!(status.managed && !status.policy.allow_ai);
         assert_eq!(status.path, PathBuf::from(crate::group_policy::KEY));
         assert_eq!(status.policy.organization, "Beispiel AG");
-        let error = load(&path, file(), Ok(Some(Document::Json(registry))))
-            .err()
-            .unwrap();
+        let error = load(
+            &path,
+            file(),
+            Ok(Some(group_policy(Document::Json(registry)))),
+        )
+        .err()
+        .unwrap();
         assert!(error.contains("doppelt verteilt"), "{error}");
         assert!(load(&path, file(), Ok(None)).unwrap().managed);
         std::fs::remove_file(&path).unwrap();
         let umlauts = serde_json::json!({"format":1,"organization":"ä".repeat(200)}).to_string();
         assert_eq!(
-            load(&path, unmanaged(), Ok(Some(Document::Json(umlauts))))
-                .unwrap()
-                .policy
-                .organization
-                .len(),
+            load(
+                &path,
+                unmanaged(),
+                Ok(Some(group_policy(Document::Json(umlauts))))
+            )
+            .unwrap()
+            .policy
+            .organization
+            .len(),
             400
         );
         for (document, expected) in [
@@ -397,7 +518,7 @@ mod tests {
             let error = load(
                 &path,
                 unmanaged(),
-                Ok(Some(Document::Json(document.into()))),
+                Ok(Some(group_policy(Document::Json(document.into())))),
             )
             .err()
             .unwrap();
@@ -466,7 +587,7 @@ mod tests {
             let status = load(
                 &path,
                 read(&path, false),
-                crate::group_policy::document(registry),
+                crate::group_policy::document(registry).map(|document| document.map(group_policy)),
             )
             .unwrap();
             assert_eq!(status.policy.connections.len(), 2000);
@@ -479,6 +600,294 @@ mod tests {
         samples.sort();
         assert_eq!(reads.get(), 30);
         eprintln!("group policy: 2000 profiles, {} bytes Connections, 32 signers, median {:?}, p95 {:?}, 2 registry key reads per load, no database requests or background tasks", connections.len(), samples[7], samples[14]);
+        assert!(samples[14] < Duration::from_millis(100));
+    }
+
+    #[test]
+    fn organization_policy_mcp_writes_lock_from_file_and_group_policy() {
+        use crate::group_policy::{RegistryKey, RegistryValue, SUBKEY};
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("policy.json");
+        assert!(read(&path, false).unwrap().policy.allow_mcp_writes);
+        std::fs::write(&path, r#"{"format":1}"#).unwrap();
+        assert!(read(&path, false).unwrap().policy.allow_mcp_writes);
+        std::fs::write(&path, r#"{"format":1,"allowMcpWrites":false}"#).unwrap();
+        let status = read(&path, false).unwrap();
+        assert!(status.managed && !status.policy.allow_mcp_writes && status.policy.allow_mcp);
+        for text in [
+            r#"{"format":1,"allowMcpWrites":"false"}"#,
+            r#"{"format":1,"allowMcpWrites":0}"#,
+            r#"{"format":1,"allowMcpWrites":null}"#,
+            r#"{"format":1,"allowMcpWrite":false}"#,
+            r#"{"format":1,"settings":{"allowMcpWrites":false}}"#,
+        ] {
+            std::fs::write(&path, text).unwrap();
+            assert!(read(&path, false).is_err(), "{text}");
+        }
+        std::fs::remove_file(&path).unwrap();
+        for (name, value, expected) in [
+            ("AllowMcpWrites", RegistryValue::Dword(0), Some(false)),
+            ("allowmcpwrites", RegistryValue::Dword(0), Some(false)),
+            ("AllowMcpWrites", RegistryValue::Dword(1), Some(true)),
+            ("AllowMcpWrites", RegistryValue::Dword(2), None),
+            ("AllowMcpWrites", RegistryValue::Text("0".into()), None),
+        ] {
+            let key = RegistryKey {
+                values: vec![(name.into(), value)],
+                subkeys: Vec::new(),
+            };
+            let native =
+                crate::group_policy::document(|subkey| Ok((subkey == SUBKEY).then(|| key.clone())))
+                    .map(|document| document.map(group_policy));
+            let status = load(&path, read(&path, false), native);
+            match expected {
+                Some(allow) => {
+                    let status = status.unwrap();
+                    assert!(status.managed);
+                    assert_eq!(status.policy.allow_mcp_writes, allow, "{name}");
+                }
+                None => assert!(status.err().unwrap().contains("AllowMcpWrites"), "{name}"),
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn dictionary(entries: Vec<(&str, plist::Value)>) -> plist::Value {
+        plist::Value::Dictionary(
+            entries
+                .into_iter()
+                .map(|(key, value)| (key.to_string(), value))
+                .collect(),
+        )
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn organization_policy_reads_a_macos_configuration_profile() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("policy.json");
+        let plist_path = root.path().join("com.leon.l8db.plist");
+        let one = || plist::Value::Integer(1.into());
+        let settings = dictionary(vec![
+            ("format", one()),
+            ("organization", "Beispiel AG".into()),
+            ("allowMcpWrites", false.into()),
+            (
+                "settings",
+                dictionary(vec![("productionReadOnly", true.into())]),
+            ),
+        ]);
+        let mut direct = settings.as_dictionary().unwrap().clone();
+        direct.insert("PayloadUUID".into(), "8F1E-UUID".into());
+        direct.insert("_manualProfile".into(), true.into());
+        let direct = plist::Value::Dictionary(direct);
+        let forced = |entry: plist::Value| {
+            dictionary(vec![(
+                "Forced",
+                plist::Value::Array(vec![dictionary(vec![("mcx_preference_settings", entry)])]),
+            )])
+        };
+        let install = |value: &plist::Value, binary: bool| {
+            if binary {
+                value.to_file_binary(&plist_path).unwrap();
+            } else {
+                value.to_file_xml(&plist_path).unwrap();
+            }
+            load(&file, read(&file, false), profile(&plist_path, false))
+        };
+        assert!(
+            !load(&file, read(&file, false), profile(&plist_path, false))
+                .unwrap()
+                .managed
+        );
+        for (value, binary) in [
+            (&direct, false),
+            (&direct, true),
+            (&forced(direct.clone()), false),
+            (&forced(settings.clone()), true),
+        ] {
+            let status = install(value, binary).unwrap();
+            assert!(status.managed && !status.policy.allow_mcp_writes);
+            assert_eq!(status.path, PathBuf::from(PROFILE));
+            assert_eq!(status.policy.organization, "Beispiel AG");
+            assert_eq!(status.policy.settings.production_read_only, Some(true));
+        }
+        let prefix = format!("Konfigurationsprofil {PROFILE}: ");
+        let stamped = dictionary(vec![(
+            "Forced",
+            plist::Value::Array(vec![dictionary(vec![
+                ("mcx_preference_settings", settings.clone()),
+                (
+                    "mcx_data_timestamp",
+                    plist::Value::Date(std::time::SystemTime::now().into()),
+                ),
+            ])]),
+        )]);
+        let status = install(&stamped, true).unwrap();
+        assert!(status.managed && !status.policy.allow_mcp_writes);
+        let mut beside_forced = forced(settings.clone()).into_dictionary().unwrap();
+        beside_forced.insert("allowMcp".into(), true.into());
+        let two_forced = dictionary(vec![(
+            "Forced",
+            plist::Value::Array(vec![
+                dictionary(vec![("mcx_preference_settings", settings.clone())]),
+                dictionary(vec![("mcx_preference_settings", settings.clone())]),
+            ]),
+        )]);
+        for (value, expected) in [
+            (
+                dictionary(vec![("format", one()), ("bypass", true.into())]),
+                "unbekannte Felder",
+            ),
+            (plist::Value::Dictionary(beside_forced), "unbekannte Felder"),
+            (two_forced, "unbekannte Felder"),
+            (
+                dictionary(vec![("organization", "Beispiel AG".into())]),
+                "unbekannte Felder",
+            ),
+            (
+                dictionary(vec![("format", one()), ("allowMcpWrites", one())]),
+                "unbekannte Felder",
+            ),
+            (
+                dictionary(vec![
+                    ("format", one()),
+                    (
+                        "settings",
+                        dictionary(vec![("updateChannel", "nightly".into())]),
+                    ),
+                ]),
+                "ungültige Werte",
+            ),
+            (
+                dictionary(vec![
+                    ("format", one()),
+                    (
+                        "organization",
+                        plist::Value::Date(std::time::SystemTime::now().into()),
+                    ),
+                ]),
+                "Datums- oder Binärwerte",
+            ),
+            (
+                dictionary(vec![
+                    ("format", one()),
+                    ("connections", plist::Value::Data(vec![1, 2, 3])),
+                ]),
+                "Datums- oder Binärwerte",
+            ),
+            (plist::Value::Array(vec![one()]), "Dictionary"),
+            (forced(plist::Value::Array(vec![one()])), "Dictionary"),
+        ] {
+            let error = install(&value, true).err().unwrap();
+            assert!(
+                error.starts_with(&prefix) && error.contains(expected),
+                "{expected}: {error}"
+            );
+        }
+        std::fs::write(&plist_path, "kein plist").unwrap();
+        let error = load(&file, read(&file, false), profile(&plist_path, false))
+            .err()
+            .unwrap();
+        assert!(error.starts_with(&prefix) && error.contains("keine gültige Property List"));
+        std::fs::write(&plist_path, vec![b' '; 4 * 1024 * 1024 + 1]).unwrap();
+        assert!(profile(&plist_path, false).is_err());
+        direct.to_file_binary(&plist_path).unwrap();
+        std::fs::write(&file, r#"{"format":1}"#).unwrap();
+        let error = load(&file, read(&file, false), profile(&plist_path, false))
+            .err()
+            .unwrap();
+        assert!(
+            error.contains(&format!(
+                "doppelt verteilt: als Konfigurationsprofil unter {PROFILE} und als Datei"
+            )),
+            "{error}"
+        );
+        let error = profile(&plist_path, true).err().unwrap();
+        assert!(
+            error.starts_with(&prefix) && error.contains("root gehören"),
+            "{error}"
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn organization_policy_example_configuration_profile_is_valid() {
+        let profile = plist::Value::from_reader(std::io::Cursor::new(include_bytes!(
+            "../policy/macos/l8db.mobileconfig"
+        )))
+        .unwrap();
+        let outer = profile.as_dictionary().unwrap();
+        assert_eq!(
+            outer.get("PayloadType").and_then(plist::Value::as_string),
+            Some("Configuration")
+        );
+        assert_eq!(
+            outer.get("PayloadScope").and_then(plist::Value::as_string),
+            Some("System")
+        );
+        let content = outer
+            .get("PayloadContent")
+            .and_then(plist::Value::as_array)
+            .unwrap();
+        assert_eq!(content.len(), 1);
+        let domain = content[0]
+            .as_dictionary()
+            .and_then(|payload| payload.get("PayloadType"))
+            .and_then(plist::Value::as_string)
+            .unwrap();
+        assert_eq!(domain, crate::mcp::config::APP_IDENTIFIER);
+        assert_eq!(
+            PROFILE,
+            format!("/Library/Managed Preferences/{domain}.plist")
+        );
+        let policy: Policy =
+            serde_json::from_value(profile_document(content[0].clone()).unwrap()).unwrap();
+        let policy = validate(policy).unwrap();
+        assert!(!policy.allow_mcp_writes && policy.allow_mcp);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn organization_policy_large_configuration_profile_is_bounded() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("policy.json");
+        let plist_path = root.path().join("com.leon.l8db.plist");
+        let connections = (0..2000)
+            .map(|index| {
+                dictionary(vec![
+                    ("id", format!("connection-{index}").into()),
+                    ("name", format!("Database {index}").into()),
+                    ("kind", "postgres".into()),
+                    (
+                        "connectionString",
+                        "postgres://database.example.invalid/app".into(),
+                    ),
+                    ("readOnly", true.into()),
+                ])
+            })
+            .collect();
+        dictionary(vec![
+            ("PayloadUUID", "8F1E-UUID".into()),
+            ("format", plist::Value::Integer(1.into())),
+            ("organization", "Beispiel AG".into()),
+            ("allowMcpWrites", false.into()),
+            ("connections", plist::Value::Array(connections)),
+        ])
+        .to_file_binary(&plist_path)
+        .unwrap();
+        let size = std::fs::metadata(&plist_path).unwrap().len();
+        let mut samples = Vec::new();
+        for _ in 0..15 {
+            let start = Instant::now();
+            let status = load(&file, read(&file, false), profile(&plist_path, false)).unwrap();
+            assert_eq!(status.policy.connections.len(), 2000);
+            assert!(!status.policy.allow_mcp_writes);
+            assert!(serde_json::to_vec(&status).unwrap().len() < 2048);
+            samples.push(start.elapsed());
+        }
+        samples.sort();
+        eprintln!("configuration profile: 2000 profiles, {size} bytes binary plist, median {:?}, p95 {:?}, one file read per load, no subprocess, database requests or background tasks", samples[7], samples[14]);
         assert!(samples[14] < Duration::from_millis(100));
     }
 

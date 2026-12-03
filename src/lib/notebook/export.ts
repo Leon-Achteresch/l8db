@@ -80,6 +80,14 @@ export function markdownToHtml(source: string): string {
       if (block.t === "quote") return `<blockquote>${inlineHtml(block.children)}</blockquote>`;
       if (block.t === "hr") return "<hr>";
       if (block.t === "pre") return `<pre>${escapeHtml(block.v)}</pre>`;
+      if (block.t === "table") {
+        const cell = (tag: "th" | "td", value: MdInline[], column: number) =>
+          `<${tag} style="text-align:${block.align[column] ?? "left"}">${inlineHtml(value)}</${tag}>`;
+        const head = block.head.some((value) => value.length > 0)
+          ? `<tr>${block.head.map((value, column) => cell("th", value, column)).join("")}</tr>`
+          : "";
+        return `<table>${head}${block.rows.map((row) => `<tr>${row.map((value, column) => cell("td", value, column)).join("")}</tr>`).join("")}</table>`;
+      }
       return `<p>${inlineHtml(block.children)}</p>`;
     })
     .join("\n");

@@ -23,6 +23,7 @@ import {
   TableTabsSortableTab,
 } from "@/features/shell/table-tabs-sortable-tab";
 import { InvestigationsButton } from "@/features/workbench/investigations-button";
+import { warmQueryEditor } from "@/lib/app-router";
 import { useActiveConnection } from "@/lib/connections";
 import { isEasyModeTabVisible } from "@/lib/easy-mode";
 import { useConnectionEnvironment } from "@/lib/environments";
@@ -374,6 +375,8 @@ export function TableTabs() {
             type="button"
             data-feature="query.new-tab"
             onClick={handleNewQueryTab}
+            onPointerEnter={warmQueryEditor}
+            onFocus={warmQueryEditor}
             data-hotkey="tab.newQuery"
             aria-label="Neue Abfrage öffnen"
             className={cn(

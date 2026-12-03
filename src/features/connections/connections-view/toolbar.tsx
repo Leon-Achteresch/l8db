@@ -90,10 +90,10 @@ export function ConnectionsToolbar({
             </Button>
           </DropdownMenuTrigger>
           <IconMenuContent>
-            <IconMenuItem icon={<Upload />} label="Import" onSelect={() => setImportOpen(true)}>
+            <IconMenuItem icon={<Download />} label="Import" onSelect={() => setImportOpen(true)}>
               {importIsNew && <NewBadge className="absolute -right-1 -top-1 px-1 text-[8px]" />}
             </IconMenuItem>
-            <IconMenuItem icon={<Download />} label="Export" onSelect={() => setExportOpen(true)} />
+            <IconMenuItem icon={<Upload />} label="Export" onSelect={() => setExportOpen(true)} />
             <IconMenuItem
               icon={<FolderTree />}
               label="Gruppen-Regeln"
@@ -109,7 +109,7 @@ export function ConnectionsToolbar({
           onClick={() => setImportOpen(true)}
           aria-label="Verbindungen importieren"
         >
-          <Upload className="size-4" />
+          <Download className="size-4" />
           <span className="hidden sm:inline">Import</span>
           {importIsNew && <NewBadge />}
         </Button>

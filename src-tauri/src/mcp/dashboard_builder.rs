@@ -1239,12 +1239,14 @@ pub(super) fn builder_sql(
         if column.is_empty() {
             continue;
         }
-        let reference = if simple["schema"].as_str().unwrap_or("") == schema && table_name == table
-        {
+        let base = simple["schema"].as_str().unwrap_or("");
+        let here = |found: &str| {
+            found == schema || (found == base && simple["schemaOrigin"].as_str() == Some(schema))
+        };
+        let reference = if here(base) && table_name == table {
             column.to_string()
         } else if let Some(join) = joins.iter().find(|j| {
-            j["schema"].as_str().unwrap_or("") == schema
-                && j["table"].as_str().unwrap_or("") == table
+            here(j["schema"].as_str().unwrap_or("")) && j["table"].as_str().unwrap_or("") == table
         }) {
             format!(
                 "{JOIN_PREFIX}{}:{column}",

@@ -190,6 +190,16 @@ async fn dispatch(
         )
         .await
         .map(|v| json!(v)),
+        "object_times" => crate::db::commands::object_times(
+            a(x, "kind")?,
+            a(x, "connectionString")?,
+            a(x, "database")?,
+            a(x, "schema")?,
+            a(x, "name")?,
+            st(&pool),
+        )
+        .await
+        .map(|v| json!(v)),
         "list_compile_errors" => crate::db::commands::list_compile_errors(
             a(x, "kind")?,
             a(x, "connectionString")?,

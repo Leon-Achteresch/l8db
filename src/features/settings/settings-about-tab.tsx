@@ -12,6 +12,7 @@ import { SettingsRow } from "@/features/settings/settings-row";
 import { UpdateSection } from "@/features/settings/update-section";
 import { copyText } from "@/lib/clipboard";
 import { useSettingsStore } from "@/lib/settings";
+import { websiteUrl } from "@/lib/website";
 import { showCopiedMessage } from "@/lib/workspace-status";
 
 export function SettingsAboutTab() {
@@ -112,6 +113,18 @@ export function SettingsAboutTab() {
           <span>GitHub Repository</span>
           <ExternalLink className="size-3" />
         </a>
+        {(["datenschutz", "impressum"] as const).map((page) => (
+          <a
+            key={page}
+            href={websiteUrl(`/${page}`)}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 hover:text-foreground transition-colors"
+          >
+            <span>{page === "datenschutz" ? "Datenschutz" : "Impressum"}</span>
+            <ExternalLink className="size-3" />
+          </a>
+        ))}
       </div>
     </div>
   );

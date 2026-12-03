@@ -3,6 +3,7 @@ import { AnimatedNumber } from "@/components/animated-number";
 import type { WidgetOptions } from "@/lib/dashboards";
 import { cn } from "@/lib/utils";
 import type { Summary } from "./chart-summary";
+import { thresholdColor } from "./chart-utils";
 import { DeltaBadge } from "./delta-badge";
 
 function figureFormat(value: number, decimals: number | null, percent: boolean): Format {
@@ -28,7 +29,10 @@ export function ChartHeadline({
     .join(" · ");
   return (
     <div className={cn("flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1", className)}>
-      <span className="text-2xl font-semibold tracking-tight tabular-nums">
+      <span
+        className="text-2xl font-semibold tracking-tight tabular-nums"
+        style={{ color: thresholdColor(options, summary.value) }}
+      >
         {summary.text ??
           (summary.value === null ? (
             "–"
@@ -36,6 +40,7 @@ export function ChartHeadline({
             <AnimatedNumber
               value={summary.value}
               format={figureFormat(summary.value, options.decimals, summary.percent)}
+              prefix={options.prefix || undefined}
               suffix={unit ? ` ${unit}` : undefined}
             />
           ))}

@@ -1,3 +1,4 @@
+import type { ProcessStats } from "@/lib/db/process-stats";
 import { useSettingsStore } from "@/lib/settings";
 import {
   normalizeUsageKind,
@@ -31,7 +32,7 @@ export function setTelemetryClient(
   for (const send of pending.splice(0)) if (metricsEnabled()) safely(() => send(next));
 }
 
-function metricsEnabled(): boolean {
+export function metricsEnabled(): boolean {
   return !import.meta.env.DEV && useSettingsStore.getState().usageMetrics;
 }
 
@@ -65,6 +66,45 @@ export function recordDuration(name: string, ms: number, attributes: MetricAttri
 
 export function recordCount(name: string, attributes: MetricAttributes): void {
   emit((sentry) => sentry.metrics.count(name, 1, { attributes }));
+}
+
+function memoryClass(bytes: number): string {
+  const gb = bytes / 1024 ** 3;
+  for (const limit of [4, 8, 16, 32, 64]) if (gb <= limit * 1.05) return `${limit}`;
+  return "64+";
+}
+
+function coreClass(cores: number): string {
+  for (const limit of [2, 4, 8, 12, 16]) if (cores <= limit) return `${limit}`;
+  return "16+";
+}
+
+function osName(): string {
+  const platform = typeof navigator === "undefined" ? "" : navigator.platform;
+  if (/Mac/i.test(platform)) return "macos";
+  if (/Win/i.test(platform)) return "windows";
+  if (/Linux/i.test(platform)) return "linux";
+  return "other";
+}
+
+export function recordProcessStats(stats: ProcessStats): void {
+  if (!Number.isFinite(stats.memoryBytes) || stats.memoryBytes <= 0) return;
+  const attributes = {
+    os: osName(),
+    ram: memoryClass(stats.totalMemoryBytes),
+    cores: coreClass(stats.cores),
+  };
+  emit((sentry) => {
+    sentry.metrics.distribution("process.memory", Math.round(stats.memoryBytes / 1024 ** 2), {
+      unit: "megabyte",
+      attributes,
+    });
+    if (stats.cpuPercent !== null && Number.isFinite(stats.cpuPercent) && stats.cpuPercent >= 0)
+      sentry.metrics.distribution("process.cpu", Math.round(stats.cpuPercent * 10) / 10, {
+        unit: "percent",
+        attributes,
+      });
+  });
 }
 
 export function recordView(route: string, previous?: string | null): void {

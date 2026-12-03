@@ -3,6 +3,7 @@ import type { ChartKind } from "@/lib/dashboards";
 import { AreaStacked } from "./area-stacked";
 import { Bars } from "./bars";
 import { Bubbles } from "./bubbles";
+import { CardChart } from "./card-chart";
 import type { ChartProps } from "./chart-utils";
 import { Columns } from "./columns";
 import { DataTable } from "./data-table";
@@ -17,6 +18,8 @@ import { PivotTable } from "./pivot-table";
 import { RadarNet } from "./radar-net";
 import { Rings } from "./rings";
 import { Score } from "./score";
+import { ShareBar } from "./share-bar";
+import { Stat } from "./stat";
 import { TreemapChart } from "./treemap-chart";
 import "./chart-theme.css";
 
@@ -38,4 +41,7 @@ export const CHART_RENDERERS: Record<ChartKind, ComponentType<ChartProps>> = {
   heatmap: memo(Heatmap),
   pivot: memo(PivotTable),
   table: memo(DataTable),
+  stat: memo(Stat),
+  share: memo(ShareBar),
+  card: memo(CardChart),
 };

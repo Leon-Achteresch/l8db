@@ -9,10 +9,12 @@ import {
   OTHER_LABEL,
   PALETTE,
   type Period,
+  stepColor,
   toLabel,
   toNumber,
   type WidgetOptions,
 } from "@/lib/dashboards";
+import { niceTicks } from "./svg-geometry";
 
 export type Row = Record<string, unknown>;
 
@@ -71,23 +73,73 @@ export function accent(options: WidgetOptions): string {
   return options.colorOffset ? color(options.colorOffset) : ACCENT;
 }
 
+export function axisTicks(
+  min: number,
+  max: number,
+  count: number,
+  options: Pick<WidgetOptions, "yMin" | "yMax">,
+): number[] {
+  const low = options.yMin ?? min;
+  const high = options.yMax ?? max;
+  if (!(low < high)) return niceTicks(min, max, count);
+  const ticks = niceTicks(low, high, count);
+  const from = options.yMin ?? ticks[0];
+  const to = options.yMax ?? ticks[ticks.length - 1];
+  return [from, ...ticks.filter((tick) => tick > from && tick < to), to];
+}
+
+export function clamped(
+  map: (value: number) => number,
+  from: number,
+  to: number,
+): (value: number) => number {
+  const low = Math.min(from, to);
+  const high = Math.max(from, to);
+  return (value) => Math.min(high, Math.max(low, map(value)));
+}
+
+export function namedColor(
+  options: Pick<WidgetOptions, "colors">,
+  name: string,
+): string | undefined {
+  const colors = options.colors;
+  return colors && Object.hasOwn(colors, name) ? colors[name] : undefined;
+}
+
+export function thresholdColor(options: WidgetOptions, value: number | null): string | undefined {
+  return stepColor(options.thresholds, value);
+}
+
+export function valueColor(options: WidgetOptions, value: number, fallback: string): string {
+  return thresholdColor(options, value) ?? fallback;
+}
+
 export const OTHER_COLOR = "var(--dash-other)";
 
 export function seriesColor(index: number, shape: DatasetShape, options: WidgetOptions): string {
+  const label = shape.metrics[index]?.label;
+  const named = label === undefined ? undefined : namedColor(options, label);
+  if (named) return named;
   if (shape.metrics.length === 1) return accent(options);
-  return shape.metrics[index]?.label === OTHER_LABEL
-    ? OTHER_COLOR
-    : color(index + options.colorOffset);
+  return label === OTHER_LABEL ? OTHER_COLOR : color(index + options.colorOffset);
 }
 
-export function categories(rows: Row[], shape: DatasetShape, offset = 0, metricIndex = 0) {
+export function categories(
+  rows: Row[],
+  shape: DatasetShape,
+  options?: Pick<WidgetOptions, "colorOffset" | "colors">,
+  metricIndex = 0,
+) {
   const key = shape.metrics[metricIndex]?.key ?? "";
-  return rows.map((row, i) => ({
-    raw: shape.dimension ? row[shape.dimension] : undefined,
-    name: shape.dimension ? toLabel(row[shape.dimension]) : `#${i + 1}`,
-    value: toNumber(row[key]),
-    color: color(i + offset),
-  }));
+  return rows.map((row, i) => {
+    const name = shape.dimension ? toLabel(row[shape.dimension]) : `#${i + 1}`;
+    return {
+      raw: shape.dimension ? row[shape.dimension] : undefined,
+      name,
+      value: toNumber(row[key]),
+      color: (options && namedColor(options, name)) ?? color(i + (options?.colorOffset ?? 0)),
+    };
+  });
 }
 
 export function series(rows: Row[], shape: DatasetShape) {

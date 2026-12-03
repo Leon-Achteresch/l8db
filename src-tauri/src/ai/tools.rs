@@ -25,6 +25,7 @@ impl Catalog {
             .into_iter()
             .filter(|tool| match tool["name"].as_str().unwrap_or("") {
                 "script" => false,
+                "workflow" => !crate::mcp::config::locked(),
                 "report_issue" => crate::issues::relay().is_ok(),
                 "execute" => config
                     .connections
@@ -51,6 +52,13 @@ impl Catalog {
                     .iter()
                     .any(|entry| entry.kind.capabilities().health_advisor),
                 _ => true,
+            })
+            .map(|tool| {
+                if config.auto_issues {
+                    crate::issues::automatic(tool)
+                } else {
+                    tool
+                }
             })
             .collect();
         available.extend_from_slice(external);
@@ -134,11 +142,9 @@ pub(crate) fn announce(tools: &mut [Value], functions: &[String], note: &str) {
             Some("search") => {
                 tool["inputSchema"]["properties"]["in"]["enum"] =
                     json!(["names", "source", "tools"]);
-                " in=tools finds l8db functions for code by words: signature, purpose, example; empty term lists all.".to_string()
+                " in=tools finds code functions: signature, purpose, example.".to_string()
             }
-            Some("code") => format!(
-                "\n{note} Look up the signature with search in=tools first. tools: {listed}."
-            ),
+            Some("code") => format!("\n{note} Signature: search in=tools first. tools: {listed}."),
             _ => continue,
         };
         tool["description"] = json!(format!(

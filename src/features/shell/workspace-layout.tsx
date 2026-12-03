@@ -14,7 +14,6 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 import { DeferredOutlet } from "@/features/shell/deferred-outlet";
 import { EnvironmentBanner } from "@/features/shell/environment-banner";
 import { MasterSelectionScope } from "@/features/shell/master-selection-scope";
-import { SplitWorkspace } from "@/features/shell/split-workspace";
 import { NewPaneDropZone } from "@/features/shell/split-workspace/new-pane-drop-zone";
 import { TableTabs } from "@/features/shell/table-tabs";
 import { WorkspacePendingView } from "@/features/shell/workspace-pending-view";
@@ -47,6 +46,10 @@ import { tabKey, useTableTabs } from "@/lib/table-tabs";
 import { toolIdForPath } from "@/lib/tool-tabs";
 import { useActiveWorkspaceTab } from "@/lib/use-active-workspace-tab";
 import { useTabContentFocus } from "@/lib/use-tab-content-focus";
+
+const SplitWorkspace = lazy(() =>
+  import("./split-workspace").then(({ SplitWorkspace }) => ({ default: SplitWorkspace })),
+);
 
 const FkDrawerStack = lazy(() =>
   import("@/features/table/fk-drawer-stack").then((module) => ({ default: module.FkDrawerStack })),
@@ -257,7 +260,9 @@ export function WorkspaceLayout() {
             className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
           >
             {splitActive ? (
-              <SplitWorkspace />
+              <Suspense fallback={<WorkspacePendingView label="Geteilte Ansicht" />}>
+                <SplitWorkspace />
+              </Suspense>
             ) : (
               <>
                 <DeferredOutlet>

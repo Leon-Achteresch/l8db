@@ -56,4 +56,23 @@ for (const engine of [chromium, webkit]) {
     },
     30_000,
   );
+
+  test.skipIf(!url)(
+    `${engine.name()}: Escape in the input closes the palette`,
+    async () => {
+      const browser = await engine.launch({ headless: true });
+      try {
+        const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+        await page.goto(`${url}/tests/fixtures/command-palette-pointer.html`);
+        const input = page.getByRole("combobox");
+        await input.waitFor();
+        await input.fill("ord");
+        await input.press("Escape");
+        expect(await page.evaluate(() => document.body.dataset.closed)).toBe("true");
+      } finally {
+        await browser.close();
+      }
+    },
+    30_000,
+  );
 }
