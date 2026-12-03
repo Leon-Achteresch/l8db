@@ -38,9 +38,9 @@ Deaktiviert: gesperrt; die Anwendung lehnt die zugehörigen Backend-Aufrufe ab.
 
 Aktiviert oder Nicht konfiguriert: erlaubt.</string>
       <string id="AllowMcpWrites">MCP-Schreibzugriff erlauben</string>
-      <string id="AllowMcpWrites_Help">Schreibzugriff für KI-Clients über den MCP-Server, auch über „l8db mcp“.
+      <string id="AllowMcpWrites_Help">Schreibzugriff für KI: MCP-Clients, auch über „l8db mcp“, und der KI-Assistent in l8db. Manuelles SQL in l8db ist nicht betroffen.
 
-Deaktiviert: Jede MCP-Verbindung ist nur lesend und MCP-Clients können keine Workflows steuern; Benutzer können „Nur Lesen“ nicht abschalten und weder DDL noch Schreiben auf Produktion freigeben.
+Deaktiviert: KI kann nur lesen; MCP-Clients können keine Workflows steuern, und Benutzer können „Nur Lesen“ beim MCP nicht abschalten und weder DDL noch Schreiben auf Produktion freigeben.
 
 Aktiviert oder Nicht konfiguriert: Benutzer entscheiden pro Verbindung.</string>
       <string id="RequireSignedReleases">Signierte Releases verlangen</string>
