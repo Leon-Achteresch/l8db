@@ -55,6 +55,7 @@ export async function seedApp(
               allowExtensions: true,
               allowPersonalSync: true,
               allowMcp: true,
+              allowMcpWrites: true,
               connections: [],
             };
           case "list_databases":

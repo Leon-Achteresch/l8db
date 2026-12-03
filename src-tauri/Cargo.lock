@@ -4033,6 +4033,7 @@ dependencies = [
  "pdf-extract",
  "percent-encoding",
  "pkcs8",
+ "plist",
  "portable-pty",
  "postgres-native-tls",
  "postgres-protocol",

@@ -10,6 +10,7 @@ export interface OrganizationPolicy {
   allowExtensions: boolean;
   allowPersonalSync: boolean;
   allowMcp: boolean;
+  allowMcpWrites: boolean;
   connections?: unknown[];
 }
 

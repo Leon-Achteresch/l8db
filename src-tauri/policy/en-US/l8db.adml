@@ -37,6 +37,12 @@ Enabled or Not Configured: allowed.</string>
 Disabled: blocked; the app rejects the related backend calls.
 
 Enabled or Not Configured: allowed.</string>
+      <string id="AllowMcpWrites">Allow MCP writes</string>
+      <string id="AllowMcpWrites_Help">Write access for AI clients through the MCP server, including "l8db mcp".
+
+Disabled: every MCP connection is read-only and MCP clients cannot control workflows; users cannot turn read-only off or allow DDL or production writes.
+
+Enabled or Not Configured: users decide per connection.</string>
       <string id="RequireSignedReleases">Require signed releases</string>
       <string id="RequireSignedReleases_Help">Production migrations run only from Git commits with a valid signature by one of the listed signers. Enter one fingerprint per line, as "git show --format=%GF" prints it. At least one signer is required.
 

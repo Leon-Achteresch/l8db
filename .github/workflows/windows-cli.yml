@@ -10,6 +10,10 @@ on:
       - src-tauri/windows/**
       - src-tauri/tauri.windows.conf.json
       - scripts/test-windows-cli.ps1
+      - scripts/test-windows-mcp-policy.ps1
+      - src-tauri/src/organization.rs
+      - src-tauri/src/group_policy.rs
+      - src-tauri/src/mcp/config.rs
       - .github/workflows/windows-cli.yml
 
 permissions:
@@ -41,6 +45,14 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: scripts/test-windows-cli.ps1
+      - name: MCP write lock from the registry
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: scripts/test-windows-mcp-policy.ps1
+      - name: Policy unit tests
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --no-default-features --lib -- organization_policy group_policy::
+        working-directory: src-tauri
       - name: CLI unit tests
         if: ${{ !cancelled() }}
         run: cargo test --locked --no-default-features --lib "cli::" -- --skip "ai::cli" --skip "automation::cli" --skip "check_cli"

@@ -63,6 +63,7 @@ test.skipIf(!process.env.L8DB_ENTERPRISE_BROWSER)(
                   allowExtensions: false,
                   allowPersonalSync: false,
                   allowMcp: false,
+                  allowMcpWrites: true,
                   connections: [],
                 })
               : original(command, args);
@@ -103,6 +104,128 @@ test.skipIf(!process.env.L8DB_ENTERPRISE_BROWSER)(
       expect(
         await page.getByText("Zugriff beantragen: Serviceportal-Test", { exact: true }).count(),
       ).toBe(1);
+    } finally {
+      await browser.close();
+      server.stop(true);
+    }
+  },
+  60000,
+);
+
+test.skipIf(!process.env.L8DB_ENTERPRISE_BROWSER)(
+  "an IT lock keeps every MCP connection read-only in the settings",
+  async () => {
+    const root = resolve("dist");
+    const server = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        const pathname = new URL(request.url).pathname;
+        const path = resolve(root, `.${pathname}`);
+        if (path !== root && !path.startsWith(`${root}/`))
+          return new Response(null, { status: 403 });
+        const file = Bun.file(path);
+        return new Response(
+          pathname !== "/" && (await file.exists()) ? file : Bun.file(resolve(root, "index.html")),
+        );
+      },
+    });
+    const browser = await (process.env.L8DB_ENTERPRISE_BROWSER === "webkit"
+      ? webkit
+      : chromium
+    ).launch();
+    try {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+      await seedApp(page, 30);
+      await page.addInitScript(() => {
+        const internals = (
+          window as unknown as {
+            __TAURI_INTERNALS__: { invoke: (command: string, args?: unknown) => Promise<unknown> };
+          }
+        ).__TAURI_INTERNALS__;
+        const original = internals.invoke;
+        const saved: unknown[] = [];
+        (window as unknown as { __savedMcp: unknown[] }).__savedMcp = saved;
+        const config = {
+          enabled: true,
+          maxRows: 50,
+          maxCellChars: 200,
+          maxChars: 20000,
+          queryTimeout: 30,
+          redaction: { columns: [], values: [], replacement: "[redacted]" },
+          connections: [
+            {
+              id: "perf",
+              name: "Perf",
+              kind: "postgres",
+              connectionString: "postgresql://leon@localhost:5432/l8db_perf",
+              schemas: [],
+              ssh: false,
+              exposed: true,
+              readOnly: true,
+              allowDdl: false,
+              allowScripts: false,
+              redactColumns: [],
+              maskRules: [],
+              environment: "production",
+              allowProductionWrites: false,
+            },
+          ],
+          workflows: true,
+          testViews: false,
+          autoIssueReports: false,
+        };
+        internals.invoke = (command, args) => {
+          if (command === "organization_policy")
+            return Promise.resolve({
+              managed: true,
+              path: "HKLM\\SOFTWARE\\Policies\\l8db",
+              organization: "Enterprise-Test",
+              support: "",
+              settings: {},
+              allowAi: true,
+              allowExtensions: true,
+              allowPersonalSync: true,
+              allowMcp: true,
+              allowMcpWrites: false,
+              connections: [],
+            });
+          if (command === "mcp_config") return Promise.resolve(config);
+          if (command === "mcp_save_config") {
+            saved.push(args);
+            return Promise.resolve(null);
+          }
+          return original(command, args);
+        };
+      });
+      await page.goto(`http://localhost:${server.port}/settings?tab=general`);
+      await page.getByText("Durch die IT gesperrt: MCP-Schreibzugriff", { exact: true }).waitFor();
+      await page.goto(`http://localhost:${server.port}/mcp?tab=connections`);
+      const open = page.getByRole("button", { name: /MCP-Einstellungen$/ }).first();
+      await open.waitFor();
+      await open.click();
+      const readOnly = page.getByRole("switch", { name: /nur lesen$/ });
+      await readOnly.waitFor();
+      expect(await readOnly.isChecked()).toBe(true);
+      expect(await readOnly.isDisabled()).toBe(true);
+      const ddl = page.getByRole("switch", { name: /DDL erlauben$/ });
+      expect(await ddl.isChecked()).toBe(false);
+      expect(await ddl.isDisabled()).toBe(true);
+      expect(await page.getByText("Von IT verwaltet", { exact: true }).count()).toBe(1);
+      await readOnly.click({ force: true });
+      expect(await readOnly.isChecked()).toBe(true);
+      expect(
+        await page.evaluate(() =>
+          JSON.stringify((window as unknown as { __savedMcp: unknown[] }).__savedMcp),
+        ),
+      ).not.toContain('"readOnly":false');
+      await mkdir("test-artifacts/enterprise", { recursive: true });
+      await page.screenshot({ path: "test-artifacts/enterprise/managed-mcp.png" });
+      await page.keyboard.press("Escape");
+      await page.goto(`http://localhost:${server.port}/mcp?tab=advanced`);
+      const workflows = page.getByRole("switch", { name: "KI-Clients dürfen Workflows steuern" });
+      await workflows.waitFor();
+      expect(await workflows.isChecked()).toBe(false);
+      expect(await workflows.isDisabled()).toBe(true);
     } finally {
       await browser.close();
       server.stop(true);

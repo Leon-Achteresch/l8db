@@ -14,6 +14,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Switch } from "@/components/ui/switch";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import type { McpConnection } from "@/lib/mcp";
+import { useOrganizationStore } from "@/lib/organization-state";
 import { cn } from "@/lib/utils";
 
 export function McpConnectionSettings({
@@ -25,6 +26,9 @@ export function McpConnectionSettings({
 }) {
   const titleId = useId();
   const scripts = useNewFeatureVisibility<HTMLDivElement>("mcp.scripts");
+  const locked = useOrganizationStore(
+    (state) => state.policy?.managed === true && state.policy.allowMcpWrites === false,
+  );
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -56,11 +60,14 @@ export function McpConnectionSettings({
               <Shield className="size-4 text-primary" />
               <div>
                 <p className="text-xs font-medium text-foreground">Nur Lesen</p>
-                <p className="text-[10px] text-muted-foreground">Verhindert Schreibbefehle</p>
+                <p className="text-[10px] text-muted-foreground">
+                  {locked ? "Von IT verwaltet" : "Verhindert Schreibbefehle"}
+                </p>
               </div>
             </div>
             <Switch
-              checked={connection.readOnly}
+              checked={connection.readOnly || locked}
+              disabled={locked}
               onCheckedChange={(readOnly) =>
                 onUpdate({
                   readOnly,
@@ -83,8 +90,8 @@ export function McpConnectionSettings({
                 </div>
               </div>
               <Switch
-                checked={connection.allowProductionWrites}
-                disabled={connection.readOnly}
+                checked={connection.allowProductionWrites && !locked}
+                disabled={connection.readOnly || locked}
                 onCheckedChange={(allowProductionWrites) => onUpdate({ allowProductionWrites })}
                 aria-label={`${connection.name} Produktion beschreiben`}
               />
@@ -105,8 +112,8 @@ export function McpConnectionSettings({
               </div>
             </div>
             <Switch
-              checked={connection.allowDdl}
-              disabled={connection.readOnly}
+              checked={connection.allowDdl && !locked}
+              disabled={connection.readOnly || locked}
               onCheckedChange={(allowDdl) => onUpdate({ allowDdl })}
               aria-label={`${connection.name} DDL erlauben`}
             />
