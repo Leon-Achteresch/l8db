@@ -416,7 +416,10 @@ pub async fn ai_run(
     if !cwd.is_dir() {
         return Err("Arbeitsordner ist kein Verzeichnis".into());
     }
-    let config = context::scoped_config(&request, crate::mcp::config::load_unlocked())?;
+    let config = crate::mcp::config::enforce_policy(context::scoped_config(
+        &request,
+        crate::mcp::config::load(),
+    )?);
     let (instructions, layout) =
         context::instructions_with_layout(&request, &skill_context(&request)?, config.auto_issues);
     let key = format!("{}:{}", window.label(), request.run_id);

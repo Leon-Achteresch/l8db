@@ -348,19 +348,31 @@ fn invalid(path: &std::path::Path, bytes: &[u8]) -> Option<String> {
 }
 
 pub fn load() -> McpConfig {
-    load_with(writes_locked(crate::organization::current(false)))
-}
-
-pub fn load_unlocked() -> McpConfig {
-    load_with(false)
-}
-
-fn load_with(locked: bool) -> McpConfig {
     scoped(
         PINNED.get(),
-        READ_ONLY.load(std::sync::atomic::Ordering::Relaxed) || locked,
+        READ_ONLY.load(std::sync::atomic::Ordering::Relaxed) || locked(),
         read,
     )
+}
+
+fn locked() -> bool {
+    writes_locked(crate::organization::current(false))
+}
+
+pub fn enforce_policy(config: McpConfig) -> McpConfig {
+    with_lock(config, locked())
+}
+
+fn with_lock(mut config: McpConfig, locked: bool) -> McpConfig {
+    if locked {
+        config.workflows = false;
+        for connection in &mut config.connections {
+            connection.read_only = true;
+            connection.allow_ddl = false;
+            connection.allow_production_writes = false;
+        }
+    }
+    config
 }
 
 fn writes_locked(policy: Result<std::sync::Arc<crate::organization::Status>, String>) -> bool {
@@ -368,7 +380,7 @@ fn writes_locked(policy: Result<std::sync::Arc<crate::organization::Status>, Str
 }
 
 fn scoped(pinned: Option<&Pinned>, read_only: bool, read: fn() -> McpConfig) -> McpConfig {
-    let mut config = match pinned {
+    let config = match pinned {
         Some(Pinned::Fixed(config)) => config.clone(),
         Some(Pinned::Only(wanted)) => {
             let config = read();
@@ -379,15 +391,7 @@ fn scoped(pinned: Option<&Pinned>, read_only: bool, read: fn() -> McpConfig) -> 
         }
         None => read(),
     };
-    if read_only {
-        config.workflows = false;
-        for connection in &mut config.connections {
-            connection.read_only = true;
-            connection.allow_ddl = false;
-            connection.allow_production_writes = false;
-        }
-    }
-    config
+    with_lock(config, read_only)
 }
 
 pub fn restrict(path: &std::path::Path) {
@@ -452,7 +456,7 @@ fn validate(config: &McpConfig, previous: &McpConfig) -> Result<(), String> {
 #[tauri::command]
 pub fn mcp_save_config(mut config: McpConfig) -> Result<(), String> {
     validate(&config, &load())?;
-    if writes_locked(crate::organization::current(false)) {
+    if locked() {
         keep_write_flags(&mut config, &read());
     }
     save(&config)
@@ -671,6 +675,27 @@ mod tests {
         assert!(dev.read_only && dev.allow_ddl && !dev.allow_production_writes);
         let new = &saved.connections[2];
         assert!(new.read_only && !new.allow_ddl && !new.allow_production_writes);
+    }
+
+    #[test]
+    fn organization_policy_lock_also_covers_the_in_app_ai() {
+        let mut config = McpConfig {
+            workflows: true,
+            connections: vec![
+                shared("listed", false, true),
+                shared("temporary", false, true),
+            ],
+            ..McpConfig::default()
+        };
+        config.connections[0].allow_production_writes = true;
+        let open = with_lock(config.clone(), false);
+        assert_eq!(open, config);
+        let locked = with_lock(config, true);
+        assert!(!locked.workflows);
+        assert!(locked.connections.iter().all(|c| c.read_only
+            && !c.allow_ddl
+            && !c.allow_production_writes
+            && c.writes_blocked()));
     }
 
     #[test]

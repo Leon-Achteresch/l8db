@@ -88,6 +88,7 @@ import { isProduction, isProductionLocked } from "@/lib/environments";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { IMPORT_FILE_EXTENSIONS } from "@/lib/import-file";
 import { useHasNewFeatures } from "@/lib/new-features";
+import { useOrganizationStore } from "@/lib/organization-state";
 import { useQueryHistoryStore } from "@/lib/query-history";
 import { queryTabLabel } from "@/lib/query-tab-title";
 import { scrollBehavior } from "@/lib/scroll-behavior";
@@ -1208,8 +1209,15 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
     status &&
       (provider.cli ? !status.installed : profile.provider !== "compatible" && !status.keyStored),
   );
+  const policyLocked = useOrganizationStore(
+    (state) => state.policy?.managed === true && state.policy.allowMcpWrites === false,
+  );
   const locked = Boolean(
-    active && (active.readOnly || isReadOnlyConnection(active) || isProductionLocked(active)),
+    active &&
+      (policyLocked ||
+        active.readOnly ||
+        isReadOnlyConnection(active) ||
+        isProductionLocked(active)),
   );
   const cap = accessCap(active);
   const level: AiAccessLevel = locked
