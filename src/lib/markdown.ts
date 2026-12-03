@@ -12,7 +12,22 @@ export type MdBlock =
   | { t: "ol"; start: number; items: MdInline[][] }
   | { t: "quote"; children: MdInline[] }
   | { t: "hr" }
-  | { t: "pre"; v: string };
+  | { t: "pre"; v: string }
+  | {
+      t: "table";
+      align: ("left" | "right" | "center")[];
+      head: MdInline[][];
+      rows: MdInline[][][];
+    };
+
+const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+
+function tableCells(line: string): string[] {
+  const cells = line.trim().split(/(?<!\\)\|/);
+  if (cells[0]?.trim() === "") cells.shift();
+  if (cells.length && cells[cells.length - 1].trim() === "") cells.pop();
+  return cells.map((cell) => cell.trim().replace(/\\\|/g, "|"));
+}
 
 export function safeHref(href: string): string | null {
   const trimmed = href.trim();
@@ -20,7 +35,7 @@ export function safeHref(href: string): string | null {
 }
 
 const INLINE_RE =
-  /\\[\\`*[\]]|\*\*[^*]+?\*\*|\*[^*]+?\*|(?<!`)(?<fence>`+)(?!`)[\s\S]+?(?<!`)\k<fence>(?!`)|\[[^\]]+?\]\([^)]+?\)/g;
+  /\\[\\`*[\]|#>-]|\*\*[^*]+?\*\*|\*[^*]+?\*|(?<!`)(?<fence>`+)(?!`)[\s\S]+?(?<!`)\k<fence>(?!`)|\[[^\]]+?\]\([^)]+?\)/g;
 
 export function parseInline(source: string): MdInline[] {
   const parts: string[] = [];
@@ -32,7 +47,7 @@ export function parseInline(source: string): MdInline[] {
   }
   if (end < source.length) parts.push(source.slice(end));
   return parts.map((part): MdInline => {
-    if (/^\\[\\`*[\]]$/.test(part)) return { t: "text", v: part.slice(1) };
+    if (/^\\[\\`*[\]|#>-]$/.test(part)) return { t: "text", v: part.slice(1) };
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
       return { t: "strong", children: parseInline(part.slice(2, -2)) };
     }
@@ -71,6 +86,29 @@ export function parseMarkdown(source: string): MdBlock[] {
       }
       if (i < lines.length) i += 1;
       blocks.push({ t: "pre", v: body.join("\n") });
+      continue;
+    }
+    if (
+      line.trim().startsWith("|") &&
+      i + 1 < lines.length &&
+      lines[i + 1].includes("|") &&
+      TABLE_RULE.test(lines[i + 1])
+    ) {
+      const align = tableCells(lines[i + 1]).map((cell) =>
+        cell.startsWith(":") && cell.endsWith(":")
+          ? ("center" as const)
+          : cell.endsWith(":")
+            ? ("right" as const)
+            : ("left" as const),
+      );
+      const head = tableCells(line).map(parseInline);
+      const rows: MdInline[][][] = [];
+      i += 2;
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        rows.push(tableCells(lines[i]).map(parseInline));
+        i += 1;
+      }
+      blocks.push({ t: "table", align, head, rows });
       continue;
     }
     if (/^---+$/.test(line.trim())) {
@@ -125,6 +163,7 @@ export function parseMarkdown(source: string): MdBlock[] {
       !lines[i].startsWith("```") &&
       !/^\s*([-*]|\d+[.)])\s+/.test(lines[i]) &&
       !/^\s*>/.test(lines[i]) &&
+      !lines[i].trim().startsWith("|") &&
       !/^---+$/.test(lines[i].trim())
     ) {
       para.push(lines[i]);

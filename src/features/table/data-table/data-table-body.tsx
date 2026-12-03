@@ -1,11 +1,10 @@
-import { useContext, useMemo, useRef } from "react";
+import { startTransition, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { useActiveConnection } from "@/lib/connections";
 import { useActiveCapabilities } from "@/lib/db-selection";
 import { useTableViewState } from "@/lib/hooks/use-table-view-state";
 import { buildDuplicatePrefill } from "@/lib/row-duplicate";
-import { rowRuleColor } from "@/lib/row-rules";
 import { useSettingsStore } from "@/lib/settings";
 import { RowWatchContext } from "@/lib/workbench/row-watch-context";
 import { saveRowWatch } from "@/lib/workbench/row-watches";
@@ -137,6 +136,13 @@ export function DataTableBody({
   currentTable,
   onInspectRecord,
 }: Props) {
+  const [viewportReady, setViewportReady] = useState(false);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => startTransition(() => setViewportReady(true)));
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  const renderedRows = viewportReady ? virtualRows : virtualRows.slice(0, 8);
+  const pendingHeight = (virtualRows.at(-1)?.end ?? 0) - (renderedRows.at(-1)?.end ?? 0);
   const connection = useActiveConnection();
   const caps = useActiveCapabilities();
   const monochromeCells = useSettingsStore((state) => state.monochromeCells);
@@ -191,7 +197,7 @@ export function DataTableBody({
                   <td colSpan={colSpan} className="p-0" />
                 </tr>
               )}
-              {virtualRows.map((virtualRow) => {
+              {renderedRows.map((virtualRow) => {
                 const row = rows[virtualRow.index];
                 const rowIndex = row.index;
                 const rowCtid = row.original.__ctid__ as string | undefined;
@@ -204,10 +210,8 @@ export function DataTableBody({
                     customCellColumns={customCellColumns}
                     monochromeCells={monochromeCells}
                     isMarked={markedRows.has(row.original)}
-                    ruleColor={
-                      (rules.length ? rowRuleColor(row.original, rules) : undefined) ??
-                      (changedRows.has(row.original) ? "var(--primary)" : undefined)
-                    }
+                    rules={rules}
+                    changed={changedRows.has(row.original)}
                     isContextMenuTarget={menuRow?.original === row.original}
                     toggleRowMarker={toggleRowMarker}
                     columnWindow={columnWindow.items}
@@ -218,7 +222,7 @@ export function DataTableBody({
                     activeMatch={activeMatch?.rowIndex === rowIndex ? activeMatch : null}
                     selectedColumns={selectedByRow.get(rowIndex)}
                     matchColumns={matchesByRow.get(rowIndex)}
-                    isSaving={isSaving}
+                    isSaving={isSaving && editingCell?.rowIndex === rowIndex}
                     canPickFk={canPickFk}
                     outgoingFkByColumn={outgoingFkByColumn}
                     canSave={!!onSaveRow}
@@ -241,6 +245,11 @@ export function DataTableBody({
                   />
                 );
               })}
+              {pendingHeight > 0 && (
+                <tr aria-hidden style={{ height: pendingHeight }}>
+                  <td colSpan={colSpan} className="p-0" />
+                </tr>
+              )}
               {paddingBottom > 0 && (
                 <tr aria-hidden style={{ height: paddingBottom }}>
                   <td colSpan={colSpan} className="p-0" />

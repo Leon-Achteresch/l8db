@@ -60,3 +60,32 @@ test("fileLabel handles both separators", () => {
   expect(fileLabel("/mnt/share/a.json")).toBe("a.json");
   expect(fileLabel("\\\\srv\\share\\a.json")).toBe("a.json");
 });
+
+test("rejects malformed widgets, datasets and variables", () => {
+  const widget = {
+    id: "w1",
+    chart: "bars",
+    datasetId: null,
+    title: "",
+    period: "all",
+    x: 0,
+    y: 0,
+    w: 4,
+    h: 3,
+  };
+  const file = (patch: object) =>
+    JSON.stringify({ name: "X", datasets: [], widgets: [], ...patch });
+  expect(parseDashboard(file({ widgets: [widget] })).widgets).toHaveLength(1);
+  for (const broken of [
+    { widgets: [null] },
+    { widgets: [{}] },
+    { widgets: ["abc"] },
+    { widgets: [{ ...widget, chart: "nope" }] },
+    { widgets: [{ ...widget, x: undefined }] },
+    { widgets: [{ ...widget, options: "x" }] },
+    { datasets: [null] },
+    { variables: [null] },
+    { variables: "x" },
+  ])
+    expect(() => parseDashboard(file(broken))).toThrow("Ungültiges Dashboard-Format");
+});

@@ -185,7 +185,7 @@ async fn import(
         .iter()
         .find(|connection| connection.id == policy.id)
         .ok_or("Verbindung ist nicht im Gespräch ausgewählt.")?;
-    if selected.read_only || policy.is_production() {
+    if selected.read_only || policy.is_production() || policy.writes_blocked() {
         return Err(format!(
             "Verbindung '{}' ist schreibgeschützt oder als Produktion markiert.",
             policy.name

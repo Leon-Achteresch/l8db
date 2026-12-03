@@ -22,7 +22,7 @@ use super::{
     ProxyUserInfo, QueryResult, RoleInfo, RolePrivileges, SchedulerJobInfo, ScriptStatementResult,
     SequenceInfo, SourceMatch, SynonymInfo, TableData, TableInfo, TriggerInfo,
 };
-use super::{ObjectAuditInfo, ObjectDdlRequest};
+use super::{ObjectAuditInfo, ObjectDdlRequest, ObjectTimes};
 
 async fn run_schema_metadata<T>(
     kind: DatabaseKind,
@@ -1215,6 +1215,25 @@ pub async fn compile_object(
         pool_state.inner().clone(),
     )?
     .compile_object(&oid, &object_type)
+    .await
+}
+
+#[tauri::command]
+pub async fn object_times(
+    kind: DatabaseKind,
+    connection_string: String,
+    database: Option<String>,
+    schema: String,
+    name: String,
+    pool_state: tauri::State<'_, PoolState>,
+) -> Result<Vec<ObjectTimes>, String> {
+    create_adapter_from_string(
+        kind,
+        &connection_string,
+        database.as_deref(),
+        pool_state.inner().clone(),
+    )?
+    .object_times(&schema, &name)
     .await
 }
 

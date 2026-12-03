@@ -18,7 +18,15 @@ pub fn report(test_keychain: bool) -> Vec<Value> {
             "IT-Richtlinie",
             "ok",
             if policy.managed {
-                format!("Verwaltet: {}", policy.path.display())
+                format!(
+                    "Verwaltet: {}{}",
+                    policy.path.display(),
+                    if !policy.policy.allow_mcp || policy.policy.allow_mcp_writes {
+                        ""
+                    } else {
+                        "; MCP nur lesend"
+                    }
+                )
             } else {
                 "Keine Maschinenrichtlinie eingerichtet".into()
             },

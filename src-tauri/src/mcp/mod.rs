@@ -1,5 +1,6 @@
 pub mod benchmark;
 mod catalog;
+pub mod choice;
 pub mod clients;
 pub(crate) mod code;
 #[cfg(all(test, feature = "duckdb"))]
@@ -23,6 +24,9 @@ pub mod redact;
 pub(crate) mod sandbox;
 mod script;
 pub mod server;
+mod transfer;
+#[cfg(test)]
+mod transfer_tests;
 mod watch;
 pub mod workflow;
 

@@ -4,12 +4,13 @@ import {
   operatorNeedsValue,
   parseFilterList,
 } from "./operators";
-import { quoteLike, quoteLiteral, quoteString, textMatch } from "./quote";
+import { oracleMoment, quoteLike, quoteLiteral, quoteString, textMatch } from "./quote";
 
 function nextDay(value: string, kind?: FilterKind, dataType?: string): string | null {
-  const day = value.trim();
   const type = dataType?.toLowerCase().trim() ?? "";
   if (!/timestamp|datetime/.test(type) && !(kind === "oracle" && type === "date")) return null;
+  const moment = kind === "oracle" ? oracleMoment(value) : null;
+  const day = moment ? (moment.time ? "" : moment.day) : value.trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
   const time = Date.parse(`${day}T00:00:00Z`);
   if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== day) return null;

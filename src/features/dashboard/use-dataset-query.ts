@@ -1,6 +1,6 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { type QueryClient, type QueryKey, useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { useActiveConnection } from "@/lib/connections";
+import { type SavedConnection, useActiveConnection, useConnectionsStore } from "@/lib/connections";
 import {
   calcRef,
   type Dataset,
@@ -11,9 +11,16 @@ import {
   type Period,
   type SimpleDataset,
 } from "@/lib/dashboards";
-import { cancelExecution, describeTableColumns, executeQuery, tableColumnList } from "@/lib/db";
+import {
+  cancelExecution,
+  describeTableColumns,
+  executeQuery,
+  type QueryResult,
+  tableColumnList,
+} from "@/lib/db";
 import { useActiveDatabase } from "@/lib/db-selection";
-import { useCapabilities } from "@/lib/providers";
+import { PASSWORD_DECLINED, prepareConnection } from "@/lib/prepare-connection";
+import { capabilitiesFor } from "@/lib/providers";
 import { useErSchemaQuery, useForeignKeysQuery } from "@/lib/queries";
 import { runUntilAbandoned } from "@/lib/queries/abandoned-jobs";
 import { effectiveConnectionString } from "@/lib/ssh";
@@ -38,29 +45,73 @@ export function useDatasetSql(dataset: Dataset | null, period: Period): string {
   return dataset ? datasetSql(dataset, kind, period, scope) : "";
 }
 
-export function useSqlQuery(sql: string, refetchInterval?: number, maxRows?: number) {
-  const connection = useActiveConnection();
-  const database = useActiveDatabase();
-  const parallel = useCapabilities(connection?.kind).dashboard_parallelism;
-  return useQuery({
+const RETRY_MS = 60_000;
+const preparing = new Map<string, Promise<SavedConnection>>();
+const declined = new Map<string, { at: number; error: unknown }>();
+
+export function retryDeclinedSources(): void {
+  declined.clear();
+}
+
+function readySource(connection: SavedConnection): Promise<SavedConnection> {
+  if (connection.id === useConnectionsStore.getState().activeId) return Promise.resolve(connection);
+  const refused = declined.get(connection.id);
+  if (refused && (refused.at === 0 || Date.now() - refused.at < RETRY_MS))
+    return Promise.reject(refused.error);
+  let pending = preparing.get(connection.id);
+  if (!pending) {
+    pending = prepareConnection(connection.id)
+      .then(
+        (ready) => {
+          declined.delete(connection.id);
+          return ready;
+        },
+        (error) => {
+          const sticky = error instanceof Error && error.message === PASSWORD_DECLINED;
+          declined.set(connection.id, { at: sticky ? 0 : Date.now(), error });
+          throw error;
+        },
+      )
+      .finally(() => preparing.delete(connection.id));
+    preparing.set(connection.id, pending);
+  }
+  return pending;
+}
+
+export function dashboardQueryOptions(
+  connection: SavedConnection | null,
+  database: string | null,
+  sql: string,
+  refetchInterval?: number,
+  maxRows?: number,
+) {
+  return {
     queryKey: ["dashboard-data", connection?.id, database, sql, ...(maxRows ? [maxRows] : [])],
-    queryFn: (context) => {
+    queryFn: (context: { client: QueryClient; queryKey: QueryKey }): Promise<QueryResult> => {
       if (!connection) throw new Error("Keine Verbindung");
       const abort = new AbortController();
       let started = false;
       return runUntilAbandoned(
         context,
-        (jobId) =>
-          withQuerySlot(connection.id, parallel, abort.signal, () => {
-            started = true;
-            return executeQuery(
-              connection.kind,
-              effectiveConnectionString(connection),
-              sql,
-              database ?? undefined,
-              { track: false, pooled: true, jobId, ...(maxRows ? { maxRows } : {}) },
-            );
-          }),
+        async (jobId) => {
+          const ready = await readySource(connection);
+          abort.signal.throwIfAborted();
+          return withQuerySlot(
+            ready.id,
+            capabilitiesFor(ready.kind).dashboard_parallelism,
+            abort.signal,
+            () => {
+              started = true;
+              return executeQuery(
+                ready.kind,
+                effectiveConnectionString(ready),
+                sql,
+                database ?? undefined,
+                { track: false, pooled: true, jobId, ...(maxRows ? { maxRows } : {}) },
+              );
+            },
+          );
+        },
         (jobId) => {
           abort.abort();
           if (started) void cancelExecution(jobId).catch(() => undefined);
@@ -69,9 +120,15 @@ export function useSqlQuery(sql: string, refetchInterval?: number, maxRows?: num
     },
     enabled: Boolean(connection && sql.trim()),
     staleTime: 30_000,
-    retry: (failures, error) => failures < 1 && MEMORY_LIMIT.test(String(error)),
-    refetchInterval: refetchInterval || false,
-  });
+    retry: (failures: number, error: Error) => failures < 1 && MEMORY_LIMIT.test(String(error)),
+    refetchInterval: refetchInterval || (false as const),
+  };
+}
+
+export function useSqlQuery(sql: string, refetchInterval?: number, maxRows?: number) {
+  const connection = useActiveConnection();
+  const database = useActiveDatabase();
+  return useQuery(dashboardQueryOptions(connection, database, sql, refetchInterval, maxRows));
 }
 
 export function useTablesColumns(tables: { schema: string; table: string }[]) {

@@ -98,7 +98,7 @@ describe.skipIf(!E2E)("Benchmark über MCP und CLI mit dem echten Binary", () =>
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test("MCP listet und führt benchmark mit Parallelität aus", () => {
+  test("MCP bietet benchmark im code-Tool an und führt es mit Parallelität aus", () => {
     const [list, bench] = rpc([
       { jsonrpc: "2.0", id: 1, method: "tools/list" },
       call(2, "benchmark", {
@@ -108,8 +108,9 @@ describe.skipIf(!E2E)("Benchmark über MCP und CLI mit dem echten Binary", () =>
         concurrency: 4,
       }),
     ]);
-    const tools = (list.result as { tools: { name: string }[] }).tools.map((tool) => tool.name);
-    expect(tools).toContain("benchmark");
+    const tools = (list.result as { tools: { name: string; description: string }[] }).tools;
+    expect(tools.map((tool) => tool.name)).not.toContain("benchmark");
+    expect(tools.find((tool) => tool.name === "code")?.description).toContain("benchmark");
     const reply = text(bench);
     expect(reply.error, reply.text).toBe(false);
     const report = JSON.parse(reply.text);

@@ -241,3 +241,44 @@ test("date values on timestamp columns cover the whole day", () => {
     `"at" >= '2024-12-31' AND "at" < '2025-01-01'`,
   );
 });
+
+test("Oracle date filters use typed literals independent of NLS_DATE_FORMAT", () => {
+  const sql = (operator: string, value: string, type = "DATE") =>
+    compileSingleCondition("D", operator, value, "oracle", type);
+  const day = `("D" >= DATE '2026-01-01' AND "D" < DATE '2026-01-02')`;
+  for (const value of ["2026-01-01", "01.01.2026", "1.1.2026", " 2026-01-01 "])
+    expect(sql("eq", value)).toBe(day);
+  expect(sql("eq", "2026-01-01", "TIMESTAMP(6)")).toBe(day);
+  expect(sql("neq", "2026-01-01")).toBe(`("D" < DATE '2026-01-01' OR "D" >= DATE '2026-01-02')`);
+  expect(sql("gt", "2026-01-01")).toBe(`"D" >= DATE '2026-01-02'`);
+  expect(sql("gte", "2026-01-01")).toBe(`"D" >= DATE '2026-01-01'`);
+  expect(sql("lt", "31.12.2025")).toBe(`"D" < DATE '2025-12-31'`);
+  expect(sql("lte", "2026-01-01")).toBe(`"D" < DATE '2026-01-02'`);
+  expect(sql("eq", "2026-01-01 8:30")).toBe(
+    `"D" = TO_DATE('2026-01-01 08:30:00', 'YYYY-MM-DD HH24:MI:SS')`,
+  );
+  expect(sql("gte", "01.01.2026 08:30:15")).toBe(
+    `"D" >= TO_DATE('2026-01-01 08:30:15', 'YYYY-MM-DD HH24:MI:SS')`,
+  );
+  expect(sql("eq", "2026-01-01T08:30:15.123", "TIMESTAMP(6)")).toBe(
+    `"D" = TIMESTAMP '2026-01-01 08:30:15.123'`,
+  );
+  expect(sql("lt", "2026-01-01 08:30:00 +02:00", "TIMESTAMP(6) WITH TIME ZONE")).toBe(
+    `"D" < TIMESTAMP '2026-01-01 08:30:00 +02:00'`,
+  );
+  expect(sql("lt", "2026-01-01T08:30:00Z", "TIMESTAMP(6) WITH LOCAL TIME ZONE")).toBe(
+    `"D" < TIMESTAMP '2026-01-01 08:30:00 +00:00'`,
+  );
+  expect(sql("in", JSON.stringify(["2026-01-01", "02.01.2026"]))).toBe(
+    `"D" IN (DATE '2026-01-01', DATE '2026-01-02')`,
+  );
+  expect(sql("eq", "2026-02-30")).toBe(`"D" = '2026-02-30'`);
+  expect(sql("eq", "2026-01-01 25:00")).toBe(`"D" = '2026-01-01 25:00'`);
+  expect(sql("eq", "gestern")).toBe(`"D" = 'gestern'`);
+  expect(sql("eq", "2026-01-01' OR 1=1 --")).toBe(`"D" = '2026-01-01'' OR 1=1 --'`);
+  expect(sql("contains", "2026")).toBe(`UPPER(TO_CHAR("D")) LIKE UPPER('%2026%') ESCAPE '!'`);
+  expect(sql("eq", "2026-01-01", "VARCHAR2(20)")).toBe(`"D" = '2026-01-01'`);
+  expect(compileSingleCondition("d", "eq", "01.01.2026", "postgres", "date")).toBe(
+    `"d" = '01.01.2026'`,
+  );
+});

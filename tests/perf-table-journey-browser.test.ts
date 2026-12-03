@@ -337,7 +337,7 @@ test.skipIf(!BASE_URL)(
 
       const cold = await track(page, "open-cold", () => openTable("table_0000"), 0);
       console.log(`  open-cold ${JSON.stringify(cold.value)}`);
-      await track(page, "after-open-cold", () => Promise.resolve(), 1500);
+      const afterCold = await track(page, "after-open-cold", () => Promise.resolve(), 1500);
       const warm = await track(page, "open-warm", () => openTable("table_0001"), 0);
       console.log(`  open-warm ${JSON.stringify(warm.value)}`);
       const afterOpen = await track(page, "after-open-warm", () => Promise.resolve(), 1500);
@@ -459,6 +459,10 @@ test.skipIf(!BASE_URL)(
       for (const [name, { summary }] of Object.entries(results))
         console.log(`summary ${name}: ${JSON.stringify(summary)}`);
       expect(errors).toEqual([]);
+      const coldSpacerShift = [...cold.perf.shifts, ...afterCold.perf.shifts]
+        .filter((shift) => shift.sources.includes("spacer"))
+        .reduce((sum, shift) => sum + shift.value, 0);
+      expect(coldSpacerShift).toBeLessThan(0.01);
       expect(warm.summary.shift).toBeLessThan(0.01);
       expect(afterOpen.summary.shift).toBeLessThan(0.01);
       if (COUNT_RENDERS) {

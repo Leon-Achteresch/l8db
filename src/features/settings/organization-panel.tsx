@@ -12,6 +12,7 @@ export function OrganizationPanel() {
         !policy.allowExtensions && "Erweiterungen",
         !policy.allowPersonalSync && "persönliche Synchronisation",
         !policy.allowMcp && "MCP",
+        policy.allowMcp && !policy.allowMcpWrites && "MCP-Schreibzugriff",
       ].filter(Boolean)
     : [];
   return (

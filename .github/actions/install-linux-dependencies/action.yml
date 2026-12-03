@@ -14,7 +14,13 @@ runs:
       run: |
         set -euo pipefail
         if [ -f /etc/apt/apt-mirrors.txt ]; then
-          echo "http://archive.ubuntu.com/ubuntu/" | sudo tee /etc/apt/apt-mirrors.txt > /dev/null
+          . /etc/os-release
+          for mirror in http://archive.ubuntu.com/ubuntu/ http://azure.archive.ubuntu.com/ubuntu/; do
+            if curl -fsS --max-time 15 -o /dev/null "${mirror}dists/${VERSION_CODENAME}/InRelease"; then
+              echo "$mirror" | sudo tee /etc/apt/apt-mirrors.txt > /dev/null
+              break
+            fi
+          done
         fi
         echo 'Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/80-retries > /dev/null
         sudo apt-get update

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { DateInput } from "@/components/date-input";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -8,7 +9,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 interface Props {
@@ -55,12 +55,11 @@ export function AlertMuteUntilDialog({ open, name, onOpenChange, onConfirm }: Pr
           </DialogHeader>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="alert-mute-until">Zeitpunkt</Label>
-            <Input
+            <DateInput
               id="alert-mute-until"
               type="datetime-local"
               value={value}
-              min={localValue(new Date())}
-              onChange={(event) => setValue(event.target.value)}
+              onValueChange={setValue}
               aria-invalid={value !== "" && !valid}
             />
             {value !== "" && !valid && (

@@ -67,10 +67,17 @@ export function NotebookSqlEditor({
     resize();
     const size = editor.onDidContentSizeChange(resize);
     const change = editor.onDidChangeModelContent(() => onChangeRef.current(editor.getValue()));
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => onRunRef.current());
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Enter, () =>
-      onRunAllRef.current(),
-    );
+    editor.onKeyDown((event) => {
+      const run = event.equals(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter)
+        ? onRunRef
+        : event.equals(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Enter)
+          ? onRunAllRef
+          : null;
+      if (!run) return;
+      event.preventDefault();
+      event.stopPropagation();
+      run.current();
+    });
     const intellisense = attachSqlIntellisense(editor);
     return () => {
       size.dispose();

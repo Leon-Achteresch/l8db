@@ -77,6 +77,7 @@ export const POSTGRES_CAPABILITIES: Capabilities = {
   procedures: true,
   compile_objects: true,
   invalid_objects: false,
+  object_times: false,
   debugger: true,
   bind_parameters: true,
   used_by: true,

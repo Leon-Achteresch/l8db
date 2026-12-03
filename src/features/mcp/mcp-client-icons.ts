@@ -14,7 +14,7 @@ const CLIENT_ICONS: Record<string, string> = {
   codex: codex.svg.replace('fill="#111"', 'fill="currentColor"'),
   copilot: githubCopilot.svg,
   gemini: geminiCli.svg,
-  cursor: cursor.svg.replace("<svg ", '<svg fill="currentColor" '),
+  cursor: cursor.svg.replace("fill: #edecec", "fill: currentColor"),
   windsurf: windsurf.svg,
   opencode: opencode.svg,
   vscode: vscode.svg,

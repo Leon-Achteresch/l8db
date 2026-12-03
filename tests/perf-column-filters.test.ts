@@ -5,7 +5,11 @@ import { measureScenario, reportScenario } from "../scripts/performance-report";
 import { getColumnTypeInfo } from "../src/features/table/data-table/column-type-info";
 import { columnFilterCounts } from "../src/features/table/table-columns-list/column-type-config";
 import type { DetailedColumnInfo } from "../src/lib/db";
-import { isDateFilterType } from "../src/lib/sql-filter";
+import {
+  compileFilterConditions,
+  compileSingleCondition,
+  isDateFilterType,
+} from "../src/lib/sql-filter";
 
 const TYPES = [
   "integer",
@@ -108,5 +112,58 @@ test("canonical SQL-Server row versions stay non-temporal across 10,000 columns"
   });
   expect(counting.medianMs).toBeLessThan(40);
   expect(counting.p95Ms).toBeLessThan(80);
+  expect(retainedBytes).toBeLessThan(4 * 1024 * 1024);
+});
+
+test("Oracle date filters compile typed literals for 5,000 dates and 10,000 conditions", async () => {
+  const dates = Array.from({ length: 5_000 }, (_, index) =>
+    new Date(Date.UTC(2020, 0, 1 + index)).toISOString().slice(0, 10),
+  );
+  const operators = ["eq", "neq", "gt", "gte", "lt", "lte"];
+  const conditions = Array.from({ length: 10_000 }, (_, index) => {
+    const [year, month, day] = dates[index % dates.length].split("-");
+    return {
+      column: `D${index % 20}`,
+      operator: operators[index % operators.length],
+      value: index % 2 ? `${day}.${month}.${year}` : `${year}-${month}-${day} 08:30`,
+      dataType: index % 3 ? "DATE" : "TIMESTAMP(6)",
+    };
+  });
+  let list = "";
+  let combined = "";
+  const listing = await measureScenario(() => {
+    list = compileSingleCondition("D", "in", JSON.stringify(dates), "oracle", "DATE") ?? "";
+  }, 20);
+  const compiling = await measureScenario(() => {
+    combined = compileFilterConditions(conditions, "AND", "oracle");
+  }, 20);
+  expect(list.match(/DATE '/g)?.length).toBe(5_000);
+  expect(list.split(" IN (").length - 1).toBe(5);
+  expect(/[<>=] '\d/.test(combined)).toBe(false);
+  Bun.gc(true);
+  const before = heapStats().heapSize;
+  for (let index = 0; index < 5; index++) compileFilterConditions(conditions, "AND", "oracle");
+  Bun.gc(true);
+  const retainedBytes = Math.max(0, heapStats().heapSize - before);
+  await reportScenario("oracle-date-filters", {
+    listDates: dates.length,
+    conditions: conditions.length,
+    listing,
+    compiling,
+    retainedBytes,
+    dbRequests: 0,
+    environment: {
+      os: platform(),
+      release: release(),
+      arch: arch(),
+      cpu: cpus()[0]?.model,
+      ramBytes: totalmem(),
+      bun: Bun.version,
+    },
+  });
+  expect(listing.medianMs).toBeLessThan(25);
+  expect(listing.p95Ms).toBeLessThan(50);
+  expect(compiling.medianMs).toBeLessThan(60);
+  expect(compiling.p95Ms).toBeLessThan(120);
   expect(retainedBytes).toBeLessThan(4 * 1024 * 1024);
 });

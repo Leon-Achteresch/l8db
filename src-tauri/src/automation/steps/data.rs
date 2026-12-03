@@ -262,7 +262,7 @@ pub async fn run_transfer(
     pool: PoolState,
 ) -> Result<transfer::TransferOutcome, String> {
     read_only_error(target, "Schreiben")?;
-    let plan = transfer::plan(
+    let plan = transfer::plan_complete(
         &endpoint(target),
         &transfer::PlanRequest {
             source: endpoint(source),
@@ -279,6 +279,7 @@ pub async fn run_transfer(
             mirror: false,
             content: transfer::Content::All,
         },
+        &Default::default(),
         pool.clone(),
     )
     .await?;

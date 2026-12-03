@@ -44,6 +44,17 @@ const MAX_IMAGE_CHARS: usize = 699_115;
 const MAX_BLOCK_TEXT: usize = 20_000;
 const MAX_HREF: usize = 2000;
 const MAX_TARGET_LABEL: usize = 40;
+const STYLE_OPTIONS: &[&str] = &[
+    "prefix",
+    "colors",
+    "thresholds",
+    "hideTitle",
+    "transparent",
+    "background",
+];
+const MAX_THRESHOLDS: usize = 10;
+const MAX_NAMED_COLORS: usize = 50;
+const MAX_COLUMN_FORMATS: usize = 40;
 const IMAGE_TYPES: &[&str] = &["png", "jpeg", "gif", "webp", "svg+xml"];
 const COLOR_FUNCTIONS: &[&str] = &["rgb", "rgba", "hsl", "hsla", "oklch", "oklab"];
 const THEME_COLORS: &[&str] = &[
@@ -84,6 +95,7 @@ const BLOCK_CHOICES: &[(&str, &[&str])] = &[
     ("fit", &["contain", "cover"]),
 ];
 const DATA_KEYS: &[&str] = &[
+    "connection",
     "sql",
     "builder",
     "dimension",
@@ -95,6 +107,7 @@ const SPEC_KEYS: &[&str] = &[
     "type",
     "title",
     "subtitle",
+    "connection",
     "sql",
     "builder",
     "dimension",
@@ -147,9 +160,9 @@ struct Kind {
 
 const KINDS: &[Kind] = &[
     Kind { name: "kpi", dim: "optional", metrics: (1, 1), size: (3, 4), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta curve drill target targetLabel", hint: "Big number with sparkline and trend %, never a bare number, so it needs a time dimension or a dateColumn. Time dimension (day/week/month, ORDER BY it): latest value (headline auto), trend vs. the previous bucket or comparison period. No dimension + dateColumn: period total, sparkline grouped by dateColumn per day/week/month (return rows per date, not one sum row), trend vs. the comparison period." },
-    Kind { name: "area", dim: "required", metrics: (1, 6), size: (6, 7), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta showLegend stacked curve showGrid crossFilter drill target targetLabel", hint: "Filled areas over the dimension (usually time). dimension2 splits into series." },
-    Kind { name: "line", dim: "required", metrics: (1, 6), size: (6, 7), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta showLegend curve showGrid labels crossFilter drill target targetLabel", hint: "One line per metric over the dimension. dimension2 splits into series." },
-    Kind { name: "column", dim: "required", metrics: (1, 6), size: (6, 7), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta showLegend stacked showGrid labels sortBy horizontal crossFilter drill target targetLabel", hint: "Vertical columns per category (horizontal: bars to the right). Several metrics or dimension2 give grouped/stacked columns." },
+    Kind { name: "area", dim: "required", metrics: (1, 6), size: (6, 7), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta showLegend stacked curve showGrid crossFilter drill target targetLabel yMin yMax", hint: "Filled areas over the dimension (usually time). dimension2 splits into series." },
+    Kind { name: "line", dim: "required", metrics: (1, 6), size: (6, 7), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta showLegend curve showGrid labels crossFilter drill target targetLabel yMin yMax", hint: "One line per metric over the dimension. dimension2 splits into series." },
+    Kind { name: "column", dim: "required", metrics: (1, 6), size: (6, 7), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta showLegend stacked showGrid labels sortBy horizontal crossFilter drill target targetLabel yMin yMax", hint: "Vertical columns per category (horizontal: bars to the right). Several metrics or dimension2 give grouped/stacked columns." },
     Kind { name: "bars", dim: "required", metrics: (1, 1), size: (4, 8), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta showLegend showPercent sortBy crossFilter drill target targetLabel", hint: "Horizontal bars with share of total (ranking, pipeline). Keep it to 12 bars or fewer." },
     Kind { name: "funnel", dim: "required", metrics: (1, 1), size: (6, 7), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta showLegend showPercent sortBy crossFilter drill", hint: "Funnel stages in row order with conversion percent." },
     Kind { name: "donut", dim: "required", metrics: (1, 1), size: (4, 8), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta showLegend showPercent sortBy crossFilter drill", hint: "Shares of a whole as ring. Keep it to 6 categories or fewer." },
@@ -162,7 +175,10 @@ const KINDS: &[Kind] = &[
     Kind { name: "treemap", dim: "required", metrics: (1, 1), size: (6, 7), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta showLegend labels sortBy crossFilter drill", hint: "Rectangles sized by the metric per category." },
     Kind { name: "heatmap", dim: "two", metrics: (1, 1), size: (6, 7), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta labels crossFilter drill", hint: "Matrix dimension (rows) x dimension2 (columns), colored by the metric." },
     Kind { name: "pivot", dim: "two", metrics: (1, 1), size: (6, 8), options: "showValue showPeriod colorOffset unit decimals totals dataBars crossFilter drill", hint: "Pivot table: rows = dimension, columns = dimension2, cells = metric, with row/column totals and optional color scale (dataBars). Classic BI cross-tab." },
-    Kind { name: "table", dim: "optional", metrics: (0, 6), size: (6, 7), options: "showValue showPeriod compare unit decimals invertDelta totals dataBars crossFilter drill", hint: "Raw result rows as table; mapping is optional." },
+    Kind { name: "table", dim: "optional", metrics: (0, 6), size: (6, 7), options: "showValue showPeriod compare unit decimals invertDelta totals dataBars crossFilter drill columns", hint: "Raw result rows as table; mapping is optional." },
+    Kind { name: "stat", dim: "none", metrics: (1, 2), size: (3, 3), options: "unit decimals template columns drill align", hint: "Plain number tile without sparkline for KPI strips: metrics[0] is the big number (first row), optional metrics[1] is shown small next to it (format it via options.columns), options.template is the caption line under it with {{column}} placeholders from the first row. Use kpi instead when a trend over time matters." },
+    Kind { name: "share", dim: "required", metrics: (1, 1), size: (4, 5), options: "showValue showDelta showPeriod colorOffset compare headline unit decimals invertDelta showPercent sortBy crossFilter drill", hint: "Part of a whole as one stacked bar plus a list with share and value per category (spend breakdown, status mix). Keep it to <= 6 categories; options.colors pins colors per category." },
+    Kind { name: "card", dim: "optional", metrics: (0, 6), size: (4, 6), options: "showPeriod template columns drill align", hint: "Markdown text card filled from the query: options.template with {{column}} placeholders from the first result row, formatted via options.columns. Supports headings, lists, bold, links and tables (| Label | {{value}} |). Use for recommendations, summaries and side panels." },
 ];
 
 fn kind(name: &str) -> Result<&'static Kind, String> {
@@ -174,7 +190,10 @@ fn kind(name: &str) -> Result<&'static Kind, String> {
         "pie" | "doughnut" => "donut",
         "bar" | "vertical_bar" | "histogram" => "column",
         "hbar" | "horizontal_bar" | "horizontal_bars" => "bars",
-        "number" | "stat" | "metric" | "single_value" | "big_number" => "kpi",
+        "number" | "metric" => "kpi",
+        "single_value" | "big_number" | "scorecard" | "tile" => "stat",
+        "stacked_bar" | "proportion" | "breakdown" => "share",
+        "text_card" | "summary" | "markdown_card" => "card",
         "scatterplot" | "bubble" => "scatter",
         "timeseries" | "time_series" => "line",
         other => other,
@@ -193,7 +212,9 @@ fn kind(name: &str) -> Result<&'static Kind, String> {
 }
 
 fn min_size(kind: &Kind) -> (i64, i64) {
-    if matches!(kind.name, "kpi" | "gauge") {
+    if matches!(kind.name, "stat" | "card") {
+        (2, 2)
+    } else if matches!(kind.name, "kpi" | "gauge") {
         (2, 3)
     } else {
         (3, 5)
@@ -449,7 +470,7 @@ fn valid_color(color: &str) -> bool {
         return false;
     }
     if let Some(hex) = color.strip_prefix('#') {
-        return (3..=8).contains(&hex.len()) && hex.chars().all(|c| c.is_ascii_hexdigit());
+        return matches!(hex.len(), 3 | 4 | 6 | 8) && hex.chars().all(|c| c.is_ascii_hexdigit());
     }
     let Some((name, rest)) = color.split_once('(') else {
         return false;
@@ -756,9 +777,20 @@ pub fn tool_definition() -> Value {
     };
     let nullable =
         |description: &str| json!({"type": ["string", "null"], "description": description});
-    let spec = json!({
+    let style = json!({
+            "prefix": nullable("All charts: text before values, 1-8 chars, e.g. $"),
+            "colors": {"type": ["object", "null"], "additionalProperties": {"type": "string"}, "description": "All charts: fixed color per series (metric alias, dimension2 value) or category name, e.g. {\"Umsatz\": \"#0f766e\", \"Storno\": \"#e11d48\"}; max 50"},
+            "thresholds": {"type": ["array", "null"], "items": {"type": "object", "properties": {"value": {"type": "number"}, "color": {"type": "string"}}, "required": ["value", "color"]}, "description": "All charts: conditional colors, a value >= step.value takes its color (highest matching step wins). Colors the big number, kpi sparkline, gauge, score, bars, single-series columns and table cells; max 10"},
+            "yMin": {"type": ["number", "null"], "description": "line, area, column: lower bound of the value axis (values beyond are clipped)"},
+            "yMax": {"type": ["number", "null"], "description": "line, area, column: upper bound of the value axis"},
+            "hideTitle": {"type": ["boolean", "null"], "description": "All charts: hide title and subtitle"},
+            "transparent": {"type": ["boolean", "null"], "description": "All charts: no card background, border or shadow"},
+            "background": nullable("All charts: card background color, #hex or rgb()/hsl()/oklch()"),
+            "template": nullable("stat: caption line under the number; card: Markdown body (headings, lists, bold, links, tables). {{column}} is replaced by that column of the first result row, formatted via columns; {{variable}} shows a filter value. Max 20000 chars"),
+            "columns": {"type": ["object", "null"], "description": "table, stat, card: format per result column (SQL alias), e.g. {\"cr\": {\"label\": \"CR\", \"unit\": \"%\", \"decimals\": 2, \"thresholds\": [{\"value\": 0, \"color\": \"#e11d48\"}, {\"value\": 1, \"color\": \"#16a34a\"}]}, \"action\": {\"style\": \"badge\", \"badges\": {\"Turn off\": \"#e11d48\", \"Keep\": \"#71717a\"}, \"row\": true}, \"home\": {\"sub\": \"location\"}}. Fields: label (header), prefix, unit, decimals 0-4, thresholds [{value, color}] numeric colors, badges {cell text: color}, style text|badge|dot|steps (how a matched color is shown; steps draws pipeline progress dots), stages [\"Lead\", \"Viewing\", \"Offer\", \"Closed\"] (steps: the cell text picks the stage) or max (steps: number of dots for a numeric cell), sub (other column shown as a muted second line, hidden as own column), row true (a matched color tints the whole row), hidden, detail true (column moves into an expandable row detail), total sum|avg|min|max|count (footer value for this column). In cards, a {{column}} with thresholds or badges is shown in its color. In a table without dimension/metrics every result column is shown in SQL order; with a mapping, formatted extra columns are appended. Max 40 columns", "additionalProperties": {"type": "object"}}
+    });
+    let mut spec = json!({
         "type": "object",
-        "description": "Chart spec, see chart_types",
         "properties": {
             "type": {"type": "string", "enum": kinds, "description": "Chart type, or a content block without data: text (Markdown), image, link (button), divider (section header)"},
             "page": nullable("Page id or name the chart or block sits on (default: first page)"),
@@ -770,6 +802,7 @@ pub fn tool_definition() -> Value {
             "variant": {"type": "string", "enum": choices("variant"), "description": "Block look: plain, card (framed) or accent (filled with the primary color)"},
             "fit": {"type": "string", "enum": choices("fit"), "description": "image: contain (whole image) or cover (fill and crop)"},
             "title": {"type": "string"},
+            "connection": {"type": ["string", "object", "array", "null"], "items": {"type": ["string", "object"]}, "description": "Own source: name, {connection, database?, schema?} or a list to compare; null resets"},
             "subtitle": nullable("Line under the title that says what is measured, e.g. 'Summe pro Monat' (max 120 chars, null removes it)"),
             "sql": {"type": "string", "description": "One read-only SELECT. Column aliases are the names used by the mapping fields and become legend/axis labels, so alias readably (AS \"Umsatz\"). Use {{variable}} for dashboard filters."},
             "builder": {"type": "object", "description": "Instead of sql: visual dataset the user can keep editing in the l8db chart studio. See action=chart_types for the format (table, joins, fields, dimension, dimension2, metrics, filters, dateColumn, sort, limit)."},
@@ -801,20 +834,26 @@ pub fn tool_definition() -> Value {
             "h": {"type": "integer", "minimum": 1, "maximum": MAX_H, "description": "Height in rows of ~44px; charts need at least 3-5, blocks 1"}
         }
     });
+    if let (Some(target), Value::Object(extra)) = (
+        spec["properties"]["options"]["properties"].as_object_mut(),
+        style,
+    ) {
+        target.extend(extra);
+    }
     json!({
         "name": "dashboard",
-        "description": "l8db dashboards: charts from read-only SQL or a builder, filters, pages, theme, content blocks. Call action=chart_types first. kpi: never a bare number. Saving runs the SQL; fix errors and retry, then arrange and run.",
+        "description": "Dashboards from read-only SQL or a builder: filters, pages, theme, blocks, database compare. Start with action=chart_types; kpi: never a bare number. Saving runs SQL; then arrange, run.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["list", "get", "create", "update", "delete", "add_charts", "update_chart", "remove_chart", "preview", "run", "arrange", "joins", "chart_types"]},
+                "action": {"type": "string", "enum": ["list", "get", "create", "update", "delete", "add_charts", "update_chart", "remove_chart", "preview", "run", "arrange", "joins", "choose", "chart_types"]},
                 "connection": {"type": "string"},
                 "dashboard": {"type": "string"},
                 "name": {"type": "string"},
                 "refreshSec": {"type": "integer", "description": "0 = off"},
-                "design": {"type": ["object", "null"], "description": "create/update: free dashboard CSS (max 256 KiB). null resets. Scoped to this dashboard, all CSS properties supported. Stable selectors: .dashboard-surface (:root/:scope), .dashboard-toolbar, .dashboard-filters, .dashboard-canvas, .dashboard-grid, .dashboard-widget, .dashboard-widget-header, .dashboard-widget-title, .dashboard-widget-subtitle, .dashboard-widget-summary, .dashboard-widget-content, [data-widget-id=\"chart-id\"], [data-chart-type=\"kpi\"]. Theme variables: --background, --foreground, --card, --border, --muted-foreground. Chart colors: --dash-accent, --dash-color-1 through --dash-color-8, --dash-compare. Use unique @keyframes/font names. @import is not loaded; external URLs follow app CSP. CSS-only updates do not execute database queries.", "properties": {"css": {"type": "string"}, "enabled": {"type": "boolean"}}, "required": ["css", "enabled"], "additionalProperties": false},
-                "pages": {"type": ["array", "null"], "items": {"type": "object", "properties": {"id": {"type": "string", "description": "1-40 chars A-Z a-z 0-9 _ -; generated from the name when missing"}, "name": {"type": "string", "description": "Tab label, 1-60 chars"}, "hidden": {"type": "boolean"}}, "required": ["name"]}, "description": "create/update: pages (max 30), replaces the list. Charts on removed pages move to the first page. [] or null = one implicit page."},
-                "theme": {"type": ["object", "null"], "description": "create/update: branding. update merges key by key (a key set to null removes it), theme null resets. Colors: #hex or rgb()/rgba()/hsl()/hsla()/oklch()/oklab() only. logo: data:image/... URL (png, jpeg, gif, webp, svg+xml; max 512 KiB), remote images are blocked.", "properties": {
+                "design": {"type": ["object", "null"], "description": "CSS (max 256 KiB). null resets. Scoped to this dashboard, all CSS properties supported. Stable selectors: .dashboard-surface (:root/:scope), .dashboard-toolbar, .dashboard-filters, .dashboard-canvas, .dashboard-grid, .dashboard-widget, .dashboard-widget-header, .dashboard-widget-title, .dashboard-widget-subtitle, .dashboard-widget-summary, .dashboard-widget-content, [data-widget-id=\"chart-id\"], [data-chart-type=\"kpi\"]. Theme variables: --background, --foreground, --card, --border, --muted-foreground. Chart colors: --dash-accent, --dash-color-1 through --dash-color-8, --dash-compare. Use unique @keyframes/font names. @import is not loaded; external URLs follow app CSP. CSS-only updates do not execute database queries.", "properties": {"css": {"type": "string"}, "enabled": {"type": "boolean"}}, "required": ["css", "enabled"], "additionalProperties": false},
+                "pages": {"type": ["array", "null"], "items": {"type": "object", "properties": {"id": {"type": "string", "description": "1-40 chars A-Z a-z 0-9 _ -; generated from the name when missing"}, "name": {"type": "string", "description": "Tab label, 1-60 chars"}, "hidden": {"type": "boolean"}}, "required": ["name"]}, "description": "Max 30, replaces the list. Charts on removed pages move to the first page. [] or null = one implicit page."},
+                "theme": {"type": ["object", "null"], "description": "Branding. update merges key by key (a key set to null removes it), theme null resets. Colors: #hex or rgb()/rgba()/hsl()/hsla()/oklch()/oklab() only. logo: data:image/... URL (png, jpeg, gif, webp, svg+xml; max 512 KiB), remote images are blocked.", "properties": {
                     "brand": {"type": ["string", "null"], "description": "Company or page title in the branded header, max 80 chars"},
                     "tagline": {"type": ["string", "null"], "description": "Max 160 chars"},
                     "logo": {"type": ["string", "null"]},
@@ -832,13 +871,19 @@ pub fn tool_definition() -> Value {
                     "header": {"type": ["boolean", "null"], "description": "Show the branded header (logo, brand, tagline)"},
                     "nav": {"type": ["string", "null"], "enum": choices("nav"), "description": "Page navigation style"}
                 }},
+                "compare": {"type": ["array", "null"], "items": {}, "description": "Compare every chart with these connections (max 5), [] off"},
                 "chart": {"type": "string"},
-                "limit": {"type": "integer", "minimum": 1},
-                "variables": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "label": {"type": "string"}, "type": {"type": "string", "enum": ["select", "text", "number", "date"]}, "default": {"type": ["string", "number"]}, "options": {"type": "array", "items": {"type": "string"}}, "optionsSql": {"type": "string"}, "multiple": {"type": "boolean", "description": "select only: several values, value is a JSON array, {{name}} expands to a quoted list for IN ({{name}})"}, "column": {"type": "object", "properties": {"schema": {"type": "string"}, "table": {"type": "string"}, "column": {"type": "string"}, "dataType": {"type": "string"}}, "required": ["table", "column"], "description": "select only: values come from this column and the filter applies to every builder chart whose base table or a join is exactly this table"}}, "required": ["name"]}, "description": "Filters (create, update replaces the list). Empty value means no filter: builder filters bound to it are skipped, in SQL it becomes NULL."},
+                "limit": {"type": "integer"},
+                "variables": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "label": {"type": "string"}, "type": {"type": "string", "enum": ["select", "text", "number", "date"]}, "default": {"type": ["string", "number"]}, "options": {"type": "array", "items": {"type": "string"}}, "optionsSql": {"type": "string"}, "multiple": {"type": "boolean", "description": "select only: several values, value is a JSON array, {{name}} expands to a quoted list for IN ({{name}})"}, "column": {"type": "object", "properties": {"schema": {"type": "string"}, "table": {"type": "string"}, "column": {"type": "string"}, "dataType": {"type": "string"}}, "required": ["table", "column"], "description": "select only: values come from this column and the filter applies to every builder chart whose base table or a join is exactly this table"}}, "required": ["name"]}, "description": "Filters, update replaces the list. Empty value means no filter: builder filters bound to it are skipped, in SQL it becomes NULL."},
                 "table": {"type": "string", "description": "joins: schema.table"},
                 "tables": {"type": "array", "items": {"type": "string"}},
                 "values": {"type": "object"},
-                "charts": {"type": "array", "items": spec, "description": "Chart specs, see chart_types"},
+                "charts": {"type": "array", "items": spec},
+                "layout": {"type": ["array", "null"], "items": {}, "description": "arrange: rows"},
+                "variants": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "object", "properties": {"dashboard": {"type": "string"}, "label": {"type": "string", "description": "Short name of the view, max 60 chars"}, "description": {"type": "string", "description": "What this view emphasizes, max 300 chars"}}, "required": ["dashboard"]}, "description": "choose: two dashboards, user picks one; question = title, wait = seconds (300, max 900), discard = delete the other (default true)"},
+                "question": {"type": "string"},
+                "wait": {"type": "integer"},
+                "discard": {"type": "boolean"},
                 "spec": spec
             },
             "required": ["action"]
@@ -930,7 +975,7 @@ fn write(dashboard: &Value) -> Result<String, String> {
     Ok(stamp(&bytes))
 }
 
-fn remove_file(id: &str) -> Result<(), String> {
+pub(super) fn remove_file(id: &str) -> Result<(), String> {
     match std::fs::remove_file(path_of(id)?) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -949,35 +994,32 @@ fn trusted(dashboard: &Value, config: &McpConfig) -> bool {
     let index = redact::SchemaIndex::new(&[], &redactor, &[]);
     let variables = variables_of(dashboard);
     let empty = Map::new();
-    let sql_of = |dataset: &Value| -> String {
-        if dataset["mode"] == "expert" {
-            builder::substitute(
-                dataset["sql"].as_str().unwrap_or(""),
-                &variables,
-                &empty,
-                connection.kind,
-            )
-        } else {
-            builder::builder_sql(&dataset["simple"], connection.kind, &variables, &empty)
-        }
+    let read_only = |sql: &str, connection: &McpConnection| {
+        let sql = sql
+            .trim()
+            .trim_end_matches(|c: char| c == ';' || c.is_whitespace());
+        sql.is_empty() || server::check_read_sql(sql, connection, &index).is_ok()
     };
     dashboard["datasets"]
         .as_array()
         .into_iter()
         .flatten()
-        .map(sql_of)
-        .chain(
-            variables
-                .iter()
-                .filter_map(|v| v["optionsSql"].as_str().map(str::to_string)),
-        )
-        .map(|sql| {
-            sql.trim()
-                .trim_end_matches(|c: char| c == ';' || c.is_whitespace())
-                .to_string()
+        .all(|dataset| {
+            let targets = sources::targets(config, connection, dashboard, dataset, true);
+            targets.iter().all(|target| {
+                target.connection.as_ref().is_ok_and(|connection| {
+                    let dataset = sources::dataset_for(dataset, &targets[0], target);
+                    read_only(
+                        &dataset_query(&dataset, connection.kind, &variables, &empty).0,
+                        connection,
+                    )
+                })
+            })
         })
-        .filter(|sql| !sql.is_empty())
-        .all(|sql| server::check_read_sql(&sql, connection, &index).is_ok())
+        && variables
+            .iter()
+            .filter_map(|v| v["optionsSql"].as_str())
+            .all(|sql| read_only(sql, connection))
 }
 
 fn variables_of(dashboard: &Value) -> Vec<Value> {
@@ -1022,7 +1064,7 @@ pub fn mcp_dashboard_save(dashboard: Value) -> Result<String, String> {
     let design = validate_design(dashboard.get("design"))?;
     let pages = validate_pages(dashboard.get("pages"))?;
     let theme = validate_theme(dashboard.get("theme"))?;
-    write(&json!({
+    let mut out = json!({
         "id": id,
         "connectionId": connection_id,
         "name": dashboard["name"].as_str().unwrap_or("Dashboard"),
@@ -1034,7 +1076,12 @@ pub fn mcp_dashboard_save(dashboard: Value) -> Result<String, String> {
         "datasets": dashboard["datasets"],
         "widgets": dashboard["widgets"],
         "variables": dashboard["variables"].as_array().cloned().unwrap_or_default(),
-    }))
+    });
+    let compare = sources::clean(&dashboard["compare"]);
+    if !compare.is_empty() {
+        out["compare"] = json!(compare);
+    }
+    write(&out)
 }
 
 #[tauri::command]
@@ -1066,7 +1113,7 @@ fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
         .filter(|s| !s.is_empty())
 }
 
-fn find_dashboard<'a>(
+pub(super) fn find_dashboard<'a>(
     config: &'a McpConfig,
     target: &str,
 ) -> Result<(Value, &'a McpConnection), String> {
@@ -1114,6 +1161,29 @@ fn find_dashboard<'a>(
 fn dashboard_connection<'a>(config: &'a McpConfig, value: &Value) -> Option<&'a McpConnection> {
     let id = value["connectionId"].as_str()?;
     server::exposed(config).find(|connection| connection.id == id)
+}
+
+fn compare_of(
+    config: &McpConfig,
+    home: &McpConnection,
+    value: Option<&Value>,
+) -> Result<Vec<Value>, String> {
+    let all = sources::parse(config, value, sources::MAX_SOURCES, "compare")?;
+    let others: Vec<Value> = all
+        .into_iter()
+        .filter(|source| {
+            source["connectionId"] != json!(home.id)
+                || source.get("database").is_some()
+                || source.get("schema").is_some()
+        })
+        .collect();
+    if others.len() >= sources::MAX_SOURCES {
+        return Err(format!(
+            "compare: maximal {} weitere Datenbanken.",
+            sources::MAX_SOURCES - 1
+        ));
+    }
+    Ok(others)
 }
 
 fn sql_connection<'a>(config: &'a McpConfig, target: &str) -> Result<&'a McpConnection, String> {
@@ -1298,7 +1368,8 @@ fn check_options(
     patch: Option<&Value>,
     metrics: &[String],
 ) -> Result<Map<String, Value>, String> {
-    let allowed: Vec<&str> = kind.options.split(' ').collect();
+    let mut allowed: Vec<&str> = kind.options.split(' ').collect();
+    allowed.extend(STYLE_OPTIONS);
     let valid = |key: &str| key == "metricKeys" || allowed.contains(&key);
     let mut options: Map<String, Value> = base
         .iter()
@@ -1315,6 +1386,12 @@ fn check_options(
             options.remove(&key);
             continue;
         }
+        if key == "colors" || key == "thresholds" || key == "background" {
+            value = check_style_colors(&key, value)?;
+        }
+        if key == "columns" {
+            value = check_columns(value)?;
+        }
         if key == "unit" || key == "targetLabel" {
             if let Some(unit) = value.as_str() {
                 value = json!(unit.trim());
@@ -1330,6 +1407,7 @@ fn check_options(
         let ok = match key.as_str() {
             "colorOffset" => value.as_i64().is_some_and(|n| (0..=7).contains(&n)),
             "curve" => matches!(value.as_str(), Some("monotone" | "linear")),
+            "align" => matches!(value.as_str(), Some("left" | "center" | "right")),
             "sortBy" => matches!(value.as_str(), Some("none" | "asc" | "desc")),
             "compare" => matches!(value.as_str(), Some("none" | "previous" | "year")),
             "headline" => matches!(
@@ -1340,7 +1418,14 @@ fn check_options(
                 .as_str()
                 .is_some_and(|unit| (1..=8).contains(&unit.chars().count())),
             "decimals" => value.as_i64().is_some_and(|n| (0..=4).contains(&n)),
-            "target" => value.as_f64().is_some_and(f64::is_finite),
+            "target" | "yMin" | "yMax" => value.as_f64().is_some_and(f64::is_finite),
+            "prefix" => value.as_str().is_some_and(|text| {
+                !text.trim().is_empty() && (1..=8).contains(&text.chars().count())
+            }),
+            "colors" | "thresholds" | "background" | "columns" => true,
+            "template" => value
+                .as_str()
+                .is_some_and(|text| text.chars().count() <= MAX_BLOCK_TEXT),
             "targetLabel" => value
                 .as_str()
                 .is_some_and(|label| label.chars().count() <= MAX_TARGET_LABEL),
@@ -1355,12 +1440,16 @@ fn check_options(
                 match key.as_str() {
                     "colorOffset" => "Ganzzahl 0 bis 7 (Startfarbe der Palette)",
                     "curve" => "'monotone' oder 'linear'",
+                    "align" => "'left', 'center' oder 'right'",
                     "sortBy" => "'none', 'asc' oder 'desc'",
                     "compare" => "'none', 'previous' oder 'year'",
                     "headline" => "'auto', 'total', 'last', 'average', 'max' oder 'min'",
                     "unit" => "Text mit 1 bis 8 Zeichen",
                     "decimals" => "Ganzzahl 0 bis 4",
                     "target" => "Zahl (Ziel- bzw. Referenzwert)",
+                    "yMin" | "yMax" => "Zahl (Grenze der Werteachse)",
+                    "prefix" => "Text mit 1 bis 8 Zeichen vor dem Wert",
+                    "template" => "Text mit höchstens 20000 Zeichen",
                     "targetLabel" => "Text mit höchstens 40 Zeichen",
                     "metricKeys" => "nicht-leere Liste von metrics",
                     _ => "true oder false",
@@ -1369,12 +1458,166 @@ fn check_options(
         }
         options.insert(key, value);
     }
+    if let (Some(low), Some(high)) = (
+        options.get("yMin").and_then(Value::as_f64),
+        options.get("yMax").and_then(Value::as_f64),
+    ) {
+        if low >= high {
+            return Err(format!("yMin ({low}) muss kleiner als yMax ({high}) sein."));
+        }
+    }
     if let Some(keys) = options.get("metricKeys") {
         if let Some(missing) = strings(keys).into_iter().find(|k| !metrics.contains(k)) {
             return Err(format!("metricKeys: '{missing}' ist keine der metrics."));
         }
     }
     Ok(options)
+}
+
+fn short_text(value: &Value, max: usize) -> Option<String> {
+    value
+        .as_str()
+        .map(str::trim)
+        .filter(|text| !text.is_empty() && text.chars().count() <= max)
+        .map(str::to_string)
+}
+
+const MAX_STAGES: usize = 12;
+
+fn check_columns(value: Value) -> Result<Value, String> {
+    let map = value.as_object().ok_or(
+        "Option 'columns': Objekt {\"Spalte\": {label, prefix, unit, decimals, thresholds, badges, style, stages, max, sub, row, hidden, detail, total}}",
+    )?;
+    if map.len() > MAX_COLUMN_FORMATS {
+        return Err(format!(
+            "Option 'columns': höchstens {MAX_COLUMN_FORMATS} Spalten."
+        ));
+    }
+    let mut out = Map::new();
+    for (name, format) in map {
+        if name.trim().is_empty() || name.chars().count() > MAX_NAME_CHARS {
+            return Err(format!(
+                "columns: Spaltenname '{}' muss 1 bis {MAX_NAME_CHARS} Zeichen haben.",
+                shorten(name)
+            ));
+        }
+        let fields = format
+            .as_object()
+            .ok_or_else(|| format!("columns.{name} muss ein Objekt sein."))?;
+        let mut clean = Map::new();
+        for (key, field) in fields {
+            if field.is_null() {
+                continue;
+            }
+            let at = format!("columns.{name}.{key}");
+            let checked = match key.as_str() {
+                "label" => json!(short_text(field, MAX_PAGE_NAME)
+                    .ok_or_else(|| format!("{at}: Text mit 1 bis {MAX_PAGE_NAME} Zeichen"))?),
+                "prefix" | "unit" => json!(short_text(field, 8)
+                    .ok_or_else(|| format!("{at}: Text mit 1 bis 8 Zeichen"))?),
+                "sub" => json!(short_text(field, MAX_NAME_CHARS)
+                    .ok_or_else(|| format!("{at}: Name einer Ergebnisspalte"))?),
+                "decimals" => json!(field
+                    .as_i64()
+                    .filter(|n| (0..=4).contains(n))
+                    .ok_or_else(|| format!("{at}: Ganzzahl 0 bis 4"))?),
+                "style" => match field.as_str() {
+                    Some(style @ ("text" | "badge" | "dot" | "steps")) => json!(style),
+                    _ => return Err(format!("{at}: 'text', 'badge', 'dot' oder 'steps'")),
+                },
+                "stages" => {
+                    let list = field
+                        .as_array()
+                        .filter(|list| (1..=MAX_STAGES).contains(&list.len()))
+                        .ok_or_else(|| format!("{at}: Liste mit 1 bis {MAX_STAGES} Stufen"))?;
+                    json!(list
+                        .iter()
+                        .map(|stage| short_text(stage, MAX_NAME_CHARS))
+                        .collect::<Option<Vec<_>>>()
+                        .ok_or_else(|| format!("{at}: jede Stufe als Text"))?)
+                }
+                "max" => json!(field
+                    .as_i64()
+                    .filter(|n| (1..=MAX_STAGES as i64).contains(n))
+                    .ok_or_else(|| format!("{at}: Ganzzahl 1 bis {MAX_STAGES}"))?),
+                "total" => match field.as_str() {
+                    Some(total @ ("sum" | "avg" | "min" | "max" | "count")) => json!(total),
+                    _ => return Err(format!("{at}: 'sum', 'avg', 'min', 'max' oder 'count'")),
+                },
+                "row" | "hidden" | "detail" => json!(field
+                    .as_bool()
+                    .ok_or_else(|| format!("{at}: true oder false"))?),
+                "thresholds" => check_style_colors("thresholds", field.clone())
+                    .map_err(|error| format!("{at}: {error}"))?,
+                "badges" => check_style_colors("colors", field.clone())
+                    .map_err(|error| format!("{at} (Wert -> Farbe): {error}"))?,
+                other => {
+                    return Err(format!(
+                        "columns.{name}: Feld '{other}' gibt es nicht. Möglich: label, prefix, unit, decimals, thresholds, badges, style, stages, max, sub, row, hidden, detail, total"
+                    ))
+                }
+            };
+            clean.insert(key.clone(), checked);
+        }
+        out.insert(name.clone(), Value::Object(clean));
+    }
+    Ok(Value::Object(out))
+}
+
+fn check_style_colors(key: &str, value: Value) -> Result<Value, String> {
+    match key {
+        "background" => Ok(json!(check_color(&value, "background")?)),
+        "colors" => {
+            let map = value
+                .as_object()
+                .ok_or("Option 'colors': Objekt {\"Reihen- oder Kategoriename\": Farbe}")?;
+            if map.len() > MAX_NAMED_COLORS {
+                return Err(format!(
+                    "Option 'colors': höchstens {MAX_NAMED_COLORS} Einträge."
+                ));
+            }
+            let mut out = Map::new();
+            for (name, color) in map {
+                if name.trim().is_empty() || name.chars().count() > MAX_NAME_CHARS {
+                    return Err(format!(
+                        "Option 'colors': Name '{}' muss 1 bis {MAX_NAME_CHARS} Zeichen haben.",
+                        shorten(name)
+                    ));
+                }
+                out.insert(
+                    name.clone(),
+                    json!(check_color(color, &format!("colors.{name}"))?),
+                );
+            }
+            Ok(Value::Object(out))
+        }
+        _ => {
+            let list = value
+                .as_array()
+                .ok_or("Option 'thresholds': Liste [{\"value\": Zahl, \"color\": Farbe}]")?;
+            if list.len() > MAX_THRESHOLDS {
+                return Err(format!(
+                    "Option 'thresholds': höchstens {MAX_THRESHOLDS} Schwellwerte."
+                ));
+            }
+            let mut steps = list
+                .iter()
+                .map(|step| {
+                    let value = step["value"]
+                        .as_f64()
+                        .filter(|n| n.is_finite())
+                        .ok_or("thresholds: jeder Eintrag braucht value als Zahl.")?;
+                    let color = check_color(&step["color"], "thresholds.color")?;
+                    Ok((value, color))
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            steps.sort_by(|a, b| a.0.total_cmp(&b.0));
+            Ok(json!(steps
+                .into_iter()
+                .map(|(value, color)| json!({"value": value, "color": color}))
+                .collect::<Vec<_>>()))
+        }
+    }
 }
 
 fn rect(widget: &Value) -> (i64, i64, i64, i64) {
@@ -1559,13 +1802,14 @@ fn arrange(widgets: &[Value]) -> Vec<Value> {
 fn arrange_section(sorted: Vec<Value>, start: i64, out: &mut Vec<Value>) -> i64 {
     let chart = |widget: &Value| widget["chart"].as_str().unwrap_or("").to_string();
     let (tiles, rest): (Vec<Value>, Vec<Value>) = sorted.into_iter().partition(|widget| {
-        block_of(widget).is_some() || matches!(chart(widget).as_str(), "kpi" | "gauge")
+        block_of(widget).is_some() || matches!(chart(widget).as_str(), "kpi" | "gauge" | "stat")
     });
     let tile_height = |widget: &Value| match block_kind(widget) {
         Some(block) => widget["h"]
             .as_i64()
             .unwrap_or(1)
             .clamp(block_sizes(block).1 .1, MAX_H),
+        None if chart(widget) == "stat" => 3,
         None => 4,
     };
     let narrow = |widget: &Value| {
@@ -1681,6 +1925,18 @@ fn flatten(dashboard: &Value, widget: &Value, pages: &[Value]) -> Map<String, Va
             );
         }
         None => {}
+    }
+    let mut pinned = dataset
+        .map(|dataset| sources::specs(&dataset["sources"]))
+        .unwrap_or_default();
+    match pinned.len() {
+        0 => {}
+        1 => {
+            out.insert("connection".into(), pinned.remove(0));
+        }
+        _ => {
+            out.insert("connection".into(), json!(pinned));
+        }
     }
     out.insert("period".into(), widget["period"].clone());
     out.insert(
@@ -2036,7 +2292,7 @@ impl Server {
                 let (dashboard, connection) =
                     find_dashboard(config, server::arg_str(args, "dashboard"))?;
                 return Ok(server::cap(
-                    describe(&dashboard, connection),
+                    describe(&sources::redacted(config, &dashboard), connection),
                     config.max_chars,
                 ));
             }
@@ -2044,6 +2300,7 @@ impl Server {
             "preview" => return self.preview(config, args).await,
             "run" => return self.run_all(config, args).await,
             "joins" => return self.joins(config, args).await,
+            "choose" => super::choice::choose(config, args).await,
             "update" | "delete" | "add_charts" | "update_chart" | "remove_chart" | "arrange" => {
                 self.modify(config, args, action).await
             }
@@ -2094,6 +2351,10 @@ impl Server {
         });
         dashboard["design"] = validate_design(args.get("design"))?;
         dashboard["pages"] = json!(prepare_pages(args.get("pages"))?);
+        let compare = compare_of(config, connection, args.get("compare"))?;
+        if !compare.is_empty() {
+            dashboard["compare"] = json!(compare);
+        }
         let (theme, ignored) =
             merge_theme(&Value::Null, args.get("theme").unwrap_or(&Value::Null))?;
         dashboard["theme"] = theme;
@@ -2109,12 +2370,20 @@ impl Server {
             connection,
             name.clone(),
             format!(
-                "ok, Dashboard '{name}' angelegt (id {}), {} Charts{}. Sichtbar in l8db unter Dashboard von '{}'.{}{}",
+                "ok, Dashboard '{name}' angelegt (id {}), {} Charts{}{}. Sichtbar in l8db unter Dashboard von '{}'.{}{}",
                 dashboard["id"].as_str().unwrap_or(""),
                 reports.len(),
                 match pages_of(&dashboard).len() {
                     0 => String::new(),
                     n => format!(", {n} Seiten ({})", page_list(&pages_of(&dashboard))),
+                },
+                if compare.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        ", Vergleich mit {} (action=run prüft jede Datenbank)",
+                        sources::labels(&json!(compare))
+                    )
                 },
                 connection.name,
                 ignored_note(&ignored),
@@ -2211,10 +2480,14 @@ impl Server {
             .iter()
             .find(|key| spec.get(**key).is_some_and(|value| !value.is_null()))
         {
-            return Err(format!(
-                "Feld '{key}' gibt es nur bei Inhaltsblöcken ({}), nicht bei Charts.",
-                block_names().join(", ")
-            ));
+            return Err(if *key == "align" {
+                "align gehört bei Charts in options.align (stat, card).".to_string()
+            } else {
+                format!(
+                    "Feld '{key}' gibt es nur bei Inhaltsblöcken ({}), nicht bei Charts.",
+                    block_names().join(", ")
+                )
+            });
         }
         if base_block.is_some() && !DATA_KEYS.iter().any(|key| spec.contains_key(*key)) {
             return Err(
@@ -2238,7 +2511,38 @@ impl Server {
             ));
         }
         let data_change = existing.is_none() || DATA_KEYS.iter().any(|key| spec.contains_key(*key));
+        let pinned = match spec.get("connection") {
+            Some(value) => sources::parse(config, Some(value), sources::MAX_SOURCES, "connection")?,
+            None => base_dataset
+                .map(|dataset| sources::clean(&dataset["sources"]))
+                .unwrap_or_default(),
+        };
+        let origin = sources::targets(
+            config,
+            connection,
+            &Value::Null,
+            &json!({"sources": pinned}),
+            false,
+        )
+        .remove(0);
+        let primary = if data_change {
+            origin.connection.clone()?
+        } else {
+            connection.clone()
+        };
+        let connection = &primary;
         let mut notes = Vec::new();
+        if data_change && !pinned.is_empty() {
+            notes.push(format!(
+                "Datenbank: {}{}",
+                sources::labels(&json!(pinned)),
+                if pinned.len() > 1 {
+                    ", geprüft wurde die erste, action=run prüft alle"
+                } else {
+                    ""
+                }
+            ));
+        }
         let mut preview = String::new();
         let mut rows = None;
         let builder_base = base_dataset.filter(|d| {
@@ -2287,8 +2591,12 @@ impl Server {
             check_variables(&builder::dataset_variables(&dataset), variables)?;
             let shape = shape_of(&dataset);
             check_shape(kind, &shape, &period)?;
-            let sql =
-                builder::builder_sql(&dataset["simple"], connection.kind, variables, &Map::new());
+            let sql = builder::builder_sql(
+                &sources::dataset_for(&dataset, &origin, &origin)["simple"],
+                connection.kind,
+                variables,
+                &Map::new(),
+            );
             let mut mapping = Mapping {
                 dimension: shape.dimension.clone(),
                 dimension2: shape.dimension2.clone(),
@@ -2394,6 +2702,12 @@ impl Server {
             check_shape(kind, &shape, &period)?;
             (None, shape)
         };
+        let dataset = dataset.map(|mut dataset| {
+            if !pinned.is_empty() {
+                dataset["sources"] = json!(pinned);
+            }
+            dataset
+        });
         let base_options = base_widget
             .and_then(|w| w["options"].as_object())
             .cloned()
@@ -2563,6 +2877,21 @@ impl Server {
                     changed.push(format!("variables={}", next.len()));
                     dashboard["variables"] = json!(next);
                 }
+                if args.get("compare").is_some() {
+                    let next = compare_of(config, connection, args.get("compare"))?;
+                    if next.is_empty() {
+                        if let Some(object) = dashboard.as_object_mut() {
+                            object.remove("compare");
+                        }
+                        changed.push("compare aus".into());
+                    } else {
+                        changed.push(format!(
+                            "compare={} (action=run prüft jede Datenbank)",
+                            sources::labels(&json!(next))
+                        ));
+                        dashboard["compare"] = json!(next);
+                    }
+                }
                 if args.get("design").is_some() {
                     dashboard["design"] = validate_design(args.get("design"))?;
                     changed.push("design".into());
@@ -2595,7 +2924,7 @@ impl Server {
                 }
                 if changed.is_empty() {
                     return Err(
-                        "update braucht name, refreshSec, variables, design, pages und/oder theme."
+                        "update braucht name, refreshSec, variables, compare, design, pages und/oder theme."
                             .into(),
                     );
                 }
@@ -2673,7 +3002,13 @@ impl Server {
                     ));
                 }
                 let pages = pages_of(&dashboard);
-                let arranged = arrange_pages(&widgets, &pages);
+                let (arranged, planned) = match args.get("layout").filter(|v| !v.is_null()) {
+                    Some(plan) => {
+                        let (arranged, notes) = layout::arrange_layout(&dashboard, plan)?;
+                        (arranged, Some(notes))
+                    }
+                    None => (arrange_pages(&widgets, &pages), None),
+                };
                 let lines: Vec<String> = arranged
                     .iter()
                     .map(|widget| {
@@ -2693,7 +3028,15 @@ impl Server {
                     })
                     .collect();
                 dashboard["widgets"] = json!(arranged);
-                format!(
+                if let Some(notes) = planned {
+                    format!(
+                        "ok, {} Charts in '{name}' nach layout angeordnet: lückenlose Zeilen über {GRID_COLS} Spalten, Höhe je Zeile aus dem Inhalt.{}{}",
+                        lines.len(),
+                        notes.iter().map(|note| format!(" {note}")).collect::<String>(),
+                        lines.join("")
+                    )
+                } else {
+                    format!(
                     "ok, {} Charts in '{name}' neu angeordnet: Kacheln (kpi, gauge) oben, danach Zeilen aus breiten und schmalen Charts, Reihenfolge beibehalten.{} Feinschliff mit update_chart (x, y, w, h), Daten prüfen mit action=run.{}",
                     lines.len(),
                     if pages.len() > 1 || arranged.iter().any(|w| block_of(w).is_some()) {
@@ -2703,6 +3046,7 @@ impl Server {
                     },
                     lines.join("")
                 )
+                }
             }
             _ => {
                 let index = find_widget(&dashboard, server::arg_str(args, "chart"))?;
@@ -2727,6 +3071,7 @@ impl Server {
         if text(args, "dashboard").is_some() {
             let (dashboard, connection) =
                 find_dashboard(config, server::arg_str(args, "dashboard"))?;
+            let dashboard = sources::redacted(config, &dashboard);
             let index = find_widget(&dashboard, server::arg_str(args, "chart"))?;
             let widget = &dashboard["widgets"][index];
             if let Some(block) = block_kind(widget) {
@@ -2736,8 +3081,13 @@ impl Server {
                 ));
             }
             let dataset = dataset_of(&dashboard, widget).ok_or("Chart hat keinen Datensatz.")?;
+            let origin = sources::targets(config, connection, &dashboard, dataset, false).remove(0);
+            if let Some(problem) = sources::fixed_sql(dataset, &origin) {
+                return Err(problem);
+            }
+            let connection = origin.connection.as_ref().map_err(Clone::clone)?;
             let (sql, mut mapping) = dataset_query(
-                dataset,
+                &sources::dataset_for(dataset, &origin, &origin),
                 connection.kind,
                 &variables_of(&dashboard),
                 &values_of(args),
@@ -2746,8 +3096,15 @@ impl Server {
                 .run_preview(config, connection, &sql, &mut mapping, limit)
                 .await;
         }
-        let connection = sql_connection(config, server::arg_str(args, "connection"))?;
         let spec = spec_object(args.get("spec").unwrap_or(&Value::Null))?;
+        let pinned = match spec.get("connection").filter(|value| !value.is_null()) {
+            Some(value) => sources::pinned(config, value)?,
+            None => None,
+        };
+        let connection = match &pinned {
+            Some(connection) => connection,
+            None => sql_connection(config, server::arg_str(args, "connection"))?,
+        };
         if optional_text(&spec, "type")?.is_some_and(|name| block_type(&name).is_some()) {
             return Err(format!(
                 "Inhaltsblöcke ({}) haben keine Daten für eine Vorschau.",
@@ -2950,6 +3307,7 @@ impl Server {
 
     async fn run_all(&mut self, config: &McpConfig, args: &Value) -> Result<String, String> {
         let (dashboard, connection) = find_dashboard(config, server::arg_str(args, "dashboard"))?;
+        let dashboard = sources::redacted(config, &dashboard);
         let limit = args
             .get("limit")
             .and_then(Value::as_u64)
@@ -2961,8 +3319,6 @@ impl Server {
         };
         let variables = variables_of(&dashboard);
         let values = values_of(args);
-        let redactor = Redactor::new(&config.redaction, &connection.sensitive_columns());
-        let index = self.schema_index(config, connection, &redactor).await?;
         let widgets = dashboard["widgets"].as_array().cloned().unwrap_or_default();
         let mut out = Vec::new();
         if !variables.is_empty() {
@@ -2997,56 +3353,99 @@ impl Server {
                 out.push(format!("✗ '{title}' ({chart}): kein Datensatz"));
                 continue;
             };
-            let (sql, mut mapping) = dataset_query(dataset, connection.kind, &variables, &values);
+            let targets = sources::targets(config, connection, &dashboard, dataset, false);
+            let shape = shape_of(dataset);
             let shape_problem = kind(chart)
                 .ok()
-                .and_then(|k| check_shape(k, &shape_of(dataset), "all").err());
-            let result = match server::check_read_sql(sql.trim(), connection, &index) {
-                Ok(()) => self.run_sql(config, connection, sql.trim()).await,
-                Err(e) => Err(e),
-            };
-            match result {
-                Ok(result) => {
-                    let mut notes = Vec::new();
-                    let mapping_problem = mapping
-                        .resolve(&result.columns, &mut notes)
-                        .and_then(|()| check_numeric(&result, &mapping.metrics))
-                        .and_then(|()| match kind(chart) {
-                            Ok(k) => check_trend(k, &result, &mapping),
-                            Err(_) => Ok(()),
-                        })
-                        .err();
-                    let problems: Vec<String> =
-                        shape_problem.into_iter().chain(mapping_problem).collect();
-                    if problems.is_empty() {
-                        ok += 1;
+                .and_then(|k| check_shape(k, &shape, "all").err())
+                .or_else(|| {
+                    sources::matrix_problem(chart, shape.dimension2.is_some(), targets.len())
+                });
+            let labelled = targets.len() > 1 || dataset["sources"].is_array();
+            for target in &targets {
+                let head = format!(
+                    "'{title}' ({chart}, id {}){}",
+                    widget["id"].as_str().unwrap_or(""),
+                    if labelled {
+                        format!(" · {}", target.label)
                     } else {
-                        failed += 1;
+                        String::new()
                     }
-                    out.push(format!(
-                        "{} '{title}' ({chart}, id {}): {} Zeilen{}\n{}",
-                        if problems.is_empty() { "✓" } else { "✗" },
-                        widget["id"].as_str().unwrap_or(""),
-                        result.rows.len(),
+                );
+                let run = match &target.connection {
+                    Err(error) => Err(error.clone()),
+                    Ok(_) if sources::fixed_sql(dataset, target).is_some() => {
+                        Err(sources::fixed_sql(dataset, target).unwrap_or_default())
+                    }
+                    Ok(connection) => {
+                        let (sql, mapping) = dataset_query(
+                            &sources::dataset_for(dataset, &targets[0], target),
+                            connection.kind,
+                            &variables,
+                            &values,
+                        );
+                        self.run_checked(config, connection, &sql, limit)
+                            .await
+                            .map(|(result, shown)| (result, shown, mapping))
+                    }
+                };
+                match run {
+                    Ok((result, shown, mut mapping)) => {
+                        let mut notes = Vec::new();
+                        let mapping_problem = mapping
+                            .resolve(&result.columns, &mut notes)
+                            .and_then(|()| check_numeric(&result, &mapping.metrics))
+                            .and_then(|()| match kind(chart) {
+                                Ok(k) => check_trend(k, &result, &mapping),
+                                Err(_) => Ok(()),
+                            })
+                            .err();
+                        let problems: Vec<String> = shape_problem
+                            .clone()
+                            .into_iter()
+                            .chain(mapping_problem)
+                            .collect();
                         if problems.is_empty() {
-                            String::new()
+                            ok += 1;
                         } else {
-                            format!(" · {}", problems.join("; "))
-                        },
-                        indent(&server::format_result(&result, config, &redactor, limit))
-                    ));
-                }
-                Err(error) => {
-                    failed += 1;
-                    out.push(format!(
-                        "✗ '{title}' ({chart}, id {}): {error}",
-                        widget["id"].as_str().unwrap_or("")
-                    ));
+                            failed += 1;
+                        }
+                        out.push(format!(
+                            "{} {head}: {} Zeilen{}\n{}",
+                            if problems.is_empty() { "✓" } else { "✗" },
+                            result.rows.len(),
+                            if problems.is_empty() {
+                                String::new()
+                            } else {
+                                format!(" · {}", problems.join("; "))
+                            },
+                            indent(&shown)
+                        ));
+                    }
+                    Err(error) => {
+                        failed += 1;
+                        out.push(format!("✗ {head}: {error}"));
+                    }
                 }
             }
         }
         out.insert(0, format!("{ok} ok, {failed} mit Problemen"));
         Ok(server::cap(out.join("\n"), config.max_chars))
+    }
+
+    async fn run_checked(
+        &mut self,
+        config: &McpConfig,
+        connection: &McpConnection,
+        sql: &str,
+        limit: usize,
+    ) -> Result<(QueryResult, String), String> {
+        let redactor = Redactor::new(&config.redaction, &connection.sensitive_columns());
+        let index = self.schema_index(config, connection, &redactor).await?;
+        server::check_read_sql(sql.trim(), connection, &index)?;
+        let result = self.run_sql(config, connection, sql.trim()).await?;
+        let shown = server::format_result(&result, config, &redactor, limit);
+        Ok((result, shown))
     }
 
     async fn run_preview(
@@ -3441,7 +3840,7 @@ fn describe(dashboard: &Value, connection: &McpConnection) -> String {
     if let Some(logo) = theme.get("logo").and_then(Value::as_str) {
         theme["logo"] = json!(compact_image(logo));
     }
-    let out = json!({
+    let mut out = json!({
         "id": dashboard["id"],
         "name": dashboard["name"],
         "connection": connection.name,
@@ -3452,6 +3851,10 @@ fn describe(dashboard: &Value, connection: &McpConnection) -> String {
         "design": dashboard["design"],
         "charts": charts,
     });
+    let compare = sources::specs(&dashboard["compare"]);
+    if !compare.is_empty() {
+        out["compare"] = json!(compare);
+    }
     serde_json::to_string_pretty(&out).unwrap_or_default()
 }
 
@@ -3512,20 +3915,25 @@ fn chart_types() -> String {
     let properties = &definition["inputSchema"]["properties"];
     let mut lines = vec![
         "Mapping names columns of the chart's SQL result. dimension = category or x-axis (ORDER BY it for time series), dimension2 = second category, metrics = numeric columns, dateColumn = date column that the period filter (7d, 30d, 90d, quarter, year, 12m) applies to. subtitle = line under the title.".to_string(),
-        "Options (booleans unless noted): showValue headline number, showDelta trend badge, showPeriod period picker, colorOffset 0-7 start color, compare none|previous|year comparison period (default previous, needs dateColumn and period != all), headline auto|total|last|average|max|min value of the big number, unit text of 1-8 chars after values, decimals 0-4 (default auto), invertDelta lower is better (a falling value shows green), showLegend, stacked, curve monotone|linear, showGrid, labels values on chart, showPercent, sortBy none|asc|desc (by first metric), horizontal bars to the right (column), metricKeys subset of metrics to show.".to_string(),
+        "Options (booleans unless noted): showValue headline number, showDelta trend badge, showPeriod period picker, colorOffset 0-7 start color, compare none|previous|year comparison period (default previous, needs dateColumn and period != all), headline auto|total|last|average|max|min value of the big number, unit text of 1-8 chars after values, decimals 0-4 (default auto), invertDelta lower is better (a falling value shows green), showLegend, stacked, curve monotone|linear, showGrid, labels values on chart, showPercent, sortBy none|asc|desc (by first metric), horizontal bars to the right (column), metricKeys subset of metrics to show. Every chart also takes prefix (text before values), colors {name: color} per series or category, thresholds [{value, color}] conditional colors, hideTitle, transparent, background; line, area and column take yMin/yMax axis bounds.".to_string(),
         "Builder (spec.builder instead of sql, editable in the app): {table, schema?, joins?: [{table, as?, on: \"artikel_id = id AND mandant = mandant\" (left side = parent table, right side = joined table), kind: left|inner, from?: alias of an earlier join for chains}], fields?: [{name, expr, type?: number|text|date, aggregate?}], dimension?: field or {field, bucket: none|day|week|month|quarter|year}, dimension2?, metrics: [\"count\" | \"sum(menge)\" | \"count_distinct(artikel.id)\" | \"<field name>\" | {agg, field, label}], filters?: [{field, op: eq|neq|gt|gte|lt|lte|contains|startsWith|endsWith|in|notIn|isNull|isNotNull, value}], dateColumn?, sort?: dimension|metric_desc|metric_asc, limit?}. Fields are referenced as column (base table), alias.column (joined table, alias defaults to the table name) or the name of a calculated field. In fields.expr write SQL of the connection with [column] / [alias.column] placeholders, e.g. sum([menge]) / nullif(sum([artikel.palettenfaktor]), 0); expressions with sum/avg/count/... are aggregates and become metrics as they are. Result columns are dim, dim2, m0, m1, ... A bare field name in metrics means the raw value (agg none), useful for table charts. Unsure how tables relate? action=joins suggests join columns with measured match rate; every saved join reports its match rate and warns when it multiplies rows. update_chart merges spec.builder into the existing builder, so send only the keys you change (e.g. joins, filters, fields).".to_string(),
         "Variables (create/update variables): [{name, label, type: select|text|number|date, default, options | optionsSql}]. They appear as filter controls above the dashboard. Use {{name}} in sql (replaced by a typed literal, empty = NULL, so write ({{mandant}} IS NULL OR mandant = {{mandant}})) and as builder filter value {\"field\": \"mandant\", \"op\": \"eq\", \"value\": \"{{mandant}}\"} (skipped while empty) or inside fields.expr. preview/run take values: {name: value}.".to_string(),
+        "Compare databases (same tables in prod, staging, customer systems): dashboard field compare lists further SQL connections (names or {connection, database?, schema?}, max 5; [] turns it off). Every chart then runs its query once per database and shows them side by side: without dimension one value per database, with dimension one series per database (a table with two databases gets a Δ column), pivot/heatmap/sankey use the database as dimension2. Prefer builder charts: their SQL is generated per dialect and a default schema is mapped (public, dbo, main); sql must run unchanged on every database. A chart spec with connection reads only from that connection, or compares its own list, regardless of compare. Saving checks a chart's first database; action=run reports every database.".to_string(),
         "Design (professional dashboards):".to_string(),
         "- Layout: 2-4 kpi tiles on top, then one wide trend (area/line, w 8) next to a part-of-whole or ranking (donut with <= 6 categories or bars, w 4), then details (column, bars, table). A kpi always shows a sparkline and a trend %, never a bare number, so it needs a time dimension or a dateColumn: time dimension bucketed by day/week/month (ORDER BY it) → big number is the latest value; no dimension + dateColumn → big number is the period total, the sparkline groups by dateColumn (return rows per date, not one sum row). Add a period for the comparison. Call action=arrange after adding charts, then action=run to check plausibility.".to_string(),
         "- Labels: column aliases become legend and axis labels, so alias metrics with readable names in the user's language (SUM(amount) AS \"Umsatz\"). Give every chart a title and a subtitle that says what is measured (\"Summe pro Monat\", \"Anzahl Bestellungen\").".to_string(),
         "- Units: set options.unit (\"€\", \"%\", \"ms\", \"Stk.\") and decimals where it helps; never encode units in titles only. Set invertDelta for metrics where lower is better (costs, latency, cancellations).".to_string(),
         "- Comparison: set dateColumn and a period (7d, 30d, 90d, quarter, year, 12m) so charts compare against the previous period (options.compare previous|year|none, default previous). options.headline picks the big number (auto|total|last|average|max|min): average for averages, last for current state values (stock level, latency).".to_string(),
         "- Categories: keep them few (donut/funnel <= 6, bars <= 12) and fold the rest into \"Sonstige\" in SQL. ORDER BY the date dimension for time series.".to_string(),
-        "- Colors: leave colorOffset alone; single-series charts use the connection accent, multi-series charts use a validated palette in fixed order.".to_string(),
+        "- Colors: leave colorOffset alone; single-series charts use the connection accent, multi-series charts use a validated palette in fixed order. Use options.colors only for meaningful fixed colors (brand, status like Storno red) and options.thresholds for traffic-light rules (e.g. [{\"value\": 0, \"color\": \"#e11d48\"}, {\"value\": 90, \"color\": \"#f59e0b\"}, {\"value\": 100, \"color\": \"#16a34a\"}]).".to_string(),
         "Pages (create/update pages: [{id?, name, hidden?}], max 30): a dashboard can have several pages shown as tabs or a sidebar (theme.nav). update replaces the list; ids are generated from the name (\"Vertrieb\" -> vertrieb); charts and blocks on removed pages move to the first page. Every chart/block spec takes page (page id or name, default first page); update_chart with page moves it. arrange lays out each page on its own.".to_string(),
         "Theme (create/update theme, branding): {brand, tagline, logo, primary, background, surface, text, muted, border, palette: [1-8 colors], font: system|inter|serif|mono|rounded|condensed, radius: 0-32, card: outlined|elevated|flat|glass, density: compact|normal|spacious, header: true shows logo, brand and tagline, nav: tabs|sidebar}. Colors only as #hex or rgb()/rgba()/hsl()/hsla()/oklch()/oklab(). logo is a data:image/(png|jpeg|gif|webp|svg+xml) URL (max 512 KiB); remote image URLs are blocked by the app. update merges key by key, a key set to null or \"\" removes it, theme null resets all. Example: {\"brand\": \"Nordfrost GmbH\", \"tagline\": \"Kennzahlen Logistik\", \"primary\": \"#0f766e\", \"palette\": [\"#0f766e\", \"#f59e0b\", \"#6366f1\", \"#e11d48\"], \"radius\": 12, \"card\": \"elevated\", \"header\": true, \"nav\": \"tabs\"}. theme is the structured way to brand; design.css stays for free CSS on top.".to_string(),
         "Content blocks (chart spec type text|image|link|divider, no sql/builder/metrics/options): text = Markdown in text (headings, lists, bold, links; {{variable}} shows the current filter value, max 20000 chars), default 12x2; image = src data:image URL, fit contain|cover, optional href https://, default 3x3; link = button with text as label and targetPage (page id or name) or href (https://), default 3x1; divider = line with optional section label in text, default 12x1. All take align left|center|right and variant plain|card|accent; blocks may be as small as w 1 x h 1. Examples: {\"type\": \"text\", \"text\": \"# Willkommen\\nAktuelle Zahlen für **{{mandant}}**, täglich aktualisiert.\", \"variant\": \"accent\"} · {\"type\": \"image\", \"src\": \"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'><circle cx='20' cy='20' r='18' fill='%230f766e'/></svg>\", \"w\": 2, \"h\": 2} · {\"type\": \"link\", \"text\": \"Zu Vertrieb\", \"targetPage\": \"Vertrieb\"} · {\"type\": \"divider\", \"text\": \"Umsatz\"}. update_chart edits block fields, and switches between block and chart (block to chart needs sql or builder).".to_string(),
+        "Choosing the chart (vary per question, never default to the same kpi + line + bars page): one current number -> stat (no history) or kpi (with trend); value vs. target -> gauge (one) or score (per category); development over time -> line (few series), area (volume, stacked parts), column (periods to compare); ranking of categories -> bars (long names, many items) or column (few, short); part of a whole -> donut (<= 6 slices), share (spend or status mix as one bar with values), treemap (many parts, hierarchy feel); stages that shrink -> funnel; relation of two or three measures -> scatter; two category axes -> heatmap (pattern) or pivot (exact numbers); flows from source to target -> sankey; profile over several dimensions -> radar; rings for few categories against a common max; exact rows and actions -> table with columns formats; explanation or recommendation -> card. Look at the data first (preview/run): many categories, long labels, negative values, sparse dates or one row change the best choice. Mix 3-6 chart kinds on a page when the questions differ.".to_string(),
+        "Variants (action=choose): when two views fit equally well (e.g. a ranking as bars vs. a share bar, a detail table vs. a pivot, a dense KPI strip vs. a narrative card page), build both as separate dashboards (create, same connection, names like \"Vertrieb · Variante A\"), then call choose with variants [{dashboard, label, description}] x2 and a question. l8db opens a modal with both previews side by side; the call waits for the decision (wait, default 300 s), deletes the other variant (discard, default true) and returns which one the user picked. Do this only for real alternatives, not for every chart.".to_string(),
         "Interactions (BI): options.crossFilter (default true) - clicking a category, bar or slice filters every other chart that uses the same column, like Power BI; options.drill (default true) - click offers Details with the underlying rows; options.target + targetLabel - target/reference line on line, area, column, bars and a target marker on kpi; type pivot - cross-tab with rows = dimension, columns = dimension2, cells = metric, totals and dataBars color scale; table also takes totals and dataBars.".to_string(),
+        "BI pages like an ad-spend audit or a sales pipeline: a KPI strip of stat tiles (3-5 in one row, w 2-3, h 3; one SQL row each; metrics [value, extra] with columns formatting extra, e.g. 19.7 %; template as caption \"{{sources}} sources, last 30 days\"; thresholds turn alarming numbers red). A wide table without mapping, every SQL column in order, formatted via options.columns: labels, units, thresholds for good/bad values, a status column with style dot or an action column with style badge, sub for a second line (name over location), row: true to highlight rows that need action, style steps with stages for pipeline progress, detail: true for long notes in an expandable row, total sum on money columns. A card on the side for the recommendation (## heading, short sentence, a Markdown table | Fraud clicks | {{fraud}} |) followed by link blocks as buttons. share for a spend breakdown (Good / Suspicious / Fraud) with options.colors per category. Put titles in the user's language and hide titles (hideTitle) only where the content speaks for itself.".to_string(),
+        "Layout (action=arrange with layout): rows from top to bottom, e.g. [[\"Umsatz\", \"Marge\"], [{\"chart\": \"Trend\", \"w\": 8}, \"Status\"], {\"charts\": [\"Tabelle\"], \"h\": 10}]. Missing w share the free columns by the chart's default width so every row fills all 12 columns; h per row defaults to the tallest content (stat 3, kpi 4, card by its text lines, charts their default). Charts left out are auto-arranged below. One page per row. think in rows of 12 columns and pass them explicitly instead of x/y per chart. Typical page: row 1 a KPI strip of 3-6 stat/kpi tiles (equal widths, h 3-4); row 2 the main trend wide (w 8) next to a narrow breakdown (donut, bars, share, w 4); row 3 a full-width table or two w 6 charts; a card with the recommendation beside a table (table w 8, card w 4). Narrow charts (donut, gauge, bars with few categories, stat) need 3-4 columns, trends and tables 6-12, sankey and heatmap 8-12. Give h only to make a row taller (long tables 10-14). Inside stat and card, options.align left|center|right aligns the content; center a lone big number, keep strips left-aligned.".to_string(),
         "Design for a company's own page: set theme (brand, logo, primary, palette, font, header true) so the dashboard looks like the company's own page. First page \"Übersicht\": a text block with a Markdown heading and a short intro, then 3-4 kpi tiles, a wide trend and link buttons to the detail pages. Further pages per topic (\"Vertrieb\", \"Finanzen\", \"Logistik\") with dividers labelled as section headers, then charts and a pivot or table for details. Keep cross filtering on so users can click into the data.".to_string(),
         "Grid: 12 columns, row height ~44px. type\tdimension\tmetrics\tdefault w x h\toptions\thint".to_string(),
     ];
@@ -3555,15 +3963,26 @@ fn chart_types() -> String {
     lines.push("Chart spec fields (charts items and spec):".into());
     lines.extend(field_lines(&properties["spec"]["properties"]));
     lines.push("Dashboard fields:".into());
-    lines.extend(field_lines(&json!({
-        "design": properties["design"],
-        "pages": properties["pages"],
-        "variables": properties["variables"],
-        "theme": properties["theme"],
-    })));
+    lines.extend(field_lines(&Value::Object(
+        properties
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(key, schema)| {
+                !["charts", "spec"].contains(&key.as_str()) && schema.get("description").is_some()
+            })
+            .map(|(key, schema)| (key.clone(), schema.clone()))
+            .collect(),
+    )));
     lines.join("\n")
 }
 
 #[cfg(test)]
 #[path = "dashboard_tests.rs"]
 mod tests;
+
+#[path = "dashboard_layout.rs"]
+mod layout;
+
+#[path = "dashboard_sources.rs"]
+mod sources;

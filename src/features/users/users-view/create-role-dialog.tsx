@@ -5,6 +5,7 @@ import { CheckIcon } from "lucide-react";
 import { MorphIcon } from "morphicons/react";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
+import { DateInput } from "@/components/date-input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -158,11 +159,11 @@ function CreateRoleDialogContent({
               <Label htmlFor="create-valid-until" className="text-xs">
                 Gültig bis (Zeitzone des Servers)
               </Label>
-              <Input
+              <DateInput
                 id="create-valid-until"
                 type="datetime-local"
                 value={form.valid_until}
-                onChange={(e) => setForm({ ...form, valid_until: e.target.value })}
+                onValueChange={(next) => setForm({ ...form, valid_until: next })}
               />
             </div>
           </div>

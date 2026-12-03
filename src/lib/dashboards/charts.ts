@@ -1,5 +1,13 @@
 import type { ChartDef, ChartKind, WidgetOptions } from "./model";
 
+export const STYLE_OPTIONS: (keyof WidgetOptions)[] = [
+  "prefix",
+  "colors",
+  "thresholds",
+  "hideTitle",
+  "transparent",
+  "background",
+];
 const BASE: (keyof WidgetOptions)[] = [
   "showValue",
   "showDelta",
@@ -8,11 +16,39 @@ const BASE: (keyof WidgetOptions)[] = [
   "unit",
   "decimals",
 ];
+const AXIS: (keyof WidgetOptions)[] = ["yMin", "yMax"];
 const COMMON: (keyof WidgetOptions)[] = [...BASE, "compare", "headline", "invertDelta"];
 const INTERACTIVE: (keyof WidgetOptions)[] = ["crossFilter", "drill"];
 const TARGET: (keyof WidgetOptions)[] = ["target", "targetLabel"];
 
 export const CHARTS: Record<ChartKind, ChartDef> = {
+  stat: {
+    label: "Zahl",
+    hint: "Eine Zahl mit Zusatzwert und Zeile darunter",
+    dim: "none",
+    metrics: [1, 2],
+    w: 3,
+    h: 3,
+    options: ["unit", "decimals", "template", "columns", "drill", "align"],
+  },
+  share: {
+    label: "Anteile",
+    hint: "Ein Balken aus Anteilen mit Liste",
+    dim: "required",
+    metrics: [1, 1],
+    w: 4,
+    h: 5,
+    options: [...COMMON, "showPercent", "sortBy", ...INTERACTIVE],
+  },
+  card: {
+    label: "Textkarte",
+    hint: "Markdown mit Werten aus der Abfrage",
+    dim: "optional",
+    metrics: [0, 6],
+    w: 4,
+    h: 6,
+    options: ["showPeriod", "template", "columns", "drill", "align"],
+  },
   kpi: {
     label: "Kennzahl",
     hint: "Eine große Zahl mit Trend",
@@ -29,7 +65,16 @@ export const CHARTS: Record<ChartKind, ChartDef> = {
     metrics: [1, 6],
     w: 6,
     h: 7,
-    options: [...COMMON, "showLegend", "stacked", "curve", "showGrid", ...INTERACTIVE, ...TARGET],
+    options: [
+      ...COMMON,
+      "showLegend",
+      "stacked",
+      "curve",
+      "showGrid",
+      ...INTERACTIVE,
+      ...TARGET,
+      ...AXIS,
+    ],
   },
   line: {
     label: "Linien",
@@ -38,7 +83,16 @@ export const CHARTS: Record<ChartKind, ChartDef> = {
     metrics: [1, 6],
     w: 6,
     h: 7,
-    options: [...COMMON, "showLegend", "curve", "showGrid", "labels", ...INTERACTIVE, ...TARGET],
+    options: [
+      ...COMMON,
+      "showLegend",
+      "curve",
+      "showGrid",
+      "labels",
+      ...INTERACTIVE,
+      ...TARGET,
+      ...AXIS,
+    ],
   },
   column: {
     label: "Säulen",
@@ -57,6 +111,7 @@ export const CHARTS: Record<ChartKind, ChartDef> = {
       "horizontal",
       ...INTERACTIVE,
       ...TARGET,
+      ...AXIS,
     ],
   },
   bars: {
@@ -192,6 +247,7 @@ export const CHARTS: Record<ChartKind, ChartDef> = {
       "decimals",
       "totals",
       "dataBars",
+      "columns",
       ...INTERACTIVE,
     ],
   },
@@ -222,6 +278,17 @@ export const OPTION_LABEL: Record<keyof WidgetOptions, string> = {
   dataBars: "Datenbalken und Farbskala",
   target: "Zielwert",
   targetLabel: "Beschriftung Ziellinie",
+  prefix: "Präfix",
+  colors: "Farben je Reihe",
+  thresholds: "Schwellwerte",
+  yMin: "Achse von",
+  yMax: "Achse bis",
+  hideTitle: "Titel ausblenden",
+  transparent: "Ohne Rahmen und Hintergrund",
+  background: "Hintergrund",
+  template: "Text",
+  align: "Ausrichtung",
+  columns: "Spaltenformate",
 };
 
 export function chartNeeds(kind: ChartKind): string {

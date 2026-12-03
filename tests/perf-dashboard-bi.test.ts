@@ -2,6 +2,9 @@ import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { measureScenario, reportScenario } from "../scripts/performance-report";
+import { Bars } from "../src/features/dashboard/charts/bars";
+import { CardChart } from "../src/features/dashboard/charts/card-chart";
+import { DataTable } from "../src/features/dashboard/charts/data-table";
 import { PivotTable } from "../src/features/dashboard/charts/pivot-table";
 import {
   applyCrossFilters,
@@ -169,6 +172,126 @@ test("pivot with 60 x 40 cells renders bounded markup quickly", async () => {
   });
   expect(cells).toBe(60 * 40 + 60 + 40 + 1);
   expect(timing.p95Ms).toBeLessThan(250);
+});
+
+test("thresholds and named colors over 5000 table rows and 50 bars stay cheap", async () => {
+  const rows = Array.from({ length: 5000 }, (_, index) => ({
+    dim: `Kunde ${index}`,
+    m0: (index * 37) % 1000,
+  }));
+  const shape = {
+    dimension: DIM_KEY,
+    dimension2: null,
+    metrics: [{ key: "m0", label: "Umsatz", agg: "sum" as const }],
+    hasDate: false,
+  };
+  const options = {
+    ...DEFAULT_OPTIONS,
+    prefix: "$",
+    thresholds: Array.from({ length: 10 }, (_, i) => ({ value: i * 100, color: `#00${i}0${i}0` })),
+    colors: Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`Kunde ${i}`, "#123456"])),
+  };
+  let colored = 0;
+  let named = 0;
+  const timing = await measureScenario(() => {
+    const table = renderToStaticMarkup(createElement(DataTable, { rows, shape, options }));
+    const bars = renderToStaticMarkup(
+      createElement(Bars, {
+        rows: rows.slice(0, 50),
+        shape,
+        options: { ...options, thresholds: [] },
+      }),
+    );
+    colored = table.split("color:#00").length - 1;
+    named = bars.split("background:#123456").length - 1;
+  }, 9);
+  await reportScenario("dashboard-appearance-render", {
+    ...timing,
+    tableRows: rows.length,
+    thresholds: options.thresholds.length,
+    coloredCells: colored,
+    namedBars: named,
+  });
+  expect(colored).toBeGreaterThan(0);
+  expect(colored).toBeLessThanOrEqual(200);
+  expect(named).toBe(50);
+  expect(timing.p95Ms).toBeLessThan(50);
+});
+
+test("formatted BI table over 5000 rows and a 40-value text card stay bounded", async () => {
+  const rows = Array.from({ length: 5000 }, (_, index) => ({
+    haus: `Haus ${index}`,
+    ort: `Ort ${index % 30}`,
+    status: index % 3 ? "Available" : "Pending",
+    preis: 100_000 + index * 731,
+    quote: (index % 100) / 10,
+    aktion: index % 7 ? "Keep" : "Turn off",
+    stufe: ["Lead", "Besichtigung", "Angebot", "Abschluss"][index % 4],
+    notiz: `Rückruf ${index}`,
+  }));
+  const columns = {
+    haus: { label: "Home", sub: "ort" },
+    status: { style: "dot" as const, badges: { Pending: "#d97706", Available: "#16a34a" } },
+    preis: { prefix: "€", decimals: 0, total: "sum" as const },
+    stufe: { style: "steps" as const, stages: ["Lead", "Besichtigung", "Angebot", "Abschluss"] },
+    notiz: { detail: true },
+    quote: {
+      unit: "%",
+      decimals: 1,
+      thresholds: [
+        { value: 0, color: "#e11d48" },
+        { value: 5, color: "#16a34a" },
+      ],
+    },
+    aktion: { style: "badge" as const, badges: { "Turn off": "#e11d48" }, row: true },
+  };
+  const shape = { dimension: null, dimension2: null, metrics: [], hasDate: false };
+  const card = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`wert${i}`, i * 1234.5]));
+  const template = `## Empfehlung\n|  |  |\n|---|---:|\n${Object.keys(card)
+    .map((key) => `| ${key} | {{${key}}} |`)
+    .join("\n")}`;
+  let cells = 0;
+  let tinted = 0;
+  let cardRows = 0;
+  let marked = 0;
+  let footer = "";
+  const cardColumns = Object.fromEntries(
+    Object.keys(card).map((key) => [key, { thresholds: [{ value: 0, color: "#16a34a" }] }]),
+  );
+  const timing = await measureScenario(() => {
+    const table = renderToStaticMarkup(
+      createElement(DataTable, { rows, shape, options: { ...DEFAULT_OPTIONS, columns } }),
+    );
+    const text = renderToStaticMarkup(
+      createElement(CardChart, {
+        rows: [card],
+        shape,
+        options: { ...DEFAULT_OPTIONS, template, columns: cardColumns },
+      }),
+    );
+    cells = table.split("<td").length - 1;
+    tinted = table.split("inset 2px").length - 1;
+    cardRows = text.split("<tr").length - 1;
+    marked = text.split("color:#16a34a").length - 1;
+    footer = table.slice(table.indexOf("<tfoot"));
+  }, 9);
+  await reportScenario("dashboard-bi-page-render", {
+    ...timing,
+    tableRows: rows.length,
+    formattedColumns: Object.keys(columns).length,
+    renderedCells: cells,
+    tintedRows: tinted,
+    cardRows,
+    coloredCardValues: marked,
+  });
+  expect(cells).toBe(40 * 7 + 7);
+  expect(marked).toBe(40);
+  expect(footer).toContain(
+    `€${(5000 * 100_000 + (731 * 4999 * 5000) / 2).toLocaleString("de-DE")}`,
+  );
+  expect(tinted).toBe(6);
+  expect(cardRows).toBe(40);
+  expect(timing.p95Ms).toBeLessThan(50);
 });
 
 test("theme with a 512 KiB logo validates and compiles quickly", async () => {

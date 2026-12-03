@@ -577,7 +577,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "about",
     title: "Nutzungs- und Leistungsdaten an Sentry senden",
     description:
-      "Bereiche, Bedienwege, aktive Vordergrundzeit, Sitzungen, Startzeit sowie Erfolg, Fehler, Abbrüche und Dauer von Datenbankbefehlen je DB-Typ (auch als Traces mit Ladezeiten) an Sentry (EU) senden. Nie SQL, Ergebnisdaten, Namen oder Verbindungsdaten.",
+      "Bereiche, Bedienwege, aktive Vordergrundzeit, Sitzungen, Startzeit, Erfolg, Fehler, Abbrüche und Dauer von Datenbankbefehlen je DB-Typ (auch als Traces mit Ladezeiten) sowie alle 5 Minuten RAM- und CPU-Verbrauch von l8db mit Betriebssystem und grober Geräteklasse (RAM, Kerne) an Sentry (EU) senden. Nie SQL, Ergebnisdaten, Namen oder Verbindungsdaten.",
     keywords: [
       "metriken",
       "metrics",
@@ -588,6 +588,9 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
       "sentry",
       "traces",
       "tracing",
+      "ram",
+      "cpu",
+      "speicher",
     ],
     key: "usageMetrics",
   },
@@ -681,6 +684,70 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     title: "Fortschritt zurücksetzen",
     description: "Genutzte Funktionen und gezeigte Hinweise vergessen.",
     keywords: ["entdecken", "zurücksetzen", "fortschritt", "reset"],
+  },
+  {
+    id: "problem-reports",
+    tabId: "reports",
+    title: "Probleme automatisch melden",
+    description:
+      "Erkennt Programmfehler und Bedienelemente, die nicht reagieren. Eine KI schreibt im Hintergrund den Bericht und legt ihn ohne Rückfrage als öffentliches GitHub-Issue an.",
+    keywords: [
+      "fehler",
+      "bug",
+      "issue",
+      "github",
+      "bericht",
+      "ki",
+      "automatisch",
+      "absturz",
+      "klick",
+    ],
+  },
+  {
+    id: "problem-reports-provider",
+    tabId: "reports",
+    title: "Anbieter",
+    description:
+      "Erhält die technischen Signale und schreibt den Bericht. Automatisch: der zuletzt im KI-Chat genutzte Anbieter, sonst ein anderer freigegebener.",
+    keywords: ["anbieter", "provider", "ki", "fehlerbericht"],
+  },
+  {
+    id: "problem-reports-model",
+    tabId: "reports",
+    title: "Modell",
+    description:
+      "Automatisch: das zuletzt im KI-Chat gewählte Modell dieses Anbieters. Ein kleines, günstiges Modell reicht.",
+    keywords: ["modell", "model", "ki", "fehlerbericht", "kosten", "tokens"],
+  },
+  {
+    id: "problem-reports-signal-error",
+    tabId: "reports",
+    title: "Programmfehler",
+    description: "Nicht abgefangene Fehler und abgestürzte Ansichten.",
+    keywords: ["fehler", "absturz", "exception", "signal"],
+  },
+  {
+    id: "problem-reports-signal-dead-click",
+    tabId: "reports",
+    title: "Klicks ohne Reaktion",
+    description:
+      "3 Klicks auf dasselbe Bedienelement in 6 Sekunden, ohne sichtbare Änderung und ohne Hintergrundaufruf.",
+    keywords: ["klick", "reagiert", "nichts", "passiert", "signal"],
+  },
+  {
+    id: "problem-reports-signal-rage-click",
+    tabId: "reports",
+    title: "Hektisches Mehrfachklicken",
+    description: "8 Klicks auf dasselbe Bedienelement in 3 Sekunden.",
+    keywords: ["klick", "spam", "rage", "mehrfach", "signal"],
+  },
+  {
+    id: "problem-reports-labels",
+    tabId: "reports",
+    title: "Beschriftungen mitsenden",
+    description:
+      "Sichtbarer Text angeklickter Bedienelemente, höchstens 40 Zeichen. Macht Berichte genauer, kann aber Namen von Verbindungen oder Tabellen enthalten.",
+    keywords: ["beschriftung", "label", "text", "datenschutz", "fehlerbericht"],
   },
   {
     id: "release-notes",

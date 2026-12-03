@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { DateInput } from "@/components/date-input";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -219,25 +220,25 @@ export function ConvexFilesSection({ deployment }: ConvexStudioSectionProps) {
             <SelectItem value="asc">Älteste zuerst</SelectItem>
           </SelectContent>
         </Select>
-        <Input
+        <DateInput
           type="date"
           className="h-8 w-36 text-xs"
           aria-label="Erstellt ab"
           value={from}
           disabled={Boolean(search)}
-          onChange={(event) => {
-            setFrom(event.target.value);
+          onValueChange={(next) => {
+            setFrom(next);
             resetPaging();
           }}
         />
-        <Input
+        <DateInput
           type="date"
           className="h-8 w-36 text-xs"
           aria-label="Erstellt bis"
           value={to}
           disabled={Boolean(search)}
-          onChange={(event) => {
-            setTo(event.target.value);
+          onValueChange={(next) => {
+            setTo(next);
             resetPaging();
           }}
         />

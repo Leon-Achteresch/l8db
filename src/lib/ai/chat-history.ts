@@ -50,10 +50,26 @@ export function workLog(rich: AiRichBlock[] | undefined): string {
   return kept.length ? `<work-log>\n${kept.join("\n")}\n</work-log>` : "";
 }
 
-export function wireMessage({ role, text, context, rich }: AiMessage): HistoryMessage {
+export function wireMessage({
+  role,
+  text,
+  context,
+  rich,
+  images,
+  documents,
+}: AiMessage): HistoryMessage {
   const log = role === "assistant" ? workLog(rich) : "";
   const body = log ? (text ? `${text}\n\n${log}` : log) : text;
-  return { role, text: context ? `${body}\n\n${context}` : body };
+  return {
+    role,
+    text: context ? `${body}\n\n${context}` : body,
+    ...(role === "user" && images?.length
+      ? { images: images.map(({ id, name }) => ({ id, name })) }
+      : {}),
+    ...(role === "user" && documents?.length
+      ? { documents: documents.map(({ id, name }) => ({ id, name })) }
+      : {}),
+  };
 }
 
 function validSummary(turn: AiMessage[], summary: AiSession["summary"]) {
@@ -66,7 +82,11 @@ export function chatWireMessages(
   turn: AiMessage[],
   summary?: AiSession["summary"],
 ): { messages: HistoryMessage[]; compacted: number; summarizeUpTo: number } {
-  const wire = turn.map(wireMessage);
+  const wire = turn.map((message, index) =>
+    wireMessage(
+      turn[index + 1]?.error ? { ...message, images: undefined, documents: undefined } : message,
+    ),
+  );
   const options = {
     maxChars: CHAT_HISTORY_CHARS,
     keepLast: KEEP_LAST,

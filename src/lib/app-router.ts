@@ -11,3 +11,9 @@ export function setAppRouter(next: AppRouter) {
 export function appRouter(): AppRouter | null {
   return current;
 }
+
+export function warmQueryEditor() {
+  if (!current) return;
+  for (const id of ["/_app/_workspace/query", "/_app/_workspace/query/$id"] as const)
+    void current.loadRouteChunk(current.routesById[id])?.catch(() => undefined);
+}

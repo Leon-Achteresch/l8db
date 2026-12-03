@@ -18,8 +18,6 @@ import { useSettingsStore } from "@/lib/settings";
 import { tableRowHeight } from "@/lib/table-style";
 import type { TableRow } from "../data-table-types";
 
-const FIRST_PAINT_ROWS = 8;
-
 export type InfiniteRows = {
   rowOffset: number;
   rowExtent: number;
@@ -176,11 +174,6 @@ export function useRowVirtualizer(
     if (estimatedRowHeight > 0) rowVirtualizer.measure();
   }, [rowVirtualizer, estimatedRowHeight]);
   useTableScrollState(scrollRef, stateKey, scrollIdentity);
-  const [warm, setWarm] = useState(false);
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => startTransition(() => setWarm(true)));
-    return () => cancelAnimationFrame(frame);
-  }, []);
   const viewport = useRef({ draftHeight, estimatedRowHeight, infinite });
   viewport.current = { draftHeight, estimatedRowHeight, infinite };
   const [visiblePage, setVisiblePage] = useState(0);
@@ -223,8 +216,7 @@ export function useRowVirtualizer(
     },
     [scrollRef],
   );
-  const allRows = rowVirtualizer.getVirtualItems();
-  const virtualRows = warm ? allRows : allRows.slice(0, FIRST_PAINT_ROWS);
+  const virtualRows = rowVirtualizer.getVirtualItems();
   const tailRows = infinite ? Math.max(0, infinite.rowExtent - rowOffset - rows.length) : 0;
   const paddingTop = Math.max(0, (virtualRows[0]?.start ?? scrollMargin) - draftHeight);
   const paddingBottom =

@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { DateInput } from "@/components/date-input";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -149,12 +149,12 @@ export function ObjectLockPanel({
                 <Label className="text-xs" htmlFor="retain-until">
                   Aufbewahren bis
                 </Label>
-                <Input
+                <DateInput
                   id="retain-until"
                   type="datetime-local"
                   className="h-8 text-xs"
                   value={until}
-                  onChange={(event) => setUntil(event.target.value)}
+                  onValueChange={setUntil}
                 />
               </div>
             </div>

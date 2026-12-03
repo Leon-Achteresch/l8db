@@ -20,6 +20,9 @@ updates:
         update-types: [minor, patch]
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: monaco-editor
+        versions: [">=0.58.0 <0.59.0"]
   - package-ecosystem: cargo
     directory: /src-tauri
     target-branch: development
@@ -33,3 +36,5 @@ updates:
     ignore:
       - dependency-name: windows-core
         versions: [">=0.62"]
+      - dependency-name: openssl
+        versions: ["0.10.82"]

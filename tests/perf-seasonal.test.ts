@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { HOLIDAYS, holidayForDate } from "@/lib/seasonal-calendar";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { SantaSleigh } from "@/components/seasonal/santa-sleigh";
+import { StringLights } from "@/components/seasonal/string-lights";
+import { endSpiderVisit, useSeasonalStore } from "@/lib/seasonal";
+import { HOLIDAYS, holidayForDate, isAdventSunday } from "@/lib/seasonal-calendar";
 import { seasonalQuip } from "@/lib/seasonal-quip";
 import { spiderQuip } from "@/lib/spider-quip";
 
@@ -82,4 +87,58 @@ test("19 Feiertage bleiben auch bei einer Million Zeilen konstant und behalten k
   expect(reads / 300).toBe(100);
   expect(median).toBeLessThan(0.5);
   expect(p95).toBeLessThan(1);
+});
+
+test("Lichterkette und Schlitten bleiben bei jeder Fensterbreite klein und schnell gerendert", () => {
+  useSeasonalStore.setState({
+    preview: true,
+    visit: { id: 1, x: 0, top: 0, y: 0, quip: "", holiday: "advent" },
+  });
+  const render = (element: Parameters<typeof renderToStaticMarkup>[0], runs = 200) => {
+    const durations: number[] = [];
+    let markup = "";
+    for (let run = 0; run < runs; run++) {
+      const start = performance.now();
+      markup = renderToStaticMarkup(element);
+      durations.push(performance.now() - start);
+    }
+    return {
+      nodes: markup.match(/<[a-z]/g)?.length ?? 0,
+      bytes: markup.length,
+      median: percentile(durations, 0.5),
+      p95: percentile(durations, 0.95),
+    };
+  };
+  const shim = window as unknown as Record<string, unknown>;
+  const saved = { ...shim };
+  Object.assign(shim, { addEventListener() {}, removeEventListener() {}, innerHeight: 900 });
+  try {
+    const lights = render(createElement(StringLights));
+    const widths = [640, 1440, 3840].map((width) => {
+      shim.innerWidth = width;
+      return render(createElement(SantaSleigh, { onDone: () => {} }), 100);
+    });
+    const sleigh = widths[1];
+    const sundays = performance.now();
+    let found = 0;
+    for (let year = 1800; year < 2200; year++)
+      for (let day = 1; day <= 61; day++) if (isAdventSunday(new Date(year, 10, day))) found++;
+    const calendarMs = performance.now() - sundays;
+    console.log(
+      `seasonal advent: lights ${lights.nodes} nodes/${lights.bytes} B median ${lights.median.toFixed(3)} ms p95 ${lights.p95.toFixed(3)} ms; sleigh ${sleigh.nodes} nodes/${sleigh.bytes} B median ${sleigh.median.toFixed(3)} ms p95 ${sleigh.p95.toFixed(3)} ms; 400 Jahre Adventssonntage ${calendarMs.toFixed(1)} ms`,
+    );
+    expect(lights.nodes).toBeLessThanOrEqual(40);
+    expect(lights.bytes).toBeLessThan(64_000);
+    expect(lights.median).toBeLessThan(1);
+    expect(lights.p95).toBeLessThan(3);
+    expect(new Set(widths.map((width) => width.nodes)).size).toBe(1);
+    expect(sleigh.nodes).toBeLessThan(90);
+    expect(sleigh.median).toBeLessThan(1);
+    expect(sleigh.p95).toBeLessThan(3);
+    expect(found).toBe(400 * 4);
+    expect(calendarMs).toBeLessThan(50);
+  } finally {
+    for (const key of Object.keys(shim)) if (!(key in saved)) delete shim[key];
+    endSpiderVisit();
+  }
 });

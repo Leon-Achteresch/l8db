@@ -41,6 +41,7 @@ export interface McpConfig {
   connections: McpConnection[];
   workflows: boolean;
   testViews: boolean;
+  autoIssueReports: boolean;
 }
 
 export interface McpClient {
@@ -161,6 +162,10 @@ export function redactPreview(config: McpConfig, column: string, text: string): 
 
 export function mcpAuditTail(lines = 50): Promise<McpAuditEntry[]> {
   return invoke("mcp_audit_tail", { lines });
+}
+
+export function mcpAuditModified(): Promise<number> {
+  return invoke("mcp_audit_modified");
 }
 
 export function clearMcpAudit(): Promise<void> {

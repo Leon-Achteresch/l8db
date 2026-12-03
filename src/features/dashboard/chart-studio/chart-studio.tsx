@@ -13,6 +13,7 @@ import {
   CHARTS,
   type ChartTab,
   type Dataset,
+  type DatasetSource,
   datasetShape,
   emptySimple,
   type SimpleDataset,
@@ -36,9 +37,11 @@ import { ChartQuestionStep } from "../chart-question-step";
 import { ChartStyleStep } from "../chart-style-step";
 import { ChartVisualBuilder } from "../chart-visual-builder";
 import { FieldDndProvider } from "../field-dnd-provider";
+import type { ResolvedSource } from "../use-chart-sources";
 import { useDatasetColumns, useDatasetSql, useDebounced, useSqlQuery } from "../use-dataset-query";
 import { DataModelCanvas } from "./data-model-canvas";
 import { type SourceTable, StudioSourceList } from "./studio-source-list";
+import { StudioSourceSelect } from "./studio-source-select";
 import { type StudioStep, StudioSteps } from "./studio-steps";
 
 function usedRefs(simple: SimpleDataset): Set<string> {
@@ -55,6 +58,8 @@ function usedRefs(simple: SimpleDataset): Set<string> {
 
 export function ChartStudio({
   tab,
+  sources,
+  onSources,
   variablesBar,
   onSave,
   onDelete,
@@ -62,6 +67,8 @@ export function ChartStudio({
   onClose,
 }: {
   tab: ChartTab;
+  sources: ResolvedSource[];
+  onSources: (dataset: Dataset, next: DatasetSource[] | undefined) => Partial<Dataset>;
   variablesBar: React.ReactNode;
   onSave: (draft: ChartDraft, close: boolean) => void;
   onDelete?: () => void;
@@ -83,7 +90,10 @@ export function ChartStudio({
   const canvasRef = useRef<HTMLDivElement>(null);
   const { columns, joins } = useDatasetColumns(simple);
   const liveSql = useDatasetSql(dataset, widget.period);
-  const sql = useDebounced(liveSql, expert ? 1200 : 500);
+  const pin = JSON.stringify(dataset.sources ?? null);
+  const live = useMemo(() => ({ sql: liveSql, pin }), [liveSql, pin]);
+  const settled = useDebounced(live, expert ? 1200 : 500);
+  const sql = settled.pin === pin ? settled.sql : "";
   const preview = useSqlQuery(sql);
   const shape = useMemo(() => datasetShape(dataset), [dataset]);
   const used = useMemo(() => usedRefs(simple), [simple]);
@@ -313,11 +323,18 @@ export function ChartStudio({
           )}
           <main className="min-h-0 min-w-0 overflow-y-auto p-5">
             <Tabs value={section} onValueChange={setSection}>
-              <TabsList className="mb-5">
-                <TabsTrigger value="data">Daten</TabsTrigger>
-                <TabsTrigger value="style">Darstellung</TabsTrigger>
-                <TabsTrigger value="source">{expert ? "SQL" : "Eigenes SQL"}</TabsTrigger>
-              </TabsList>
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+                <TabsList>
+                  <TabsTrigger value="data">Daten</TabsTrigger>
+                  <TabsTrigger value="style">Darstellung</TabsTrigger>
+                  <TabsTrigger value="source">{expert ? "SQL" : "Eigenes SQL"}</TabsTrigger>
+                </TabsList>
+                <StudioSourceSelect
+                  sources={sources}
+                  own={dataset.sources}
+                  onChange={(next) => patchDataset(onSources(latest().dataset, next))}
+                />
+              </div>
               <TabsContent value="data" className="space-y-5">
                 {expert ? (
                   <ChartQuestionStep
@@ -368,6 +385,7 @@ export function ChartStudio({
             <ChartBuilderPreview
               widget={finished.widget}
               dataset={finished.dataset}
+              sources={sources}
               query={preview}
               updating={sql !== liveSql}
             />

@@ -1,4 +1,4 @@
-import { type Hotkey, matchesKeyboardEvent } from "@tanstack/react-hotkeys";
+import { type HotkeyChord as Hotkey, matchesKeyboardEvent } from "@tanstack/react-hotkeys";
 import { toast } from "sonner";
 import { aiEnabled } from "@/lib/ai/access";
 import type { ChatContextItem } from "@/lib/ai/chat-context";

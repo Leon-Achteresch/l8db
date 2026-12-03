@@ -90,6 +90,7 @@ try {
     "tests/oracle-compare-browser.test.ts",
     "tests/oracle-transfer-browser.test.ts",
     "tests/oracle-sqlplus-browser.test.ts",
+    "tests/oracle-object-times-browser.test.ts",
   ];
   const tests = start("bun", ["test", ...files]);
   const [code] = await once(tests, "exit");

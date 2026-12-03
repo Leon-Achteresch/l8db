@@ -1,39 +1,49 @@
-import { Workflow } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
+import { useId } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Switch } from "@/components/ui/switch";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 
 interface McpWorkflowsSectionProps {
   enabled: boolean;
+  locked: boolean;
   onToggle: (enabled: boolean) => void;
 }
 
-export function McpWorkflowsSection({ enabled, onToggle }: McpWorkflowsSectionProps) {
-  const { ref, isNew } = useNewFeatureVisibility<HTMLElement>("mcp.workflows");
+export function McpWorkflowsSection({ enabled, locked, onToggle }: McpWorkflowsSectionProps) {
+  const { ref, isNew } = useNewFeatureVisibility<HTMLLabelElement>("mcp.workflows");
+  const id = useId();
 
   return (
-    <section ref={ref} className="space-y-4">
-      <div className="flex items-center gap-2">
-        <Workflow className="size-5 text-primary" />
-        <h2 className="text-base font-semibold tracking-tight text-foreground">Workflows</h2>
-        {isNew ? <NewBadge /> : null}
-      </div>
-      <div className="flex items-center justify-between gap-6 rounded-2xl border border-border/70 bg-background/60 px-4 py-3">
-        <div className="min-w-0 space-y-0.5">
-          <p className="text-sm font-medium text-foreground">KI-Clients dürfen Workflows steuern</p>
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            Workflows anlegen, ändern, löschen und ausführen. Workflow-Schritte laufen mit den
-            Rechten der Automatisierung: Masken, Read-only-Freigaben und Produktionssperren des MCP
-            gelten dort nicht, und Shell-Schritte führen Befehle auf diesem Rechner aus.
-          </p>
-        </div>
-        <Switch
-          data-feature="mcp.workflows"
-          checked={enabled}
-          onCheckedChange={onToggle}
-          aria-label="KI-Clients dürfen Workflows steuern"
-        />
-      </div>
-    </section>
+    <label
+      ref={ref}
+      htmlFor={id}
+      className="flex cursor-pointer items-start has-[:disabled]:cursor-not-allowed justify-between gap-6 rounded-xl px-3 py-3 transition-colors hover:bg-muted/40"
+    >
+      <span className="min-w-0 space-y-1">
+        <span className="flex items-center gap-2 text-[13px] font-medium">
+          Workflows steuern
+          {isNew ? <NewBadge /> : null}
+        </span>
+        <span className="block text-xs text-muted-foreground">
+          {locked
+            ? "Von IT verwaltet"
+            : "KI-Clients dürfen Workflows anlegen, ändern und ausführen"}
+        </span>
+        <span className="flex items-start gap-1.5 text-xs text-amber-600 dark:text-amber-400">
+          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+          Schritte laufen mit Automatisierungsrechten, ohne MCP-Masken, Read-only und
+          Produktionssperre. Shell-Schritte laufen auf diesem Rechner.
+        </span>
+      </span>
+      <Switch
+        id={id}
+        data-feature="mcp.workflows"
+        checked={enabled && !locked}
+        disabled={locked}
+        onCheckedChange={onToggle}
+        aria-label="KI-Clients dürfen Workflows steuern"
+      />
+    </label>
   );
 }

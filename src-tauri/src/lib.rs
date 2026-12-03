@@ -34,6 +34,7 @@ mod organization;
 mod payments;
 mod pocketbase;
 mod process;
+mod process_stats;
 mod query_notification;
 #[cfg(debug_assertions)]
 mod routine_result_development;
@@ -77,6 +78,8 @@ fn application_context() -> tauri::Context<tauri::Wry> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    db::oracle::exec_with_client_lib();
     if std::env::args().any(|arg| arg == "--csv-check-development") {
         #[cfg(debug_assertions)]
         {
@@ -123,6 +126,9 @@ pub fn run() {
     desktop::mark_process_start();
     if std::env::args().nth(1).as_deref() == Some("--mcp-sandbox") {
         std::process::exit(mcp::sandbox());
+    }
+    if std::env::args().nth(1).as_deref() == Some("--ai-document") {
+        std::process::exit(ai::document_worker());
     }
     #[cfg(feature = "odbc")]
     db::configure_odbc();
@@ -286,6 +292,9 @@ pub fn run() {
             organization::organization_policy,
             mcp::server::validate_read_query,
             ai::ai_environment,
+            ai::ai_image_save,
+            ai::ai_document_save,
+            ai::ai_images_prune,
             ai::ai_status,
             ai::ai_set_key,
             ai::ai_models,
@@ -295,10 +304,13 @@ pub fn run() {
             ai::ai_approve,
             ai::ai_respond,
             ai::complete::ai_complete,
+            issues::issue_report_detected,
+            issues::issue_reports_available,
             ai::complete::ai_complete_cancel,
             ai::knowledge::ai_knowledge_get,
             ai::knowledge::ai_knowledge_set,
             desktop::set_crash_reporting,
+            process_stats::process_stats,
             desktop::report_startup,
             automation::automation_sync_connections,
             automation::automation_list_tasks,
@@ -594,10 +606,12 @@ pub fn run() {
             mcp::config::mcp_save_config,
             mcp::config::mcp_default_redaction,
             mcp::config::mcp_audit_tail,
+            mcp::config::mcp_audit_modified,
             mcp::config::mcp_redact_preview,
             mcp::config::mcp_clear_audit,
             mcp::dashboard::mcp_dashboards,
             mcp::open::mcp_take_open_requests,
+            mcp::choice::mcp_answer_choice,
             mcp::dashboard::mcp_dashboard_save,
             mcp::dashboard::mcp_dashboard_delete,
             mcp::clients::mcp_clients,
@@ -693,6 +707,7 @@ pub fn run() {
             db::commands::list_procedures,
             db::commands::compile_object,
             db::commands::list_invalid_objects,
+            db::commands::object_times,
             db::commands::list_compile_errors,
             db::commands::compile_invalid_objects,
             db::commands::server_info,

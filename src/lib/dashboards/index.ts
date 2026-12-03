@@ -9,6 +9,7 @@ export * from "./model";
 export * from "./pages";
 export * from "./palette";
 export * from "./shape";
+export * from "./sources";
 export * from "./sql";
 export * from "./store";
 export * from "./theme";

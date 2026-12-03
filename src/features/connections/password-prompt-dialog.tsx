@@ -38,6 +38,7 @@ export function PasswordPromptDialog() {
   const connection = usePasswordPrompt((state) => state.connection);
   const message = usePasswordPrompt((state) => state.message);
   const resolve = usePasswordPrompt((state) => state.resolve);
+  const store = usePasswordPrompt((state) => state.store);
   const [user, setUser] = useState("");
   const [password, setPassword] = useState("");
   const [save, setSave] = useState(false);
@@ -76,7 +77,7 @@ export function PasswordPromptDialog() {
           className="contents"
           onSubmit={(event) => {
             event.preventDefault();
-            finish({ user: askUser ? user : undefined, password, save });
+            finish({ user: askUser ? user : undefined, password, save: save || store });
           }}
         >
           <DialogHeader>
@@ -120,7 +121,7 @@ export function PasswordPromptDialog() {
                 onChange={(event) => setPassword(event.target.value)}
               />
             </div>
-            <div className="flex items-center gap-2">
+            <div className={store ? "hidden" : "flex items-center gap-2"}>
               <Checkbox
                 id="prompt-save"
                 tabIndex={0}

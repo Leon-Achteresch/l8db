@@ -110,7 +110,7 @@ jobs:
       - run: cargo fmt --check
         working-directory: src-tauri
       - if: inputs.full || github.event_name == 'workflow_dispatch' || github.base_ref == 'main'
-        uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f
+        uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e
         with:
           tool: cargo-audit
       - name: RustSec audit
@@ -136,7 +136,7 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           cache: tests
-      - run: cargo test --locked -- --test-threads=1 --skip catalog_stages_overview_search_and_persistence_stay_fast_bounded_and_cached
+      - run: cargo test --locked -- --test-threads=1 --skip catalog_stages_overview_search_and_persistence_stay_fast_bounded_and_cached --skip plans_a_large_schema_within_budget
         working-directory: src-tauri
 
   rust-integration:

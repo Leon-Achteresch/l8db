@@ -14,6 +14,7 @@ import { SettingsEditorTab } from "@/features/settings/settings-editor-tab";
 import { SettingsExtensionsTab } from "@/features/settings/settings-extensions-tab";
 import { SettingsGeneralTab } from "@/features/settings/settings-general-tab";
 import { SettingsHotkeysTab } from "@/features/settings/settings-hotkeys-tab";
+import { SettingsReportsTab } from "@/features/settings/settings-reports-tab";
 import { SettingsSearch } from "@/features/settings/settings-search";
 import { SettingsSearchResults } from "@/features/settings/settings-search-results";
 import { SettingsSecurityTab } from "@/features/settings/settings-security-tab";
@@ -159,6 +160,7 @@ export function SettingsView() {
                   {category === "hotkeys" ? <SettingsHotkeysTab /> : null}
                   {category === "discovery" ? <SettingsDiscoveryTab /> : null}
                   {category === "statistics" ? <SettingsUsageTab /> : null}
+                  {category === "reports" ? <SettingsReportsTab /> : null}
                   {category === "about" ? <SettingsAboutTab /> : null}
                 </>
               )}

@@ -379,6 +379,43 @@ function illustration(kind: ChartKind): ReactNode {
           ))}
         </>
       );
+    case "stat":
+      return (
+        <>
+          <rect x="12" y="12" width="30" height="6" rx="3" opacity="0.25" />
+          <rect x="12" y="26" width="64" height="20" rx="4" />
+          <rect x="84" y="34" width="30" height="10" rx="3" opacity="0.35" />
+          <rect x="12" y="54" width="70" height="5" rx="2.5" opacity="0.35" />
+        </>
+      );
+    case "share":
+      return (
+        <>
+          <rect x="12" y="12" width="78" height="8" rx="4" />
+          <rect x="92" y="12" width="34" height="8" rx="4" opacity="0.6" />
+          <rect x="128" y="12" width="20" height="8" rx="4" opacity="0.3" />
+          {[34, 47, 60].map((y, i) => (
+            <g key={y} opacity={1 - i * 0.3}>
+              <rect x="12" y={y - 3} width="6" height="6" rx="2" />
+              <rect x="24" y={y - 2} width="52" height="4" rx="2" opacity="0.45" />
+              <rect x="122" y={y - 2} width="26" height="4" rx="2" />
+            </g>
+          ))}
+        </>
+      );
+    case "card":
+      return (
+        <>
+          <rect x="12" y="10" width="70" height="8" rx="3" />
+          <rect x="12" y="24" width="120" height="4" rx="2" opacity="0.35" />
+          {[38, 49, 60].map((y) => (
+            <g key={y}>
+              <rect x="12" y={y - 2} width="48" height="4" rx="2" opacity="0.35" />
+              <rect x="116" y={y - 2} width="32" height="4" rx="2" opacity="0.8" />
+            </g>
+          ))}
+        </>
+      );
   }
 }
 

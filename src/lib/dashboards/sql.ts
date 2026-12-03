@@ -384,8 +384,10 @@ export function metricKey(index: number): string {
 }
 
 function boundRef(ds: SimpleDataset, bound: VariableColumn): string | null {
-  if (ds.schema === bound.schema && ds.table === bound.table) return bound.column;
-  const join = datasetJoins(ds).find((j) => j.schema === bound.schema && j.table === bound.table);
+  const here = (schema: string) =>
+    schema === bound.schema || (schema === ds.schema && ds.schemaOrigin === bound.schema);
+  if (here(ds.schema) && ds.table === bound.table) return bound.column;
+  const join = datasetJoins(ds).find((j) => here(j.schema) && j.table === bound.table);
   return join ? joinRef(join.id ?? "", bound.column) : null;
 }
 
