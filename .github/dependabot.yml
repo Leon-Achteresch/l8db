@@ -36,3 +36,5 @@ updates:
     ignore:
       - dependency-name: windows-core
         versions: [">=0.62"]
+      - dependency-name: openssl
+        versions: [">=0.10.82"]
