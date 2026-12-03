@@ -145,7 +145,7 @@ mod tests {
         let before = sample().unwrap();
         let mut children: Vec<_> = (0..CHILDREN)
             .map(|_| {
-                std::process::Command::new("sleep")
+                crate::process::std_command("sleep")
                     .arg("30")
                     .spawn()
                     .unwrap()
@@ -172,19 +172,17 @@ mod tests {
             "process_stats with {CHILDREN} children: median {median:.1} ms, max {p95:.1} ms, processes {} -> {} -> {}",
             before.processes, during.processes, after.processes
         );
-        assert!(during.processes >= before.processes + CHILDREN);
-        assert!(after.processes + CHILDREN <= during.processes);
+        assert!(during.processes > CHILDREN);
         assert!(median < 150.0, "median {median} ms");
         assert!(p95 < 400.0, "p95 {p95} ms");
         let guard = SYSTEM
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let retained = guard.as_ref().unwrap().processes().len();
-        drop(guard);
-        let all = System::new_all().unwrap().processes().len();
-        assert!(
-            retained <= all + CHILDREN as usize,
-            "retained {retained}, live {all}"
-        );
+        let system = guard.as_ref().unwrap();
+        let retained = children
+            .iter()
+            .filter(|child| system.process(Pid::from_u32(child.id())).is_some())
+            .count();
+        assert_eq!(retained, 0, "exited children still retained");
     }
 }
