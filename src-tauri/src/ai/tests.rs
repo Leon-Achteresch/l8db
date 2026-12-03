@@ -2317,3 +2317,62 @@ async fn editor_tool_round_trips_to_the_frontend_without_a_decision_block() {
         .iter()
         .any(|tool| tool["name"] == "editor"));
 }
+
+#[tokio::test]
+async fn file_import_is_refused_on_a_connection_the_it_lock_made_read_only() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("fixture.sqlite");
+    rusqlite::Connection::open(&path).unwrap();
+    let csv = directory.path().join("rows.csv");
+    std::fs::write(&csv, "id\n1\n2\n").unwrap();
+    let mut request = request();
+    request.connections.truncate(1);
+    request.connections[0].connection_string = path.to_string_lossy().into_owned();
+    let mut config = context::scoped_config(&request, McpConfig::default()).unwrap();
+    assert!(!config.connections[0].writes_blocked());
+    config.connections[0].read_only = true;
+    config.connections[0].allow_ddl = false;
+    let server = tokio::sync::Mutex::new(Server {
+        pool: crate::db::pool::create_pool_state(),
+        columns: Default::default(),
+    });
+    let (mut approving, events) = run(Some(true));
+    approving.scope.connections = request.connections.clone();
+    approving.scope.attachments.push(super::types::Attachment {
+        name: "rows.csv".into(),
+        path: csv.to_string_lossy().into_owned(),
+        format: crate::db::import_source::ImportFormat::Csv,
+        delimiter: ",".into(),
+        quote: "\"".into(),
+        has_header: true,
+        sheet: None,
+        columns: vec!["id".into()],
+        types: vec![],
+        rows: vec![],
+        total_rows: Some(2),
+    });
+    let result = context::call(
+        &server,
+        &config,
+        &approving,
+        "import_file",
+        json!({"file": "rows.csv", "connection": "active", "table": "imported"}),
+    )
+    .await;
+    assert_eq!(result["isError"], true, "{result}");
+    assert!(result.to_string().contains("schreibgeschützt"), "{result}");
+    assert!(events
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|event| event["kind"] != "approval"));
+    let tables: i64 = rusqlite::Connection::open(&path)
+        .unwrap()
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE name = 'imported'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(tables, 0);
+}

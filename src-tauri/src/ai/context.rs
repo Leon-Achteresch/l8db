@@ -339,6 +339,11 @@ pub(crate) async fn call_in(
     if name == "import_file" {
         return super::files::call(server, config, run, args).await;
     }
+    if name == "workflow" && crate::mcp::config::locked() {
+        return text_result(Err(
+            "Workflows sind durch die IT-Richtlinie für KI gesperrt.".into(),
+        ));
+    }
     if name == "workflow" {
         let run_action = args["action"] == "run";
         let result = workflow(run, args).await;

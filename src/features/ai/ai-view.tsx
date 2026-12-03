@@ -1213,11 +1213,8 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
     (state) => state.policy?.managed === true && state.policy.allowMcpWrites === false,
   );
   const locked = Boolean(
-    active &&
-      (policyLocked ||
-        active.readOnly ||
-        isReadOnlyConnection(active) ||
-        isProductionLocked(active)),
+    policyLocked ||
+      (active && (active.readOnly || isReadOnlyConnection(active) || isProductionLocked(active))),
   );
   const cap = accessCap(active);
   const level: AiAccessLevel = locked
