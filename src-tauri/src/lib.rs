@@ -22,6 +22,7 @@ mod convex_studio;
 mod csv_check_development;
 mod db;
 mod desktop;
+mod extension_files;
 mod extension_process;
 mod file_open;
 mod firebase;
@@ -583,6 +584,12 @@ pub fn run() {
             branching::branching_recovery_import,
             community_extensions::community_extension_store,
             community_extensions::read_community_extension,
+            extension_files::extension_list_directory,
+            extension_files::extension_cancel_list_directory,
+            extension_files::extension_stat_file,
+            extension_files::extension_read_file_range,
+            extension_files::extension_read_text_file,
+            extension_files::extension_redact_text,
             extension_process::extension_process_run,
             extension_process::extension_process_start,
             extension_process::extension_process_write,

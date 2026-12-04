@@ -4,6 +4,27 @@ import { resolve } from "node:path";
 import { chromium, webkit } from "playwright";
 import config from "../src-tauri/tauri.conf.json";
 
+const csp = Object.entries(config.app.security.csp)
+  .map(([key, value]) => `${key} ${value}`)
+  .join("; ");
+const engine = process.env.L8DB_EXTENSION_BROWSER === "webkit" ? webkit : chromium;
+const launchOptions =
+  process.env.L8DB_EXTENSION_BROWSER === "chrome"
+    ? { channel: "chrome", headless: true }
+    : { headless: true };
+
+test.skipIf(!process.env.L8DB_EXTENSION_BROWSER)(
+  "panels preserve scripts, data and styles while blocking direct network access",
+  async () => {
+    const run = Bun.spawn(
+      ["node", "--experimental-strip-types", "tests/fixtures/extension-panel-browser.mjs"],
+      { stdout: "inherit", stderr: "inherit" },
+    );
+    expect(await run.exited).toBe(0);
+  },
+  15_000,
+);
+
 test.skipIf(!process.env.L8DB_EXTENSION_BROWSER)(
   "real sandbox: lifecycle, permissions, CSP, timeout and isolation",
   async () => {
@@ -32,9 +53,6 @@ test.skipIf(!process.env.L8DB_EXTENSION_BROWSER)(
     });
     if (!bundle.success) throw new Error(bundle.logs.map(String).join("\n"));
     const source = await bundle.outputs[0].text();
-    const csp = Object.entries(config.app.security.csp)
-      .map(([key, value]) => `${key} ${value}`)
-      .join("; ");
     const server = Bun.serve({
       port: 0,
       fetch: (request) => {
@@ -51,12 +69,7 @@ test.skipIf(!process.env.L8DB_EXTENSION_BROWSER)(
         );
       },
     });
-    const engine = process.env.L8DB_EXTENSION_BROWSER === "webkit" ? webkit : chromium;
-    const browser = await engine.launch(
-      process.env.L8DB_EXTENSION_BROWSER === "chrome"
-        ? { channel: "chrome", headless: true }
-        : { headless: true },
-    );
+    const browser = await engine.launch(launchOptions);
     try {
       const page = await browser.newPage();
       await page.goto(`http://localhost:${server.port}`);

@@ -87,6 +87,7 @@ export class ExtensionManager extends ExtensionManagerBase {
       await this.storage.update(id, false, extension.grants, extension.configuration);
       extension.enabled = false;
       await this.stop(id);
+      await this.folders.clear(id);
       await this.storage.remove(id);
       this.release(id);
       this.registry.remove(id);

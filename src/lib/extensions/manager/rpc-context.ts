@@ -7,6 +7,7 @@ import type {
   ExtensionStorage,
   Json,
 } from "../contracts";
+import type { FolderGrants } from "../folder-grants";
 import type {
   CommandRegistry,
   ConfigurationRegistry,
@@ -27,6 +28,7 @@ export type RpcContext = {
   text: (index: number, max?: number) => string;
   optionalText: (index: number, max?: number) => string | undefined;
   resources: Map<string, Disposable>;
+  sessionActive: () => boolean;
   runtime: ExtensionRuntime;
   core: CoreServices;
   storage: ExtensionStorage;
@@ -44,11 +46,12 @@ export type RpcContext = {
   log: (id: string, level: string, message: string) => void;
   allowFs: (id: string, path: string) => void;
   requireFs: (id: string, path: string) => void;
+  folders: FolderGrants;
 };
 
 export type RpcHandler = (ctx: RpcContext) => Promise<Json | void>;
 
 export type RpcDeps = Omit<
   RpcContext,
-  "extension" | "id" | "method" | "args" | "text" | "optionalText" | "resources"
+  "extension" | "id" | "method" | "args" | "text" | "optionalText" | "resources" | "sessionActive"
 >;

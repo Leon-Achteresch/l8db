@@ -125,7 +125,11 @@ async function handleWorkspaceReadfile(ctx: RpcContext): Promise<Json | void> {
   const { extension, id, text } = ctx;
   ctx.permissions.require(extension, "filesystem");
   const path = text(0, 4096);
-  ctx.requireFs(id, path);
+  try {
+    ctx.requireFs(id, path);
+  } catch (error) {
+    return ctx.core.readTextFile(path, await ctx.folders.require(id, path, error));
+  }
   return ctx.core.readTextFile(path);
 }
 
