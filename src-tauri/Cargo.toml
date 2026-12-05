@@ -30,6 +30,7 @@ async-trait = "0.1"
 axum = { version = "0.8", features = ["json", "http1", "tokio"] }
 bytes = "1"
 tempfile = "3"
+mimalloc = "0.1"
 rand = "0.10"
 libc = "0.2"
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
