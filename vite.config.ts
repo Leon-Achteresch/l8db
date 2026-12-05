@@ -152,7 +152,6 @@ export default defineConfig(async () => ({
       "@tanstack/react-table",
       "@tanstack/react-virtual",
       "react-grid-layout",
-      "recharts",
       "@xyflow/react",
       "sql-formatter",
     ],

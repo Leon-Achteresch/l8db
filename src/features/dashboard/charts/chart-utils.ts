@@ -55,7 +55,8 @@ export function xAxisLabels(
   right: number,
 ): AxisLabel[] {
   const longest = Math.max(0, ...labels.map((label) => label.length));
-  const step = Math.max(1, Math.ceil((longest * CHAR_WIDTH + 16) / Math.max(spacing, 1)));
+  const step =
+    spacing > 0 ? Math.max(1, Math.ceil((longest * CHAR_WIDTH + 16) / spacing)) : labels.length;
   return labels.flatMap((text, i) => {
     if (i % step !== 0) return [];
     const pos = x(i);
