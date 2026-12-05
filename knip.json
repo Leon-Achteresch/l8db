@@ -1,0 +1,17 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": [
+        "src/bootstrap.tsx",
+        "src/routes/**/*.tsx",
+        "scripts/**/*.{ts,mjs}",
+        "tests/**/*.ts"
+      ],
+      "project": ["src/**/*.{ts,tsx}", "scripts/**/*.{ts,mjs}", "tests/**/*.ts"],
+      "ignoreDependencies": ["vitest", "ts-morph"]
+    }
+  },
+  "ignoreWorkspaces": ["packages/*", "examples/*"],
+  "bun": false
+}
