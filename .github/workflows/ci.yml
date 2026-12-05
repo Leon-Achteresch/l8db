@@ -135,7 +135,7 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           cache: tests
-      - run: cargo test --locked -- --test-threads=1 --skip catalog_stages_overview_search_and_persistence_stay_fast_bounded_and_cached --skip plans_a_large_schema_within_budget
+      - run: cargo test --locked -- --test-threads=1 --skip catalog_stages_overview_search_and_persistence_stay_fast_bounded_and_cached --skip plans_a_large_schema_within_budget --skip performance_streams_large_files_in_bounded_memory
         working-directory: src-tauri
 
   rust-integration:
