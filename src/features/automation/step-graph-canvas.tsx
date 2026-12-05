@@ -150,20 +150,18 @@ export function StepGraphCanvas({
   const placed = useRef(false);
 
   useEffect(() => {
-    let cancelled = false;
-    layoutStepGraph(graphRef.current, lines)
+    const controller = new AbortController();
+    layoutStepGraph(graphRef.current, lines, controller.signal)
       .then((laid) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setBoxes(laid);
           setLayoutError(null);
         }
       })
       .catch((reason) => {
-        if (!cancelled) setLayoutError(String(reason));
+        if (!controller.signal.aborted) setLayoutError(String(reason));
       });
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, [key, lines]);
 
   const absolute = useMemo(() => {

@@ -50,6 +50,7 @@ const registered = [
   "git-blame",
   "extension-editor",
   "monitor-charts",
+  "elk-layout",
 ];
 const requested = process.argv.slice(2);
 if (requested.some((name) => !registered.includes(name)))
@@ -86,6 +87,7 @@ const fixturePages: Record<string, string> = {
   "git-blame": "tests/fixtures/git-blame.html",
   "extension-editor": "tests/fixtures/extension-editor.html",
   "monitor-charts": "tests/fixtures/monitor-charts.html",
+  "elk-layout": "tests/fixtures/elk-layout.html",
 };
 const fixturePage = files.length === 1 ? fixturePages[files[0]] : undefined;
 const useIsolatedConfig = Boolean(isolated || fixturePage);

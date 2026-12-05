@@ -1,7 +1,6 @@
 import type { ElkNode } from "elkjs/lib/elk-api.js";
-import ELK from "elkjs/lib/elk-api.js";
-import elkWorkerUrl from "elkjs/lib/elk-worker.min.js?url";
 import type { StepGraph, StepGraphNode } from "@/lib/automation/step-graph";
+import { layoutElk } from "@/lib/elk";
 import {
   LOOP_HEADER,
   LOOP_LANE_PADDING,
@@ -12,8 +11,6 @@ import {
   STEP_HEIGHT,
   STEP_WIDTH,
 } from "./step-graph-types";
-
-const elk = new ELK({ workerUrl: elkWorkerUrl });
 
 export interface GraphBox {
   x: number;
@@ -82,6 +79,7 @@ function alignTerminals(graph: StepGraph, boxes: Map<string, GraphBox>) {
 export async function layoutStepGraph(
   graph: StepGraph,
   startLines: number,
+  signal?: AbortSignal,
 ): Promise<Map<string, GraphBox>> {
   const build = (parentId: string | null): ElkNode[] =>
     graph.nodes
@@ -102,28 +100,31 @@ export async function layoutStepGraph(
             }
           : { id: node.id, ...size(node, startLines) },
       );
-  const laid = await elk.layout({
-    id: "root",
-    layoutOptions: {
-      ...LAYERED,
-      "elk.hierarchyHandling": "INCLUDE_CHILDREN",
-      "elk.padding": "[top=24,left=24,bottom=24,right=24]",
+  const laid = await layoutElk(
+    {
+      id: "root",
+      layoutOptions: {
+        ...LAYERED,
+        "elk.hierarchyHandling": "INCLUDE_CHILDREN",
+        "elk.padding": "[top=24,left=24,bottom=24,right=24]",
+      },
+      children: build(null),
+      edges: [
+        ...graph.edges
+          .filter((edge) => edge.role !== "goto")
+          .map((edge) => ({
+            id: edge.id,
+            sources: [edge.source],
+            targets: [edge.target],
+            layoutOptions: {
+              "elk.layered.priority.straightness": edge.role === "sequence" ? "10" : "1",
+            },
+          })),
+        ...anchors(graph),
+      ],
     },
-    children: build(null),
-    edges: [
-      ...graph.edges
-        .filter((edge) => edge.role !== "goto")
-        .map((edge) => ({
-          id: edge.id,
-          sources: [edge.source],
-          targets: [edge.target],
-          layoutOptions: {
-            "elk.layered.priority.straightness": edge.role === "sequence" ? "10" : "1",
-          },
-        })),
-      ...anchors(graph),
-    ],
-  });
+    signal,
+  );
   const boxes = new Map<string, GraphBox>();
   const visit = (nodes: ElkNode[] | undefined) => {
     for (const node of nodes ?? []) {
