@@ -69,3 +69,24 @@ test.skipIf(!process.env.L8DB_PERF_BROWSER)(
     );
   },
 );
+
+test.skipIf(!process.env.L8DB_PERF_BROWSER)(
+  "monitor, live and log charts reuse the dashboard SVG charts without recharts",
+  async () => {
+    const root = resolve(import.meta.dir, "..");
+    const assets = resolve(root, "dist/assets");
+    const files = (await readdir(assets)).filter((name) => name.endsWith(".js"));
+    const manifest = JSON.parse(await readFile(resolve(root, "package.json"), "utf8"));
+    expect(manifest.dependencies.recharts).toBeUndefined();
+    for (const name of files)
+      expect(await readFile(resolve(assets, name), "utf8")).not.toContain("recharts-");
+    const chunk = async (prefix: string) => {
+      const name = files.find((file) => file.startsWith(`${prefix}-`));
+      expect(name).toBeDefined();
+      return (await stat(resolve(assets, name as string))).size;
+    };
+    const charts = (await chunk("area-stacked")) + (await chunk("columns"));
+    expect(charts).toBeLessThan(20_000);
+    console.log(`area-stacked + columns: ${(charts / 1000).toFixed(1)} kB, recharts: 0 chunks`);
+  },
+);

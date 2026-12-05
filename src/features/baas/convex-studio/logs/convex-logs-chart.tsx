@@ -1,15 +1,23 @@
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
-import {
-  type ChartConfig,
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-} from "@/components/ui/chart";
+import { useMemo } from "react";
+import { Columns } from "@/features/dashboard/charts/columns";
+import "@/features/dashboard/charts/chart-theme.css";
+import { type DatasetShape, DEFAULT_OPTIONS } from "@/lib/dashboards";
 import type { LogBucket } from "./convex-logs-buffer";
 
-const CONFIG: ChartConfig = {
-  requests: { label: "Ausführungen", color: "var(--chart-1)" },
-  errors: { label: "Fehler", color: "var(--destructive)" },
+const SHAPE: DatasetShape = {
+  dimension: "time",
+  dimension2: null,
+  metrics: [
+    { key: "requests", label: "Ausführungen" },
+    { key: "errors", label: "Fehler" },
+  ],
+  hasDate: false,
+};
+const OPTIONS = {
+  ...DEFAULT_OPTIONS,
+  stacked: false,
+  decimals: 0,
+  colors: { Ausführungen: "var(--chart-1)", Fehler: "var(--destructive)" },
 };
 
 const clock = (value: number) =>
@@ -17,6 +25,10 @@ const clock = (value: number) =>
 
 export function ConvexLogsChart({ buckets, size }: { buckets: LogBucket[]; size: number }) {
   const minutes = size / 60_000;
+  const rows = useMemo(
+    () => buckets.map((bucket) => ({ ...bucket, time: clock(bucket.at) })),
+    [buckets],
+  );
   return (
     <div className="rounded-xl p-3 bg-muted/30">
       <p className="mb-2 text-xs text-muted-foreground">
@@ -25,32 +37,9 @@ export function ConvexLogsChart({ buckets, size }: { buckets: LogBucket[]; size:
       {buckets.length === 0 ? (
         <p className="py-8 text-center text-xs text-muted-foreground">Noch keine Ausführungen.</p>
       ) : (
-        <ChartContainer config={CONFIG} className="h-36 w-full">
-          <BarChart data={buckets} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
-            <CartesianGrid vertical={false} strokeOpacity={0.35} />
-            <XAxis
-              dataKey="at"
-              tickFormatter={clock}
-              tickLine={false}
-              axisLine={false}
-              tickMargin={6}
-              minTickGap={32}
-            />
-            <YAxis width={32} allowDecimals={false} tickLine={false} axisLine={false} />
-            <ChartTooltip
-              content={
-                <ChartTooltipContent
-                  labelFormatter={(_, payload) => {
-                    const at = payload?.[0]?.payload?.at;
-                    return typeof at === "number" ? clock(at) : "";
-                  }}
-                />
-              }
-            />
-            <Bar dataKey="requests" fill="var(--color-requests)" isAnimationActive={false} />
-            <Bar dataKey="errors" fill="var(--color-errors)" isAnimationActive={false} />
-          </BarChart>
-        </ChartContainer>
+        <div className="h-36 w-full">
+          <Columns rows={rows} shape={SHAPE} options={OPTIONS} />
+        </div>
       )}
     </div>
   );
