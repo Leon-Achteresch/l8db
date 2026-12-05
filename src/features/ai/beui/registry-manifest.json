@@ -11,20 +11,13 @@
     "mapping": [
       {
         "upstream": "components/agents/message-bubble.tsx",
-        "local": [
-          "agents/message-bubble.tsx",
-          "agents/message-bubble-parts/message-bubble-collapsible.tsx",
-          "agents/message-bubble-parts/message-bubble-content.tsx",
-          "agents/message-bubble-parts/message-bubble-group.tsx",
-          "agents/message-bubble-parts/message-bubble.tsx",
-          "agents/message-bubble-parts/shared.ts"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/agents/message-context.tsx",
-        "local": ["agents/message-context.tsx"],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "lib/ease.ts",
@@ -57,36 +50,18 @@
     "mapping": [
       {
         "upstream": "components/agents/message.tsx",
-        "local": [
-          "agents/message.tsx",
-          "agents/message-parts/message-avatar.tsx",
-          "agents/message-parts/message-content.tsx",
-          "agents/message-parts/message-footer.tsx",
-          "agents/message-parts/message-group.tsx",
-          "agents/message-parts/message-header.tsx",
-          "agents/message-parts/message-marker.tsx",
-          "agents/message-parts/message-typing.tsx",
-          "agents/message-parts/message.tsx",
-          "agents/message-parts/shared.ts"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/agents/message-bubble.tsx",
-        "local": [
-          "agents/message-bubble.tsx",
-          "agents/message-bubble-parts/message-bubble-collapsible.tsx",
-          "agents/message-bubble-parts/message-bubble-content.tsx",
-          "agents/message-bubble-parts/message-bubble-group.tsx",
-          "agents/message-bubble-parts/message-bubble.tsx",
-          "agents/message-bubble-parts/shared.ts"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/agents/message-context.tsx",
-        "local": ["agents/message-context.tsx"],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/agents/message-scroller.tsx",
@@ -317,14 +292,8 @@
     "mapping": [
       {
         "upstream": "components/agents/todo-list.tsx",
-        "local": [
-          "agents/todo-list.tsx",
-          "agents/todo-list-parts/shared.ts",
-          "agents/todo-list-parts/todo-header-icon.tsx",
-          "agents/todo-list-parts/todo-list.tsx",
-          "agents/todo-list-parts/todo-status-icon.tsx"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/agents/agent-disclosure.tsx",
@@ -333,14 +302,8 @@
       },
       {
         "upstream": "components/motion/action-swap-roll.tsx",
-        "local": [
-          "motion/action-swap-roll.tsx",
-          "motion/action-swap-roll-parts/action-swap-roll-button.tsx",
-          "motion/action-swap-roll-parts/action-swap-roll-icon.tsx",
-          "motion/action-swap-roll-parts/action-swap-roll-text.tsx",
-          "motion/action-swap-roll-parts/shared.ts"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "lib/ease.ts",
@@ -354,14 +317,8 @@
       },
       {
         "upstream": "components/motion/action-swap.tsx",
-        "local": [
-          "motion/action-swap.tsx",
-          "motion/action-swap-parts/action-swap-button.tsx",
-          "motion/action-swap-parts/action-swap-icon.tsx",
-          "motion/action-swap-parts/action-swap-text.tsx",
-          "motion/action-swap-parts/shared.ts"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       }
     ]
   },
@@ -427,19 +384,13 @@
     "mapping": [
       {
         "upstream": "components/agents/approval-card/index.tsx",
-        "local": [
-          "agents/approval-card/index.tsx",
-          "agents/approval-card/index-parts/approval-card.tsx",
-          "agents/approval-card/index-parts/progress-dots.tsx",
-          "agents/approval-card/index-parts/question-options.tsx",
-          "agents/approval-card/index-parts/shared.ts"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/agents/approval-card/types.ts",
-        "local": ["agents/approval-card/types.ts"],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/agents/agent-disclosure.tsx",
@@ -448,14 +399,8 @@
       },
       {
         "upstream": "components/motion/action-swap-roll.tsx",
-        "local": [
-          "motion/action-swap-roll.tsx",
-          "motion/action-swap-roll-parts/action-swap-roll-button.tsx",
-          "motion/action-swap-roll-parts/action-swap-roll-icon.tsx",
-          "motion/action-swap-roll-parts/action-swap-roll-text.tsx",
-          "motion/action-swap-roll-parts/shared.ts"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/motion/button/index.tsx",
@@ -464,8 +409,8 @@
       },
       {
         "upstream": "components/motion/checkbox.tsx",
-        "local": ["motion/checkbox.tsx"],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/motion/input.tsx",
@@ -474,13 +419,8 @@
       },
       {
         "upstream": "components/motion/radio.tsx",
-        "local": [
-          "motion/radio.tsx",
-          "motion/radio-parts/radio-group-item.tsx",
-          "motion/radio-parts/radio-group.tsx",
-          "motion/radio-parts/shared.ts"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "lib/ease.ts",
@@ -494,14 +434,8 @@
       },
       {
         "upstream": "components/motion/action-swap.tsx",
-        "local": [
-          "motion/action-swap.tsx",
-          "motion/action-swap-parts/action-swap-button.tsx",
-          "motion/action-swap-parts/action-swap-icon.tsx",
-          "motion/action-swap-parts/action-swap-text.tsx",
-          "motion/action-swap-parts/shared.ts"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/motion/button/base.tsx",
@@ -604,16 +538,8 @@
     "mapping": [
       {
         "upstream": "components/agents/tool-result.tsx",
-        "local": [
-          "agents/tool-result.tsx",
-          "agents/tool-result-parts/kind-icon.tsx",
-          "agents/tool-result-parts/shared.ts",
-          "agents/tool-result-parts/status-icon.tsx",
-          "agents/tool-result-parts/tool-result-action.tsx",
-          "agents/tool-result-parts/tool-result-output.tsx",
-          "agents/tool-result-parts/tool-result.tsx"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/agents/agent-code.tsx",
@@ -632,14 +558,8 @@
       },
       {
         "upstream": "components/motion/action-swap-roll.tsx",
-        "local": [
-          "motion/action-swap-roll.tsx",
-          "motion/action-swap-roll-parts/action-swap-roll-button.tsx",
-          "motion/action-swap-roll-parts/action-swap-roll-icon.tsx",
-          "motion/action-swap-roll-parts/action-swap-roll-text.tsx",
-          "motion/action-swap-roll-parts/shared.ts"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "lib/ease.ts",
@@ -653,14 +573,8 @@
       },
       {
         "upstream": "components/motion/action-swap.tsx",
-        "local": [
-          "motion/action-swap.tsx",
-          "motion/action-swap-parts/action-swap-button.tsx",
-          "motion/action-swap-parts/action-swap-icon.tsx",
-          "motion/action-swap-parts/action-swap-text.tsx",
-          "motion/action-swap-parts/shared.ts"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       }
     ]
   },
@@ -779,13 +693,8 @@
     "mapping": [
       {
         "upstream": "components/agents/tool-approval.tsx",
-        "local": [
-          "agents/tool-approval.tsx",
-          "agents/tool-approval-parts/shared.ts",
-          "agents/tool-approval-parts/tool-approval-code.tsx",
-          "agents/tool-approval-parts/tool-approval.tsx"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/agents/agent-code.tsx",
@@ -884,30 +793,18 @@
     "mapping": [
       {
         "upstream": "components/agents/agent-activity/index.tsx",
-        "local": ["agents/agent-activity/index.tsx"],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/agents/agent-activity/activity-row.tsx",
-        "local": [
-          "agents/agent-activity/activity-row.tsx",
-          "agents/agent-activity/activity-row-parts/action-icon.tsx",
-          "agents/agent-activity/activity-row-parts/activity-row.tsx",
-          "agents/agent-activity/activity-row-parts/search-result-row.tsx",
-          "agents/agent-activity/activity-row-parts/search-row.tsx",
-          "agents/agent-activity/activity-row-parts/shared.ts",
-          "agents/agent-activity/activity-row-parts/step-row.tsx",
-          "agents/agent-activity/activity-row-parts/text-row.tsx",
-          "agents/agent-activity/activity-row-parts/tool-row.tsx",
-          "agents/agent-activity/activity-row-parts/trace-icon.tsx",
-          "agents/agent-activity/activity-row-parts/trace-row.tsx"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/agents/agent-activity/types.ts",
-        "local": ["agents/agent-activity/types.ts"],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/agents/agent-disclosure.tsx",
@@ -955,15 +852,8 @@
     "mapping": [
       {
         "upstream": "components/agents/ai-sidebar.tsx",
-        "local": [
-          "agents/ai-sidebar.tsx",
-          "agents/ai-sidebar-parts/ai-sidebar.tsx",
-          "agents/ai-sidebar-parts/marquee-label.tsx",
-          "agents/ai-sidebar-parts/resource-menu-action.tsx",
-          "agents/ai-sidebar-parts/resource-row.tsx",
-          "agents/ai-sidebar-parts/shared.tsx"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/motion/popover-morph.tsx",
@@ -984,8 +874,8 @@
       },
       {
         "upstream": "lib/hooks/use-touch-capable.ts",
-        "local": ["lib/hooks/use-touch-capable.ts"],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "lib/utils.ts",
@@ -1069,31 +959,18 @@
       },
       {
         "upstream": "components/agents/agent-activity/index.tsx",
-        "local": ["agents/agent-activity/index.tsx"],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/agents/ai-sidebar.tsx",
-        "local": [
-          "agents/ai-sidebar.tsx",
-          "agents/ai-sidebar-parts/ai-sidebar.tsx",
-          "agents/ai-sidebar-parts/marquee-label.tsx",
-          "agents/ai-sidebar-parts/resource-menu-action.tsx",
-          "agents/ai-sidebar-parts/resource-row.tsx",
-          "agents/ai-sidebar-parts/shared.tsx"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/agents/approval-card/index.tsx",
-        "local": [
-          "agents/approval-card/index.tsx",
-          "agents/approval-card/index-parts/approval-card.tsx",
-          "agents/approval-card/index-parts/progress-dots.tsx",
-          "agents/approval-card/index-parts/question-options.tsx",
-          "agents/approval-card/index-parts/shared.ts"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/agents/code-block.tsx",
@@ -1128,31 +1005,13 @@
       },
       {
         "upstream": "components/agents/message.tsx",
-        "local": [
-          "agents/message.tsx",
-          "agents/message-parts/message-avatar.tsx",
-          "agents/message-parts/message-content.tsx",
-          "agents/message-parts/message-footer.tsx",
-          "agents/message-parts/message-group.tsx",
-          "agents/message-parts/message-header.tsx",
-          "agents/message-parts/message-marker.tsx",
-          "agents/message-parts/message-typing.tsx",
-          "agents/message-parts/message.tsx",
-          "agents/message-parts/shared.ts"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/agents/message-bubble.tsx",
-        "local": [
-          "agents/message-bubble.tsx",
-          "agents/message-bubble-parts/message-bubble-collapsible.tsx",
-          "agents/message-bubble-parts/message-bubble-content.tsx",
-          "agents/message-bubble-parts/message-bubble-group.tsx",
-          "agents/message-bubble-parts/message-bubble.tsx",
-          "agents/message-bubble-parts/shared.ts"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/agents/message-scroller.tsx",
@@ -1176,37 +1035,18 @@
       },
       {
         "upstream": "components/agents/todo-list.tsx",
-        "local": [
-          "agents/todo-list.tsx",
-          "agents/todo-list-parts/shared.ts",
-          "agents/todo-list-parts/todo-header-icon.tsx",
-          "agents/todo-list-parts/todo-list.tsx",
-          "agents/todo-list-parts/todo-status-icon.tsx"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/agents/tool-approval.tsx",
-        "local": [
-          "agents/tool-approval.tsx",
-          "agents/tool-approval-parts/shared.ts",
-          "agents/tool-approval-parts/tool-approval-code.tsx",
-          "agents/tool-approval-parts/tool-approval.tsx"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/agents/tool-result.tsx",
-        "local": [
-          "agents/tool-result.tsx",
-          "agents/tool-result-parts/kind-icon.tsx",
-          "agents/tool-result-parts/shared.ts",
-          "agents/tool-result-parts/status-icon.tsx",
-          "agents/tool-result-parts/tool-result-action.tsx",
-          "agents/tool-result-parts/tool-result-output.tsx",
-          "agents/tool-result-parts/tool-result.tsx"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/motion/animated-sidebar.tsx",
@@ -1242,25 +1082,13 @@
       },
       {
         "upstream": "components/agents/agent-activity/activity-row.tsx",
-        "local": [
-          "agents/agent-activity/activity-row.tsx",
-          "agents/agent-activity/activity-row-parts/action-icon.tsx",
-          "agents/agent-activity/activity-row-parts/activity-row.tsx",
-          "agents/agent-activity/activity-row-parts/search-result-row.tsx",
-          "agents/agent-activity/activity-row-parts/search-row.tsx",
-          "agents/agent-activity/activity-row-parts/shared.ts",
-          "agents/agent-activity/activity-row-parts/step-row.tsx",
-          "agents/agent-activity/activity-row-parts/text-row.tsx",
-          "agents/agent-activity/activity-row-parts/tool-row.tsx",
-          "agents/agent-activity/activity-row-parts/trace-icon.tsx",
-          "agents/agent-activity/activity-row-parts/trace-row.tsx"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/agents/agent-activity/types.ts",
-        "local": ["agents/agent-activity/types.ts"],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/agents/agent-disclosure.tsx",
@@ -1286,24 +1114,18 @@
       },
       {
         "upstream": "lib/hooks/use-touch-capable.ts",
-        "local": ["lib/hooks/use-touch-capable.ts"],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/agents/approval-card/types.ts",
-        "local": ["agents/approval-card/types.ts"],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/motion/action-swap-roll.tsx",
-        "local": [
-          "motion/action-swap-roll.tsx",
-          "motion/action-swap-roll-parts/action-swap-roll-button.tsx",
-          "motion/action-swap-roll-parts/action-swap-roll-icon.tsx",
-          "motion/action-swap-roll-parts/action-swap-roll-text.tsx",
-          "motion/action-swap-roll-parts/shared.ts"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/motion/button/index.tsx",
@@ -1312,8 +1134,8 @@
       },
       {
         "upstream": "components/motion/checkbox.tsx",
-        "local": ["motion/checkbox.tsx"],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/motion/input.tsx",
@@ -1322,13 +1144,8 @@
       },
       {
         "upstream": "components/motion/radio.tsx",
-        "local": [
-          "motion/radio.tsx",
-          "motion/radio-parts/radio-group-item.tsx",
-          "motion/radio-parts/radio-group.tsx",
-          "motion/radio-parts/shared.ts"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/agents/agent-code.tsx",
@@ -1352,8 +1169,8 @@
       },
       {
         "upstream": "components/agents/message-context.tsx",
-        "local": ["agents/message-context.tsx"],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/motion/preview-rail.tsx",
@@ -1404,14 +1221,8 @@
       },
       {
         "upstream": "components/motion/action-swap.tsx",
-        "local": [
-          "motion/action-swap.tsx",
-          "motion/action-swap-parts/action-swap-button.tsx",
-          "motion/action-swap-parts/action-swap-icon.tsx",
-          "motion/action-swap-parts/action-swap-text.tsx",
-          "motion/action-swap-parts/shared.ts"
-        ],
-        "omitted": false
+        "local": [],
+        "omitted": true
       },
       {
         "upstream": "components/motion/button/base.tsx",

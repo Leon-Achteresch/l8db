@@ -4,11 +4,12 @@
     ".": {
       "entry": [
         "src/bootstrap.tsx",
+        "src/lib/transfer/native-bundle.ts",
         "src/routes/**/*.tsx",
         "scripts/**/*.{ts,mjs}",
-        "tests/**/*.ts"
+        "tests/**/*.{ts,tsx}"
       ],
-      "project": ["src/**/*.{ts,tsx}", "scripts/**/*.{ts,mjs}", "tests/**/*.ts"],
+      "project": ["src/**/*.{ts,tsx}", "scripts/**/*.{ts,mjs}", "tests/**/*.{ts,tsx}"],
       "ignoreDependencies": ["vitest", "ts-morph"]
     }
   },
