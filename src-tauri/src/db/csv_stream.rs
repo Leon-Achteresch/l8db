@@ -1,6 +1,6 @@
 use serde::Deserialize;
 use std::fs::File;
-use std::io::{BufRead, BufReader, Bytes, Read};
+use std::io::{BufReader, Read};
 use std::iter::Peekable;
 
 pub const MAX_FILE_BYTES: u64 = 1024 * 1024 * 1024;
@@ -31,6 +31,7 @@ pub struct CsvFileSource {
 }
 
 const SAMPLE_BYTES: u64 = 2 * 1024 * 1024;
+const CHUNK_BYTES: usize = 64 * 1024;
 
 const CP1252_HIGH: [char; 32] = [
     '\u{20ac}', '\u{81}', '\u{201a}', '\u{192}', '\u{201e}', '\u{2026}', '\u{2020}', '\u{2021}',
@@ -50,6 +51,21 @@ fn is_windows_1252(sample: &[u8], partial: bool) -> bool {
     match std::str::from_utf8(sample) {
         Ok(_) => false,
         Err(error) => !partial || error.error_len().is_some(),
+    }
+}
+
+fn detect_encoding(sample: &[u8], partial: bool) -> (&'static encoding_rs::Encoding, usize) {
+    if let Some((encoding, bom)) = encoding_rs::Encoding::for_bom(sample) {
+        if encoding == encoding_rs::UTF_8 && is_windows_1252(&sample[bom..], partial) {
+            return (encoding_rs::WINDOWS_1252, bom);
+        }
+        return (encoding, bom);
+    }
+    match sample {
+        [0, second, ..] if *second != 0 => (encoding_rs::UTF_16BE, 0),
+        [first, 0, ..] if *first != 0 => (encoding_rs::UTF_16LE, 0),
+        _ if is_windows_1252(sample, partial) => (encoding_rs::WINDOWS_1252, 0),
+        _ => (encoding_rs::UTF_8, 0),
     }
 }
 
@@ -75,13 +91,14 @@ pub(crate) fn duckdb_encoding(path: &str) -> Result<(String, Option<&'static str
     file.take(SAMPLE_BYTES)
         .read_to_end(&mut sample)
         .map_err(|error| format!("Datei kann nicht gelesen werden: {error}"))?;
-    if sample.starts_with(&[0xfe, 0xff]) || (sample.len() > 1 && sample[0] == 0 && sample[1] != 0) {
+    let (encoding, _) = detect_encoding(&sample, size > sample.len() as u64);
+    if encoding == encoding_rs::UTF_16BE {
         return Ok((utf8_copy(path, true)?, None));
     }
-    if sample.starts_with(&[0xff, 0xfe]) || (sample.len() > 1 && sample[0] != 0 && sample[1] == 0) {
+    if encoding == encoding_rs::UTF_16LE {
         return Ok((path.to_string(), Some("utf-16")));
     }
-    if !is_windows_1252(&sample, size > sample.len() as u64) {
+    if encoding == encoding_rs::UTF_8 {
         return Ok((path.to_string(), None));
     }
     if sample.iter().any(|byte| (0x80..=0x9f).contains(byte)) {
@@ -139,67 +156,150 @@ fn utf8_copy(path: &str, utf16_be: bool) -> Result<String, String> {
 }
 
 pub fn preview(path: &str) -> Result<serde_json::Value, String> {
-    let (mut bytes, partial) = read_sample(path)?;
-    if is_windows_1252(&bytes, partial) {
-        let text: String = bytes.iter().map(|byte| cp1252_char(*byte)).collect();
-        return Ok(
-            serde_json::json!({ "text": text, "partial": partial, "encoding": "windows-1252" }),
-        );
-    }
-    if let Err(error) = std::str::from_utf8(&bytes) {
-        bytes.truncate(error.valid_up_to());
-    }
-    let text = String::from_utf8(bytes).map_err(|error| error.to_string())?;
-    Ok(serde_json::json!({ "text": text, "partial": partial, "encoding": "utf-8" }))
+    let (bytes, partial) = read_sample(path)?;
+    let (encoding, bom) = detect_encoding(&bytes, partial);
+    let mut decoder = encoding.new_decoder_without_bom_handling();
+    let mut text = String::with_capacity(
+        decoder
+            .max_utf8_buffer_length(bytes.len() - bom)
+            .ok_or("CSV-Vorschau ist zu groß.")?,
+    );
+    let _ = decoder.decode_to_string(&bytes[bom..], &mut text, !partial);
+    let encoding = encoding.name().to_ascii_lowercase();
+    Ok(serde_json::json!({ "text": text, "partial": partial, "encoding": encoding }))
 }
 
-struct Utf8Chars {
-    bytes: Bytes<std::io::Take<BufReader<File>>>,
+struct TextChars {
+    reader: File,
+    encoding: &'static encoding_rs::Encoding,
+    decoder: encoding_rs::Decoder,
+    bytes: Vec<u8>,
+    text: String,
+    position: usize,
     consumed: u64,
-    single_byte: bool,
+    may_switch: bool,
+    eof: bool,
+    error: Option<String>,
 }
 
-impl Iterator for Utf8Chars {
-    type Item = Result<char, String>;
+impl TextChars {
+    fn open(path: &str) -> Result<Self, String> {
+        let (sample, partial) = read_sample(path)?;
+        let (encoding, bom) = detect_encoding(&sample, partial);
+        let mut reader = File::open(path).map_err(|error| error.to_string())?;
+        std::io::copy(&mut (&mut reader).take(bom as u64), &mut std::io::sink())
+            .map_err(|error| error.to_string())?;
+        Ok(Self {
+            reader,
+            encoding,
+            decoder: encoding.new_decoder_without_bom_handling(),
+            bytes: Vec::with_capacity(CHUNK_BYTES + 4),
+            text: String::new(),
+            position: 0,
+            consumed: bom as u64,
+            may_switch: true,
+            eof: false,
+            error: None,
+        })
+    }
 
-    fn next(&mut self) -> Option<Self::Item> {
-        let first = self.bytes.next()?;
-        Some((|| {
-            let first = first.map_err(|error| error.to_string())?;
-            if self.single_byte {
-                self.consumed += 1;
-                return Ok(cp1252_char(first));
+    fn refill(&mut self) -> Result<bool, String> {
+        if let Some(error) = &self.error {
+            return Err(error.clone());
+        }
+        self.text.clear();
+        self.position = 0;
+        while self.text.is_empty() {
+            if self.eof {
+                return Ok(false);
             }
-            let length = match first {
-                0..=127 => 1,
-                194..=223 => 2,
-                224..=239 => 3,
-                240..=244 => 4,
-                _ => return Err("CSV-Datei ist kein gültiges UTF-8.".into()),
+            let start = self.bytes.len();
+            self.bytes.resize(start + CHUNK_BYTES, 0);
+            let read = loop {
+                match self.reader.read(&mut self.bytes[start..]) {
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                    result => break result.map_err(|error| error.to_string())?,
+                }
             };
-            self.consumed += length as u64;
+            self.bytes.truncate(start + read);
+            self.consumed += read as u64;
             if self.consumed > MAX_FILE_BYTES {
                 return Err("CSV-Datei überschreitet 1 GiB.".into());
             }
-            let mut bytes = [first, 0, 0, 0];
-            for byte in &mut bytes[1..length] {
-                *byte = self
-                    .bytes
-                    .next()
-                    .ok_or("Unvollständiges UTF-8 am Dateiende.")?
-                    .map_err(|error| error.to_string())?;
+            self.eof = read == 0;
+            if let Err(error) = self.decode() {
+                self.error = Some(error.clone());
+                if self.text.is_empty() {
+                    return Err(error);
+                }
             }
-            std::str::from_utf8(&bytes[..length])
-                .map_err(|_| "CSV-Datei ist kein gültiges UTF-8.".to_string())?
-                .chars()
-                .next()
-                .ok_or_else(|| "Leeres UTF-8-Zeichen.".into())
-        })())
+        }
+        Ok(true)
+    }
+
+    fn decode(&mut self) -> Result<(), String> {
+        if self.encoding == encoding_rs::UTF_8 {
+            let (text, malformed) = match std::str::from_utf8(&self.bytes) {
+                Ok(text) => (text, false),
+                Err(error) => (
+                    std::str::from_utf8(&self.bytes[..error.valid_up_to()])
+                        .map_err(|error| error.to_string())?,
+                    error.error_len().is_some() || self.eof,
+                ),
+            };
+            let valid = text.len();
+            self.may_switch = self.may_switch && text.is_ascii();
+            self.text.push_str(text);
+            self.bytes.drain(..valid);
+            if !malformed {
+                return Ok(());
+            }
+            if !self.may_switch {
+                return Err("CSV-Datei ist kein gültiges UTF-8.".into());
+            }
+            self.encoding = encoding_rs::WINDOWS_1252;
+            self.decoder = self.encoding.new_decoder_without_bom_handling();
+        }
+        let needed = self
+            .decoder
+            .max_utf8_buffer_length_without_replacement(self.bytes.len())
+            .ok_or("CSV-Puffer ist zu groß.")?;
+        self.text.reserve(needed);
+        let (result, read) = self.decoder.decode_to_string_without_replacement(
+            &self.bytes,
+            &mut self.text,
+            self.eof,
+        );
+        self.bytes.drain(..read);
+        match result {
+            encoding_rs::DecoderResult::Malformed(..) => Err(format!(
+                "CSV-Datei ist kein gültiges {}.",
+                self.encoding.name()
+            )),
+            _ => Ok(()),
+        }
+    }
+}
+
+impl Iterator for TextChars {
+    type Item = Result<char, String>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.position >= self.text.len() {
+            match self.refill() {
+                Ok(true) => {}
+                Ok(false) => return None,
+                Err(error) => return Some(Err(error)),
+            }
+        }
+        let character = self.text[self.position..].chars().next()?;
+        self.position += character.len_utf8();
+        Some(Ok(character))
     }
 }
 
 pub struct CsvRows {
-    characters: Peekable<Utf8Chars>,
+    characters: Peekable<TextChars>,
     source: CsvFileSource,
     record: usize,
     line: usize,
@@ -239,23 +339,8 @@ impl CsvRows {
         if file.metadata().map_err(|error| error.to_string())?.len() > MAX_FILE_BYTES {
             return Err("CSV-Datei überschreitet 1 GiB.".into());
         }
-        let (sample, partial) = read_sample(&source.path)?;
-        let single_byte = is_windows_1252(&sample, partial);
-        let mut reader = BufReader::new(file);
-        if reader
-            .fill_buf()
-            .map_err(|error| error.to_string())?
-            .starts_with(&[239, 187, 191])
-        {
-            reader.consume(3);
-        }
         Ok(Self {
-            characters: Utf8Chars {
-                bytes: reader.take(MAX_FILE_BYTES + 1).bytes(),
-                consumed: 0,
-                single_byte,
-            }
-            .peekable(),
+            characters: TextChars::open(&source.path)?.peekable(),
             source: source.clone(),
             record: 0,
             line: 1,
@@ -510,5 +595,157 @@ mod tests {
             .collect::<Result<Vec<_>, _>>()
             .unwrap_err()
             .contains("Anführungszeichen"));
+    }
+
+    fn source(path: &std::path::Path) -> CsvFileSource {
+        CsvFileSource {
+            path: path.to_str().unwrap().into(),
+            delimiter: ";".into(),
+            quote: "\"".into(),
+            has_header: true,
+            indices: vec![0, 1],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn utf16_files_with_and_without_bom_are_decoded() {
+        let text = "name;stadt\nMüller;\"Köln\n😀\"\nBerg;Ulm\n";
+        let cases: [(&str, bool, fn(u16) -> [u8; 2]); 3] = [
+            ("utf-16le", true, u16::to_le_bytes),
+            ("utf-16be", true, u16::to_be_bytes),
+            ("utf-16le", false, u16::to_le_bytes),
+        ];
+        for (label, bom, encode) in cases {
+            let mut file = tempfile::NamedTempFile::new().unwrap();
+            let units = bom.then_some(0xfeff).into_iter().chain(text.encode_utf16());
+            file.write_all(&units.flat_map(encode).collect::<Vec<_>>())
+                .unwrap();
+            let result = preview(file.path().to_str().unwrap()).unwrap();
+            assert_eq!(result["encoding"], label);
+            assert_eq!(result["text"], text);
+            let mut rows = CsvRows::open(&source(file.path())).unwrap();
+            assert_eq!(
+                rows.next_record().unwrap(),
+                Some((1, vec![Some("name".into()), Some("stadt".into())]))
+            );
+            assert_eq!(
+                rows.next_record().unwrap(),
+                Some((2, vec![Some("Müller".into()), Some("Köln\n😀".into())]))
+            );
+            assert_eq!(
+                rows.next_record().unwrap(),
+                Some((4, vec![Some("Berg".into()), Some("Ulm".into())]))
+            );
+            assert_eq!(rows.next_record().unwrap(), None);
+        }
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        file.write_all(&[0xff, 0xfe, b'a', 0, 0x00, 0xd8]).unwrap();
+        let error = CsvRows::open(&source(file.path()))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap_err();
+        assert!(error.contains("UTF-16LE"), "{error}");
+    }
+
+    #[test]
+    fn late_windows_1252_bytes_switch_only_after_ascii_text() {
+        let padding = format!("id;name\n{}", "1;a\n".repeat(SAMPLE_BYTES as usize / 4 + 1));
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        file.write_all(padding.as_bytes()).unwrap();
+        file.write_all(b"2;M\xfcller \x80\n").unwrap();
+        let rows = CsvRows::open(&source(file.path()))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(rows.len(), SAMPLE_BYTES as usize / 4 + 2);
+        assert_eq!(
+            rows.last().unwrap(),
+            &vec![Some("2".into()), Some("Müller €".into())]
+        );
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        file.write_all(b"\xef\xbb\xbfid;name\n2;M\xfcller\n")
+            .unwrap();
+        assert_eq!(
+            CsvRows::open(&source(file.path()))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap(),
+            vec![vec![Some("2".into()), Some("Müller".into())]]
+        );
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        file.write_all("id;name\n1;Köln\n".as_bytes()).unwrap();
+        file.write_all(padding.as_bytes()).unwrap();
+        file.write_all(b"2;M\xfcller\n").unwrap();
+        let mut rows = CsvRows::open(&source(file.path())).unwrap();
+        let mut last = 0;
+        let error = loop {
+            match rows.next_record() {
+                Ok(Some((line, _))) => last = line,
+                Ok(None) => panic!("invalid UTF-8 was accepted"),
+                Err(error) => break error,
+            }
+        };
+        assert!(error.contains("UTF-8"), "{error}");
+        assert_eq!(last, padding.lines().count() + 2);
+        assert!(rows.next_record().is_err());
+    }
+
+    #[test]
+    fn performance_streams_large_files_in_bounded_memory() {
+        let rows = 200_000;
+        let mut text = String::from("id;name;day;note\n");
+        for i in 0..rows {
+            text.push_str(&format!("{i};Müller {i};2024-01-01;\"text, mit Komma\"\n"));
+        }
+        let mut utf16 = vec![0xff, 0xfe];
+        utf16.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+        for (label, bytes, budget) in [
+            ("utf-8", text.clone().into_bytes(), 1200.0),
+            (
+                "windows-1252",
+                encoding_rs::WINDOWS_1252.encode(&text).0.into_owned(),
+                1200.0,
+            ),
+            ("utf-16le", utf16, 1500.0),
+        ] {
+            let mut file = tempfile::NamedTempFile::new().unwrap();
+            file.write_all(&bytes).unwrap();
+            let source = CsvFileSource {
+                indices: vec![0, 1, 3],
+                ..source(file.path())
+            };
+            let mut times = Vec::new();
+            for run in 0..7 {
+                let start = std::time::Instant::now();
+                let mut count = 0;
+                for row in CsvRows::open(&source).unwrap() {
+                    let row = row.unwrap();
+                    assert_eq!(row[2].as_deref(), Some("text, mit Komma"));
+                    count += 1;
+                }
+                assert_eq!(count, rows);
+                if run >= 2 {
+                    times.push(start.elapsed().as_secs_f64() * 1000.0);
+                }
+            }
+            let mut characters = TextChars::open(source.path.as_str()).unwrap();
+            assert_eq!(
+                characters.by_ref().map(Result::unwrap).count(),
+                text.chars().count()
+            );
+            assert!(characters.bytes.capacity() <= CHUNK_BYTES + 4);
+            assert!(characters.text.capacity() <= 4 * CHUNK_BYTES);
+            times.sort_by(f64::total_cmp);
+            eprintln!(
+                "csv-stream {label} rows={rows} bytes={} median_ms={:.1} p95_ms={:.1} buffer_bytes={} db_requests=0",
+                bytes.len(),
+                times[2],
+                times[4],
+                characters.bytes.capacity() + characters.text.capacity()
+            );
+            assert!(times[2] < budget);
+            assert!(times[4] < budget * 1.5);
+        }
     }
 }
