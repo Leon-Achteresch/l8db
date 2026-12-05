@@ -37,6 +37,9 @@ Verbindung fordert explizit `trust_server_certificate` an.
 ## RustSec und native Kryptografie
 
 `cargo audit` läuft ohne Advisory-Ausnahmen und ohne bekannte Vulnerabilities.
+`scripts/cargo-audit.sh` prüft dabei auch die per `[patch.crates-io]` vendorten Crates:
+Es gibt ihnen in einer Kopie von `Cargo.lock` die crates.io-Quelle, weil `cargo audit`
+Pfad-Pakete sonst überspringt. So fiel RUSTSEC-2026-0495 in russh 0.64.1 auf (behoben mit 0.65.0).
 [RUSTSEC-2023-0071](https://rustsec.org/advisories/RUSTSEC-2023-0071.html) ist durch
 den vollständigen Ersatz von RustCrypto RSA behoben. Cloud-JWTs und die dokumentierten
 [Russh-/SSH-Key-Anpassungen](../src-tauri/vendor/ssh-key/L8DB-PATCH.md) verwenden
