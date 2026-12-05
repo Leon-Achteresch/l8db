@@ -115,8 +115,7 @@ jobs:
           tool: cargo-audit
       - name: RustSec audit
         if: inputs.full || github.event_name == 'workflow_dispatch' || github.base_ref == 'main'
-        run: cargo audit
-        working-directory: src-tauri
+        run: scripts/cargo-audit.sh
       - if: inputs.full || github.event_name == 'workflow_dispatch' || github.base_ref == 'main'
         run: cargo clippy --all-targets --locked
         working-directory: src-tauri

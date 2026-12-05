@@ -1,6 +1,6 @@
 # OpenSSL RSA backend
 
-Upstream: `russh 0.64.1`, copied from the crates.io release. Original licenses,
+Upstream: `russh 0.65.0`, copied from the crates.io release. Original licenses,
 `Cargo.toml.orig` are retained. Upstream test/example/benchmark targets and
 fixtures are omitted from these runtime-only vendored copies to avoid distributing
 example private keys; their test targets are disabled. Application regression tests
@@ -47,6 +47,6 @@ in plain/encrypted OpenSSH and PKCS#1 form against real PostgreSQL, including cl
 See [the measured results](../../../docs/performance.md).
 
 For an upstream update, compare the listed files against the new published source,
-port only this backend adaptation, run these checks and unfiltered `cargo audit`.
+port only this backend adaptation, run these checks and unfiltered `scripts/cargo-audit.sh`.
 Remove both forks together when upstream offers a suitable backend. Do not restore
 the vulnerable dependency or an ignored advisory to simplify an upgrade.
