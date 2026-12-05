@@ -22,19 +22,17 @@ export function PlanGraphView({ analysis, selectedId, onSelect }: PlanGraphViewP
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     setError(null);
     setPositions(null);
-    layoutPlanGraph(analysis, direction)
+    layoutPlanGraph(analysis, direction, controller.signal)
       .then((laid) => {
-        if (!cancelled) setPositions(laid);
+        if (!controller.signal.aborted) setPositions(laid);
       })
       .catch((reason) => {
-        if (!cancelled) setError(String(reason));
+        if (!controller.signal.aborted) setError(String(reason));
       });
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, [analysis, direction]);
 
   const nodes = useMemo<PlanGraphNodeType[]>(
