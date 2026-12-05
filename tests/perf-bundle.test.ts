@@ -47,3 +47,25 @@ test.skipIf(!process.env.L8DB_PERF_BROWSER)(
     console.log(`start package: ${(bytes / 1_000_000).toFixed(2)} MB, ${visited.size} chunks`);
   },
 );
+
+test.skipIf(!process.env.L8DB_PERF_BROWSER)(
+  "PDF export and crash reporting only ship the code they use",
+  async () => {
+    const assets = resolve(import.meta.dir, "../dist/assets");
+    const files = await readdir(assets);
+    const size = async (prefix: string) => {
+      const matches = files.filter((name) => name.startsWith(`${prefix}-`) && name.endsWith(".js"));
+      expect(matches.length).toBeGreaterThan(0);
+      let bytes = 0;
+      for (const name of matches) bytes += (await stat(resolve(assets, name))).size;
+      return bytes;
+    };
+    const er = await size("er-diagram-view");
+    const sentry = await size("sentry");
+    expect(er).toBeLessThan(100_000);
+    expect(sentry).toBeLessThan(250_000);
+    console.log(
+      `er-diagram-view: ${(er / 1000).toFixed(0)} kB, sentry: ${(sentry / 1000).toFixed(0)} kB`,
+    );
+  },
+);

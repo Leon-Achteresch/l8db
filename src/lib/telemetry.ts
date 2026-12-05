@@ -8,7 +8,7 @@ import {
   usageStatisticsStore,
 } from "@/lib/usage-statistics";
 
-type SentryModule = typeof import("@sentry/browser");
+type SentryModule = typeof import("@/lib/sentry");
 type MetricAttributes = Record<string, string>;
 type Emit = (client: SentryModule) => void;
 
