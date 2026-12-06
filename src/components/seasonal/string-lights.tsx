@@ -75,7 +75,7 @@ export function StringLights() {
           style={{
             animationDuration: GROUPS[group].duration,
             animationDelay: GROUPS[group].delay,
-            animationPlayState: active ? "running" : "paused",
+            animationPlayState: active ? undefined : "paused",
           }}
         >
           <svg aria-hidden width={WIDTH} height={20} className="absolute left-0 top-0">

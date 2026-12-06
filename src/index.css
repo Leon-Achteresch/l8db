@@ -860,6 +860,22 @@ body[data-onboarding-active]
   animation: tour-pulse 1.4s ease-in-out infinite;
 }
 
+:root[data-user-idle]
+  :is(
+    .animate-seasonal-twinkle,
+    .animate-ping,
+    .tour-mascot-body,
+    .tour-mascot-shadow,
+    .tour-mascot-blink,
+    .tour-mascot-glow,
+    .studio-ghost-card,
+    .studio-ghost-pointer,
+    .studio-drag-dot,
+    .transfer-aurora
+  ) {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-tour-wait="true"] {
     animation: none;

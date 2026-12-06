@@ -516,7 +516,12 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
         await page.addInitScript(() => {
           Object.defineProperty(navigator, "webdriver", { get: () => false });
           const state = window as unknown as {
-            __idle: { timers: number; calls: string[]; listeners: Record<string, number> };
+            __idle: {
+              timers: number;
+              calls: string[];
+              listeners: Record<string, number>;
+              detector: { pending: Set<number>; fired: number };
+            };
             __TAURI_INTERNALS__: {
               invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown>;
             };
@@ -525,23 +530,38 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
             timers: 0,
             calls: [] as string[],
             listeners: {} as Record<string, number>,
+            detector: { pending: new Set<number>(), fired: 0 },
           };
           state.__idle = idle;
           const count =
             (schedule: typeof window.setTimeout) =>
-            (handler: TimerHandler, ms?: number, ...rest: unknown[]) =>
-              schedule(
+            (handler: TimerHandler, ms?: number, ...rest: unknown[]) => {
+              const detector =
+                typeof handler === "function" && String(handler).includes("data-user-idle");
+              const id: number = schedule(
                 typeof handler === "function"
                   ? (...args: unknown[]) => {
                       idle.timers++;
+                      if (detector) {
+                        idle.detector.fired++;
+                        idle.detector.pending.delete(id);
+                      }
                       (handler as (...values: unknown[]) => void)(...args);
                     }
                   : handler,
                 ms,
                 ...rest,
               );
+              if (detector) idle.detector.pending.add(id);
+              return id;
+            };
+          const clearTimeout = window.clearTimeout;
           window.setTimeout = count(window.setTimeout) as typeof window.setTimeout;
           window.setInterval = count(window.setInterval) as typeof window.setInterval;
+          window.clearTimeout = (id?: number) => {
+            if (id !== undefined) idle.detector.pending.delete(id);
+            clearTimeout(id);
+          };
           const invoke = state.__TAURI_INTERNALS__.invoke;
           state.__TAURI_INTERNALS__.invoke = (command, args) => {
             if (command === "plugin:event|listen")
@@ -655,6 +675,36 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
             ),
         POLLED,
       );
+      const running = () =>
+        page.evaluate(
+          () =>
+            document.getAnimations().filter((animation) => animation.playState === "running")
+              .length,
+        );
+      const detector = () =>
+        page.evaluate(() => {
+          const { pending, fired } = (
+            window as unknown as { __idle: { detector: { pending: Set<number>; fired: number } } }
+          ).__idle.detector;
+          return { pending: pending.size, fired };
+        });
+      const runningBeforeIdle = await running();
+      const detectorBeforeIdle = await detector();
+      await page.waitForFunction(
+        () => document.documentElement.hasAttribute("data-user-idle"),
+        null,
+        {
+          timeout: 40000,
+        },
+      );
+      const idleRunning = await running();
+      const idleLights = await lights();
+      const detectorAtIdle = await detector();
+      const userIdle = await window10s();
+      const detectorAfterIdle = await detector();
+      await page.mouse.move(40, 40);
+      await page.waitForFunction(() => !document.documentElement.hasAttribute("data-user-idle"));
+      const resumedLights = await lights();
 
       const limits = { timersPer10s: 6, invokesPer10s: 1, takeMedianMs: 100, takeP95Ms: 250 };
       const result = {
@@ -666,6 +716,18 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
         takeMedianMs: latencies[2],
         takeP95Ms: latencies[4],
         lights: { focused: focusedLights, blurred: blurredLights, hidden: hiddenLights },
+        userIdle: {
+          runningBefore: runningBeforeIdle,
+          running: idleRunning,
+          timers: userIdle.timers,
+          detector: {
+            before: detectorBeforeIdle,
+            atIdle: detectorAtIdle,
+            after: detectorAfterIdle,
+          },
+          lights: idleLights,
+          resumed: resumedLights,
+        },
         limits,
       };
       console.log(`performance idle-home: ${JSON.stringify(result)}`);
@@ -683,12 +745,21 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
       expect(focusedLights.every((state) => state === "running")).toBe(true);
       expect(blurredLights.every((state) => state === "paused")).toBe(true);
       expect(hiddenLights.every((state) => state === "paused")).toBe(true);
+      expect(runningBeforeIdle).toBeGreaterThan(0);
+      expect(idleRunning).toBe(0);
+      expect(idleLights.every((state) => state === "paused")).toBe(true);
+      expect(userIdle.timers).toBeLessThanOrEqual(limits.timersPer10s);
+      expect(detectorBeforeIdle.pending).toBe(1);
+      expect(detectorAtIdle.pending).toBe(0);
+      expect(detectorAfterIdle).toEqual(detectorAtIdle);
+      expect(resumedLights.length).toBeGreaterThan(0);
+      expect(resumedLights.every((state) => state === "running")).toBe(true);
       expect(app.errors).toEqual([]);
     } finally {
       await app.close();
     }
   },
-  90000,
+  150000,
 );
 
 test.skipIf(!process.env.L8DB_PERF_APP)(
