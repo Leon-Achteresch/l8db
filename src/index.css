@@ -863,15 +863,14 @@ body[data-onboarding-active]
 :root[data-user-idle]
   :is(
     .animate-seasonal-twinkle,
-    .animate-ping,
+    .idle-pause,
     .tour-mascot-body,
     .tour-mascot-shadow,
     .tour-mascot-blink,
     .tour-mascot-glow,
     .studio-ghost-card,
     .studio-ghost-pointer,
-    .studio-drag-dot,
-    .transfer-aurora
+    .studio-drag-dot
   ) {
   animation-play-state: paused;
 }
