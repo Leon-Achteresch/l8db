@@ -90,3 +90,24 @@ test.skipIf(!process.env.L8DB_PERF_BROWSER)(
     console.log(`area-stacked + columns: ${(charts / 1000).toFixed(1)} kB, recharts: 0 chunks`);
   },
 );
+
+test.skipIf(!process.env.L8DB_PERF_BROWSER)(
+  "every script and worker chunk stays ASCII so WebKit runs it without a decoded copy",
+  async () => {
+    const assets = resolve(import.meta.dir, "../dist/assets");
+    const files = (await readdir(assets)).filter((name) => name.endsWith(".js"));
+    let characters = 0;
+    const wide: string[] = [];
+    for (const name of files) {
+      const source = await readFile(resolve(assets, name), "utf8");
+      characters += source.length;
+      if (/[\u0080-\uffff]/.test(source)) wide.push(name);
+    }
+    expect(files.length).toBeGreaterThan(100);
+    expect(files.some((name) => name.startsWith("sql-format-worker-"))).toBe(true);
+    expect(wide).toEqual([]);
+    console.log(
+      `${files.length} chunks, ${(characters / 1_000_000).toFixed(1)} M characters, 0 non-ASCII`,
+    );
+  },
+);

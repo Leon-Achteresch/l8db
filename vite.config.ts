@@ -157,9 +157,14 @@ export default defineConfig(async () => ({
     ],
   },
 
+  worker: {
+    rolldownOptions: { output: { charset: "ascii" as const } },
+  },
+
   build: {
     rolldownOptions: {
       output: {
+        charset: "ascii" as const,
         codeSplitting: {
           groups: [
             { name: "boot", tags: ["$initial" as const], priority: 6 },
