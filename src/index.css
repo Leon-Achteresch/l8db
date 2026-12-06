@@ -536,6 +536,12 @@ body[data-onboarding-active]
 .workspace-canvas {
   background: var(--background);
 }
+@supports (font: -apple-system-body) {
+  .workspace-canvas,
+  [data-grid-scroll] {
+    background: none;
+  }
+}
 .connection-empty {
   background-image: radial-gradient(
     color-mix(in oklch, var(--primary) 18%, transparent) 0.7px,
