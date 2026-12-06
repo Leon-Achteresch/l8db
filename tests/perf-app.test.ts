@@ -1317,3 +1317,91 @@ test.skipIf(!process.env.L8DB_PERF_APP || process.env.L8DB_PERF_ENGINE === "webk
   },
   120000,
 );
+
+test.skipIf(!process.env.L8DB_PERF_APP || process.env.L8DB_PERF_ENGINE === "webkit")(
+  "Geschlossener SQL-Tab gibt ein großes Ergebnis ohne weiteren Tastendruck frei",
+  async () => {
+    const app = await open("/", '[data-tour="sidebar-search"]', undefined, 8, {
+      setup: (page) =>
+        page.addInitScript(() => {
+          const internals = (
+            window as unknown as {
+              __TAURI_INTERNALS__: {
+                invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown>;
+              };
+            }
+          ).__TAURI_INTERNALS__;
+          const invoke = internals.invoke;
+          internals.invoke = async (command, args) => {
+            if (command !== "execute_query" || !String(args?.sql ?? "").includes("perf big"))
+              return invoke(command, args);
+            const columns = Array.from({ length: 12 }, (_, i) => (i === 0 ? "id" : `c${i}`));
+            return {
+              columns,
+              rows: Array.from({ length: 100_000 }, (_, row) =>
+                Object.fromEntries(
+                  columns.map((column) => [column, column === "id" ? row : `v${row}-${column}`]),
+                ),
+              ),
+              rows_affected: 100_000,
+              execution_time_ms: 9,
+            };
+          };
+        }),
+    });
+    try {
+      const page = app.page;
+      const session = await page.context().newCDPSession(page);
+      await session.send("Performance.enable");
+      const read = async () => {
+        await page.waitForTimeout(1000);
+        await session.send("HeapProfiler.collectGarbage");
+        await session.send("HeapProfiler.collectGarbage");
+        const { usedSize } = await session.send("Runtime.getHeapUsage");
+        const { metrics } = await session.send("Performance.getMetrics");
+        return {
+          heapMb: usedSize / 1024 / 1024,
+          nodes: metrics.find((metric) => metric.name === "Nodes")?.value ?? 0,
+        };
+      };
+      const runAndClose = async (sql: string) => {
+        await page.locator('nav[aria-label="Bereiche"] a[aria-label="SQL-Arbeitsplatz"]').click();
+        await page.locator(".monaco-editor .view-lines").first().click();
+        await page.keyboard.press("ControlOrMeta+A");
+        await page.keyboard.type(sql);
+        await page
+          .getByRole("button", { name: "Statement ausführen", exact: true })
+          .first()
+          .click();
+        await page.locator('tbody tr[data-index="0"]').first().waitFor();
+        const opened = await read();
+        await page.locator('[aria-label="Geöffnete Objekte"] [role="tab"]').first().click({
+          button: "right",
+        });
+        await page.getByRole("menuitem", { name: "Alle schließen" }).click();
+        await page.locator('nav[aria-label="Bereiche"] a[aria-label="Übersicht"]').click();
+        await page.locator('.monaco-editor[role="code"]').first().waitFor({ state: "detached" });
+        return { opened, closed: await read() };
+      };
+      const small = await runAndClose("select 'perf'");
+      const large = await runAndClose("select 'perf big'");
+      const result = {
+        cells: 100_000 * 12,
+        resultMb: large.opened.heapMb - small.opened.heapMb,
+        smallClosedMb: small.closed.heapMb,
+        largeClosedMb: large.closed.heapMb,
+        retainedMb: large.closed.heapMb - small.closed.heapMb,
+        retainedNodes: large.closed.nodes - small.closed.nodes,
+      };
+      console.log(`perf closed-result-retention ${JSON.stringify(result)}`);
+      await reportScenario("closed-result-retention-chromium", result);
+      expect(result.resultMb).toBeGreaterThan(20);
+      expect(result.retainedMb).toBeLessThan(5);
+      expect(result.retainedNodes).toBeLessThan(200);
+      expect(app.errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  },
+  120000,
+);
