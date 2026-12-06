@@ -12,6 +12,7 @@ mod dashboard_builder;
 mod discovery;
 mod drilldown;
 pub mod health;
+pub mod inbox;
 pub mod insight;
 pub mod nosql;
 mod objects;

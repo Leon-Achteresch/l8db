@@ -190,6 +190,7 @@ pub fn run() {
             windows::install_quick_menu(app.handle());
             windows::handle_args(app.handle(), &args, false);
             automation::init(app.handle());
+            mcp::inbox::spawn(app.handle().clone());
             desktop::mark_setup_finished();
             Ok(())
         })

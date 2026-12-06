@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { useHoliday } from "@/lib/seasonal";
 import { hasStringLights } from "@/lib/seasonal-calendar";
 
@@ -37,8 +38,22 @@ const LIT = GROUPS.map((_, group) => ({
   bulb: paths(group, [2.8, 4]),
 }));
 
+function subscribeActive(onChange: () => void) {
+  window.addEventListener("focus", onChange);
+  window.addEventListener("blur", onChange);
+  document.addEventListener("visibilitychange", onChange);
+  return () => {
+    window.removeEventListener("focus", onChange);
+    window.removeEventListener("blur", onChange);
+    document.removeEventListener("visibilitychange", onChange);
+  };
+}
+
+const windowActive = () => !document.hidden && document.hasFocus();
+
 export function StringLights() {
   const holiday = useHoliday();
+  const active = useSyncExternalStore(subscribeActive, windowActive, () => true);
   if (!hasStringLights(holiday)) return null;
   return (
     <div
@@ -60,6 +75,7 @@ export function StringLights() {
           style={{
             animationDuration: GROUPS[group].duration,
             animationDelay: GROUPS[group].delay,
+            animationPlayState: active ? "running" : "paused",
           }}
         >
           <svg aria-hidden width={WIDTH} height={20} className="absolute left-0 top-0">
