@@ -122,6 +122,7 @@
   },
   "patchedDependencies": {
     "sonner@2.0.8": "patches/sonner@2.0.8.patch",
+    "@tanstack/hotkeys@0.35.0": "patches/@tanstack%2Fhotkeys@0.35.0.patch",
   },
   "overrides": {
     "@hono/node-server": "^2.1.6",
