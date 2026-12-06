@@ -53,7 +53,7 @@ export function HotspotDot({
             height: SIZE,
           }}
         >
-          <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary opacity-60 forced-color-adjust-none motion-reduce:animate-none forced-colors:bg-[color:Highlight]" />
+          <span className="idle-pause absolute inline-flex size-full animate-ping rounded-full bg-primary opacity-60 forced-color-adjust-none motion-reduce:animate-none forced-colors:bg-[color:Highlight]" />
           <span className="relative inline-flex size-full rounded-full bg-primary forced-color-adjust-none forced-colors:bg-[color:Highlight]" />
         </button>
       </PopoverTrigger>

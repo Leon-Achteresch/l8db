@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 pub const OPEN_EVENT: &str = "mcp-open-requests";
 pub const DASHBOARDS_EVENT: &str = "mcp-dashboards-changed";
@@ -54,7 +54,9 @@ pub fn spawn(app: AppHandle) {
         let mut activity = None;
         let mut seq = None;
         loop {
-            if super::open::pending() {
+            if super::open::pending()
+                && app.get_webview_window(crate::windows::MAIN_LABEL).is_some()
+            {
                 let _ = app.emit_to(crate::windows::MAIN_LABEL, OPEN_EVENT, ());
             }
             if changed(&mut dashboards, dashboards_stamp()) {

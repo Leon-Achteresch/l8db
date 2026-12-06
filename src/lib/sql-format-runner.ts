@@ -11,6 +11,16 @@ const pendingFormats = new Map<
   { resolve: (result: SqlFormatResult) => void; reject: (error: unknown) => void }
 >();
 
+function endWhenIdle(worker: Worker) {
+  if (pendingFormats.size > 0) return;
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    if (formatWorker !== worker || pendingFormats.size > 0) return;
+    worker.terminate();
+    formatWorker = null;
+  }, SQL_FORMAT_IDLE_MS);
+}
+
 export function formatSqlInWorker(
   sql: string,
   options: SqlFormatOptions,
@@ -28,12 +38,7 @@ export function formatSqlInWorker(
       if (!pending) return;
       pendingFormats.delete(event.data.id);
       pending.resolve(event.data.result);
-      if (pendingFormats.size === 0)
-        idleTimer = setTimeout(() => {
-          if (formatWorker !== worker || pendingFormats.size > 0) return;
-          worker.terminate();
-          formatWorker = null;
-        }, SQL_FORMAT_IDLE_MS);
+      endWhenIdle(worker);
     };
     worker.onerror = () => {
       if (formatWorker !== worker) return;
@@ -73,6 +78,7 @@ export function formatSqlInWorker(
       pendingFormats.delete(id);
       removeListener();
       reject(error);
+      endWhenIdle(worker);
     }
   });
 }
