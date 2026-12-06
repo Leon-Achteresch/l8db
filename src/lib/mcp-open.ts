@@ -43,8 +43,6 @@ export interface McpOpenRequest extends McpOpenPane {
   orientation?: SplitOrientation;
 }
 
-const POLL_MS = 1000;
-
 function openPane(
   pane: McpOpenPane,
   connectionId: string,
@@ -206,24 +204,29 @@ async function askChoice(request: DashboardChoiceRequest): Promise<void> {
 let started = false;
 let queue = Promise.resolve();
 
+function takeOpenRequests(): void {
+  void invoke<McpOpenRequest[]>("mcp_take_open_requests")
+    .then((requests) => {
+      for (const request of requests) {
+        if (isChoiceClosed(request)) {
+          useDashboardChoiceStore.getState().close(request.id);
+          continue;
+        }
+        queue = queue
+          .then(() => (isChoiceRequest(request) ? askChoice(request) : applyMcpOpen(request)))
+          .catch((error) => {
+            toast.error(error instanceof Error ? error.message : String(error));
+          });
+      }
+    })
+    .catch(() => undefined);
+}
+
 export function initMcpOpen(): void {
   if (started) return;
   started = true;
-  setInterval(() => {
-    void invoke<McpOpenRequest[]>("mcp_take_open_requests")
-      .then((requests) => {
-        for (const request of requests) {
-          if (isChoiceClosed(request)) {
-            useDashboardChoiceStore.getState().close(request.id);
-            continue;
-          }
-          queue = queue
-            .then(() => (isChoiceRequest(request) ? askChoice(request) : applyMcpOpen(request)))
-            .catch((error) => {
-              toast.error(error instanceof Error ? error.message : String(error));
-            });
-        }
-      })
-      .catch(() => undefined);
-  }, POLL_MS);
+  takeOpenRequests();
+  void import("@tauri-apps/api/event")
+    .then(({ listen }) => listen("mcp-open-requests", takeOpenRequests))
+    .catch(() => undefined);
 }

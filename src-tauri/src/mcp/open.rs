@@ -83,6 +83,10 @@ pub(super) fn push(request: Value) -> Result<(), String> {
     writeln!(file, "{request}").map_err(|e| e.to_string())
 }
 
+pub(super) fn pending() -> bool {
+    queue_path().exists()
+}
+
 #[tauri::command(async)]
 pub fn mcp_take_open_requests() -> Vec<Value> {
     let path = queue_path();

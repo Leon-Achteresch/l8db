@@ -489,6 +489,190 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
 );
 
 test.skipIf(!process.env.L8DB_PERF_APP)(
+  "Startansicht im Leerlauf: keine Abfrageschleifen, Lichter pausieren im inaktiven Fenster",
+  async () => {
+    const app = await open("/", 'a[data-name="table_0000"]', undefined, 8, {
+      setup: async (page) => {
+        await page.clock.setFixedTime(new Date(2026, 11, 9, 12));
+        await page.addInitScript(() => {
+          Object.defineProperty(navigator, "webdriver", { get: () => false });
+          const state = window as unknown as {
+            __idle: { timers: number; calls: string[]; listeners: Record<string, number> };
+            __TAURI_INTERNALS__: {
+              invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown>;
+            };
+          };
+          const idle = {
+            timers: 0,
+            calls: [] as string[],
+            listeners: {} as Record<string, number>,
+          };
+          state.__idle = idle;
+          const count =
+            (schedule: typeof window.setTimeout) =>
+            (handler: TimerHandler, ms?: number, ...rest: unknown[]) =>
+              schedule(
+                typeof handler === "function"
+                  ? (...args: unknown[]) => {
+                      idle.timers++;
+                      (handler as (...values: unknown[]) => void)(...args);
+                    }
+                  : handler,
+                ms,
+                ...rest,
+              );
+          window.setTimeout = count(window.setTimeout) as typeof window.setTimeout;
+          window.setInterval = count(window.setInterval) as typeof window.setInterval;
+          const invoke = state.__TAURI_INTERNALS__.invoke;
+          state.__TAURI_INTERNALS__.invoke = (command, args) => {
+            if (command === "plugin:event|listen")
+              idle.listeners[String(args?.event)] = Number(args?.handler);
+            else idle.calls.push(command);
+            return invoke(command, args);
+          };
+        });
+      },
+    });
+    try {
+      const page = app.page;
+      await page.locator('[data-seasonal="lights"]').waitFor();
+      const POLLED = ["mcp_take_open_requests", "mcp_dashboards", "automation_ai_activity"];
+      const window10s = async () => {
+        await page.evaluate(() => {
+          const idle = (window as unknown as { __idle: { timers: number; calls: string[] } })
+            .__idle;
+          idle.timers = 0;
+          idle.calls.length = 0;
+        });
+        await page.waitForTimeout(10000);
+        return page.evaluate(
+          () => (window as unknown as { __idle: { timers: number; calls: string[] } }).__idle,
+        );
+      };
+      const lights = () =>
+        page.evaluate(() =>
+          document
+            .getAnimations()
+            .filter((animation) =>
+              ((animation.effect as KeyframeEffect | null)?.target as Element | null)?.closest(
+                '[data-seasonal="lights"]',
+              ),
+            )
+            .map((animation) => animation.playState),
+        );
+      const setActivity = (hidden: boolean, focused: boolean) =>
+        page.evaluate(
+          ([hidden, focused]) => {
+            Object.defineProperty(document, "hidden", { get: () => hidden, configurable: true });
+            Object.defineProperty(document, "visibilityState", {
+              get: () => (hidden ? "hidden" : "visible"),
+              configurable: true,
+            });
+            Object.defineProperty(document, "hasFocus", {
+              value: () => focused,
+              configurable: true,
+            });
+            document.dispatchEvent(new Event("visibilitychange"));
+            window.dispatchEvent(new Event(focused ? "focus" : "blur"));
+          },
+          [hidden, focused] as const,
+        );
+      const emit = (event: string) =>
+        page.evaluate((event) => {
+          const state = window as unknown as {
+            __idle: { listeners: Record<string, number> };
+          } & Record<string, (message: unknown) => void>;
+          state[`_${state.__idle.listeners[event]}`]({ event, id: 1, payload: null });
+        }, event);
+      const takeLatency = async () => {
+        const started = Date.now();
+        await emit("mcp-open-requests");
+        await page.waitForFunction(() =>
+          (window as unknown as { __idle: { calls: string[] } }).__idle.calls.includes(
+            "mcp_take_open_requests",
+          ),
+        );
+        return Date.now() - started;
+      };
+
+      await page.waitForFunction(() =>
+        ["check_update", "cli_status"].every((command) =>
+          (window as unknown as { __idle: { calls: string[] } }).__idle.calls.includes(command),
+        ),
+      );
+      await setActivity(false, true);
+      const focusedLights = await lights();
+      const visible = await window10s();
+      const latencies: number[] = [];
+      for (let round = 0; round < 5; round++) {
+        await page.evaluate(() => {
+          (window as unknown as { __idle: { calls: string[] } }).__idle.calls.length = 0;
+        });
+        latencies.push(await takeLatency());
+      }
+      latencies.sort((a, b) => a - b);
+      await setActivity(false, false);
+      const blurredLights = await lights();
+      await setActivity(true, false);
+      const hiddenLights = await lights();
+      const hidden = await window10s();
+      await emit("mcp-dashboards-changed");
+      await emit("automation-ai-activity");
+      await page.waitForTimeout(200);
+      const hiddenEventCalls = await page.evaluate(
+        (polled) =>
+          (window as unknown as { __idle: { calls: string[] } }).__idle.calls.filter((command) =>
+            polled.includes(command),
+          ).length,
+        POLLED,
+      );
+      await setActivity(false, true);
+      await page.waitForFunction(
+        (polled) =>
+          polled
+            .slice(1)
+            .every((command) =>
+              (window as unknown as { __idle: { calls: string[] } }).__idle.calls.includes(command),
+            ),
+        POLLED,
+      );
+
+      const limits = { timersPer10s: 6, invokesPer10s: 1, takeMedianMs: 100, takeP95Ms: 250 };
+      const result = {
+        visible: { timers: visible.timers, invokes: visible.calls.length },
+        hidden: { timers: hidden.timers, invokes: hidden.calls.length },
+        polledVisible: visible.calls.filter((command) => POLLED.includes(command)).length,
+        polledHidden: hidden.calls.filter((command) => POLLED.includes(command)).length,
+        hiddenEventCalls,
+        takeMedianMs: latencies[2],
+        takeP95Ms: latencies[4],
+        lights: { focused: focusedLights, blurred: blurredLights, hidden: hiddenLights },
+        limits,
+      };
+      console.log(`performance idle-home: ${JSON.stringify(result)}`);
+      await reportScenario(`idle-home-${process.env.L8DB_PERF_ENGINE ?? "chromium"}`, result);
+      expect(result.polledVisible).toBe(0);
+      expect(result.polledHidden).toBe(0);
+      expect(result.hiddenEventCalls).toBe(0);
+      expect(result.visible.timers).toBeLessThanOrEqual(limits.timersPer10s);
+      expect(result.hidden.timers).toBeLessThanOrEqual(limits.timersPer10s);
+      expect(result.visible.invokes).toBeLessThanOrEqual(limits.invokesPer10s);
+      expect(result.hidden.invokes).toBeLessThanOrEqual(limits.invokesPer10s);
+      expect(result.takeMedianMs).toBeLessThan(limits.takeMedianMs);
+      expect(result.takeP95Ms).toBeLessThan(limits.takeP95Ms);
+      expect(focusedLights.length).toBeGreaterThan(0);
+      expect(focusedLights.every((state) => state === "running")).toBe(true);
+      expect(blurredLights.every((state) => state === "paused")).toBe(true);
+      expect(hiddenLights.every((state) => state === "paused")).toBe(true);
+      expect(app.errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  },
+  90000,
+);
+
+test.skipIf(!process.env.L8DB_PERF_APP)(
   `Erweiterte Suche bleibt bei ${TABLES} Tabellen begrenzt und bedienbar`,
   async () => {
     const app = await open("/", 'a[data-name="table_0000"]');
