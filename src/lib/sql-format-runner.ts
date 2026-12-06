@@ -1,8 +1,11 @@
 import type { SqlFormatResult } from "./sql-format";
 import type { SqlFormatOptions } from "./sql-format-options";
 
+export const SQL_FORMAT_IDLE_MS = 30_000;
+
 let formatWorker: Worker | null = null;
 let nextFormatId = 0;
+let idleTimer: ReturnType<typeof setTimeout> | undefined;
 const pendingFormats = new Map<
   number,
   { resolve: (result: SqlFormatResult) => void; reject: (error: unknown) => void }
@@ -14,6 +17,7 @@ export function formatSqlInWorker(
   signal?: AbortSignal,
 ): Promise<SqlFormatResult> {
   if (signal?.aborted) return Promise.reject(signal.reason);
+  clearTimeout(idleTimer);
   if (!formatWorker) {
     const worker = new Worker(new URL("./sql-format-worker.ts", import.meta.url), {
       type: "module",
@@ -24,6 +28,12 @@ export function formatSqlInWorker(
       if (!pending) return;
       pendingFormats.delete(event.data.id);
       pending.resolve(event.data.result);
+      if (pendingFormats.size === 0)
+        idleTimer = setTimeout(() => {
+          if (formatWorker !== worker || pendingFormats.size > 0) return;
+          worker.terminate();
+          formatWorker = null;
+        }, SQL_FORMAT_IDLE_MS);
     };
     worker.onerror = () => {
       if (formatWorker !== worker) return;
