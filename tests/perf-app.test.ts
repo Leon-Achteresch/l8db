@@ -57,6 +57,24 @@ async function measure(name: string, page: Page, run: () => Promise<void>): Prom
   return sample;
 }
 
+function largeScrollersWithOwnBackground(page: Page) {
+  return page.evaluate(() => {
+    if (!CSS.supports("font", "-apple-system-body")) return [];
+    const quarter = (innerWidth * innerHeight) / 4;
+    return [...document.querySelectorAll<HTMLElement>("*")]
+      .filter((element) => {
+        const style = getComputedStyle(element);
+        const box = element.getBoundingClientRect();
+        return (
+          /(auto|scroll)/.test(style.overflowX + style.overflowY) &&
+          box.width * box.height > quarter &&
+          (style.backgroundColor !== "rgba(0, 0, 0, 0)" || style.backgroundImage !== "none")
+        );
+      })
+      .map((element) => String(element.className).slice(0, 80));
+  });
+}
+
 async function wheel(page: Page, x: number, y: number, steps: number, distance: number) {
   await page.mouse.move(x, y);
   for (let step = 0; step < steps; step++) {
@@ -159,6 +177,7 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
       expect(dom.overviewRows).toBeGreaterThan(0);
       expect(dom.overviewRows).toBeLessThanOrEqual(180);
       expect(dom.nodes).toBeLessThan(6000);
+      expect(await largeScrollersWithOwnBackground(app.page)).toEqual([]);
       await app.page
         .locator('button[data-tour="sidebar-connection"] span[aria-hidden] svg')
         .waitFor();
@@ -823,6 +842,7 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
       columns: 120,
     });
     try {
+      expect(await largeScrollersWithOwnBackground(app.page)).toEqual([]);
       const sample = await measure("workspace-table-scroll", app.page, async () => {
         await app.page.evaluate(async () => {
           let scroller = document.querySelector("tbody")?.parentElement ?? null;
