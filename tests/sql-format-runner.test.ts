@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import type { SqlFormatOptions } from "../src/lib/sql-format-options";
-import { formatSqlInWorker } from "../src/lib/sql-format-runner";
+import { formatSqlInWorker, SQL_FORMAT_IDLE_MS } from "../src/lib/sql-format-runner";
 
 const options: SqlFormatOptions = { dialect: "postgresql", tabWidth: 2, keywordCase: "upper" };
 const originalWorker = globalThis.Worker;
@@ -80,4 +80,62 @@ test("an already-cancelled review never starts the worker", async () => {
     "AbortError",
   );
   expect(TestWorker.instances).toHaveLength(0);
+});
+
+function captureTimers() {
+  const timers: { run: () => void; ms: number }[] = [];
+  const original = globalThis.setTimeout;
+  globalThis.setTimeout = ((run: () => void, ms: number) => {
+    timers.push({ run, ms });
+    return timers.length;
+  }) as unknown as typeof setTimeout;
+  return { timers, restore: () => (globalThis.setTimeout = original) };
+}
+
+test("the worker ends once it has been idle and the next format starts a fresh one", async () => {
+  globalThis.Worker = TestWorker as unknown as typeof Worker;
+  const { timers, restore } = captureTimers();
+  try {
+    const first = formatSqlInWorker("a", options);
+    const second = formatSqlInWorker("b", options);
+    const worker = TestWorker.instances[0];
+    worker.deliver(worker.posted[0]);
+    expect(timers).toHaveLength(0);
+    worker.deliver(worker.posted[1]);
+    expect(await Promise.all([first, second])).toEqual([
+      { ok: true, sql: "A" },
+      { ok: true, sql: "B" },
+    ]);
+    expect(timers.map((timer) => timer.ms)).toEqual([SQL_FORMAT_IDLE_MS]);
+    expect(worker.terminated).toBe(false);
+    timers[0].run();
+    expect(worker.terminated).toBe(true);
+
+    const next = formatSqlInWorker("c", options);
+    expect(TestWorker.instances).toHaveLength(2);
+    const fresh = TestWorker.instances[1];
+    fresh.deliver(fresh.posted[0]);
+    expect(await next).toEqual({ ok: true, sql: "C" });
+  } finally {
+    restore();
+  }
+});
+
+test("a format during the idle period keeps the warm worker", async () => {
+  globalThis.Worker = TestWorker as unknown as typeof Worker;
+  const { timers, restore } = captureTimers();
+  try {
+    const first = formatSqlInWorker("a", options);
+    const worker = TestWorker.instances[0];
+    worker.deliver(worker.posted[0]);
+    await first;
+    const second = formatSqlInWorker("b", options);
+    timers[0].run();
+    expect(worker.terminated).toBe(false);
+    worker.deliver(worker.posted[1]);
+    expect(await second).toEqual({ ok: true, sql: "B" });
+    expect(TestWorker.instances).toHaveLength(1);
+  } finally {
+    restore();
+  }
 });
