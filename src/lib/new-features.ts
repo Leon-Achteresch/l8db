@@ -190,6 +190,7 @@ export const NEW_FEATURES = {
   "dashboard.filters": "0.13.0",
   "dashboard.design.css": "0.14.0",
   "dashboard.database-sharing": "0.14.0",
+  "dashboard.team-server": "0.21.0",
   "dashboard.pages": "0.14.0",
   "dashboard.blocks": "0.14.0",
   "dashboard.studio.appearance": NEXT_FEATURE_VERSION,

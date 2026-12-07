@@ -356,6 +356,8 @@ export interface Dashboard {
   mcpId?: string | null;
   mcpStamp?: string | null;
   sharedId?: string | null;
+  teamId?: string | null;
+  teamRev?: number | null;
 }
 
 export const GRID_COLS = 12;

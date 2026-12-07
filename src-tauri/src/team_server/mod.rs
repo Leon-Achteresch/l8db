@@ -18,6 +18,7 @@ const MAX_CALLBACKS: usize = 32;
 const SMALL: usize = 64 * 1024;
 const LIST_LIMIT: usize = 16 * 1024 * 1024;
 const MAX_ITEMS: usize = 5000;
+const ITEM_LIMIT: usize = 2 * 1024 * 1024;
 const ROLES: [&str; 3] = ["viewer", "editor", "admin"];
 
 fn client() -> &'static reqwest::Client {
@@ -599,6 +600,106 @@ async fn pull_with(base: Result<Option<url::Url>, String>, path: &Path) -> Pulle
         status,
         connections: cache.connections,
     }
+}
+
+fn item_path(kind: &str, id: Option<&str>) -> Result<String, String> {
+    if kind != "dashboards" {
+        return Err("Diese Art von Einträgen wird nicht unterstützt.".into());
+    }
+    match id {
+        None => Ok(format!("api/{kind}")),
+        Some(id)
+            if (1..=64).contains(&id.len())
+                && id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-') =>
+        {
+            Ok(format!("api/{kind}/{id}"))
+        }
+        Some(_) => Err("Ungültige Kennung.".into()),
+    }
+}
+
+async fn request(
+    base: &url::Url,
+    method: reqwest::Method,
+    path: &str,
+    body: Option<Value>,
+    limit: usize,
+) -> Result<Value, Failure> {
+    let url = endpoint(base, path).map_err(Failure::Offline)?;
+    let reply = authorized(
+        base,
+        |client| {
+            let request = client.request(method, url);
+            match &body {
+                Some(body) => request.json(body),
+                None => request,
+            }
+        },
+        limit,
+    )
+    .await?;
+    if reply.body.is_empty() {
+        return Ok(Value::Null);
+    }
+    serde_json::from_slice(&reply.body)
+        .map_err(|_| Failure::Offline("Team-Server hat eine ungültige Antwort geliefert.".into()))
+}
+
+async fn put(
+    base: &url::Url,
+    kind: &str,
+    id: &str,
+    name: &str,
+    data: Value,
+    rev: Option<i64>,
+) -> Result<Value, String> {
+    let path = item_path(kind, Some(id))?;
+    let body = json!({"name": name, "data": data, "rev": rev});
+    match request(base, reqwest::Method::PUT, &path, Some(body), SMALL).await {
+        Ok(reply) => Ok(reply),
+        Err(Failure::Api { code, rev, .. }) if code == "conflict" => Ok(json!({"conflict": rev})),
+        Err(failure) => Err(failure.text()),
+    }
+}
+
+#[tauri::command]
+pub async fn team_server_list(server: String, kind: String) -> Result<Value, String> {
+    let path = item_path(&kind, None)?;
+    Ok(request(
+        &required(&server)?,
+        reqwest::Method::GET,
+        &path,
+        None,
+        LIST_LIMIT,
+    )
+    .await?)
+}
+
+#[tauri::command]
+pub async fn team_server_get(server: String, kind: String, id: String) -> Result<Value, String> {
+    let path = item_path(&kind, Some(&id))?;
+    Ok(request(
+        &required(&server)?,
+        reqwest::Method::GET,
+        &path,
+        None,
+        ITEM_LIMIT,
+    )
+    .await?)
+}
+
+#[tauri::command]
+pub async fn team_server_put(
+    server: String,
+    kind: String,
+    id: String,
+    name: String,
+    data: Value,
+    rev: Option<i64>,
+) -> Result<Value, String> {
+    put(&required(&server)?, &kind, &id, &name, data, rev).await
 }
 
 #[tauri::command]
