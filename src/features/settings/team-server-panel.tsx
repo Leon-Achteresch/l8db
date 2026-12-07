@@ -105,9 +105,9 @@ export function TeamServerPanel() {
             )}
           </div>
         ) : null}
-        {error && (
+        {(error ?? status?.error) && (
           <p role="alert" className="text-destructive">
-            {error}
+            {error ?? status?.error}
           </p>
         )}
       </div>
