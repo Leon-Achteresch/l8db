@@ -127,7 +127,7 @@ Deaktiviert oder Nicht konfiguriert: Benutzer entscheiden selbst.</string>
       <string id="UpdateChannel_Stable">Stabil</string>
       <string id="UpdateChannel_Canary">Canary</string>
       <string id="TeamServer">Team-Server</string>
-      <string id="TeamServer_Help">Adresse des eigenen l8db-Servers, zum Beispiel https://l8db.example.com. Benutzer können sie weder ändern noch entfernen, und die Anwendung fordert beim Start zur Anmeldung auf. Gilt ab l8db 0.21.0; ältere Versionen lehnen eine Richtlinie mit diesem Wert ab.</string>
+      <string id="TeamServer_Help">Adresse des eigenen l8db-Servers, zum Beispiel https://l8db.example.com. Benutzer können sie weder ändern noch entfernen, und die Anwendung fordert beim Start zur Anmeldung auf. Gilt ab l8db 0.22.0; ältere Versionen lehnen eine Richtlinie mit diesem Wert ab.</string>
     </stringTable>
     <presentationTable>
       <presentation id="Organization">
