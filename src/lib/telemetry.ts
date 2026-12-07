@@ -99,6 +99,19 @@ export function recordProcessStats(stats: ProcessStats): void {
       unit: "megabyte",
       attributes,
     });
+    if (
+      stats.footprintBytes !== null &&
+      Number.isFinite(stats.footprintBytes) &&
+      stats.footprintBytes > 0
+    )
+      sentry.metrics.distribution(
+        "process.footprint",
+        Math.round(stats.footprintBytes / 1024 ** 2),
+        {
+          unit: "megabyte",
+          attributes,
+        },
+      );
     if (stats.cpuPercent !== null && Number.isFinite(stats.cpuPercent) && stats.cpuPercent >= 0)
       sentry.metrics.distribution("process.cpu", Math.round(stats.cpuPercent * 10) / 10, {
         unit: "percent",
