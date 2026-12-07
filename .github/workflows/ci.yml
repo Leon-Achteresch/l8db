@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24.14.0
       - run: node scripts/production-check.mjs
@@ -110,7 +110,7 @@ jobs:
       - run: cargo fmt --check
         working-directory: src-tauri
       - if: inputs.full || github.event_name == 'workflow_dispatch' || github.base_ref == 'main'
-        uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a
         with:
           tool: cargo-audit
       - name: RustSec audit
