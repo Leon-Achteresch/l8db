@@ -37,8 +37,10 @@ export function SettingsRow({
   const title = setting?.title ?? fallbackTitle;
   const description = setting?.description ?? fallbackDescription;
   const changed = Boolean(settingId && modified.has(settingId));
-  useOrganizationStore((state) => state.policy);
+  const policy = useOrganizationStore((state) => state.policy);
   const managed = Boolean(setting?.key && lockedSetting(setting.key));
+  const source =
+    setting?.key && policy?.serverKeys?.includes(setting.key) ? policy.serverSource : undefined;
 
   return (
     <motion.div
@@ -58,7 +60,11 @@ export function SettingsRow({
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
           <span>{title}</span>
-          {managed && <Badge variant="secondary">Von IT verwaltet</Badge>}
+          {managed && (
+            <Badge variant="secondary">
+              {source ? `Von ${source} vorgegeben` : "Von IT verwaltet"}
+            </Badge>
+          )}
           {isNew ? <NewBadge /> : null}
           {changed ? (
             <>

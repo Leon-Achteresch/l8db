@@ -75,13 +75,29 @@ impl Default for Policy {
     }
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Explicit {
+    allow_ai: Option<bool>,
+    allow_extensions: Option<bool>,
+    allow_personal_sync: Option<bool>,
+    allow_mcp: Option<bool>,
+    allow_mcp_writes: Option<bool>,
+}
+
+#[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub path: PathBuf,
     pub managed: bool,
     #[serde(flatten)]
     pub policy: Policy,
+    #[serde(skip)]
+    pub explicit: Explicit,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub server_keys: Vec<String>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub server_source: String,
 }
 
 #[cfg(windows)]
@@ -170,12 +186,11 @@ fn bytes(path: &Path, check_permissions: bool) -> Result<Option<Vec<u8>>, String
     Ok(Some(bytes))
 }
 
-fn read(path: &Path, check_permissions: bool) -> Result<Status, String> {
+pub(crate) fn read(path: &Path, check_permissions: bool) -> Result<Status, String> {
     let Some(bytes) = bytes(path, check_permissions)? else {
         return Ok(Status {
             path: path.into(),
-            managed: false,
-            policy: Policy::default(),
+            ..Default::default()
         });
     };
     let policy = serde_json::from_slice(&bytes).map_err(|_| INVALID_FIELDS)?;
@@ -183,6 +198,8 @@ fn read(path: &Path, check_permissions: bool) -> Result<Status, String> {
         path: path.into(),
         managed: true,
         policy: validate(policy)?,
+        explicit: serde_json::from_slice(&bytes).unwrap_or_default(),
+        ..Default::default()
     })
 }
 
@@ -334,18 +351,106 @@ fn load(
     if file?.managed {
         return Err(format!("IT-Richtlinie ist doppelt verteilt: als {kind} unter {source} und als Datei {}. Bitte die IT kontaktieren, damit nur ein Weg verwendet wird.", path.display()));
     }
-    let policy = match document {
-        crate::group_policy::Document::Template(value) => serde_json::from_value(value),
-        crate::group_policy::Document::Json(text) => serde_json::from_str(&text),
-    }
-    .map_err(|_| INVALID_FIELDS.to_string())
-    .and_then(validate)
-    .map_err(|error| format!("{kind} {source}: {error}"))?;
+    let (explicit, policy) = match document {
+        crate::group_policy::Document::Template(value) => (
+            Explicit::deserialize(&value).unwrap_or_default(),
+            serde_json::from_value(value),
+        ),
+        crate::group_policy::Document::Json(text) => (
+            serde_json::from_str(&text).unwrap_or_default(),
+            serde_json::from_str(&text),
+        ),
+    };
+    let policy = policy
+        .map_err(|_| INVALID_FIELDS.to_string())
+        .and_then(validate)
+        .map_err(|error| format!("{kind} {source}: {error}"))?;
     Ok(Status {
         path: source.into(),
         managed: true,
         policy,
+        explicit,
+        ..Default::default()
     })
+}
+
+const SERVER_FLAGS: [&str; 5] = [
+    "allowAi",
+    "allowExtensions",
+    "allowPersonalSync",
+    "allowMcp",
+    "allowMcpWrites",
+];
+
+fn accepted(key: &str, value: &Value, setting: bool) -> bool {
+    let document = if setting {
+        serde_json::json!({"format": 1, "settings": {key: value}})
+    } else {
+        serde_json::json!({"format": 1, key: value})
+    };
+    !value.is_null()
+        && serde_json::from_value::<Policy>(document)
+            .ok()
+            .and_then(|policy| validate(policy).ok())
+            .is_some()
+}
+
+pub(crate) fn overlay(mut status: Status, server: &Value, source: &str) -> Status {
+    let mut keys = Vec::new();
+    let explicit = [
+        status.explicit.allow_ai,
+        status.explicit.allow_extensions,
+        status.explicit.allow_personal_sync,
+        status.explicit.allow_mcp,
+        status.explicit.allow_mcp_writes,
+    ];
+    let slots = [
+        &mut status.policy.allow_ai,
+        &mut status.policy.allow_extensions,
+        &mut status.policy.allow_personal_sync,
+        &mut status.policy.allow_mcp,
+        &mut status.policy.allow_mcp_writes,
+    ];
+    for ((key, slot), explicit) in SERVER_FLAGS.into_iter().zip(slots).zip(explicit) {
+        if let (None, Some(value)) = (explicit, server[key].as_bool()) {
+            *slot = value;
+            keys.push(key.to_string());
+        }
+    }
+    if status.policy.support.is_empty() && accepted("support", &server["support"], false) {
+        status.policy.support = server["support"].as_str().unwrap_or_default().into();
+        keys.push("support".into());
+    }
+    if let (Some(incoming), Ok(Value::Object(mut settings))) = (
+        server["settings"].as_object(),
+        serde_json::to_value(&status.policy.settings),
+    ) {
+        let mut added = Vec::new();
+        for (key, value) in incoming {
+            if settings.get(key).is_some_and(Value::is_null) && accepted(key, value, true) {
+                settings.insert(key.clone(), value.clone());
+                added.push(key.clone());
+            }
+        }
+        if let Ok(merged) = serde_json::from_value(Value::Object(settings)) {
+            status.policy.settings = merged;
+            keys.append(&mut added);
+        }
+    }
+    if keys.is_empty() {
+        return status;
+    }
+    if !status.managed {
+        status.managed = true;
+        status.path = source.into();
+    }
+    status.server_source = if status.policy.organization.is_empty() {
+        source.into()
+    } else {
+        status.policy.organization.clone()
+    };
+    status.server_keys = keys;
+    status
 }
 
 type Cached = Option<(Instant, Result<Arc<Status>, String>)>;
@@ -381,7 +486,9 @@ pub fn current(refresh: bool) -> Result<Arc<Status>, String> {
         let native = profile(Path::new(PROFILE), true);
         #[cfg(not(any(windows, target_os = "macos")))]
         let native = Ok(None);
-        load(&path, read(&path, true), native).map(Arc::new)
+        load(&path, read(&path, true), native)
+            .map(crate::team_server::policy::applied)
+            .map(Arc::new)
     })
 }
 

@@ -112,7 +112,13 @@ pub fn local_connections() -> Result<Value, String> {
 
 #[tauri::command]
 pub async fn team_connections(server: Option<String>) -> Result<Value, String> {
-    let pulled = crate::team_server::pull(server.as_deref().unwrap_or_default()).await;
+    let server = server.unwrap_or_default();
+    let base = crate::team_server::resolve(&server).ok().flatten();
+    let cache = crate::team_server::policy::cache_file();
+    let (pulled, ()) = tokio::join!(
+        crate::team_server::pull(&server),
+        crate::team_server::policy::refresh(base.as_ref(), &cache)
+    );
     let mut file = tokio::task::spawn_blocking(move || {
         let path = team_file().ok_or("Benutzerordner konnte nicht ermittelt werden.")?;
         let organization = crate::organization::current(true)?;
@@ -176,6 +182,7 @@ mod tests {
                 connections: vec![json!({"id":"shared","name":"Policy"})],
                 ..Default::default()
             },
+            ..Default::default()
         };
         let user =
             json!({"path":"c.json","exists":true,"connections":[{"id":"shared","name":"Eigene"}]});
@@ -199,6 +206,7 @@ mod tests {
                 connections: vec![json!({"id":"protected"})],
                 ..Default::default()
             },
+            ..Default::default()
         };
         let file = combine(Err("Ungültige Benutzerdatei".into()), &status, Vec::new()).unwrap();
         assert_eq!(file["connections"][0]["id"], "protected");

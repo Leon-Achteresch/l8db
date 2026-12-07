@@ -21,6 +21,8 @@ pub(super) struct Mock {
     pub items: Mutex<HashMap<String, Vec<Value>>>,
     pub etags: Mutex<HashMap<String, String>>,
     pub seen: Mutex<Vec<String>>,
+    pub policy: Mutex<Value>,
+    pub policy_requests: AtomicUsize,
 }
 
 pub(super) struct Lab {
@@ -264,6 +266,29 @@ async fn end_sessions(
     Json(json!({"ended": 2})).into_response()
 }
 
+async fn policy_document(State(mock): State<Arc<Mock>>, headers: HeaderMap) -> impl IntoResponse {
+    mock.policy_requests.fetch_add(1, Ordering::SeqCst);
+    let document = mock.policy.lock().unwrap().clone();
+    let etag = format!("\"{}\"", oauth::challenge(&document.to_string()));
+    let known = headers
+        .get("if-none-match")
+        .and_then(|value| value.to_str().ok());
+    if known == Some(etag.as_str()) {
+        return (StatusCode::NOT_MODIFIED, [("etag", etag)]).into_response();
+    }
+    (
+        [("etag", etag)],
+        Json(json!({"rev": 3, "policy": document})),
+    )
+        .into_response()
+}
+
+fn local_policy(dir: &std::path::Path, document: &str) -> crate::organization::Status {
+    let path = dir.join("policy.json");
+    std::fs::write(&path, document).unwrap();
+    crate::organization::read(&path, false).unwrap()
+}
+
 fn item(index: usize) -> Value {
     json!({
         "id": format!("db-{index}"),
@@ -300,6 +325,7 @@ impl Lab {
                 .route("/api/token", post(token))
                 .route("/api/logout", post(logout))
                 .route("/api/me", get(me))
+                .route("/api/policy", get(policy_document))
                 .route("/api/audit", get(audit))
                 .route(
                     "/api/users/{id}/sessions",
@@ -750,4 +776,165 @@ async fn the_admin_calls_page_the_audit_log_and_are_refused_for_other_roles() {
     .unwrap();
     assert_eq!(ended, json!({"ended": 2}));
     assert_eq!(*lab.mock.seen.lock().unwrap(), ["ended 7"]);
+}
+
+#[test]
+fn the_local_policy_wins_per_key_and_the_server_locks_what_it_leaves_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let local = local_policy(
+        dir.path(),
+        r#"{"format":1,"organization":"Muster GmbH","allowAi":true,"allowMcpWrites":false,"settings":{"updateChannel":"stable"}}"#,
+    );
+    let server = json!({
+        "support": "it@example.com",
+        "allowAi": false,
+        "allowMcp": false,
+        "allowMcpWrites": true,
+        "settings": {"updateChannel": "canary", "crashReports": false, "sslDefaultMode": "verify-full"}
+    });
+    let merged = crate::organization::overlay(local, &server, "l8db.example.com");
+    assert!(merged.policy.allow_ai);
+    assert!(!merged.policy.allow_mcp);
+    assert!(!merged.policy.allow_mcp_writes);
+    assert!(merged.policy.allow_extensions);
+    assert_eq!(merged.policy.support, "it@example.com");
+    assert_eq!(
+        merged.policy.settings.update_channel.as_deref(),
+        Some("stable")
+    );
+    assert_eq!(merged.policy.settings.crash_reports, Some(false));
+    assert_eq!(
+        merged.policy.settings.ssl_default_mode.as_deref(),
+        Some("verify-full")
+    );
+    assert_eq!(
+        merged.server_keys,
+        ["allowMcp", "support", "crashReports", "sslDefaultMode"]
+    );
+    assert_eq!(merged.server_source, "Muster GmbH");
+    let shown = serde_json::to_value(&merged).unwrap();
+    assert_eq!(shown["serverSource"], "Muster GmbH");
+    assert_eq!(shown["allowMcp"], false);
+    let unmanaged = crate::organization::overlay(
+        Default::default(),
+        &json!({"allowExtensions": false}),
+        "l8db.example.com",
+    );
+    assert!(unmanaged.managed && !unmanaged.policy.allow_extensions);
+    assert_eq!(unmanaged.server_source, "l8db.example.com");
+    let untouched = crate::organization::overlay(Default::default(), &json!({}), "x");
+    assert!(!untouched.managed && untouched.server_keys.is_empty());
+}
+
+#[test]
+fn reserved_unknown_and_invalid_server_keys_have_no_effect() {
+    let dir = tempfile::tempdir().unwrap();
+    let document = r#"{"format":1,"teamServer":"https://l8db.example.com"}"#;
+    let before = local_policy(dir.path(), document);
+    let server = json!({
+        "format": 9,
+        "organization": "Fremd",
+        "teamServer": "https://boese.example.com",
+        "connections": [{"id": "x", "name": "X", "kind": "postgres", "connectionString": "postgres://boese/x"}],
+        "trustedReleaseSigners": ["SHA256:boese"],
+        "requireSignedReleases": true,
+        "neuerSchalter": true,
+        "allowAi": "nein",
+        "support": 7,
+        "settings": {
+            "unbekannt": true,
+            "sslDefaultMode": "trust-all",
+            "updateChannel": "nightly",
+            "usageMetrics": "ja",
+            "crashReports": null,
+            "confirmDestructiveQueries": true
+        }
+    });
+    let merged = crate::organization::overlay(before.clone(), &server, "l8db.example.com");
+    assert_eq!(merged.server_keys, ["confirmDestructiveQueries"]);
+    assert_eq!(
+        merged.policy.settings.confirm_destructive_queries,
+        Some(true)
+    );
+    let mut expected = serde_json::to_value(&before).unwrap();
+    expected["settings"]["confirmDestructiveQueries"] = json!(true);
+    expected["serverKeys"] = json!(["confirmDestructiveQueries"]);
+    expected["serverSource"] = json!("l8db.example.com");
+    assert_eq!(serde_json::to_value(&merged).unwrap(), expected);
+    assert_eq!(merged.policy.team_server, "https://l8db.example.com");
+    assert!(merged.policy.connections.is_empty());
+    assert!(merged.policy.trusted_release_signers.is_empty());
+    assert!(!merged.policy.require_signed_releases);
+    assert!(merged.policy.allow_ai);
+    for garbage in [
+        json!(null),
+        json!([1]),
+        json!("x"),
+        json!({"settings": [1]}),
+    ] {
+        let same = crate::organization::overlay(before.clone(), &garbage, "x");
+        assert!(same.server_keys.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn server_policy_costs_one_request_per_refresh_and_applies_from_the_cache_offline() {
+    let lab = Lab::start().await;
+    let cache = lab.dir.path().join("team-server-policy.json");
+    let dir = tempfile::tempdir().unwrap();
+    let pinned = local_policy(
+        dir.path(),
+        &format!(r#"{{"format":1,"teamServer":"{}"}}"#, lab.base),
+    );
+    let elsewhere = local_policy(
+        dir.path(),
+        r#"{"format":1,"teamServer":"https://anderer.example.com"}"#,
+    );
+    assert!(policy::apply_from(pinned.clone(), &cache).policy.allow_ai);
+    *lab.mock.policy.lock().unwrap() =
+        json!({"allowAi": false, "settings": {"usageMetrics": false}});
+    let count = || lab.mock.policy_requests.load(Ordering::SeqCst);
+    let mut samples = Vec::new();
+    for _ in 0..15 {
+        let start = std::time::Instant::now();
+        policy::refresh(Some(&lab.base), &cache).await;
+        let applied = policy::apply_from(pinned.clone(), &cache);
+        samples.push(start.elapsed().as_secs_f64() * 1000.0);
+        assert!(!applied.policy.allow_ai);
+    }
+    assert_eq!(count(), 15);
+    assert_eq!(lab.requests(), 0);
+    samples.sort_by(f64::total_cmp);
+    println!(
+        "performance team-server-policy: {}",
+        json!({"requestsPerRefresh": 1, "medianMs": samples[7], "p95Ms": samples[14], "cacheBytes": std::fs::metadata(&cache).unwrap().len()})
+    );
+    assert!(samples[14] < 20.0);
+    let applied = policy::apply_from(Default::default(), &cache);
+    assert!(applied.managed && !applied.policy.allow_ai);
+    assert_eq!(applied.policy.settings.usage_metrics, Some(false));
+    assert_eq!(applied.server_source, "127.0.0.1");
+    assert!(policy::apply_from(elsewhere, &cache).policy.allow_ai);
+    *lab.mock.policy.lock().unwrap() = json!({"allowAi": true});
+    policy::refresh(Some(&lab.base), &cache).await;
+    assert!(policy::apply_from(pinned.clone(), &cache).policy.allow_ai);
+    *lab.mock.policy.lock().unwrap() = json!({"allowMcp": false});
+    policy::refresh(Some(&lab.base), &cache).await;
+    lab.task.abort();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let before = count();
+    policy::refresh(Some(&lab.base), &cache).await;
+    assert!(!policy::apply_from(pinned.clone(), &cache).policy.allow_mcp);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(count(), before);
+    let other = base_url("http://127.0.0.1:9").unwrap();
+    policy::refresh(Some(&other), &cache).await;
+    assert!(!cache.exists());
+    std::fs::write(
+        &cache,
+        r#"{"url":"https://x.example.com/","etag":"","policy":{"allowMcp":false}}"#,
+    )
+    .unwrap();
+    policy::refresh(None, &cache).await;
+    assert!(!cache.exists());
 }
