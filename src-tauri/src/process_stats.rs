@@ -7,6 +7,7 @@ use sysinfo::{MemoryRefreshKind, Pid, ProcessRefreshKind, ProcessesToUpdate, Sys
 #[serde(rename_all = "camelCase")]
 pub struct ProcessStats {
     pub memory_bytes: u64,
+    pub footprint_bytes: Option<u64>,
     pub cpu_percent: Option<f32>,
     pub processes: u32,
     pub total_memory_bytes: u64,
@@ -65,17 +66,22 @@ pub fn sample() -> Result<ProcessStats, String> {
         }
     }
     let mut memory_bytes = 0;
+    let mut footprint_bytes = Some(0);
     let mut cpu = 0.0;
     let mut processes = 0;
     for pid in &members {
         if let Some(process) = system.process(*pid) {
             memory_bytes += process.memory();
+            footprint_bytes = footprint_bytes
+                .zip(footprint(pid.as_u32()))
+                .map(|(sum, bytes)| sum + bytes);
             cpu += process.cpu_usage();
             processes += 1;
         }
     }
     Ok(ProcessStats {
         memory_bytes,
+        footprint_bytes,
         cpu_percent: (!first).then_some(cpu),
         processes,
         total_memory_bytes: system.total_memory(),
@@ -104,6 +110,24 @@ fn responsible_for(pid: u32) -> Option<u32> {
     (responsible > 0).then_some(responsible as u32)
 }
 
+#[cfg(target_os = "macos")]
+fn footprint(pid: u32) -> Option<u64> {
+    let mut info = std::mem::MaybeUninit::<libc::rusage_info_v2>::zeroed();
+    let result = unsafe {
+        libc::proc_pid_rusage(
+            pid as libc::c_int,
+            libc::RUSAGE_INFO_V2,
+            info.as_mut_ptr().cast::<libc::rusage_info_t>(),
+        )
+    };
+    (result == 0).then(|| unsafe { info.assume_init() }.ri_phys_footprint)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn footprint(_pid: u32) -> Option<u64> {
+    None
+}
+
 #[cfg(not(target_os = "macos"))]
 fn responsible_for(_pid: u32) -> Option<u32> {
     None
@@ -118,6 +142,12 @@ mod tests {
     fn samples_own_process_tree_quickly() {
         let first = sample().unwrap();
         assert!(first.memory_bytes > 0);
+        #[cfg(target_os = "macos")]
+        assert!(first
+            .footprint_bytes
+            .is_some_and(|bytes| bytes > 0 && bytes <= first.total_memory_bytes));
+        #[cfg(not(target_os = "macos"))]
+        assert!(first.footprint_bytes.is_none());
         assert!(first.processes >= 1);
         assert!(first.cpu_percent.is_none());
         assert!(first.total_memory_bytes >= first.memory_bytes);
