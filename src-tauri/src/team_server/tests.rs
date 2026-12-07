@@ -18,6 +18,7 @@ pub(super) struct Mock {
     pub starts: AtomicUsize,
     pub logouts: AtomicUsize,
     pub requests: AtomicUsize,
+    pub infos: AtomicUsize,
     pub items: Mutex<HashMap<String, Vec<Value>>>,
     pub etags: Mutex<HashMap<String, String>>,
     pub seen: Mutex<Vec<String>>,
@@ -63,6 +64,7 @@ pub(super) fn bearer(headers: &HeaderMap, mock: &Mock) -> Result<(), StatusCode>
 }
 
 async fn info(State(mock): State<Arc<Mock>>) -> Json<Value> {
+    mock.infos.fetch_add(1, Ordering::SeqCst);
     let name = mock.name.lock().unwrap().unwrap_or("l8db-server");
     Json(json!({"name": name, "version": "0.1.0", "api": 1, "organization": "Muster GmbH"}))
 }
@@ -935,6 +937,7 @@ async fn server_policy_costs_one_request_per_refresh_and_applies_from_the_cache_
     *lab.mock.policy.lock().unwrap() =
         json!({"allowAi": false, "settings": {"usageMetrics": false}});
     let count = || lab.mock.policy_requests.load(Ordering::SeqCst);
+    super::info(&lab.base).await.unwrap();
     let mut samples = Vec::new();
     for _ in 0..15 {
         let start = std::time::Instant::now();
@@ -1126,4 +1129,131 @@ async fn e2e_against_a_real_team_server() {
     .unwrap();
     assert_eq!(after.status, 401);
     println!("e2e sign-out: token rejected by the server afterwards");
+}
+
+async fn responder(announce: Vec<Value>, noise: usize) -> (std::net::SocketAddr, Arc<AtomicUsize>) {
+    let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let address = socket.local_addr().unwrap();
+    let probes = Arc::new(AtomicUsize::new(0));
+    let counted = probes.clone();
+    tokio::spawn(async move {
+        let mut buffer = [0u8; 1024];
+        loop {
+            let (length, peer) = socket.recv_from(&mut buffer).await.unwrap();
+            counted.fetch_add(1, Ordering::SeqCst);
+            assert_eq!(length, 512);
+            let text = String::from_utf8_lossy(&buffer[..length]).to_string();
+            let nonce = text
+                .trim_start_matches("l8db-discover 1 ")
+                .trim_end_matches('\0')
+                .to_string();
+            for index in 0..noise {
+                let junk = format!("{{\"name\":\"l8db-server\",\"api\":1,\"nonce\":\"falsch{index}\",\"url\":\"https://falsch.example.com\"}}");
+                let _ = socket.send_to(junk.as_bytes(), peer).await;
+            }
+            for answer in &announce {
+                let mut answer = answer.clone();
+                if answer["nonce"].is_null() {
+                    answer["nonce"] = json!(nonce);
+                }
+                let body = serde_json::to_vec(&answer).unwrap();
+                let _ = socket.send_to(&body, peer).await;
+            }
+        }
+    });
+    (address, probes)
+}
+
+#[tokio::test]
+async fn the_search_finds_a_server_and_ignores_forged_or_unsafe_answers() {
+    let lab = Lab::start().await;
+    let server = |url: &str| json!({"name": "l8db-server", "api": 1, "url": url});
+    let (address, _) = responder(
+        vec![
+            server("http://192.168.1.20:8080"),
+            server("https://user:geheim@l8db.example.com"),
+            json!({"name": "anderes", "api": 1, "url": lab.base.as_str()}),
+            json!({"name": "l8db-server", "api": 2, "url": lab.base.as_str()}),
+            json!({"name": "l8db-server", "api": 1, "url": lab.base.as_str(), "nonce": "fremd"}),
+            server("http://127.0.0.1:9"),
+            server("http://127.0.0.1:10"),
+            server("http://127.0.0.1:11"),
+            server("http://127.0.0.1:12"),
+            server("http://127.0.0.1:13"),
+            server(lab.base.as_str()),
+            server(lab.base.as_str()),
+        ],
+        0,
+    )
+    .await;
+    let before = lab.mock.infos.load(Ordering::SeqCst);
+    let found = discovery::search(&[address], Duration::from_millis(300)).await;
+    assert_eq!(
+        found,
+        [discovery::Found {
+            url: lab.base.to_string(),
+            organization: "Muster GmbH".into()
+        }]
+    );
+    assert_eq!(lab.mock.infos.load(Ordering::SeqCst), before + 1);
+    let lan = "192.168.1.20:48808".parse().unwrap();
+    let answer = |url: &str| {
+        serde_json::to_vec(&json!({"name": "l8db-server", "api": 1, "nonce": "n", "url": url}))
+            .unwrap()
+    };
+    assert!(discovery::announced(&answer("http://127.0.0.1:8080"), "n", lan).is_none());
+    assert!(discovery::announced(&answer("https://127.0.0.1:8443"), "n", lan).is_none());
+    assert!(discovery::announced(&answer("https://localhost"), "n", lan).is_none());
+    assert!(discovery::announced(&answer("https://l8db.example.com"), "n", lan).is_some());
+    *lab.mock.name.lock().unwrap() = Some("fremd");
+    assert!(discovery::search(&[address], Duration::from_millis(300))
+        .await
+        .is_empty());
+}
+
+#[tokio::test]
+async fn performance_the_search_sends_one_probe_and_stays_bounded_under_noise() {
+    let lab = Lab::start().await;
+    let server = json!({"name": "l8db-server", "api": 1, "url": lab.base.as_str()});
+    let (address, probes) = responder(vec![server], 200).await;
+    let wait = Duration::from_millis(250);
+    let mut samples = Vec::new();
+    let before = lab.mock.infos.load(Ordering::SeqCst);
+    for _ in 0..10 {
+        let start = std::time::Instant::now();
+        assert_eq!(discovery::search(&[address], wait).await.len(), 1);
+        samples.push(start.elapsed().as_secs_f64() * 1000.0);
+    }
+    assert_eq!(probes.load(Ordering::SeqCst), 10);
+    assert_eq!(lab.mock.infos.load(Ordering::SeqCst), before + 10);
+    let (quiet, unanswered) = responder(Vec::new(), 0).await;
+    let start = std::time::Instant::now();
+    assert!(discovery::search(&[quiet], wait).await.is_empty());
+    let empty = start.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(unanswered.load(Ordering::SeqCst), 1);
+    samples.sort_by(f64::total_cmp);
+    let report = json!({
+        "noiseDatagramsPerSearch": 200,
+        "probesPerSearch": 1,
+        "infoRequestsPerSearch": 1,
+        "windowMs": 250,
+        "medianMs": samples[5],
+        "p95Ms": samples[9],
+        "emptyMs": empty,
+    });
+    println!("performance team-server-discovery: {report}");
+    assert!(report["p95Ms"].as_f64().unwrap() < 400.0);
+    assert!(empty < 400.0);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(probes.load(Ordering::SeqCst), 10);
+    assert_eq!(lab.mock.infos.load(Ordering::SeqCst), before + 10);
+}
+
+#[tokio::test]
+#[ignore]
+async fn e2e_the_search_finds_a_real_team_server() {
+    let expected = base_url(&std::env::var("L8DB_E2E_TEAM_SERVER_URL").unwrap()).unwrap();
+    let found = team_server_discover().await;
+    println!("e2e discovery: {found:?}");
+    assert!(found.iter().any(|server| server.url == expected.as_str()));
 }

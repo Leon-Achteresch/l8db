@@ -10,6 +10,7 @@ use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 
+pub(crate) mod discovery;
 pub(crate) mod policy;
 #[cfg(test)]
 mod tests;
@@ -778,6 +779,19 @@ pub async fn team_server_end_sessions(server: String, id: i64) -> Result<Value, 
         SMALL,
     )
     .await?)
+}
+
+#[tauri::command]
+pub async fn team_server_discover() -> Vec<discovery::Found> {
+    if !matches!(resolve(""), Ok(None)) {
+        return Vec::new();
+    }
+    let targets = [
+        (std::net::Ipv4Addr::BROADCAST, discovery::PORT).into(),
+        (std::net::Ipv4Addr::LOCALHOST, discovery::PORT).into(),
+    ];
+    let local = usize::from(cfg!(debug_assertions));
+    discovery::search(&targets[..1 + local], discovery::WAIT).await
 }
 
 #[tauri::command]

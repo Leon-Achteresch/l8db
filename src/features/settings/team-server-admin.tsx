@@ -10,7 +10,7 @@ export function TeamServerAdmin() {
   const [tab, setTab] = useState("");
   if (status?.state !== "signedIn" || status.user?.role !== "admin") return null;
   return (
-    <SettingsRow title="Team-Verwaltung" featureId="settings.general.team-server-admin" stacked>
+    <SettingsRow title="Team-Verwaltung" featureId="settings.cloud.team-server-admin" stacked>
       <Tabs value={tab} onValueChange={setTab} className="w-full text-xs">
         <TabsList>
           <TabsTrigger value="users">Benutzer</TabsTrigger>

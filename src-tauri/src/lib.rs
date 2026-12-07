@@ -792,6 +792,7 @@ pub fn run() {
             db::secrets::load_secret,
             db::secrets::delete_secret,
             team::team_connections,
+            team_server::team_server_discover,
             team_server::team_server_status,
             team_server::team_server_sign_in,
             team_server::team_server_cancel_sign_in,

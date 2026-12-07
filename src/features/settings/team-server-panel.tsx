@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SettingsRow } from "@/features/settings/settings-row";
+import { TeamServerSearch } from "@/features/settings/team-server-search";
 import { teamServerCancelSignIn } from "@/lib/db/team-server";
 import { useOrganizationStore } from "@/lib/organization-state";
 import { setTeamServer, TEAM_ROLES, teamServerHost } from "@/lib/team/server";
@@ -41,22 +42,27 @@ export function TeamServerPanel() {
     });
   };
 
-  const signIn = async () => {
+  const signingIn = useRef(false);
+
+  const signIn = async (found?: string) => {
+    if (signingIn.current) return;
+    signingIn.current = true;
     setBusy(true);
     await saving.current;
     await run(async () => {
-      const result = await signInTeam();
+      const result = await signInTeam(found);
       toast.success(
         `Angemeldet bei ${result.organization || teamServerHost(result.url)} als ${result.user?.email}`,
       );
     });
+    signingIn.current = false;
     setBusy(false);
   };
 
   const user = status?.state === "signedIn" ? status.user : null;
 
   return (
-    <SettingsRow settingId="team-server" featureId="settings.general.team-server" stacked>
+    <SettingsRow settingId="team-server" featureId="settings.cloud.team-server" stacked>
       <div className="w-full space-y-3 text-xs">
         <div className="flex items-center gap-2">
           <Input
@@ -112,6 +118,9 @@ export function TeamServerPanel() {
             )}
           </div>
         ) : null}
+        {!managed && !user && (
+          <TeamServerSearch auto={!address} disabled={busy} onPick={(url) => void signIn(url)} />
+        )}
         {(error ?? status?.error) && (
           <p role="alert" className="text-destructive">
             {error ?? status?.error}
