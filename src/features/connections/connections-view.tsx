@@ -5,6 +5,7 @@ import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
+import { BAAS_PROVIDERS } from "@/features/baas/baas-providers";
 import { useBaasConnections } from "@/features/baas/use-baas-connections";
 import { disconnectActiveConnection } from "@/features/connections/disconnect-button";
 import { groupKey, type HostGroupRule, type ServerGroup } from "@/lib/connection-groups";
@@ -82,14 +83,6 @@ export function ConnectionsView() {
     [listing, query, favoritesOnly],
   );
   const grouped = allGroups.some((group) => group.connections.length > 1 || group.ruleId);
-  const effectiveKey =
-    selectedKey === "all" || groups.some((group) => group.key === selectedKey)
-      ? selectedKey
-      : "all";
-  const displayGroups =
-    grouped && effectiveKey !== "all"
-      ? groups.filter((group) => group.key === effectiveKey)
-      : groups;
   const needle = query.trim().toLowerCase();
   const totalConnections = listing.count + allBaasConnections.length;
   const baasConnections = useMemo(() => {
@@ -99,10 +92,34 @@ export function ConnectionsView() {
       [item.name, item.detail, item.provider].some((value) => value.toLowerCase().includes(needle)),
     );
   }, [allBaasConnections, favoritesOnly, needle]);
-  const baasCards = baasConnections.length > 0 && (
+  const cloudGroups = useMemo(
+    () =>
+      BAAS_PROVIDERS.map((provider) => ({
+        key: `cloud|${provider.id}`,
+        provider: provider.id,
+        name: provider.name,
+        count: baasConnections.filter((item) => item.provider === provider.id).length,
+      })).filter((group) => group.count > 0),
+    [baasConnections],
+  );
+  const effectiveKey =
+    selectedKey === "all" ||
+    groups.some((group) => group.key === selectedKey) ||
+    cloudGroups.some((group) => group.key === selectedKey)
+      ? selectedKey
+      : "all";
+  const cloudKey = effectiveKey.startsWith("cloud|") ? effectiveKey.slice(6) : null;
+  const displayGroups =
+    grouped && effectiveKey !== "all"
+      ? groups.filter((group) => group.key === effectiveKey)
+      : groups;
+  const shownBaas = cloudKey
+    ? baasConnections.filter((item) => item.provider === cloudKey)
+    : baasConnections;
+  const baasCards = shownBaas.length > 0 && (
     <CloudProjectCards
-      key={needle}
-      projects={baasConnections}
+      key={`${needle}|${cloudKey}`}
+      projects={shownBaas}
       databaseByProject={listing.databaseByProject}
       onEditDatabase={(id) => openEditor(id)}
     />
@@ -288,6 +305,7 @@ export function ConnectionsView() {
           ) : grouped ? (
             <ConnectionsGroupedLayout
               groups={groups}
+              cloudGroups={cloudGroups}
               effectiveKey={effectiveKey}
               filtered={filtered}
               favoriteServerKeys={favoriteServerKeys}
