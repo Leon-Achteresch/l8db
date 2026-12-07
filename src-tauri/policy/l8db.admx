@@ -24,6 +24,13 @@
         <text id="Support" valueName="Support" maxLength="1000" />
       </elements>
     </policy>
+    <policy name="TeamServer" class="Machine" displayName="$(string.TeamServer)" explainText="$(string.TeamServer_Help)" key="SOFTWARE\Policies\l8db" presentation="$(presentation.TeamServer)">
+      <parentCategory ref="l8db" />
+      <supportedOn ref="SUPPORTED_l8db" />
+      <elements>
+        <text id="TeamServer" valueName="TeamServer" required="true" maxLength="300" />
+      </elements>
+    </policy>
     <policy name="AllowAi" class="Machine" displayName="$(string.AllowAi)" explainText="$(string.AllowAi_Help)" key="SOFTWARE\Policies\l8db" valueName="AllowAi">
       <parentCategory ref="l8db" />
       <supportedOn ref="SUPPORTED_l8db" />

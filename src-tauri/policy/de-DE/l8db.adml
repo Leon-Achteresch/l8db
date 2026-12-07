@@ -126,6 +126,8 @@ Deaktiviert oder Nicht konfiguriert: Benutzer entscheiden selbst.</string>
       <string id="SslDefaultMode_VerifyFull">Zertifikat und Hostnamen prüfen (verify-full)</string>
       <string id="UpdateChannel_Stable">Stabil</string>
       <string id="UpdateChannel_Canary">Canary</string>
+      <string id="TeamServer">Team-Server</string>
+      <string id="TeamServer_Help">Adresse des eigenen l8db-Servers, zum Beispiel https://l8db.example.com. Benutzer können sie weder ändern noch entfernen, und die Anwendung fordert beim Start zur Anmeldung auf. Gilt ab l8db 0.21.0; ältere Versionen lehnen eine Richtlinie mit diesem Wert ab.</string>
     </stringTable>
     <presentationTable>
       <presentation id="Organization">
@@ -143,6 +145,9 @@ Deaktiviert oder Nicht konfiguriert: Benutzer entscheiden selbst.</string>
       </presentation>
       <presentation id="UpdateChannel">
         <dropdownList refId="UpdateChannel" noSort="true" defaultItem="0">Kanal</dropdownList>
+      </presentation>
+      <presentation id="TeamServer">
+        <textBox refId="TeamServer"><label>Adresse (https://…)</label></textBox>
       </presentation>
     </presentationTable>
   </resources>

@@ -1,0 +1,116 @@
+import { LockIcon, LogInIcon, LogOutIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { SettingsRow } from "@/features/settings/settings-row";
+import { teamServerCancelSignIn } from "@/lib/db/team-server";
+import { useOrganizationStore } from "@/lib/organization-state";
+import { setTeamServer, TEAM_ROLES, teamServerHost } from "@/lib/team/server";
+import { useTeamStore } from "@/lib/team/store";
+import { signInTeam, signOutTeam, teamErrorText } from "@/lib/team/sync";
+
+export function TeamServerPanel() {
+  const server = useTeamStore((state) => state.server);
+  const status = useTeamStore((state) => state.serverStatus);
+  const managed = useOrganizationStore((state) => state.policy?.teamServer ?? "");
+  const address = managed || server;
+  const [draft, setDraft] = useState(address);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => setDraft(address), [address]);
+
+  const run = async (work: () => Promise<unknown>) => {
+    setError(null);
+    try {
+      await work();
+    } catch (failure) {
+      setError(teamErrorText(failure));
+    }
+  };
+
+  const save = () => {
+    if (!managed && draft.trim() !== server) void run(() => setTeamServer(draft));
+  };
+
+  const signIn = async () => {
+    setBusy(true);
+    await run(async () => {
+      const result = await signInTeam();
+      toast.success(
+        `Angemeldet bei ${result.organization || teamServerHost(result.url)} als ${result.user?.email}`,
+      );
+    });
+    setBusy(false);
+  };
+
+  const user = status?.state === "signedIn" ? status.user : null;
+
+  return (
+    <SettingsRow settingId="team-server" featureId="settings.general.team-server" stacked>
+      <div className="w-full space-y-3 text-xs">
+        <div className="flex items-center gap-2">
+          <Input
+            aria-label="Adresse des Team-Servers"
+            className="h-8 max-w-md font-mono text-xs"
+            placeholder="https://l8db.firma.de"
+            spellCheck={false}
+            value={draft}
+            disabled={Boolean(managed) || busy}
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={save}
+            onKeyDown={(event) => event.key === "Enter" && save()}
+          />
+          {managed && (
+            <Badge variant="secondary" className="gap-1">
+              <LockIcon className="size-3" />
+              Von IT vorgegeben
+            </Badge>
+          )}
+        </div>
+        {user && status ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-muted/40 px-3 py-2">
+            <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" />
+            <span className="font-medium">{status.organization || teamServerHost(status.url)}</span>
+            <span className="text-muted-foreground">{teamServerHost(status.url)}</span>
+            <span className="min-w-0 truncate">{user.email}</span>
+            <Badge variant="secondary">{TEAM_ROLES[user.role]}</Badge>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="ml-auto"
+              onClick={() => void run(signOutTeam)}
+            >
+              <LogOutIcon className="size-3.5" />
+              <span>Abmelden</span>
+            </Button>
+          </div>
+        ) : address ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" disabled={busy} onClick={() => void signIn()}>
+              <LogInIcon className="size-3.5" />
+              <span>{busy ? "Warte auf Browser…" : "Anmelden"}</span>
+            </Button>
+            {busy && (
+              <Button size="sm" variant="ghost" onClick={() => void teamServerCancelSignIn()}>
+                Abbrechen
+              </Button>
+            )}
+            {status?.state === "expired" && !busy && (
+              <span className="text-amber-600 dark:text-amber-400">
+                Anmeldung abgelaufen{status.user ? ` (${status.user.email})` : ""}
+              </span>
+            )}
+          </div>
+        ) : null}
+        {error && (
+          <p role="alert" className="text-destructive">
+            {error}
+          </p>
+        )}
+      </div>
+    </SettingsRow>
+  );
+}

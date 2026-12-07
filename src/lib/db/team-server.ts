@@ -15,6 +15,7 @@ export interface TeamServerStatus {
   organization: string;
   user: TeamServerUser | null;
   expires: number | null;
+  error?: string;
 }
 
 export function teamServerStatus(server: string): Promise<TeamServerStatus> {

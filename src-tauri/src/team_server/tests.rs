@@ -205,7 +205,28 @@ fn only_https_or_loopback_addresses_without_credentials_are_accepted() {
         assert!(base_url(bad).is_err(), "{bad}");
     }
     assert!(base_url(&format!("https://{}.example.com", "a".repeat(300))).is_err());
-    assert!(resolve("  ").unwrap().is_none());
+    assert!(choose("", "  ").unwrap().is_none());
+}
+
+#[test]
+fn an_address_from_the_policy_replaces_the_one_the_user_chose() {
+    let managed = "https://firma.example.com";
+    for own in ["", "https://eigen.example.com", "kaputt"] {
+        assert_eq!(
+            choose(managed, own).unwrap().unwrap().as_str(),
+            "https://firma.example.com/"
+        );
+    }
+    assert_eq!(
+        choose(" ", "https://eigen.example.com")
+            .unwrap()
+            .unwrap()
+            .as_str(),
+        "https://eigen.example.com/"
+    );
+    let policy: crate::organization::Policy =
+        serde_json::from_str(r#"{"format":1,"teamServer":"https://firma.example.com"}"#).unwrap();
+    assert_eq!(policy.team_server, managed);
 }
 
 #[tokio::test]

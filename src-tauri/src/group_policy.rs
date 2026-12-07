@@ -22,6 +22,7 @@ pub const VALUES: &[(&str, Kind, bool)] = &[
     ("AllowMcp", Kind::Flag, false),
     ("AllowMcpWrites", Kind::Flag, false),
     ("Connections", Kind::Json, false),
+    ("TeamServer", Kind::Text, false),
     ("ProductionReadOnly", Kind::Flag, true),
     ("ProductionConfirmCommit", Kind::Flag, true),
     ("ProductionAutoRollback", Kind::Flag, true),

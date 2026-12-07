@@ -1,10 +1,12 @@
 import { useConnectionsStore } from "@/lib/connections";
 import { NETWORK_SECRET_SUFFIXES } from "@/lib/connections/store";
 import { teamConnections } from "@/lib/db/team";
+import type { TeamServerStatus } from "@/lib/db/team-server";
 import { useOrganizationStore } from "@/lib/organization-state";
 import { deleteSecret } from "@/lib/secrets";
 import { useSettingsStore } from "@/lib/settings";
 import { mergeTeamConnections, type TeamMerge } from "./merge";
+import { signInTeamServer, signOutTeamServer, teamServerAddress } from "./server";
 import { useTeamStore } from "./store";
 import { parseTeamTips } from "./tips";
 
@@ -20,13 +22,13 @@ export function teamErrorText(error: unknown): string {
 
 async function pull(): Promise<TeamMerge> {
   try {
-    let file = await teamConnections();
+    let file = await teamConnections(teamServerAddress());
     if (
       file?.exists === false &&
       useConnectionsStore.getState().connections.some((connection) => connection.team)
     ) {
       await new Promise((resolve) => setTimeout(resolve, MISSING_RECHECK_MS));
-      file = await teamConnections();
+      file = await teamConnections(teamServerAddress());
     }
     if (!Array.isArray(file?.connections))
       throw new Error("Ungültige Antwort beim Lesen der Team-Datei.");
@@ -34,6 +36,7 @@ async function pull(): Promise<TeamMerge> {
       useOrganizationStore.setState({ policy: file.organization, error: null });
       useSettingsStore.setState({});
     }
+    if (file.server) useTeamStore.setState({ serverStatus: file.server });
     const store = useConnectionsStore.getState();
     const legacy = store.connections
       .filter((connection) => connection.team && connection.team.hub !== TEAM_HUB)
@@ -83,6 +86,17 @@ export function syncTeam(): Promise<TeamMerge> {
   });
   running = current;
   return current;
+}
+
+export async function signInTeam(): Promise<TeamServerStatus> {
+  const status = await signInTeamServer();
+  await syncTeam().catch(() => undefined);
+  return status;
+}
+
+export async function signOutTeam(): Promise<void> {
+  await signOutTeamServer();
+  await syncTeam().catch(() => undefined);
 }
 
 let watching = false;
