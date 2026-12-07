@@ -42,6 +42,7 @@ mod supabase;
 mod supabase_studio;
 mod sync;
 mod team;
+mod team_server;
 mod updates;
 mod versioning;
 mod windows;
@@ -791,6 +792,10 @@ pub fn run() {
             db::secrets::load_secret,
             db::secrets::delete_secret,
             team::team_connections,
+            team_server::team_server_status,
+            team_server::team_server_sign_in,
+            team_server::team_server_cancel_sign_in,
+            team_server::team_server_sign_out,
             sync::sync_test,
             sync::sync_fetch,
             sync::sync_store,

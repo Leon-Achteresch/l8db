@@ -169,7 +169,7 @@ pub(crate) fn parse_callback(head: &str, expected_state: &str) -> (u16, Callback
     }
 }
 
-fn page(status: u16, message: &str) -> Vec<u8> {
+pub(crate) fn page(status: u16, message: &str) -> Vec<u8> {
     let reason = match status {
         200 => "OK",
         404 => "Not Found",
@@ -186,7 +186,7 @@ fn page(status: u16, message: &str) -> Vec<u8> {
     .into_bytes()
 }
 
-async fn read_head(stream: &mut tokio::net::TcpStream) -> Option<String> {
+pub(crate) async fn read_head(stream: &mut tokio::net::TcpStream) -> Option<String> {
     let mut buffer = Vec::with_capacity(1024);
     let mut chunk = [0u8; 1024];
     let read = async {

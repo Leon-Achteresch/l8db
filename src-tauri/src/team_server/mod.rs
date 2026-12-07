@@ -1,0 +1,480 @@
+use crate::cloud_accounts::{http as cloud_http, oauth};
+use crate::db::secrets::{backend_secret, remove_backend_secret, set_backend_secret};
+use base64::Engine;
+use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
+use tokio::io::AsyncWriteExt;
+use tokio_util::sync::CancellationToken;
+
+#[cfg(test)]
+mod tests;
+
+const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
+const MAX_CALLBACKS: usize = 32;
+const SMALL: usize = 64 * 1024;
+const ROLES: [&str; 3] = ["viewer", "editor", "admin"];
+
+fn client() -> &'static reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .expect("Team-Server-HTTP-Client")
+    })
+}
+
+pub(crate) fn base_url(input: &str) -> Result<url::Url, String> {
+    let input = input.trim();
+    if input.len() > 300 {
+        return Err("Server-Adresse ist zu lang.".into());
+    }
+    let mut url = url::Url::parse(input).map_err(|_| "Server-Adresse ist ungültig.".to_string())?;
+    let local = url.host().as_ref().is_some_and(cloud_http::is_loopback);
+    if url.scheme() != "https" && !(url.scheme() == "http" && local) {
+        return Err(
+            "Der Team-Server braucht https://. http:// ist nur für localhost erlaubt.".into(),
+        );
+    }
+    if !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err("Server-Adresse darf keine Zugangsdaten oder Parameter enthalten.".into());
+    }
+    let path = format!("{}/", url.path().trim_end_matches('/'));
+    url.set_path(&path);
+    Ok(url)
+}
+
+pub(crate) fn resolve(server: &str) -> Result<Option<url::Url>, String> {
+    if server.trim().is_empty() {
+        return Ok(None);
+    }
+    base_url(server).map(Some)
+}
+
+fn required(server: &str) -> Result<url::Url, String> {
+    resolve(server)?.ok_or_else(|| "Kein Team-Server eingestellt.".to_string())
+}
+
+fn endpoint(base: &url::Url, path: &str) -> Result<url::Url, String> {
+    base.join(path)
+        .map_err(|_| "Server-Adresse ist ungültig.".to_string())
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct User {
+    pub id: i64,
+    pub email: String,
+    pub name: String,
+    pub role: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct Session {
+    token: String,
+    expires: i64,
+    user: User,
+    organization: String,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    pub url: String,
+    pub state: &'static str,
+    pub organization: String,
+    pub user: Option<User>,
+    pub expires: Option<i64>,
+}
+
+fn now() -> i64 {
+    chrono::Utc::now().timestamp()
+}
+
+fn account(base: &url::Url) -> String {
+    format!("backend:team-server:{base}")
+}
+
+async fn session(base: &url::Url) -> Result<Option<Session>, String> {
+    Ok(backend_secret(account(base))
+        .await?
+        .and_then(|raw| serde_json::from_str(&raw).ok()))
+}
+
+async fn store(base: &url::Url, session: &Session) -> Result<(), String> {
+    set_backend_secret(
+        account(base),
+        serde_json::to_string(session).map_err(|e| e.to_string())?,
+    )
+    .await
+}
+
+fn live(session: &Session) -> bool {
+    !session.token.is_empty() && session.expires > now()
+}
+
+fn status_of(base: Option<&url::Url>, session: Option<&Session>) -> Status {
+    Status {
+        url: base.map(ToString::to_string).unwrap_or_default(),
+        state: match (base, session) {
+            (None, _) => "off",
+            (_, None) => "signedOut",
+            (_, Some(session)) if live(session) => "signedIn",
+            _ => "expired",
+        },
+        organization: session
+            .map(|session| session.organization.clone())
+            .unwrap_or_default(),
+        user: session.map(|session| session.user.clone()),
+        expires: session.map(|session| session.expires),
+    }
+}
+
+pub(crate) async fn status(base: Option<&url::Url>) -> Result<Status, String> {
+    let session = match base {
+        Some(base) => session(base).await?,
+        None => None,
+    };
+    Ok(status_of(base, session.as_ref()))
+}
+
+async fn expire(base: &url::Url, token: &str) {
+    if let Ok(Some(mut current)) = session(base).await {
+        if current.token == token {
+            current.token.clear();
+            let _ = store(base, &current).await;
+        }
+    }
+}
+
+pub(crate) struct Reply {
+    pub status: u16,
+    pub etag: Option<String>,
+    pub body: Vec<u8>,
+}
+
+async fn send(request: reqwest::RequestBuilder, limit: usize) -> Result<Reply, String> {
+    let response = request.send().await.map_err(|error| {
+        if error.is_timeout() {
+            "Team-Server antwortet nicht (Zeitüberschreitung).".to_string()
+        } else {
+            "Team-Server nicht erreichbar.".to_string()
+        }
+    })?;
+    let status = response.status().as_u16();
+    let etag = response
+        .headers()
+        .get(reqwest::header::ETAG)
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| value.len() <= 200)
+        .map(str::to_string);
+    let mut body = Vec::new();
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|_| "Antwort des Team-Servers wurde abgebrochen.".to_string())?;
+        if body.len() + chunk.len() > limit {
+            return Err("Antwort des Team-Servers ist zu groß.".into());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(Reply { status, etag, body })
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum Failure {
+    SignedOut,
+    Expired,
+    Offline(String),
+    Api {
+        status: u16,
+        code: String,
+        rev: Option<i64>,
+    },
+}
+
+impl Failure {
+    pub(crate) fn text(&self) -> String {
+        match self {
+            Failure::SignedOut => "Nicht am Team-Server angemeldet.".into(),
+            Failure::Expired => {
+                "Die Anmeldung am Team-Server ist abgelaufen. Bitte neu anmelden.".into()
+            }
+            Failure::Offline(message) => message.clone(),
+            Failure::Api { code, .. } => match code.as_str() {
+                "forbidden" => "Deine Rolle auf dem Team-Server erlaubt das nicht.".into(),
+                "not_found" => "Eintrag auf dem Team-Server nicht gefunden.".into(),
+                "conflict" => "Jemand anderes hat den Eintrag inzwischen geändert.".into(),
+                "full" => "Der Team-Server ist voll.".into(),
+                "too_large" => "Der Eintrag ist zu groß (höchstens 1 MB).".into(),
+                "secret_not_allowed" => {
+                    "Der Eintrag enthält Zugangsdaten und wurde abgelehnt.".into()
+                }
+                "invalid_grant" => "Die Anmeldung ist abgelaufen. Bitte erneut starten.".into(),
+                code => format!("Team-Server meldet einen Fehler ({code})."),
+            },
+        }
+    }
+}
+
+impl From<Failure> for String {
+    fn from(failure: Failure) -> Self {
+        failure.text()
+    }
+}
+
+fn api_failure(reply: &Reply) -> Failure {
+    let body = serde_json::from_slice::<Value>(&reply.body).unwrap_or(Value::Null);
+    let code: String = body["error"]
+        .as_str()
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| c.is_ascii_lowercase() || *c == '_')
+        .take(40)
+        .collect();
+    if code.is_empty() {
+        return Failure::Offline(format!(
+            "Team-Server antwortet unerwartet (HTTP {}).",
+            reply.status
+        ));
+    }
+    Failure::Api {
+        status: reply.status,
+        code,
+        rev: body["rev"].as_i64(),
+    }
+}
+
+pub(crate) async fn authorized(
+    base: &url::Url,
+    build: impl FnOnce(&reqwest::Client) -> reqwest::RequestBuilder,
+    limit: usize,
+) -> Result<Reply, Failure> {
+    let session = session(base)
+        .await
+        .map_err(Failure::Offline)?
+        .ok_or(Failure::SignedOut)?;
+    if !live(&session) {
+        return Err(Failure::Expired);
+    }
+    let reply = send(build(client()).bearer_auth(&session.token), limit)
+        .await
+        .map_err(Failure::Offline)?;
+    match reply.status {
+        401 => {
+            expire(base, &session.token).await;
+            Err(Failure::Expired)
+        }
+        200..=299 | 304 => Ok(reply),
+        _ => Err(api_failure(&reply)),
+    }
+}
+
+fn clip(value: &Value, max: usize) -> String {
+    value
+        .as_str()
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(max)
+        .collect()
+}
+
+fn user(value: &Value) -> Result<User, String> {
+    let role = value["role"].as_str().unwrap_or_default();
+    match value["id"].as_i64() {
+        Some(id) if ROLES.contains(&role) => Ok(User {
+            id,
+            email: clip(&value["email"], 320),
+            name: clip(&value["name"], 200),
+            role: role.to_string(),
+        }),
+        _ => Err("Team-Server hat eine ungültige Anmeldung geliefert.".into()),
+    }
+}
+
+async fn info(base: &url::Url) -> Result<String, String> {
+    let reply = send(client().get(endpoint(base, "api/info")?), SMALL).await?;
+    let body = serde_json::from_slice::<Value>(&reply.body).unwrap_or(Value::Null);
+    if reply.status != 200 || body["name"] != "l8db-server" {
+        return Err("Unter dieser Adresse antwortet kein l8db-Server.".into());
+    }
+    if body["api"] != 1 {
+        return Err(
+            "Dieser Team-Server spricht eine andere Schnittstelle. Bitte l8db aktualisieren."
+                .into(),
+        );
+    }
+    Ok(clip(&body["organization"], 200))
+}
+
+fn denied(reason: &str) -> String {
+    match reason {
+        "denied" => "Anmeldung abgebrochen.".into(),
+        "forbidden" => {
+            "Dein Konto hat auf diesem Team-Server keine Rolle. Bitte die IT kontaktieren.".into()
+        }
+        "identity_provider" => "Der Identity-Provider hat die Anmeldung abgelehnt.".into(),
+        _ => "Der Team-Server konnte die Anmeldung nicht abschließen.".into(),
+    }
+}
+
+async fn callback(
+    listener: tokio::net::TcpListener,
+    state: &str,
+    cancel: &CancellationToken,
+) -> Result<String, String> {
+    let deadline = tokio::time::sleep(LOGIN_TIMEOUT);
+    tokio::pin!(deadline);
+    for _ in 0..MAX_CALLBACKS {
+        let accepted = tokio::select! {
+            _ = cancel.cancelled() => return Err("Anmeldung abgebrochen.".into()),
+            _ = &mut deadline => return Err("Anmeldung: Zeitüberschreitung. Bitte erneut starten.".into()),
+            accepted = listener.accept() => accepted,
+        };
+        let Ok((mut stream, _)) = accepted else {
+            continue;
+        };
+        let Some(head) = oauth::read_head(&mut stream).await else {
+            continue;
+        };
+        let (status, outcome) = oauth::parse_callback(&head, state);
+        let message = match &outcome {
+            oauth::CallbackOutcome::Code(_) => "Du kannst dieses Fenster schließen.",
+            oauth::CallbackOutcome::Denied(_) => {
+                "Anmeldung fehlgeschlagen. Du kannst dieses Fenster schließen."
+            }
+            oauth::CallbackOutcome::Ignored => "Ungültige Anfrage.",
+        };
+        let _ = stream.write_all(&oauth::page(status, message)).await;
+        let _ = stream.shutdown().await;
+        match outcome {
+            oauth::CallbackOutcome::Code(code) => return Ok(code),
+            oauth::CallbackOutcome::Denied(reason) => return Err(denied(&reason)),
+            oauth::CallbackOutcome::Ignored => continue,
+        }
+    }
+    Err("Anmeldung: zu viele ungültige Rückrufe. Bitte erneut starten.".into())
+}
+
+fn random_token<const N: usize>() -> String {
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(cloud_http::random_bytes::<N>())
+}
+
+pub(crate) async fn authenticate(
+    base: &url::Url,
+    open: impl FnOnce(&str) -> Result<(), String>,
+    cancel: &CancellationToken,
+) -> Result<Session, String> {
+    let organization = info(base).await?;
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .map_err(|_| "Lokaler Anmelde-Port konnte nicht geöffnet werden.".to_string())?;
+    let port = listener
+        .local_addr()
+        .map(|address| address.port())
+        .ok()
+        .filter(|port| *port >= 1024)
+        .ok_or("Lokaler Anmelde-Port nicht verfügbar.")?;
+    let state = random_token::<24>();
+    let verifier = random_token::<32>();
+    let mut start = endpoint(base, "auth/start")?;
+    start
+        .query_pairs_mut()
+        .append_pair("port", &port.to_string())
+        .append_pair("state", &state)
+        .append_pair("challenge", &oauth::challenge(&verifier));
+    open(start.as_str())?;
+    let code = callback(listener, &state, cancel).await?;
+    let reply = send(
+        client()
+            .post(endpoint(base, "api/token")?)
+            .json(&json!({"code": code, "verifier": verifier})),
+        SMALL,
+    )
+    .await?;
+    if reply.status != 200 {
+        return Err(api_failure(&reply).text());
+    }
+    let body = serde_json::from_slice::<Value>(&reply.body).unwrap_or(Value::Null);
+    let token = body["token"].as_str().unwrap_or_default();
+    let expires = body["expires"].as_i64().unwrap_or_default();
+    if token.is_empty() || token.len() > 512 || expires <= now() {
+        return Err("Team-Server hat eine ungültige Anmeldung geliefert.".into());
+    }
+    Ok(Session {
+        token: token.to_string(),
+        expires,
+        user: user(&body["user"])?,
+        organization,
+    })
+}
+
+fn pending() -> &'static Mutex<Option<CancellationToken>> {
+    static PENDING: OnceLock<Mutex<Option<CancellationToken>>> = OnceLock::new();
+    PENDING.get_or_init(Default::default)
+}
+
+fn replace_pending(next: Option<CancellationToken>) {
+    let mut pending = pending().lock().unwrap_or_else(|lock| lock.into_inner());
+    if let Some(previous) = std::mem::replace(&mut *pending, next) {
+        previous.cancel();
+    }
+}
+
+pub(crate) async fn sign_out(base: &url::Url) -> Result<(), String> {
+    if let Some(session) = session(base).await?.filter(live) {
+        let _ = send(
+            client()
+                .post(endpoint(base, "api/logout")?)
+                .bearer_auth(&session.token),
+            SMALL,
+        )
+        .await;
+    }
+    remove_backend_secret(account(base)).await
+}
+
+#[tauri::command]
+pub async fn team_server_status(server: String) -> Result<Status, String> {
+    status(resolve(&server)?.as_ref()).await
+}
+
+#[tauri::command]
+pub async fn team_server_sign_in(app: tauri::AppHandle, server: String) -> Result<Status, String> {
+    use tauri_plugin_opener::OpenerExt;
+    let base = required(&server)?;
+    let cancel = CancellationToken::new();
+    replace_pending(Some(cancel.clone()));
+    let session = authenticate(
+        &base,
+        |url| {
+            app.opener()
+                .open_url(url, None::<&str>)
+                .map_err(|_| "Der Browser konnte nicht geöffnet werden.".to_string())
+        },
+        &cancel,
+    )
+    .await?;
+    store(&base, &session).await?;
+    Ok(status_of(Some(&base), Some(&session)))
+}
+
+#[tauri::command]
+pub fn team_server_cancel_sign_in() {
+    replace_pending(None);
+}
+
+#[tauri::command]
+pub async fn team_server_sign_out(server: String) -> Result<Status, String> {
+    let base = required(&server)?;
+    sign_out(&base).await?;
+    status(Some(&base)).await
+}
