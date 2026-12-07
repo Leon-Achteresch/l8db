@@ -30,8 +30,9 @@ function remember(serverStatus: TeamServerStatus): TeamServerStatus {
   return serverStatus;
 }
 
-export async function signInTeamServer(): Promise<TeamServerStatus> {
-  return remember(await teamServerSignIn(teamServerAddress()));
+export async function signInTeamServer(found?: string): Promise<TeamServerStatus> {
+  const status = await teamServerSignIn(found ?? teamServerAddress());
+  return found ? setTeamServer(found) : remember(status);
 }
 
 export async function signOutTeamServer(): Promise<TeamServerStatus> {

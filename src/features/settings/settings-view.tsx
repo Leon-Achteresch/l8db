@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { SettingsAboutTab } from "@/features/settings/settings-about-tab";
 import { SettingsAppearanceTab } from "@/features/settings/settings-appearance-tab";
 import { SettingsCliTab } from "@/features/settings/settings-cli-tab";
+import { SettingsCloudTab } from "@/features/settings/settings-cloud-tab";
 import { SettingsDataTab } from "@/features/settings/settings-data-tab";
 import { SettingsDiscoveryTab } from "@/features/settings/settings-discovery-tab";
 import { SettingsEditorTab } from "@/features/settings/settings-editor-tab";
@@ -150,6 +151,7 @@ export function SettingsView() {
               ) : (
                 <>
                   {category === "general" ? <SettingsGeneralTab /> : null}
+                  {category === "cloud" ? <SettingsCloudTab /> : null}
                   {category === "appearance" ? <SettingsAppearanceTab /> : null}
                   {category === "editor" ? <SettingsEditorTab /> : null}
                   {category === "data" ? <SettingsDataTab /> : null}

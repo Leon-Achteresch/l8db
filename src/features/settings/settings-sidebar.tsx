@@ -2,6 +2,7 @@ import {
   Blocks,
   Bug,
   ChartNoAxesCombined,
+  Cloud,
   CodeXml,
   Compass,
   Database,
@@ -34,6 +35,7 @@ export const SETTINGS_TABS: SettingsTabItem[] = [
     label: "Allgemein",
     icon: Sliders,
   },
+  { id: "cloud", label: "l8db Cloud", icon: Cloud },
   { id: "appearance", label: "Darstellung", icon: Monitor },
   {
     id: "editor",

@@ -98,8 +98,8 @@ export async function freshTeamSync(): Promise<void> {
   await syncTeam().catch(() => undefined);
 }
 
-export async function signInTeam(): Promise<TeamServerStatus> {
-  const status = await signInTeamServer();
+export async function signInTeam(found?: string): Promise<TeamServerStatus> {
+  const status = await signInTeamServer(found);
   await freshTeamSync();
   return status;
 }

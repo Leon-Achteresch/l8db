@@ -97,6 +97,15 @@ export function teamServerAudit(
   return invoke("team_server_audit", { server, before });
 }
 
+export interface TeamServerFound {
+  url: string;
+  organization: string;
+}
+
+export function teamServerDiscover(): Promise<TeamServerFound[]> {
+  return invoke("team_server_discover");
+}
+
 export function teamServerUsers(server: string): Promise<{ users: TeamServerMember[] }> {
   return invoke("team_server_users", { server });
 }
