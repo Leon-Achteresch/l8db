@@ -217,6 +217,53 @@ async fn write(
     Json(json!({"rev": next})).into_response()
 }
 
+fn admin(headers: &HeaderMap, mock: &Mock) -> Result<(), axum::response::Response> {
+    if let Err(status) = bearer(headers, mock) {
+        return Err((status, Json(json!({"error": "unauthorized"}))).into_response());
+    }
+    if mock
+        .role
+        .lock()
+        .unwrap()
+        .is_some_and(|role| role == "admin")
+    {
+        Ok(())
+    } else {
+        Err((StatusCode::FORBIDDEN, Json(json!({"error": "forbidden"}))).into_response())
+    }
+}
+
+async fn audit(
+    State(mock): State<Arc<Mock>>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> axum::response::Response {
+    if let Err(refused) = admin(&headers, &mock) {
+        return refused;
+    }
+    let before: i64 = query
+        .get("before")
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(1000);
+    let limit: i64 = query["limit"].parse().unwrap();
+    let entries: Vec<Value> = (1..=limit)
+        .map(|step| json!({"id": before - step, "at": 1_780_000_000, "user": 7, "actor": "ada@example.com", "action": "login", "kind": null, "item": null, "detail": null}))
+        .collect();
+    Json(json!({"entries": entries})).into_response()
+}
+
+async fn end_sessions(
+    State(mock): State<Arc<Mock>>,
+    axum::extract::Path(id): axum::extract::Path<i64>,
+    headers: HeaderMap,
+) -> axum::response::Response {
+    if let Err(refused) = admin(&headers, &mock) {
+        return refused;
+    }
+    mock.seen.lock().unwrap().push(format!("ended {id}"));
+    Json(json!({"ended": 2})).into_response()
+}
+
 fn item(index: usize) -> Value {
     json!({
         "id": format!("db-{index}"),
@@ -253,6 +300,11 @@ impl Lab {
                 .route("/api/token", post(token))
                 .route("/api/logout", post(logout))
                 .route("/api/me", get(me))
+                .route("/api/audit", get(audit))
+                .route(
+                    "/api/users/{id}/sessions",
+                    axum::routing::delete(end_sessions),
+                )
                 .route("/api/{kind}", get(list))
                 .route("/api/{kind}/{id}", get(read).put(write)),
         )
@@ -656,4 +708,46 @@ async fn publishing_uses_the_revision_and_a_conflict_overwrites_nothing() {
     ] {
         assert!(item_path(kind, id).is_err(), "{kind} {id:?}");
     }
+}
+
+#[tokio::test]
+async fn the_admin_calls_page_the_audit_log_and_are_refused_for_other_roles() {
+    let lab = Lab::start().await;
+    lab.signed_in().await;
+    let page = |before: Option<i64>| {
+        let base = lab.base.clone();
+        async move {
+            request(
+                &base,
+                reqwest::Method::GET,
+                &audit_path(before),
+                None,
+                ITEM_LIMIT,
+            )
+            .await
+        }
+    };
+    assert_eq!(
+        page(None).await.unwrap_err().text(),
+        "Deine Rolle auf dem Team-Server erlaubt das nicht."
+    );
+    *lab.mock.role.lock().unwrap() = Some("admin");
+    let before = lab.requests();
+    let first = page(None).await.unwrap();
+    assert_eq!(lab.requests(), before + 1);
+    assert_eq!(first["entries"].as_array().unwrap().len(), AUDIT_PAGE);
+    assert_eq!(first["entries"][0]["id"], 999);
+    let older = page(Some(900)).await.unwrap();
+    assert_eq!(older["entries"][0]["id"], 899);
+    let ended = request(
+        &lab.base,
+        reqwest::Method::DELETE,
+        "api/users/7/sessions",
+        None,
+        SMALL,
+    )
+    .await
+    .unwrap();
+    assert_eq!(ended, json!({"ended": 2}));
+    assert_eq!(*lab.mock.seen.lock().unwrap(), ["ended 7"]);
 }

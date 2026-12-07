@@ -19,6 +19,7 @@ const SMALL: usize = 64 * 1024;
 const LIST_LIMIT: usize = 16 * 1024 * 1024;
 const MAX_ITEMS: usize = 5000;
 const ITEM_LIMIT: usize = 2 * 1024 * 1024;
+const AUDIT_PAGE: usize = 100;
 const ROLES: [&str; 3] = ["viewer", "editor", "admin"];
 
 fn client() -> &'static reqwest::Client {
@@ -700,6 +701,49 @@ pub async fn team_server_put(
     rev: Option<i64>,
 ) -> Result<Value, String> {
     put(&required(&server)?, &kind, &id, &name, data, rev).await
+}
+
+fn audit_path(before: Option<i64>) -> String {
+    match before {
+        Some(before) => format!("api/audit?limit={AUDIT_PAGE}&before={before}"),
+        None => format!("api/audit?limit={AUDIT_PAGE}"),
+    }
+}
+
+#[tauri::command]
+pub async fn team_server_audit(server: String, before: Option<i64>) -> Result<Value, String> {
+    Ok(request(
+        &required(&server)?,
+        reqwest::Method::GET,
+        &audit_path(before),
+        None,
+        ITEM_LIMIT,
+    )
+    .await?)
+}
+
+#[tauri::command]
+pub async fn team_server_users(server: String) -> Result<Value, String> {
+    Ok(request(
+        &required(&server)?,
+        reqwest::Method::GET,
+        "api/users",
+        None,
+        LIST_LIMIT,
+    )
+    .await?)
+}
+
+#[tauri::command]
+pub async fn team_server_end_sessions(server: String, id: i64) -> Result<Value, String> {
+    Ok(request(
+        &required(&server)?,
+        reqwest::Method::DELETE,
+        &format!("api/users/{id}/sessions"),
+        None,
+        SMALL,
+    )
+    .await?)
 }
 
 #[tauri::command]
