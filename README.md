@@ -157,9 +157,6 @@ src-tauri/src/
 - Releases: every push to `main` publishes the stable release marked "Latest"; every push to `canary` publishes a `vX.Y.Z-canary.N` pre-release without any guarantee. Both ship installers for macOS (Universal DMG), Windows (MSI/NSIS) and Linux (deb/rpm/AppImage) plus `latest.json` for the in-app auto-updater, which follows the update channel chosen in the app (Stable by default). Versions and changelogs are generated from Conventional Commits. Full runbook: [`.github/RELEASING.md`](.github/RELEASING.md).
 - OS package managers (Homebrew, winget, apt, AUR, Flatpak): templates in [`packaging/`](packaging/), guide in [`packaging/README.md`](packaging/README.md).
 - `SECURITY.md` describes supported versions and how to report vulnerabilities.
-- Windows rollout: `powershell -ExecutionPolicy Bypass -File scripts/install-windows.ps1 -JsonPath <file.json>` downloads the latest stable installer, checks it against `SHA256SUMS` and installs it silently for the current user; `-WhatIf` changes nothing.
-  - The JSON is recognized by its content: an organization policy goes to `%ProgramData%\l8db\policy.json` (one UAC prompt), a connection list to `%APPDATA%\.l8db\connections.json`; an existing file is backed up next to it.
-  - Start it as the signed-in user, not as another admin account; machines that already get the policy from `HKLM\SOFTWARE\Policies\l8db` ([`src-tauri/policy/`](src-tauri/policy/)) must not get the file as well.
 
 ---
 
