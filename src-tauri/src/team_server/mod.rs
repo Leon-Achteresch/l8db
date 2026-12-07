@@ -4,6 +4,7 @@ use base64::Engine;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
@@ -15,6 +16,8 @@ mod tests;
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_CALLBACKS: usize = 32;
 const SMALL: usize = 64 * 1024;
+const LIST_LIMIT: usize = 16 * 1024 * 1024;
+const MAX_ITEMS: usize = 5000;
 const ROLES: [&str; 3] = ["viewer", "editor", "admin"];
 
 fn client() -> &'static reqwest::Client {
@@ -441,7 +444,8 @@ fn replace_pending(next: Option<CancellationToken>) {
     }
 }
 
-pub(crate) async fn sign_out(base: &url::Url) -> Result<(), String> {
+pub(crate) async fn sign_out(base: &url::Url, cache: &Path) -> Result<(), String> {
+    let _ = tokio::fs::remove_file(cache).await;
     if let Some(session) = session(base).await?.filter(live) {
         let _ = send(
             client()
@@ -454,14 +458,146 @@ pub(crate) async fn sign_out(base: &url::Url) -> Result<(), String> {
     remove_backend_secret(account(base)).await
 }
 
-pub(crate) async fn pull(server: &str) -> Value {
-    let status = match resolve(server) {
-        Ok(base) => status(base.as_ref()).await,
-        Err(error) => Err(error),
+pub(crate) struct Pulled {
+    pub status: Value,
+    pub connections: Vec<Value>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Cache {
+    url: String,
+    etag: String,
+    connections: Vec<Value>,
+}
+
+pub(crate) fn cache_file() -> PathBuf {
+    crate::mcp::config::config_dir().join("team-server.json")
+}
+
+async fn read_cache(path: &Path, base: &url::Url) -> Cache {
+    match tokio::fs::metadata(path).await {
+        Ok(meta) if meta.len() <= 2 * LIST_LIMIT as u64 => {}
+        _ => return Cache::default(),
+    }
+    tokio::fs::read(path)
+        .await
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Cache>(&bytes).ok())
+        .filter(|cache| cache.url == base.as_str())
+        .unwrap_or_default()
+}
+
+async fn write_cache(path: &Path, cache: &Cache) -> Result<(), String> {
+    use tokio::io::AsyncWriteExt;
+    let bytes = serde_json::to_vec(cache).map_err(|e| e.to_string())?;
+    if let Some(parent) = path.parent() {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    let mut options = tokio::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut file = options.open(&tmp).await.map_err(|e| e.to_string())?;
+    file.write_all(&bytes).await.map_err(|e| e.to_string())?;
+    file.flush().await.map_err(|e| e.to_string())?;
+    drop(file);
+    tokio::fs::rename(&tmp, path)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+fn entries(body: &[u8]) -> Option<Vec<Value>> {
+    let mut list = serde_json::from_slice::<Value>(body).ok()?;
+    let items = list.get_mut("items")?.as_array_mut()?;
+    Some(
+        items
+            .drain(..)
+            .take(MAX_ITEMS)
+            .filter_map(|mut item| {
+                let mut entry = match item.get_mut("data").map(Value::take) {
+                    Some(Value::Object(data)) => data,
+                    _ => return None,
+                };
+                entry.insert("id".into(), item.get_mut("id")?.take());
+                entry.insert("name".into(), item.get_mut("name")?.take());
+                Some(Value::Object(entry))
+            })
+            .collect(),
+    )
+}
+
+pub(crate) async fn pull(server: &str) -> Pulled {
+    pull_with(resolve(server), &cache_file()).await
+}
+
+async fn pull_with(base: Result<Option<url::Url>, String>, path: &Path) -> Pulled {
+    let base = match base {
+        Ok(Some(base)) => base,
+        Ok(None) => {
+            return Pulled {
+                status: json!(status_of(None, None)),
+                connections: Vec::new(),
+            }
+        }
+        Err(error) => {
+            return Pulled {
+                status: json!({"url": "", "state": "off", "error": error}),
+                connections: Vec::new(),
+            }
+        }
     };
-    match status {
+    let mut cache = read_cache(path, &base).await;
+    let mut error = None;
+    let fetched = match endpoint(&base, "api/connections?full=1") {
+        Ok(url) => {
+            authorized(
+                &base,
+                |client| {
+                    let request = client.get(url);
+                    if cache.etag.is_empty() {
+                        request
+                    } else {
+                        request.header(reqwest::header::IF_NONE_MATCH, &cache.etag)
+                    }
+                },
+                LIST_LIMIT,
+            )
+            .await
+        }
+        Err(error) => Err(Failure::Offline(error)),
+    };
+    match fetched {
+        Ok(reply) if reply.status == 304 => {}
+        Ok(reply) => match entries(&reply.body) {
+            Some(connections) => {
+                cache = Cache {
+                    url: base.to_string(),
+                    etag: reply.etag.unwrap_or_default(),
+                    connections,
+                };
+                error = write_cache(path, &cache).await.err();
+            }
+            None => error = Some("Team-Server hat eine ungültige Liste geliefert.".to_string()),
+        },
+        Err(Failure::SignedOut | Failure::Expired) => {}
+        Err(failure) => error = Some(failure.text()),
+    }
+    let mut status = match status(Some(&base)).await {
         Ok(status) => json!(status),
-        Err(error) => json!({"url": server, "state": "off", "error": error}),
+        Err(failure) => {
+            error = Some(failure);
+            json!({"url": base.as_str(), "state": "signedOut"})
+        }
+    };
+    if let Some(error) = error {
+        status["error"] = json!(error);
+    }
+    Pulled {
+        status,
+        connections: cache.connections,
     }
 }
 
@@ -498,6 +634,6 @@ pub fn team_server_cancel_sign_in() {
 #[tauri::command]
 pub async fn team_server_sign_out(server: String) -> Result<Status, String> {
     let base = required(&server)?;
-    sign_out(&base).await?;
+    sign_out(&base, &cache_file()).await?;
     status(Some(&base)).await
 }

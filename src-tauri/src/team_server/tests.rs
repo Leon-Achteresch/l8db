@@ -26,6 +26,7 @@ pub(super) struct Mock {
 pub(super) struct Lab {
     pub mock: Arc<Mock>,
     pub base: url::Url,
+    dir: tempfile::TempDir,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -126,6 +127,62 @@ async fn me(State(mock): State<Arc<Mock>>, headers: HeaderMap) -> impl IntoRespo
     }
 }
 
+async fn list(
+    State(mock): State<Arc<Mock>>,
+    axum::extract::Path(kind): axum::extract::Path<String>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    if let Err(status) = bearer(&headers, &mock) {
+        return (status, Json(json!({"error": "unauthorized"}))).into_response();
+    }
+    let etag = format!(
+        "\"{}\"",
+        mock.etags
+            .lock()
+            .unwrap()
+            .get(&kind)
+            .cloned()
+            .unwrap_or_default()
+    );
+    let known = headers
+        .get("if-none-match")
+        .and_then(|value| value.to_str().ok());
+    if known == Some(etag.as_str()) {
+        mock.seen.lock().unwrap().push(format!("{kind} 304"));
+        return (StatusCode::NOT_MODIFIED, [("etag", etag)]).into_response();
+    }
+    mock.seen.lock().unwrap().push(format!("{kind} 200"));
+    let items = mock
+        .items
+        .lock()
+        .unwrap()
+        .get(&kind)
+        .cloned()
+        .unwrap_or_default();
+    ([("etag", etag)], Json(json!({"rev": 1, "items": items}))).into_response()
+}
+
+fn item(index: usize) -> Value {
+    json!({
+        "id": format!("db-{index}"),
+        "rev": index + 1,
+        "name": format!("Datenbank {index}"),
+        "updated": 1_780_000_000,
+        "updatedBy": "ada@example.com",
+        "data": {
+            "id": "gefälscht",
+            "name": "gefälscht",
+            "kind": "postgres",
+            "connectionString": format!("postgres://db-{index}.intern.example.com:5432/app"),
+            "sslMode": "verify-full",
+            "environment": "production",
+            "readOnly": true,
+            "description": "x".repeat(120),
+            "tags": [{"name": "team", "color": "#22c55e"}]
+        }
+    })
+}
+
 impl Lab {
     pub(super) async fn start() -> Self {
         Self::with(|router| router).await
@@ -140,7 +197,8 @@ impl Lab {
                 .route("/auth/start", get(start))
                 .route("/api/token", post(token))
                 .route("/api/logout", post(logout))
-                .route("/api/me", get(me)),
+                .route("/api/me", get(me))
+                .route("/api/{kind}", get(list)),
         )
         .with_state(mock.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -152,7 +210,31 @@ impl Lab {
         let task = tokio::spawn(async move {
             axum::serve(listener, router).await.unwrap();
         });
-        Self { mock, base, task }
+        Self {
+            mock,
+            base,
+            dir: tempfile::tempdir().unwrap(),
+            task,
+        }
+    }
+
+    pub(super) fn cache(&self) -> std::path::PathBuf {
+        self.dir.path().join("team-server.json")
+    }
+
+    pub(super) fn publish(&self, kind: &str, items: Vec<Value>) {
+        let mut etags = self.mock.etags.lock().unwrap();
+        let next = etags.get(kind).map_or(1, |tag| tag.len() + 1);
+        etags.insert(kind.into(), "x".repeat(next));
+        self.mock.items.lock().unwrap().insert(kind.into(), items);
+    }
+
+    pub(super) async fn pull(&self) -> Pulled {
+        pull_with(Ok(Some(self.base.clone())), &self.cache()).await
+    }
+
+    pub(super) fn requests(&self) -> usize {
+        self.mock.requests.load(Ordering::SeqCst)
     }
 
     pub(super) async fn sign_in(&self) -> Result<Session, String> {
@@ -249,7 +331,7 @@ async fn sign_in_exchanges_the_code_with_pkce_and_keeps_the_token_in_the_keychai
     .await
     .unwrap();
     assert_eq!(reply.status, 200);
-    sign_out(&lab.base).await.unwrap();
+    sign_out(&lab.base, &lab.cache()).await.unwrap();
     assert_eq!(lab.mock.logouts.load(Ordering::SeqCst), 1);
     assert_eq!(
         super::status(Some(&lab.base)).await.unwrap().state,
@@ -276,7 +358,7 @@ async fn a_revoked_session_is_shown_as_expired_and_stops_sending_the_token() {
     let status = status(Some(&lab.base)).await.unwrap();
     assert_eq!(status.state, "expired");
     assert_eq!(status.user.unwrap().email, "ada@example.com");
-    sign_out(&lab.base).await.unwrap();
+    sign_out(&lab.base, &lab.cache()).await.unwrap();
     assert_eq!(lab.mock.logouts.load(Ordering::SeqCst), 0);
 }
 
@@ -341,4 +423,116 @@ async fn a_cancelled_sign_in_ends_and_a_forged_callback_is_ignored() {
         .err()
         .unwrap();
     assert_eq!(error, "Anmeldung abgebrochen.");
+}
+
+#[tokio::test]
+async fn connections_cost_one_request_per_pull_and_come_from_the_cache_when_unchanged() {
+    let lab = Lab::start().await;
+    lab.signed_in().await;
+    lab.publish(
+        "connections",
+        vec![item(1), item(2), json!({"id": "kaputt"})],
+    );
+    let before = lab.requests();
+    let first = lab.pull().await;
+    assert_eq!(lab.requests(), before + 1);
+    assert_eq!(first.status["state"], "signedIn");
+    assert_eq!(first.status["error"], Value::Null);
+    assert_eq!(first.connections.len(), 2);
+    assert_eq!(first.connections[0]["id"], "db-1");
+    assert_eq!(first.connections[0]["name"], "Datenbank 1");
+    assert_eq!(first.connections[0]["kind"], "postgres");
+    assert_eq!(first.connections[0]["rev"], Value::Null);
+    let second = lab.pull().await;
+    assert_eq!(lab.requests(), before + 2);
+    assert_eq!(second.connections, first.connections);
+    assert_eq!(
+        *lab.mock.seen.lock().unwrap(),
+        ["connections 200", "connections 304"]
+    );
+    lab.publish("connections", vec![item(3)]);
+    assert_eq!(lab.pull().await.connections[0]["id"], "db-3");
+    let cached = std::fs::read_to_string(lab.cache()).unwrap();
+    assert!(!cached.contains("tok-1"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(lab.cache()).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+}
+
+#[tokio::test]
+async fn an_expired_or_unreachable_server_keeps_the_last_list_and_says_so() {
+    let lab = Lab::start().await;
+    lab.signed_in().await;
+    lab.publish("connections", vec![item(1)]);
+    lab.pull().await;
+    *lab.mock.revoked.lock().unwrap() = true;
+    let expired = lab.pull().await;
+    assert_eq!(expired.status["state"], "expired");
+    assert_eq!(expired.connections.len(), 1);
+    let before = lab.requests();
+    assert_eq!(lab.pull().await.connections.len(), 1);
+    assert_eq!(lab.requests(), before);
+    *lab.mock.revoked.lock().unwrap() = false;
+    lab.signed_in().await;
+    lab.task.abort();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let offline = pull_with(Ok(Some(lab.base.clone())), &lab.cache()).await;
+    assert_eq!(offline.status["state"], "signedIn");
+    assert_eq!(offline.status["error"], "Team-Server nicht erreichbar.");
+    assert_eq!(offline.connections.len(), 1);
+    let other = base_url("https://anderer.example.com").unwrap();
+    let foreign = pull_with(Ok(Some(other)), &lab.cache()).await;
+    assert_eq!(foreign.status["state"], "signedOut");
+    assert!(foreign.connections.is_empty());
+    sign_out(&lab.base, &lab.cache()).await.unwrap();
+    let gone = pull_with(Ok(Some(lab.base.clone())), &lab.cache()).await;
+    assert_eq!(gone.status["state"], "signedOut");
+    assert!(gone.connections.is_empty());
+    let off = pull_with(Ok(None), &lab.cache()).await;
+    assert_eq!(off.status["state"], "off");
+}
+
+#[tokio::test]
+async fn performance_two_thousand_server_connections_stay_within_budget() {
+    let lab = Lab::start().await;
+    lab.signed_in().await;
+    let items: Vec<Value> = (0..2000).map(item).collect();
+    let bytes = serde_json::to_vec(&items).unwrap().len();
+    let percentile = |samples: &mut Vec<f64>, share: f64| {
+        samples.sort_by(f64::total_cmp);
+        samples[((samples.len() - 1) as f64 * share).round() as usize]
+    };
+    let mut full = Vec::new();
+    let mut unchanged = Vec::new();
+    let before = lab.requests();
+    for _ in 0..15 {
+        lab.publish("connections", items.clone());
+        let start = std::time::Instant::now();
+        assert_eq!(lab.pull().await.connections.len(), 2000);
+        full.push(start.elapsed().as_secs_f64() * 1000.0);
+        let start = std::time::Instant::now();
+        assert_eq!(lab.pull().await.connections.len(), 2000);
+        unchanged.push(start.elapsed().as_secs_f64() * 1000.0);
+    }
+    assert_eq!(lab.requests(), before + 30);
+    let cache = std::fs::metadata(lab.cache()).unwrap().len();
+    let report = json!({
+        "connections": 2000,
+        "responseBytes": bytes,
+        "cacheBytes": cache,
+        "requestsPerPull": 1,
+        "fullMedianMs": percentile(&mut full, 0.5),
+        "fullP95Ms": percentile(&mut full, 0.95),
+        "unchangedMedianMs": percentile(&mut unchanged, 0.5),
+        "unchangedP95Ms": percentile(&mut unchanged, 0.95),
+    });
+    println!("performance team-server-pull: {report}");
+    assert!(cache < 2 * 1024 * 1024);
+    assert!(report["fullP95Ms"].as_f64().unwrap() < 400.0);
+    assert!(report["unchangedP95Ms"].as_f64().unwrap() < 60.0);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(lab.requests(), before + 30);
 }

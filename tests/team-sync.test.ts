@@ -63,6 +63,8 @@ beforeEach(() => {
     lastSyncAt: null,
     lastError: null,
     warnings: [],
+    server: "",
+    serverStatus: null,
   });
 });
 
@@ -305,6 +307,25 @@ test("malformed nested fields from the hub are dropped", () => {
 });
 
 describe("team file sync", () => {
+  test("server connections arrive in the same single call and an expired sign-in stays visible", async () => {
+    const server = "https://l8db.firma.de";
+    const status = {
+      url: `${server}/`,
+      state: "expired",
+      organization: "Muster GmbH",
+      user: { id: 7, email: "ada@example.com", name: "Ada", role: "viewer" },
+      expires: 1,
+    };
+    useTeamStore.setState({ server });
+    payload = { ...file([erp]), server: status };
+    await initTeam();
+    expect(calls).toEqual([{ command: "team_connections", args: { server } }]);
+    expect(useTeamStore.getState().serverStatus).toEqual(status as never);
+    expect(useConnectionsStore.getState().connections.map((entry) => entry.name)).toEqual(["ERP"]);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(calls).toHaveLength(1);
+  });
+
   test("startup reads the file once and the prompt asks for the database user", async () => {
     payload = file([erp]);
     useConnectionsStore.setState({ connections: [local()] });

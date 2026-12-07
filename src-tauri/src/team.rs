@@ -107,38 +107,57 @@ fn team_tips(value: Option<Value>) -> Vec<Value> {
 pub fn local_connections() -> Result<Value, String> {
     let path = team_file().ok_or("Benutzerordner konnte nicht ermittelt werden.")?;
     let organization = crate::organization::current(true)?;
-    combine(read_team_file(&path), organization.as_ref())
+    combine(read_team_file(&path), organization.as_ref(), Vec::new())
 }
 
 #[tauri::command]
 pub async fn team_connections(server: Option<String>) -> Result<Value, String> {
-    let mut file = tokio::task::spawn_blocking(local_connections)
-        .await
-        .map_err(|e| e.to_string())??;
-    file["server"] = crate::team_server::pull(server.as_deref().unwrap_or_default()).await;
+    let pulled = crate::team_server::pull(server.as_deref().unwrap_or_default()).await;
+    let mut file = tokio::task::spawn_blocking(move || {
+        let path = team_file().ok_or("Benutzerordner konnte nicht ermittelt werden.")?;
+        let organization = crate::organization::current(true)?;
+        combine(
+            read_team_file(&path),
+            organization.as_ref(),
+            pulled.connections,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    file["server"] = pulled.status;
     Ok(file)
 }
 
 fn combine(
     user: Result<Value, String>,
     organization: &crate::organization::Status,
+    server: Vec<Value>,
 ) -> Result<Value, String> {
+    let protected = !organization.policy.connections.is_empty();
     let mut file = match user {
         Ok(file) => file,
-        Err(error) if !organization.policy.connections.is_empty() => {
+        Err(error) if protected || !server.is_empty() => {
             json!({"path": organization.path, "exists": true, "connections": [], "warnings": [error]})
         }
         Err(error) => return Err(error),
     };
-    if !organization.policy.connections.is_empty() {
-        if file["exists"] == false {
+    if protected || !server.is_empty() {
+        if file["exists"] == false && protected {
             file["path"] = json!(organization.path);
         }
         file["exists"] = json!(true);
         file["connections"]
             .as_array_mut()
             .ok_or("Team-Datei ungültig")?
-            .splice(0..0, organization.policy.connections.iter().cloned());
+            .splice(
+                0..0,
+                organization
+                    .policy
+                    .connections
+                    .iter()
+                    .cloned()
+                    .chain(server),
+            );
     }
     file["organization"] = serde_json::to_value(organization).map_err(|e| e.to_string())?;
     Ok(file)
@@ -160,9 +179,15 @@ mod tests {
         };
         let user =
             json!({"path":"c.json","exists":true,"connections":[{"id":"shared","name":"Eigene"}]});
-        let file = combine(Ok(user), &status).unwrap();
+        let file = combine(
+            Ok(user),
+            &status,
+            vec![json!({"id":"shared","name":"Server"})],
+        )
+        .unwrap();
+        assert_eq!(file["connections"][2]["name"], "Eigene");
         assert_eq!(file["connections"][0]["name"], "Policy");
-        assert_eq!(file["connections"][1]["name"], "Eigene");
+        assert_eq!(file["connections"][1]["name"], "Server");
     }
 
     #[test]
@@ -175,17 +200,27 @@ mod tests {
                 ..Default::default()
             },
         };
-        let file = combine(Err("Ungültige Benutzerdatei".into()), &status).unwrap();
+        let file = combine(Err("Ungültige Benutzerdatei".into()), &status, Vec::new()).unwrap();
         assert_eq!(file["connections"][0]["id"], "protected");
         assert_eq!(file["warnings"][0], "Ungültige Benutzerdatei");
+        let unmanaged = crate::organization::Status {
+            policy: Default::default(),
+            ..status
+        };
         assert!(combine(
             Err("Ungültige Benutzerdatei".into()),
-            &crate::organization::Status {
-                policy: Default::default(),
-                ..status
-            }
+            &unmanaged,
+            Vec::new()
         )
         .is_err());
+        let server = combine(
+            Err("Ungültige Benutzerdatei".into()),
+            &unmanaged,
+            vec![json!({"id":"vom-server"})],
+        )
+        .unwrap();
+        assert_eq!(server["connections"][0]["id"], "vom-server");
+        assert_eq!(server["exists"], true);
     }
 
     #[test]
