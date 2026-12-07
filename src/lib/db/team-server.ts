@@ -33,3 +33,38 @@ export function teamServerCancelSignIn(): Promise<void> {
 export function teamServerSignOut(server: string): Promise<TeamServerStatus> {
   return invoke("team_server_sign_out", { server });
 }
+
+export interface TeamServerEntry {
+  id: string;
+  rev: number;
+  name: string;
+  updated: number;
+  updatedBy: string;
+  data?: unknown;
+}
+
+export function teamServerList(
+  server: string,
+  kind: "dashboards",
+): Promise<{ rev: number; items: TeamServerEntry[] }> {
+  return invoke("team_server_list", { server, kind });
+}
+
+export function teamServerGet(
+  server: string,
+  kind: "dashboards",
+  id: string,
+): Promise<TeamServerEntry> {
+  return invoke("team_server_get", { server, kind, id });
+}
+
+export function teamServerPut(
+  server: string,
+  kind: "dashboards",
+  id: string,
+  name: string,
+  data: unknown,
+  rev: number | null,
+): Promise<{ rev?: number; conflict?: number | null }> {
+  return invoke("team_server_put", { server, kind, id, name, data, rev });
+}

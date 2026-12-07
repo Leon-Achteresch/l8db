@@ -16,6 +16,7 @@ import { type Dashboard, useDashboardsStore } from "@/lib/dashboards";
 import { useDbSelectionStore } from "@/lib/db-selection";
 import { useListAnimation } from "@/lib/hooks/use-list-animation";
 import { DashboardSharedSection } from "./dashboard-shared-section";
+import { DashboardTeamSection } from "./dashboard-team-section";
 
 export function DashboardLibraryDrawer({
   open,
@@ -41,7 +42,13 @@ export function DashboardLibraryDrawer({
     try {
       await work();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Datei konnte nicht verarbeitet werden");
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : typeof error === "string"
+            ? error
+            : "Datei konnte nicht verarbeitet werden",
+      );
     } finally {
       setBusy(false);
     }
@@ -134,6 +141,14 @@ export function DashboardLibraryDrawer({
             <p className="break-all text-xs text-muted-foreground">Datei: {dashboard.filePath}</p>
           )}
         </section>
+        <DashboardTeamSection
+          dashboard={dashboard}
+          connectionId={connectionId}
+          database={database}
+          busy={busy}
+          task={task}
+          onOpened={() => onOpenChange(false)}
+        />
         <DashboardSharedSection
           dashboard={dashboard}
           database={database}

@@ -162,6 +162,61 @@ async fn list(
     ([("etag", etag)], Json(json!({"rev": 1, "items": items}))).into_response()
 }
 
+async fn read(
+    State(mock): State<Arc<Mock>>,
+    axum::extract::Path((kind, id)): axum::extract::Path<(String, String)>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    if let Err(status) = bearer(&headers, &mock) {
+        return (status, Json(json!({"error": "unauthorized"}))).into_response();
+    }
+    let items = mock.items.lock().unwrap();
+    match items
+        .get(&kind)
+        .and_then(|list| list.iter().find(|item| item["id"] == id.as_str()))
+    {
+        Some(item) => Json(item.clone()).into_response(),
+        None => (StatusCode::NOT_FOUND, Json(json!({"error": "not_found"}))).into_response(),
+    }
+}
+
+async fn write(
+    State(mock): State<Arc<Mock>>,
+    axum::extract::Path((kind, id)): axum::extract::Path<(String, String)>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
+    if let Err(status) = bearer(&headers, &mock) {
+        return (status, Json(json!({"error": "unauthorized"}))).into_response();
+    }
+    if mock
+        .role
+        .lock()
+        .unwrap()
+        .is_some_and(|role| role == "viewer")
+    {
+        return (StatusCode::FORBIDDEN, Json(json!({"error": "forbidden"}))).into_response();
+    }
+    let mut items = mock.items.lock().unwrap();
+    let list = items.entry(kind).or_default();
+    let current = list.iter().position(|item| item["id"] == id.as_str());
+    let rev = current.map(|index| list[index]["rev"].clone());
+    if rev.clone().unwrap_or(Value::Null) != body["rev"] {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({"error": "conflict", "rev": rev})),
+        )
+            .into_response();
+    }
+    let next = rev.and_then(|rev| rev.as_i64()).unwrap_or(0) + 1;
+    let item = json!({"id": id, "rev": next, "name": body["name"], "data": body["data"]});
+    match current {
+        Some(index) => list[index] = item,
+        None => list.push(item),
+    }
+    Json(json!({"rev": next})).into_response()
+}
+
 fn item(index: usize) -> Value {
     json!({
         "id": format!("db-{index}"),
@@ -198,7 +253,8 @@ impl Lab {
                 .route("/api/token", post(token))
                 .route("/api/logout", post(logout))
                 .route("/api/me", get(me))
-                .route("/api/{kind}", get(list)),
+                .route("/api/{kind}", get(list))
+                .route("/api/{kind}/{id}", get(read).put(write)),
         )
         .with_state(mock.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -535,4 +591,69 @@ async fn performance_two_thousand_server_connections_stay_within_budget() {
     assert!(report["unchangedP95Ms"].as_f64().unwrap() < 60.0);
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(lab.requests(), before + 30);
+}
+
+#[tokio::test]
+async fn publishing_uses_the_revision_and_a_conflict_overwrites_nothing() {
+    let lab = Lab::start().await;
+    lab.signed_in().await;
+    let board = json!({"name": "Umsatz", "datasets": [], "widgets": []});
+    let created = put(
+        &lab.base,
+        "dashboards",
+        "umsatz",
+        "Umsatz",
+        board.clone(),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(created, json!({"rev": 1}));
+    let before = lab.requests();
+    let listed = request(
+        &lab.base,
+        reqwest::Method::GET,
+        &item_path("dashboards", None).unwrap(),
+        None,
+        LIST_LIMIT,
+    )
+    .await
+    .unwrap();
+    assert_eq!(lab.requests(), before + 1);
+    assert_eq!(listed["items"][0]["id"], "umsatz");
+    let stale = put(&lab.base, "dashboards", "umsatz", "Fremd", json!({}), None)
+        .await
+        .unwrap();
+    assert_eq!(stale, json!({"conflict": 1}));
+    let path = item_path("dashboards", Some("umsatz")).unwrap();
+    let kept = request(&lab.base, reqwest::Method::GET, &path, None, ITEM_LIMIT)
+        .await
+        .unwrap();
+    assert_eq!(kept["name"], "Umsatz");
+    assert_eq!(kept["data"], board);
+    let updated = put(
+        &lab.base,
+        "dashboards",
+        "umsatz",
+        "Umsatz 2",
+        board,
+        Some(1),
+    )
+    .await
+    .unwrap();
+    assert_eq!(updated, json!({"rev": 2}));
+    *lab.mock.role.lock().unwrap() = Some("viewer");
+    let refused = put(&lab.base, "dashboards", "umsatz", "x", json!({}), Some(2))
+        .await
+        .unwrap_err();
+    assert!(refused.contains("Rolle"));
+    for (kind, id) in [
+        ("connections", Some("a")),
+        ("users", None),
+        ("dashboards", Some("../users")),
+        ("dashboards", Some("")),
+        ("dashboards", Some("a/b")),
+    ] {
+        assert!(item_path(kind, id).is_err(), "{kind} {id:?}");
+    }
 }

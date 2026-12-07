@@ -33,6 +33,8 @@ const VOLATILE = [
   "mcpId",
   "mcpStamp",
   "sharedId",
+  "teamId",
+  "teamRev",
 ] as const;
 
 type Volatile = Pick<Dashboard, (typeof VOLATILE)[number]>;
@@ -152,7 +154,14 @@ export const useDashboardsStore = create<DashboardsState>()(
           const source = get().dashboards.find((d) => d.id === id);
           if (!source) return id;
           return get().importDashboard(
-            { ...source, mcpId: null, sharedId: null, name: `${source.name} (Kopie)` },
+            {
+              ...source,
+              mcpId: null,
+              sharedId: null,
+              teamId: null,
+              teamRev: null,
+              name: `${source.name} (Kopie)`,
+            },
             source.connectionId,
             source.database,
           );
@@ -164,6 +173,7 @@ export const useDashboardsStore = create<DashboardsState>()(
             (d) =>
               d.connectionId === connectionId &&
               ((dashboard.filePath && d.filePath === dashboard.filePath) ||
+                (dashboard.teamId && d.teamId === dashboard.teamId) ||
                 (dashboard.sharedId &&
                   d.sharedId === dashboard.sharedId &&
                   d.database === database)),
