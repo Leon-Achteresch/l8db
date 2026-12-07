@@ -2,8 +2,10 @@ import { createRootRoute } from "@tanstack/react-router";
 import { MotionConfig } from "motion/react";
 import { ThemeProvider } from "next-themes";
 import { lazy, Suspense, startTransition, useEffect, useState } from "react";
+import { TeamServerNotice } from "@/features/shell/team-server-notice";
 import { WindowCloseGuard } from "@/features/shell/window-close-guard";
 import { WorkbenchHost } from "@/features/shell/workbench-host";
+import { isMainWindow } from "@/lib/window-role";
 import "../index.css";
 
 import { DbThemeRoot } from "@/components/db-theme-root";
@@ -120,6 +122,7 @@ function RootComponent() {
               <DiscoveryHost />
             </Suspense>
           )}
+          {isMainWindow && <TeamServerNotice />}
           <Toaster />
         </TooltipProvider>
       </ThemeProvider>

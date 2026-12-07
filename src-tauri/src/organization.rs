@@ -51,6 +51,8 @@ pub struct Policy {
     pub trusted_release_signers: Vec<String>,
     #[serde(default)]
     pub require_signed_releases: bool,
+    #[serde(default)]
+    pub team_server: String,
 }
 
 impl Default for Policy {
@@ -68,6 +70,7 @@ impl Default for Policy {
             connections: Vec::new(),
             trusted_release_signers: Vec::new(),
             require_signed_releases: false,
+            team_server: String::new(),
         }
     }
 }
@@ -208,6 +211,8 @@ fn validate(policy: Policy) -> Result<Policy, String> {
             .update_channel
             .as_deref()
             .is_some_and(|channel| !["stable", "canary"].contains(&channel))
+        || (!policy.team_server.is_empty()
+            && crate::team_server::base_url(&policy.team_server).is_err())
     {
         return Err("IT-Richtlinie enthält ungültige Werte.".into());
     }
@@ -437,6 +442,8 @@ mod tests {
             r#"{"format":1,"bypass":true}"#,
             r#"{"format":1,"settings":{"updateChannel":"nightly"}}"#,
             r#"{"format":1,"settings":{"sslDefaultMode":"trust-all"}}"#,
+            r#"{"format":1,"teamServer":"http://team.example.com"}"#,
+            r#"{"format":1,"teamServer":"https://user:pw@team.example.com"}"#,
         ] {
             std::fs::write(&path, text).unwrap();
             assert!(read(&path, false).is_err());
@@ -550,6 +557,7 @@ mod tests {
                     ("Connections", _) => RegistryValue::Text(connections.clone()),
                     ("SslDefaultMode", _) => RegistryValue::Text("verify-full".into()),
                     ("UpdateChannel", _) => RegistryValue::Text("stable".into()),
+                    ("TeamServer", _) => RegistryValue::Text("https://l8db.example.com".into()),
                     (_, crate::group_policy::Kind::Flag) => RegistryValue::Dword(0),
                     _ => RegistryValue::Text("Beispiel AG".into()),
                 };
@@ -593,6 +601,7 @@ mod tests {
             assert_eq!(status.policy.connections.len(), 2000);
             assert_eq!(status.policy.trusted_release_signers.len(), 32);
             assert_eq!(status.policy.settings.production_read_only, Some(false));
+            assert_eq!(status.policy.team_server, "https://l8db.example.com");
             assert!(!status.policy.allow_ai && status.policy.require_signed_releases);
             assert!(serde_json::to_vec(&status).unwrap().len() < 4096);
             samples.push(start.elapsed());

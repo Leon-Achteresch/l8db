@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { createSafeJsonStorage } from "@/lib/buffered-storage";
+import type { TeamServerStatus } from "@/lib/db/team-server";
 import { syncAcrossWindows } from "@/lib/window-sync";
 import type { TeamTip } from "./tips";
 
@@ -13,6 +14,8 @@ export interface TeamState {
   lastError: string | null;
   warnings: string[];
   tips: TeamTip[];
+  server: string;
+  serverStatus: TeamServerStatus | null;
 }
 
 export const useTeamStore = create<TeamState>()(
@@ -24,6 +27,8 @@ export const useTeamStore = create<TeamState>()(
       lastError: null,
       warnings: [],
       tips: [],
+      server: "",
+      serverStatus: null,
     }),
     {
       name: TEAM_STORE_KEY,

@@ -126,6 +126,8 @@ Disabled or Not Configured: users decide.</string>
       <string id="SslDefaultMode_VerifyFull">Verify certificate and host name (verify-full)</string>
       <string id="UpdateChannel_Stable">Stable</string>
       <string id="UpdateChannel_Canary">Canary</string>
+      <string id="TeamServer">Team server</string>
+      <string id="TeamServer_Help">Address of your own l8db server, for example https://l8db.example.com. Users can neither change nor remove it, and the application asks them to sign in at startup. Applies from l8db 0.21.0; older versions reject a policy that contains this value.</string>
     </stringTable>
     <presentationTable>
       <presentation id="Organization">
@@ -143,6 +145,9 @@ Disabled or Not Configured: users decide.</string>
       </presentation>
       <presentation id="UpdateChannel">
         <dropdownList refId="UpdateChannel" noSort="true" defaultItem="0">Channel</dropdownList>
+      </presentation>
+      <presentation id="TeamServer">
+        <textBox refId="TeamServer"><label>Address (https://…)</label></textBox>
       </presentation>
     </presentationTable>
   </resources>

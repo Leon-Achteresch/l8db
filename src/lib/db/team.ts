@@ -1,5 +1,6 @@
 import { invoke } from "./core";
 import type { OrganizationPolicy } from "./organization";
+import type { TeamServerStatus } from "./team-server";
 
 export interface TeamFile {
   warnings?: string[];
@@ -8,8 +9,9 @@ export interface TeamFile {
   connections: unknown[];
   tips?: unknown[];
   organization?: OrganizationPolicy;
+  server?: TeamServerStatus;
 }
 
-export function teamConnections(): Promise<TeamFile> {
-  return invoke<TeamFile>("team_connections");
+export function teamConnections(server: string): Promise<TeamFile> {
+  return invoke<TeamFile>("team_connections", { server });
 }

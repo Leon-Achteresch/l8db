@@ -104,11 +104,19 @@ fn team_tips(value: Option<Value>) -> Vec<Value> {
         .collect()
 }
 
-#[tauri::command(async)]
-pub fn team_connections() -> Result<Value, String> {
+pub fn local_connections() -> Result<Value, String> {
     let path = team_file().ok_or("Benutzerordner konnte nicht ermittelt werden.")?;
     let organization = crate::organization::current(true)?;
     combine(read_team_file(&path), organization.as_ref())
+}
+
+#[tauri::command]
+pub async fn team_connections(server: Option<String>) -> Result<Value, String> {
+    let mut file = tokio::task::spawn_blocking(local_connections)
+        .await
+        .map_err(|e| e.to_string())??;
+    file["server"] = crate::team_server::pull(server.as_deref().unwrap_or_default()).await;
+    Ok(file)
 }
 
 fn combine(

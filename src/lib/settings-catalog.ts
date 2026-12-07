@@ -1179,6 +1179,13 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     keywords: ["team", "firma", "unternehmen", "verbindungen", "admin", "datei", "json", "appdata"],
   },
   {
+    id: "team-server",
+    tabId: "general",
+    title: "Team-Server",
+    description: "Verbindungen und Dashboards vom eigenen l8db-Server der Firma beziehen.",
+    keywords: ["team", "server", "firma", "sso", "anmelden", "login", "oidc", "dashboards"],
+  },
+  {
     id: "team-workspaces",
     tabId: "general",
     title: "Team-Workspaces",

@@ -53,11 +53,23 @@ pub(crate) fn base_url(input: &str) -> Result<url::Url, String> {
     Ok(url)
 }
 
-pub(crate) fn resolve(server: &str) -> Result<Option<url::Url>, String> {
-    if server.trim().is_empty() {
+fn choose(managed: &str, server: &str) -> Result<Option<url::Url>, String> {
+    let address = if managed.trim().is_empty() {
+        server
+    } else {
+        managed
+    };
+    if address.trim().is_empty() {
         return Ok(None);
     }
-    base_url(server).map(Some)
+    base_url(address).map(Some)
+}
+
+pub(crate) fn resolve(server: &str) -> Result<Option<url::Url>, String> {
+    choose(
+        &crate::organization::current(false)?.policy.team_server,
+        server,
+    )
 }
 
 fn required(server: &str) -> Result<url::Url, String> {
@@ -440,6 +452,17 @@ pub(crate) async fn sign_out(base: &url::Url) -> Result<(), String> {
         .await;
     }
     remove_backend_secret(account(base)).await
+}
+
+pub(crate) async fn pull(server: &str) -> Value {
+    let status = match resolve(server) {
+        Ok(base) => status(base.as_ref()).await,
+        Err(error) => Err(error),
+    };
+    match status {
+        Ok(status) => json!(status),
+        Err(error) => json!({"url": server, "state": "off", "error": error}),
+    }
 }
 
 #[tauri::command]

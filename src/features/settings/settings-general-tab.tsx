@@ -11,6 +11,7 @@ import { SettingsRow } from "@/features/settings/settings-row";
 import { SettingsTableTabs } from "@/features/settings/settings-table-tabs";
 import { SyncPanel } from "@/features/settings/sync-panel";
 import { TeamPanel } from "@/features/settings/team-panel";
+import { TeamServerPanel } from "@/features/settings/team-server-panel";
 import { TeamWorkspacesRow } from "@/features/settings/team-workspaces-row";
 import { TourSection } from "@/features/settings/tour-section";
 import { useSettingsStore } from "@/lib/settings";
@@ -107,6 +108,8 @@ export function SettingsGeneralTab() {
         <PortableWorkspacePanel />
 
         <SyncPanel />
+
+        <TeamServerPanel />
 
         <TeamPanel />
 

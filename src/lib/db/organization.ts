@@ -11,6 +11,7 @@ export interface OrganizationPolicy {
   allowPersonalSync: boolean;
   allowMcp: boolean;
   allowMcpWrites: boolean;
+  teamServer?: string;
   connections?: unknown[];
 }
 
