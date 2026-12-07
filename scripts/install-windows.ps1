@@ -125,7 +125,8 @@ try {
   $line = Select-String -LiteralPath $sums -Pattern "^([0-9a-f]{64})\s+$([regex]::Escape($name))$" | Select-Object -First 1
   if (-not $line) { throw "Kein Eintrag in SHA256SUMS: $name. Nichts installiert." }
   $installer = Get-Asset "$Releases/download/v$version/$name" $name
-  if ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash -ne $line.Matches[0].Groups[1].Value) {
+  $hash = & { $WhatIfPreference = $false; (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash }
+  if ($hash -ne $line.Matches[0].Groups[1].Value) {
     throw "SHA-256 stimmt nicht: $name. Nichts installiert."
   }
   $signature = Get-AuthenticodeSignature -LiteralPath $installer

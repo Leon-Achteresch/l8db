@@ -86,7 +86,7 @@ try {
   $backups = @(Get-ChildItem (Split-Path $team) -Filter *.bak)
   Check 'team connections land in the user profile with a backup' ($run.code -eq 0 -and [IO.File]::ReadAllText($team).Contains('"demo"') -and $backups.Count -eq 1 -and [IO.File]::ReadAllText($backups[0].FullName) -ceq '[]') $run.output
 } finally {
-  & reg.exe delete $key /f 2>&1 | Out-Null
+  if (Test-Path "Registry::$key") { & reg.exe delete $key /f | Out-Null }
   Remove-Item -LiteralPath $work -Recurse -Force
 }
 
