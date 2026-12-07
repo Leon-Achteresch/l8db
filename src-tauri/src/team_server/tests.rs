@@ -938,3 +938,151 @@ async fn server_policy_costs_one_request_per_refresh_and_applies_from_the_cache_
     policy::refresh(None, &cache).await;
     assert!(!cache.exists());
 }
+
+fn confirming_browser(start: &str) -> Result<(), String> {
+    let start = start.to_string();
+    tokio::spawn(async move {
+        let http = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+        let hop = |url: String, cookie: String| {
+            let http = http.clone();
+            async move {
+                let reply = http
+                    .get(&url)
+                    .header("cookie", cookie)
+                    .send()
+                    .await
+                    .unwrap();
+                let cookies: Vec<String> = reply
+                    .headers()
+                    .get_all("set-cookie")
+                    .iter()
+                    .filter_map(|value| value.to_str().ok()?.split(';').next().map(str::to_string))
+                    .collect();
+                let next = reply.headers()["location"].to_str().unwrap().to_string();
+                (next, cookies.join("; "))
+            }
+        };
+        let origin = url::Url::parse(&start)
+            .unwrap()
+            .origin()
+            .ascii_serialization();
+        let (authorize, binding) = hop(start, String::new()).await;
+        let (callback, _) = hop(authorize, String::new()).await;
+        let (page, _) = hop(callback, binding.clone()).await;
+        let ticket = page.rsplit('/').next().unwrap().to_string();
+        let answer: Value = http
+            .post(format!("{origin}/ui/confirm/{ticket}"))
+            .header("cookie", &binding)
+            .header("origin", &origin)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let _ = http.get(answer["redirect"].as_str().unwrap()).send().await;
+    });
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore]
+async fn e2e_against_a_real_team_server() {
+    let Ok(address) = std::env::var("L8DB_E2E_TEAM_SERVER_URL") else {
+        return;
+    };
+    secrets_file();
+    let base = base_url(&address).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("team-server.json");
+    let session = authenticate(&base, confirming_browser, &CancellationToken::new())
+        .await
+        .unwrap();
+    println!(
+        "e2e signed in: {} as {} ({})",
+        session.organization, session.user.email, session.user.role
+    );
+    store(&base, &session).await.unwrap();
+    let first = pull_with(Ok(Some(base.clone())), &cache).await;
+    assert_eq!(first.status["state"], "signedIn");
+    assert_eq!(first.status["error"], Value::Null);
+    assert!(first
+        .connections
+        .iter()
+        .any(|entry| entry["id"] == "shop-prod" && entry["kind"] == "postgres"));
+    let written = std::fs::metadata(&cache).unwrap().modified().unwrap();
+    let second = pull_with(Ok(Some(base.clone())), &cache).await;
+    assert_eq!(second.connections, first.connections);
+    assert_eq!(
+        std::fs::metadata(&cache).unwrap().modified().unwrap(),
+        written
+    );
+    println!(
+        "e2e connections: {} entries, second pull answered from the cache (304)",
+        first.connections.len()
+    );
+    let get = |path: String| {
+        let base = base.clone();
+        async move { request(&base, reqwest::Method::GET, &path, None, LIST_LIMIT).await }
+    };
+    let boards = get(item_path("dashboards", None).unwrap()).await.unwrap();
+    assert!(boards["items"].as_array().unwrap().len() >= 2);
+    let board = get(item_path("dashboards", Some("umsatz")).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(board["name"], "Umsatz pro Woche");
+    let id = format!("e2e-{}", rand::random::<u32>());
+    let data = json!({"name": "E2E", "datasets": [], "widgets": []});
+    let created = put(&base, "dashboards", &id, "E2E", data.clone(), None)
+        .await
+        .unwrap();
+    let rev = created["rev"].as_i64().unwrap();
+    let stale = put(&base, "dashboards", &id, "Fremd", json!({}), None)
+        .await
+        .unwrap();
+    assert_eq!(stale, json!({"conflict": rev}));
+    let kept = get(item_path("dashboards", Some(&id)).unwrap())
+        .await
+        .unwrap();
+    assert_eq!((&kept["name"], &kept["data"]), (&json!("E2E"), &data));
+    let updated = put(&base, "dashboards", &id, "E2E 2", data, Some(rev))
+        .await
+        .unwrap();
+    assert!(updated["rev"].as_i64().unwrap() > rev);
+    println!("e2e dashboards: created rev {rev}, stale write refused with 409, update ok");
+    let audit = get(audit_path(None)).await.unwrap();
+    let users = get("api/users".into()).await.unwrap();
+    println!(
+        "e2e admin: {} audit entries, {} users",
+        audit["entries"].as_array().unwrap().len(),
+        users["users"].as_array().unwrap().len()
+    );
+    assert!(audit["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry["item"] == id.as_str()));
+    let rules = dir.path().join("team-server-policy.json");
+    policy::refresh(Some(&base), &rules).await;
+    let applied = policy::apply_from(Default::default(), &rules);
+    println!("e2e policy: server keys {:?}", applied.server_keys);
+    assert!(!applied.policy.allow_mcp_writes);
+    assert_eq!(applied.policy.settings.production_read_only, Some(true));
+    let token = session.token.clone();
+    sign_out(&base, &cache).await.unwrap();
+    assert_eq!(status(Some(&base)).await.unwrap().state, "signedOut");
+    let after = send(
+        client()
+            .get(endpoint(&base, "api/me").unwrap())
+            .bearer_auth(token),
+        SMALL,
+    )
+    .await
+    .unwrap();
+    assert_eq!(after.status, 401);
+    println!("e2e sign-out: token rejected by the server afterwards");
+}
