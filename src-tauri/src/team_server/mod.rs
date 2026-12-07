@@ -10,6 +10,7 @@ use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 
+pub(crate) mod policy;
 #[cfg(test)]
 mod tests;
 
@@ -489,9 +490,9 @@ async fn read_cache(path: &Path, base: &url::Url) -> Cache {
         .unwrap_or_default()
 }
 
-async fn write_cache(path: &Path, cache: &Cache) -> Result<(), String> {
+async fn write_private(path: &Path, content: &impl Serialize) -> Result<(), String> {
     use tokio::io::AsyncWriteExt;
-    let bytes = serde_json::to_vec(cache).map_err(|e| e.to_string())?;
+    let bytes = serde_json::to_vec(content).map_err(|e| e.to_string())?;
     if let Some(parent) = path.parent() {
         tokio::fs::create_dir_all(parent)
             .await
@@ -580,7 +581,7 @@ async fn pull_with(base: Result<Option<url::Url>, String>, path: &Path) -> Pulle
                     etag: reply.etag.unwrap_or_default(),
                     connections,
                 };
-                error = write_cache(path, &cache).await.err();
+                error = write_private(path, &cache).await.err();
             }
             None => error = Some("Team-Server hat eine ungültige Liste geliefert.".to_string()),
         },

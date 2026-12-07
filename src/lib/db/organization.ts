@@ -12,6 +12,8 @@ export interface OrganizationPolicy {
   allowMcp: boolean;
   allowMcpWrites: boolean;
   teamServer?: string;
+  serverKeys?: string[];
+  serverSource?: string;
   connections?: unknown[];
 }
 

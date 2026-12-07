@@ -632,6 +632,7 @@ mod tests {
                     allow_mcp_writes,
                     ..Policy::default()
                 },
+                ..Default::default()
             }))
         };
         assert!(!writes_locked(status(true)));
