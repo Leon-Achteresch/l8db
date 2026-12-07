@@ -36,6 +36,11 @@ function Save-Policy([string]$content) {
   $directory = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'l8db'
   $path = Join-Path $directory 'policy.json'
   if (-not $PSCmdlet.ShouldProcess($path, 'Richtlinie ablegen')) { return }
+  foreach ($item in @($directory, $path)) {
+    if ((Test-Path -LiteralPath $item) -and ((Get-Item -LiteralPath $item -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+      throw "$item ist ein Link auf einen anderen Ort. Bitte entfernen und erneut starten."
+    }
+  }
   New-Item -ItemType Directory -Force -Path $directory | Out-Null
   $rules = New-Object Security.AccessControl.DirectorySecurity
   $rules.SetSecurityDescriptorSddlForm('O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)')
@@ -67,7 +72,9 @@ $code = 0
 try {
   $text = $EmbeddedJson
   if ($JsonPath) {
-    $text = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $JsonPath).Path)
+    $text = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $JsonPath).ProviderPath)
+    if (-not $text.Trim()) { throw "JSON-Datei ist leer: $JsonPath" }
+    if ($text.Contains([string][char]0xFFFD)) { throw "JSON-Datei muss als UTF-8 gespeichert sein: $JsonPath" }
   } elseif ($text -match '[^\x00-\x7F]') {
     throw 'Eingebettetes JSON darf nur ASCII enthalten: Umlaute als JSON-Escape schreiben oder -JsonPath nutzen.'
   }
@@ -77,16 +84,17 @@ try {
   $data = $null
   if ($text) {
     try { $data = ConvertFrom-Json -InputObject $text } catch { throw "JSON ist nicht lesbar: $($_.Exception.Message)" }
-    if ($text -match '://[^/\s"@]+:[^/\s"@]+@') { throw 'Im JSON steht ein Passwort in einer URL. Zugangsdaten entfernen.' }
+    if ($text -match ':(\\?/){2}[^/\s"@]*:[^/\s"@]+@|[?&;]password=[^&"]|"password"\s*:\s*"[^"]') { throw 'Im JSON steht ein Passwort. Zugangsdaten entfernen.' }
     $list = $text.StartsWith('[')
     $names = @()
-    if (-not $list -and $data -is [Management.Automation.PSCustomObject]) { $names = @($data.PSObject.Properties.Name) }
-    if (@($names | Where-Object { $_ -in @('format', 'teamServer', 'settings', 'organization') -or $_ -like 'allow*' }).Count) {
+    if (-not $list -and $data -is [Management.Automation.PSCustomObject]) { $names = @($data.PSObject.Properties | ForEach-Object { $_.Name }) }
+    if (@($names | Where-Object { $_ -ne 'connections' -and ($PolicyKeys -contains $_ -or $_ -like 'allow*') }).Count) {
       $kind = 'policy'
       if ($data.format -isnot [int] -and $data.format -isnot [long] -or $data.format -ne 1) { throw 'policy.json braucht "format": 1.' }
       $unknown = @($names | Where-Object { $PolicyKeys -cnotcontains $_ })
-      if ($names -contains 'settings' -and $null -ne $data.settings) {
-        $unknown += @($data.settings.PSObject.Properties.Name | Where-Object { $SettingKeys -cnotcontains $_ } | ForEach-Object { "settings.$_" })
+      if ($names -contains 'settings') {
+        if ($data.settings -isnot [Management.Automation.PSCustomObject]) { throw 'policy.json: "settings" muss ein Objekt sein.' }
+        $unknown += @($data.settings.PSObject.Properties | ForEach-Object { $_.Name } | Where-Object { $SettingKeys -cnotcontains $_ } | ForEach-Object { "settings.$_" })
       }
       if ($unknown.Count) { throw "Unbekannte Felder in policy.json, die App lehnt die Datei damit ab: $($unknown -join ', ')" }
       $registry = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64').OpenSubKey('SOFTWARE\Policies\l8db')
@@ -109,7 +117,14 @@ try {
     return
   }
 
-  if (Get-Process -Name l8db -ErrorAction SilentlyContinue) { throw 'l8db ist gestartet. Bitte beenden und das Skript erneut starten.' }
+  $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+  if (Get-Process -Name l8db -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session -and $_.MainWindowHandle -ne 0 }) {
+    throw 'l8db ist gestartet. Bitte beenden und das Skript erneut starten.'
+  }
+  $signedIn = (Get-CimInstance Win32_ComputerSystem).UserName
+  if ($account.IsSystem -or ($signedIn -and $signedIn -ne $account.Name)) {
+    throw "Das Skript startet als $($account.Name), angemeldet ist $signedIn. App und Verbindungen gelten pro Benutzerkonto: als angemeldeter Benutzer ohne 'Als Administrator' starten."
+  }
 
   New-Item -ItemType Directory -Force -Path $Work -WhatIf:$false | Out-Null
   $manifest = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Get-Asset "$Releases/latest/download/latest.json" 'latest.json')))
@@ -117,7 +132,7 @@ try {
   if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Unerwartete Version im Release: $version" }
   $name = "l8db_${version}_x64-setup.exe"
   if ($manifest.platforms.'windows-x86_64-nsis'.url -ne "$Releases/download/v$version/$name") { throw 'Release nennt keinen passenden Windows-Installer.' }
-  if ($kind -eq 'policy' -and $data.teamServer -and [version]$version -lt [version]'0.22.0') {
+  if ($kind -eq 'policy' -and $names -contains 'teamServer' -and [version]$version -lt [version]'0.22.0') {
     throw "teamServer kennt l8db erst ab 0.22.0, die neueste stabile Version ist $version und lehnt die Datei ab. Nichts installiert."
   }
 
@@ -161,6 +176,12 @@ try {
     Write-Host "Installiere l8db $version im Benutzerkonto $($account.Name)."
     $setup = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
     if ($setup.ExitCode -ne 0) { throw "Installation fehlgeschlagen (Code $($setup.ExitCode))." }
+    $cli = Join-Path $env:LOCALAPPDATA 'l8db\bin\l8db.cmd'
+    if ($kind -eq 'policy' -and (Test-Path -LiteralPath $cli)) {
+      $check = (& $cli doctor -o json | ConvertFrom-Json) | Where-Object { $_.check -eq 'IT-Richtlinie' }
+      if ($check.status -ne 'ok') { throw "l8db ist installiert, lehnt policy.json aber ab: $($check.detail)" }
+      Write-Host "l8db nimmt die Richtlinie an: $($check.detail)"
+    }
     Write-Host "Fertig: l8db $version ist installiert."
   }
 } catch {

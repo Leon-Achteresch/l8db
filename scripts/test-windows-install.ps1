@@ -46,6 +46,12 @@ try {
   Check 'a policy without format 1 stops the script' ($run.code -eq 1 -and $run.output.Contains('"format": 1')) $run.output
   $run = Install '{"connections":[{"connectionString":"postgres://app:secret@db.example.invalid/app"}]}'
   Check 'a password in a URL stops the script' ($run.code -eq 1 -and $run.output.Contains('Passwort')) $run.output
+  $run = Install ' '
+  Check 'an empty file stops the script' ($run.code -eq 1 -and $run.output.Contains('leer')) $run.output
+  $run = Install '{"connections":[],"support":"it@example.invalid"}'
+  Check 'a policy without format is not filed as team connections' ($run.code -eq 1 -and $run.output.Contains('"format": 1')) $run.output
+  $run = Install '{"format":1,"settings":null}'
+  Check 'settings that are not an object stop the script' ($run.code -eq 1 -and $run.output.Contains('settings')) $run.output
   $run = Install '{"tips":[]}'
   Check 'unrecognized JSON stops the script' ($run.code -eq 1 -and $run.output.Contains('nicht erkannt')) $run.output
 
@@ -59,7 +65,9 @@ try {
   Check 'a dry run verifies the download and changes nothing' ($run.code -eq 0 -and $run.output -match 'SHA-256 passt|Signiert von' -and -not (Test-Path $app) -and -not (Test-Path $policy)) $run.output
 
   $version = [version][regex]::Match($run.output, 'l8db (\d+\.\d+\.\d+)').Groups[1].Value
-  $run = Install '{"format":1,"teamServer":"https://l8db.example.com"}' @('-WhatIf')
+  $run = Install '{"format":1,"settings":{}}' @('-WhatIf')
+  Check 'empty settings are accepted' ($run.code -eq 0) $run.output
+  $run = Install '{"format":1,"teamServer":""}' @('-WhatIf')
   $expected = if ($version -lt [version]'0.22.0') { 1 } else { 0 }
   Check "teamServer is gated on 0.22.0 (stable is $version)" ($run.code -eq $expected) $run.output
 

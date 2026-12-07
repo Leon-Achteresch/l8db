@@ -25,5 +25,5 @@ test("install script knows exactly the policy fields the app accepts", () => {
 });
 
 test("install script stays ASCII so Windows PowerShell 5.1 reads it without a BOM", () => {
-  expect(script.match(/[^\n -~]/)).toBeNull();
+  expect(script.match(/[^\r\n -~]/)).toBeNull();
 });
