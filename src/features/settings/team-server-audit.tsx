@@ -13,7 +13,6 @@ export function TeamServerAudit({ server }: { server: string }) {
     getNextPageParam: (last) =>
       last.entries.length === PAGE ? (last.entries.at(-1)?.id ?? null) : null,
     staleTime: 30_000,
-    maxPages: 10,
   });
 
   if (audit.isError)

@@ -164,7 +164,13 @@ pub(crate) async fn status(base: Option<&url::Url>) -> Result<Status, String> {
     Ok(status_of(base, session.as_ref()))
 }
 
+fn sessions() -> &'static tokio::sync::Mutex<()> {
+    static SESSIONS: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+    SESSIONS.get_or_init(Default::default)
+}
+
 async fn expire(base: &url::Url, token: &str) {
+    let _guard = sessions().lock().await;
     if let Ok(Some(mut current)) = session(base).await {
         if current.token == token {
             current.token.clear();
@@ -344,6 +350,23 @@ fn denied(reason: &str) -> String {
     }
 }
 
+async fn answer(mut stream: tokio::net::TcpStream, state: String) -> oauth::CallbackOutcome {
+    let Some(head) = oauth::read_head(&mut stream).await else {
+        return oauth::CallbackOutcome::Ignored;
+    };
+    let (status, outcome) = oauth::parse_callback(&head, &state);
+    let message = match &outcome {
+        oauth::CallbackOutcome::Code(_) => "Du kannst dieses Fenster schließen.",
+        oauth::CallbackOutcome::Denied(_) => {
+            "Anmeldung fehlgeschlagen. Du kannst dieses Fenster schließen."
+        }
+        oauth::CallbackOutcome::Ignored => "Ungültige Anfrage.",
+    };
+    let _ = stream.write_all(&oauth::page(status, message)).await;
+    let _ = stream.shutdown().await;
+    outcome
+}
+
 async fn callback(
     listener: tokio::net::TcpListener,
     state: &str,
@@ -351,35 +374,28 @@ async fn callback(
 ) -> Result<String, String> {
     let deadline = tokio::time::sleep(LOGIN_TIMEOUT);
     tokio::pin!(deadline);
-    for _ in 0..MAX_CALLBACKS {
-        let accepted = tokio::select! {
+    let mut open = tokio::task::JoinSet::new();
+    let mut accepted = 0;
+    loop {
+        tokio::select! {
             _ = cancel.cancelled() => return Err("Anmeldung abgebrochen.".into()),
             _ = &mut deadline => return Err("Anmeldung: Zeitüberschreitung. Bitte erneut starten.".into()),
-            accepted = listener.accept() => accepted,
-        };
-        let Ok((mut stream, _)) = accepted else {
-            continue;
-        };
-        let Some(head) = oauth::read_head(&mut stream).await else {
-            continue;
-        };
-        let (status, outcome) = oauth::parse_callback(&head, state);
-        let message = match &outcome {
-            oauth::CallbackOutcome::Code(_) => "Du kannst dieses Fenster schließen.",
-            oauth::CallbackOutcome::Denied(_) => {
-                "Anmeldung fehlgeschlagen. Du kannst dieses Fenster schließen."
+            connection = listener.accept(), if accepted < MAX_CALLBACKS => {
+                if let Ok((stream, _)) = connection {
+                    accepted += 1;
+                    open.spawn(answer(stream, state.to_string()));
+                }
             }
-            oauth::CallbackOutcome::Ignored => "Ungültige Anfrage.",
-        };
-        let _ = stream.write_all(&oauth::page(status, message)).await;
-        let _ = stream.shutdown().await;
-        match outcome {
-            oauth::CallbackOutcome::Code(code) => return Ok(code),
-            oauth::CallbackOutcome::Denied(reason) => return Err(denied(&reason)),
-            oauth::CallbackOutcome::Ignored => continue,
+            Some(outcome) = open.join_next() => match outcome {
+                Ok(oauth::CallbackOutcome::Code(code)) => return Ok(code),
+                Ok(oauth::CallbackOutcome::Denied(reason)) => return Err(denied(&reason)),
+                _ if accepted >= MAX_CALLBACKS && open.is_empty() => {
+                    return Err("Anmeldung: zu viele ungültige Rückrufe. Bitte erneut starten.".into())
+                }
+                _ => {}
+            },
         }
     }
-    Err("Anmeldung: zu viele ungültige Rückrufe. Bitte erneut starten.".into())
 }
 
 fn random_token<const N: usize>() -> String {
@@ -448,8 +464,13 @@ fn replace_pending(next: Option<CancellationToken>) {
 }
 
 pub(crate) async fn sign_out(base: &url::Url, cache: &Path) -> Result<(), String> {
-    let _ = tokio::fs::remove_file(cache).await;
-    if let Some(session) = session(base).await?.filter(live) {
+    let ended = {
+        let _guard = sessions().lock().await;
+        let ended = session(base).await?.filter(live);
+        remove_backend_secret(account(base)).await?;
+        ended
+    };
+    if let Some(session) = ended {
         let _ = send(
             client()
                 .post(endpoint(base, "api/logout")?)
@@ -458,7 +479,8 @@ pub(crate) async fn sign_out(base: &url::Url, cache: &Path) -> Result<(), String
         )
         .await;
     }
-    remove_backend_secret(account(base)).await
+    let _ = tokio::fs::remove_file(cache).await;
+    Ok(())
 }
 
 pub(crate) struct Pulled {
@@ -519,7 +541,7 @@ fn entries(body: &[u8]) -> Option<Vec<Value>> {
         items
             .drain(..)
             .take(MAX_ITEMS)
-            .filter_map(|mut item| {
+            .map(|mut item| {
                 let mut entry = match item.get_mut("data").map(Value::take) {
                     Some(Value::Object(data)) => data,
                     _ => return None,
@@ -528,15 +550,15 @@ fn entries(body: &[u8]) -> Option<Vec<Value>> {
                 entry.insert("name".into(), item.get_mut("name")?.take());
                 Some(Value::Object(entry))
             })
-            .collect(),
+            .collect::<Option<Vec<Value>>>()?,
     )
 }
 
-pub(crate) async fn pull(server: &str) -> Pulled {
-    pull_with(resolve(server), &cache_file()).await
+pub(crate) async fn pull(server: &str, network: bool) -> Pulled {
+    pull_with(resolve(server), &cache_file(), network).await
 }
 
-async fn pull_with(base: Result<Option<url::Url>, String>, path: &Path) -> Pulled {
+async fn pull_with(base: Result<Option<url::Url>, String>, path: &Path, network: bool) -> Pulled {
     let base = match base {
         Ok(Some(base)) => base,
         Ok(None) => {
@@ -555,6 +577,7 @@ async fn pull_with(base: Result<Option<url::Url>, String>, path: &Path) -> Pulle
     let mut cache = read_cache(path, &base).await;
     let mut error = None;
     let fetched = match endpoint(&base, "api/connections?full=1") {
+        Ok(_) if !network => Err(Failure::SignedOut),
         Ok(url) => {
             authorized(
                 &base,
@@ -595,6 +618,16 @@ async fn pull_with(base: Result<Option<url::Url>, String>, path: &Path) -> Pulle
             json!({"url": base.as_str(), "state": "signedOut"})
         }
     };
+    if status["state"] == "signedOut" && error.is_none() {
+        let _ = tokio::fs::remove_file(path).await;
+        return Pulled {
+            status,
+            connections: Vec::new(),
+        };
+    }
+    if cache.url.is_empty() && (!network || error.is_some() || status["state"] != "signedIn") {
+        status["unknown"] = json!(true);
+    }
     if let Some(error) = error {
         status["error"] = json!(error);
     }
@@ -768,6 +801,10 @@ pub async fn team_server_sign_in(app: tauri::AppHandle, server: String) -> Resul
         &cancel,
     )
     .await?;
+    if cancel.is_cancelled() {
+        return Err("Anmeldung abgebrochen.".into());
+    }
+    let _guard = sessions().lock().await;
     store(&base, &session).await?;
     Ok(status_of(Some(&base), Some(&session)))
 }

@@ -12,6 +12,6 @@ export interface TeamFile {
   server?: TeamServerStatus;
 }
 
-export function teamConnections(server: string): Promise<TeamFile> {
-  return invoke<TeamFile>("team_connections", { server });
+export function teamConnections(server: string, cached: boolean): Promise<TeamFile> {
+  return invoke<TeamFile>("team_connections", { server, cached });
 }

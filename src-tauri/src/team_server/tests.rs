@@ -364,7 +364,7 @@ impl Lab {
     }
 
     pub(super) async fn pull(&self) -> Pulled {
-        pull_with(Ok(Some(self.base.clone())), &self.cache()).await
+        pull_with(Ok(Some(self.base.clone())), &self.cache(), true).await
     }
 
     pub(super) fn requests(&self) -> usize {
@@ -560,16 +560,46 @@ async fn a_cancelled_sign_in_ends_and_a_forged_callback_is_ignored() {
 }
 
 #[tokio::test]
+async fn an_idle_connection_on_the_callback_port_does_not_hold_up_the_sign_in() {
+    let lab = Lab::start().await;
+    let idle = Arc::new(Mutex::new(None));
+    let keep = idle.clone();
+    let open = move |url: &str| {
+        let port: u16 = url::Url::parse(url)
+            .unwrap()
+            .query_pairs()
+            .find(|(key, _)| key == "port")
+            .unwrap()
+            .1
+            .parse()
+            .unwrap();
+        *keep.lock().unwrap() = Some(std::net::TcpStream::connect(("127.0.0.1", port)).unwrap());
+        browser(url)
+    };
+    let session = tokio::time::timeout(
+        Duration::from_secs(10),
+        authenticate(&lab.base, open, &CancellationToken::new()),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(session.token, "tok-1");
+    assert!(idle.lock().unwrap().is_some());
+}
+
+#[tokio::test]
 async fn connections_cost_one_request_per_pull_and_come_from_the_cache_when_unchanged() {
     let lab = Lab::start().await;
     lab.signed_in().await;
-    lab.publish(
-        "connections",
-        vec![item(1), item(2), json!({"id": "kaputt"})],
-    );
     let before = lab.requests();
+    let empty = pull_with(Ok(Some(lab.base.clone())), &lab.cache(), false).await;
+    assert_eq!(lab.requests(), before);
+    assert_eq!(empty.status["unknown"], true);
+    assert!(empty.connections.is_empty());
+    lab.publish("connections", vec![item(1), item(2)]);
     let first = lab.pull().await;
     assert_eq!(lab.requests(), before + 1);
+    assert_eq!(first.status["unknown"], Value::Null);
     assert_eq!(first.status["state"], "signedIn");
     assert_eq!(first.status["error"], Value::Null);
     assert_eq!(first.connections.len(), 2);
@@ -584,6 +614,17 @@ async fn connections_cost_one_request_per_pull_and_come_from_the_cache_when_unch
         *lab.mock.seen.lock().unwrap(),
         ["connections 200", "connections 304"]
     );
+    let stored = pull_with(Ok(Some(lab.base.clone())), &lab.cache(), false).await;
+    assert_eq!(lab.requests(), before + 2);
+    assert_eq!(stored.connections, first.connections);
+    assert_eq!(stored.status["unknown"], Value::Null);
+    lab.publish("connections", vec![item(3), json!({"id": "kaputt"})]);
+    let broken = lab.pull().await;
+    assert_eq!(
+        broken.status["error"],
+        "Team-Server hat eine ungültige Liste geliefert."
+    );
+    assert_eq!(broken.connections, first.connections);
     lab.publish("connections", vec![item(3)]);
     assert_eq!(lab.pull().await.connections[0]["id"], "db-3");
     let cached = std::fs::read_to_string(lab.cache()).unwrap();
@@ -613,19 +654,19 @@ async fn an_expired_or_unreachable_server_keeps_the_last_list_and_says_so() {
     lab.signed_in().await;
     lab.task.abort();
     tokio::time::sleep(Duration::from_millis(100)).await;
-    let offline = pull_with(Ok(Some(lab.base.clone())), &lab.cache()).await;
+    let offline = pull_with(Ok(Some(lab.base.clone())), &lab.cache(), true).await;
     assert_eq!(offline.status["state"], "signedIn");
     assert_eq!(offline.status["error"], "Team-Server nicht erreichbar.");
     assert_eq!(offline.connections.len(), 1);
     let other = base_url("https://anderer.example.com").unwrap();
-    let foreign = pull_with(Ok(Some(other)), &lab.cache()).await;
+    let foreign = pull_with(Ok(Some(other)), &lab.cache(), true).await;
     assert_eq!(foreign.status["state"], "signedOut");
     assert!(foreign.connections.is_empty());
     sign_out(&lab.base, &lab.cache()).await.unwrap();
-    let gone = pull_with(Ok(Some(lab.base.clone())), &lab.cache()).await;
+    let gone = pull_with(Ok(Some(lab.base.clone())), &lab.cache(), true).await;
     assert_eq!(gone.status["state"], "signedOut");
     assert!(gone.connections.is_empty());
-    let off = pull_with(Ok(None), &lab.cache()).await;
+    let off = pull_with(Ok(None), &lab.cache(), true).await;
     assert_eq!(off.status["state"], "off");
 }
 
@@ -1007,7 +1048,7 @@ async fn e2e_against_a_real_team_server() {
         session.organization, session.user.email, session.user.role
     );
     store(&base, &session).await.unwrap();
-    let first = pull_with(Ok(Some(base.clone())), &cache).await;
+    let first = pull_with(Ok(Some(base.clone())), &cache, true).await;
     assert_eq!(first.status["state"], "signedIn");
     assert_eq!(first.status["error"], Value::Null);
     assert!(first
@@ -1015,7 +1056,7 @@ async fn e2e_against_a_real_team_server() {
         .iter()
         .any(|entry| entry["id"] == "shop-prod" && entry["kind"] == "postgres"));
     let written = std::fs::metadata(&cache).unwrap().modified().unwrap();
-    let second = pull_with(Ok(Some(base.clone())), &cache).await;
+    let second = pull_with(Ok(Some(base.clone())), &cache, true).await;
     assert_eq!(second.connections, first.connections);
     assert_eq!(
         std::fs::metadata(&cache).unwrap().modified().unwrap(),

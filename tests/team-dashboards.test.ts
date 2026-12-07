@@ -73,6 +73,9 @@ test("publishing creates with rev null, updates with the read rev and never over
     publishTeamDashboard({ ...dashboard(), ...first, name: "Veraltet" }, () => "unused"),
   ).rejects.toThrow(TEAM_CONFLICT);
   expect(stored).toEqual(kept);
+  stored = null;
+  const again = await publishTeamDashboard({ ...dashboard(), ...second }, () => "unused");
+  expect(again).toEqual({ teamId: "team-1", teamRev: 1 });
 });
 
 test("a team dashboard is validated like a file and its foreign SQL is listed for confirmation", async () => {
