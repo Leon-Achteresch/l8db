@@ -3,7 +3,7 @@ import { aiEnabled, isAiFeatureId, useAiEnabled } from "@/lib/ai/access";
 import { useSettingsStore } from "@/lib/settings";
 import { version as appVersion } from "../../package.json";
 
-export const NEXT_FEATURE_VERSION = "0.21.0";
+export const NEXT_FEATURE_VERSION = "0.22.0";
 
 export const NEW_FEATURES = {
   "storage.objects.image-preview": "0.20.0",
@@ -80,7 +80,7 @@ export const NEW_FEATURES = {
   "discover.whats-this": "0.18.0",
   "discover.palette-features": "0.18.0",
   "settings.discovery": "0.18.0",
-  "settings.reports.auto": NEXT_FEATURE_VERSION,
+  "settings.reports.auto": "0.21.0",
   "settings.hotkeys.focus-regions": "0.18.0",
   "settings.general.workspaces": "0.17.0",
   "connections.search.host-groups": "0.20.0",
@@ -105,8 +105,8 @@ export const NEW_FEATURES = {
   "settings.general.workspace-tab": "0.9.1",
   "settings.general.sync": "0.14.0",
   "settings.general.team": "0.16.0",
-  "settings.general.team-server": "0.21.0",
-  "settings.general.team-server-admin": "0.21.0",
+  "settings.general.team-server": NEXT_FEATURE_VERSION,
+  "settings.general.team-server-admin": NEXT_FEATURE_VERSION,
   "settings.general.organization": "0.17.0",
   "connections.team.help": "0.17.0",
   "onboarding.team-workflow": "0.17.0",
@@ -121,7 +121,7 @@ export const NEW_FEATURES = {
   "sidebar.rename-inline": "0.9.1",
   "sidebar.object-menu": "0.14.0",
   "sidebar.object-menu.times": "0.21.0",
-  "ai.chat.plus.attachments.uploads": NEXT_FEATURE_VERSION,
+  "ai.chat.plus.attachments.uploads": "0.21.0",
   "sidebar.packages.member-search": "0.14.0",
   "search.fuzzy": "0.10.0",
   "search.commands": "0.9.1",
@@ -175,7 +175,7 @@ export const NEW_FEATURES = {
   "mcp.workflows": "0.10.0",
   "mcp.scripts": "0.14.0",
   "mcp.sandbox": "0.20.0",
-  "mcp.auto-issues": NEXT_FEATURE_VERSION,
+  "mcp.auto-issues": "0.21.0",
   "health.advisor": "0.10.0",
   "health.advisor.index-observation": "0.19.0",
   "monitor.live": "0.14.0",
@@ -191,13 +191,13 @@ export const NEW_FEATURES = {
   "dashboard.filters": "0.13.0",
   "dashboard.design.css": "0.14.0",
   "dashboard.database-sharing": "0.14.0",
-  "dashboard.team-server": "0.21.0",
+  "dashboard.team-server": NEXT_FEATURE_VERSION,
   "dashboard.pages": "0.14.0",
   "dashboard.blocks": "0.14.0",
-  "dashboard.studio.appearance": NEXT_FEATURE_VERSION,
-  "dashboard.studio.bi-blocks": NEXT_FEATURE_VERSION,
-  "dashboard.sources": NEXT_FEATURE_VERSION,
-  "dashboard.studio.sources": NEXT_FEATURE_VERSION,
+  "dashboard.studio.appearance": "0.21.0",
+  "dashboard.studio.bi-blocks": "0.21.0",
+  "dashboard.sources": "0.21.0",
+  "dashboard.studio.sources": "0.21.0",
   "dashboard.present": "0.14.0",
   "dashboard.design.theme": "0.14.0",
   "dashboard.studio.pivot": "0.14.0",
