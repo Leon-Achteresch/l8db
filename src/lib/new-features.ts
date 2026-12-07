@@ -106,6 +106,7 @@ export const NEW_FEATURES = {
   "settings.general.sync": "0.14.0",
   "settings.general.team": "0.16.0",
   "settings.general.team-server": "0.21.0",
+  "settings.general.team-server-admin": "0.21.0",
   "settings.general.organization": "0.17.0",
   "connections.team.help": "0.17.0",
   "onboarding.team-workflow": "0.17.0",

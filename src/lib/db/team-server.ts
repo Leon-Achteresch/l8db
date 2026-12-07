@@ -68,3 +68,38 @@ export function teamServerPut(
 ): Promise<{ rev?: number; conflict?: number | null }> {
   return invoke("team_server_put", { server, kind, id, name, data, rev });
 }
+
+export interface TeamServerAuditEntry {
+  id: number;
+  at: number;
+  user: number | null;
+  actor: string | null;
+  action: string;
+  kind: string | null;
+  item: string | null;
+  detail: string | null;
+}
+
+export interface TeamServerMember {
+  id: number;
+  email: string;
+  name: string;
+  role: TeamServerRole;
+  lastLogin: number | null;
+  sessions: number;
+}
+
+export function teamServerAudit(
+  server: string,
+  before: number | null,
+): Promise<{ entries: TeamServerAuditEntry[] }> {
+  return invoke("team_server_audit", { server, before });
+}
+
+export function teamServerUsers(server: string): Promise<{ users: TeamServerMember[] }> {
+  return invoke("team_server_users", { server });
+}
+
+export function teamServerEndSessions(server: string, id: number): Promise<{ ended: number }> {
+  return invoke("team_server_end_sessions", { server, id });
+}
