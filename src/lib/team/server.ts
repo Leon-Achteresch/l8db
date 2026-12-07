@@ -42,7 +42,8 @@ export async function setTeamServer(server: string): Promise<TeamServerStatus> {
   const next = server.trim();
   const checked = await teamServerStatus(next);
   const { server: previous, serverStatus } = useTeamStore.getState();
-  if (previous && previous !== next && serverStatus?.state === "signedIn")
+  const left = serverStatus?.url && serverStatus.url !== checked.url;
+  if (previous && left && serverStatus.state !== "signedOut")
     await teamServerSignOut(previous).catch(() => undefined);
   useTeamStore.setState({ server: next });
   return remember(checked);

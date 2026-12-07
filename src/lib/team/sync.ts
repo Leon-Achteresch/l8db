@@ -20,15 +20,15 @@ export function teamErrorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-async function pull(): Promise<TeamMerge> {
+async function pull(cached: boolean): Promise<TeamMerge> {
   try {
-    let file = await teamConnections(teamServerAddress());
+    let file = await teamConnections(teamServerAddress(), cached);
     if (
       file?.exists === false &&
       useConnectionsStore.getState().connections.some((connection) => connection.team)
     ) {
       await new Promise((resolve) => setTimeout(resolve, MISSING_RECHECK_MS));
-      file = await teamConnections(teamServerAddress());
+      file = await teamConnections(teamServerAddress(), cached);
     }
     if (!Array.isArray(file?.connections))
       throw new Error("Ungültige Antwort beim Lesen der Team-Datei.");
@@ -42,6 +42,11 @@ async function pull(): Promise<TeamMerge> {
       .filter((connection) => connection.team && connection.team.hub !== TEAM_HUB)
       .map((connection) => connection.id);
     const merge = mergeTeamConnections(store.connections, TEAM_HUB, file.connections);
+    if (file.server?.unknown) {
+      const held = new Set(merge.removed);
+      merge.connections.push(...store.connections.filter((entry) => held.has(entry.id)));
+      merge.removed = [];
+    }
     merge.removed.push(...legacy);
     if (merge.added || merge.updated || merge.removed.length)
       useConnectionsStore.setState({
@@ -79,24 +84,29 @@ async function pull(): Promise<TeamMerge> {
   }
 }
 
-export function syncTeam(): Promise<TeamMerge> {
+export function syncTeam(cached = false): Promise<TeamMerge> {
   if (running) return running;
-  const current = pull().finally(() => {
+  const current = pull(cached).finally(() => {
     if (running === current) running = null;
   });
   running = current;
   return current;
 }
 
+export async function freshTeamSync(): Promise<void> {
+  await running?.catch(() => undefined);
+  await syncTeam().catch(() => undefined);
+}
+
 export async function signInTeam(): Promise<TeamServerStatus> {
   const status = await signInTeamServer();
-  await syncTeam().catch(() => undefined);
+  await freshTeamSync();
   return status;
 }
 
 export async function signOutTeam(): Promise<void> {
   await signOutTeamServer();
-  await syncTeam().catch(() => undefined);
+  await freshTeamSync();
 }
 
 let watching = false;
@@ -113,5 +123,6 @@ function watchFocus(): void {
 export async function initTeam(main = true): Promise<void> {
   if (!main) return;
   watchFocus();
-  await syncTeam().catch(() => undefined);
+  await syncTeam(true).catch(() => undefined);
+  if (teamServerAddress()) void syncTeam().catch(() => undefined);
 }

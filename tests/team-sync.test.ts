@@ -319,11 +319,38 @@ describe("team file sync", () => {
     useTeamStore.setState({ server });
     payload = { ...file([erp]), server: status };
     await initTeam();
-    expect(calls).toEqual([{ command: "team_connections", args: { server } }]);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(calls).toEqual([
+      { command: "team_connections", args: { server, cached: true } },
+      { command: "team_connections", args: { server, cached: false } },
+    ]);
     expect(useTeamStore.getState().serverStatus).toEqual(status as never);
     expect(useConnectionsStore.getState().connections.map((entry) => entry.name)).toEqual(["ERP"]);
     await new Promise((resolve) => setTimeout(resolve, 60));
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(2);
+  });
+
+  test("a server answer without a usable list removes no team connection", async () => {
+    payload = file([erp]);
+    await syncTeam();
+    const before = useConnectionsStore.getState().connections;
+    expect(before).toHaveLength(1);
+    const server = {
+      url: "https://l8db.firma.de/",
+      state: "signedIn",
+      organization: "",
+      user: null,
+      expires: 1,
+    };
+    payload = {
+      ...file([]),
+      server: { ...server, unknown: true, error: "Team-Server nicht erreichbar." },
+    };
+    expect((await syncTeam()).removed).toEqual([]);
+    expect(useConnectionsStore.getState().connections).toEqual(before);
+    payload = { ...file([]), server };
+    expect((await syncTeam()).removed).toHaveLength(1);
+    expect(useConnectionsStore.getState().connections).toEqual([]);
   });
 
   test("startup reads the file once and the prompt asks for the database user", async () => {

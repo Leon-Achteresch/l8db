@@ -111,14 +111,19 @@ pub fn local_connections() -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub async fn team_connections(server: Option<String>) -> Result<Value, String> {
+pub async fn team_connections(
+    server: Option<String>,
+    cached: Option<bool>,
+) -> Result<Value, String> {
     let server = server.unwrap_or_default();
+    let network = cached != Some(true);
     let base = crate::team_server::resolve(&server).ok().flatten();
     let cache = crate::team_server::policy::cache_file();
-    let (pulled, ()) = tokio::join!(
-        crate::team_server::pull(&server),
-        crate::team_server::policy::refresh(base.as_ref(), &cache)
-    );
+    let (pulled, ()) = tokio::join!(crate::team_server::pull(&server, network), async {
+        if network {
+            crate::team_server::policy::refresh(base.as_ref(), &cache).await
+        }
+    });
     let mut file = tokio::task::spawn_blocking(move || {
         let path = team_file().ok_or("Benutzerordner konnte nicht ermittelt werden.")?;
         let organization = crate::organization::current(true)?;

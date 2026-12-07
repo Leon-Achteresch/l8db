@@ -84,6 +84,18 @@ export function DashboardTeamSection({
               disabled={busy}
               onClick={() =>
                 void task(async () => {
+                  const local = useDashboardsStore
+                    .getState()
+                    .dashboards.find(
+                      (item) => item.connectionId === connectionId && item.teamId === entry.id,
+                    );
+                  if (
+                    local &&
+                    !window.confirm(
+                      `„${local.name}“ auf diesem Gerät durch die Team-Fassung ersetzen? Lokale Änderungen gehen verloren.`,
+                    )
+                  )
+                    return;
                   const loaded = await loadTeamDashboard(entry.id);
                   if (!confirmExpertSql(loaded)) return;
                   useDashboardsStore

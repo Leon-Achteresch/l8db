@@ -1,5 +1,5 @@
 import { LockIcon, LogInIcon, LogOutIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,7 @@ import { teamServerCancelSignIn } from "@/lib/db/team-server";
 import { useOrganizationStore } from "@/lib/organization-state";
 import { setTeamServer, TEAM_ROLES, teamServerHost } from "@/lib/team/server";
 import { useTeamStore } from "@/lib/team/store";
-import { signInTeam, signOutTeam, teamErrorText } from "@/lib/team/sync";
+import { freshTeamSync, signInTeam, signOutTeam, teamErrorText } from "@/lib/team/sync";
 
 export function TeamServerPanel() {
   const server = useTeamStore((state) => state.server);
@@ -31,12 +31,19 @@ export function TeamServerPanel() {
     }
   };
 
+  const saving = useRef<Promise<void>>(Promise.resolve());
+
   const save = () => {
-    if (!managed && draft.trim() !== server) void run(() => setTeamServer(draft));
+    if (managed || draft.trim() === useTeamStore.getState().server) return;
+    saving.current = run(async () => {
+      await setTeamServer(draft);
+      await freshTeamSync();
+    });
   };
 
   const signIn = async () => {
     setBusy(true);
+    await saving.current;
     await run(async () => {
       const result = await signInTeam();
       toast.success(
