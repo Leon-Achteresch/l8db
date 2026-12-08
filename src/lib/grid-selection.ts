@@ -183,53 +183,48 @@ export function classifyNumericCell(value: unknown): NumericCell {
   return { kind: "number", value: parsed };
 }
 
-export function summarizeSelection(
-  rows: Record<string, unknown>[],
-  range: GridSelectionRange | null,
-): SelectionStats | null {
-  if (!range) return null;
-  return summarizeCells(rows, rangeCells(range));
+type SelectionTotals = { stats: SelectionStats; sum: number; min: number; max: number };
+
+function startTotals(rowCount: number, columnCount: number): SelectionTotals {
+  return {
+    stats: {
+      cellCount: 0,
+      rowCount,
+      columnCount,
+      nullCount: 0,
+      numericCount: 0,
+      textCount: 0,
+      unsupportedCount: 0,
+      sum: null,
+      min: null,
+      max: null,
+      average: null,
+    },
+    sum: 0,
+    min: Number.POSITIVE_INFINITY,
+    max: Number.NEGATIVE_INFINITY,
+  };
 }
 
-export function summarizeCells(
-  rows: Record<string, unknown>[],
-  cells: GridCellRef[],
-): SelectionStats | null {
-  if (cells.length === 0) return null;
-  const stats: SelectionStats = {
-    cellCount: 0,
-    rowCount: new Set(cells.map((cell) => cell.rowIndex)).size,
-    columnCount: new Set(cells.map((cell) => cell.columnId)).size,
-    nullCount: 0,
-    numericCount: 0,
-    textCount: 0,
-    unsupportedCount: 0,
-    sum: null,
-    min: null,
-    max: null,
-    average: null,
-  };
-  let sum = 0;
-  let min = Number.POSITIVE_INFINITY;
-  let max = Number.NEGATIVE_INFINITY;
-  for (const { rowIndex, columnId } of cells) {
-    const row = rows[rowIndex];
-    if (!row) continue;
-    stats.cellCount += 1;
-    const cell = classifyNumericCell(row[columnId]);
-    if (cell.kind === "null") {
-      stats.nullCount += 1;
-    } else if (cell.kind === "text") {
-      stats.textCount += 1;
-    } else if (cell.kind === "unsupported") {
-      stats.unsupportedCount += 1;
-    } else {
-      stats.numericCount += 1;
-      sum += cell.value;
-      if (cell.value < min) min = cell.value;
-      if (cell.value > max) max = cell.value;
-    }
+function countCell(totals: SelectionTotals, value: unknown) {
+  const { stats } = totals;
+  stats.cellCount += 1;
+  const cell = classifyNumericCell(value);
+  if (cell.kind === "null") {
+    stats.nullCount += 1;
+  } else if (cell.kind === "text") {
+    stats.textCount += 1;
+  } else if (cell.kind === "unsupported") {
+    stats.unsupportedCount += 1;
+  } else {
+    stats.numericCount += 1;
+    totals.sum += cell.value;
+    if (cell.value < totals.min) totals.min = cell.value;
+    if (cell.value > totals.max) totals.max = cell.value;
   }
+}
+
+function finishTotals({ stats, sum, min, max }: SelectionTotals): SelectionStats {
   if (stats.numericCount > 0) {
     stats.sum = sum;
     stats.min = min;
@@ -237,6 +232,36 @@ export function summarizeCells(
     stats.average = sum / stats.numericCount;
   }
   return stats;
+}
+
+export function summarizeSelection(
+  rows: Record<string, unknown>[],
+  range: GridSelectionRange | null,
+): SelectionStats | null {
+  if (!range || range.columnIds.length === 0) return null;
+  const totals = startTotals(range.rowEnd - range.rowStart + 1, range.columnIds.length);
+  for (let rowIndex = range.rowStart; rowIndex <= range.rowEnd; rowIndex += 1) {
+    const row = rows[rowIndex];
+    if (!row) continue;
+    for (const columnId of range.columnIds) countCell(totals, row[columnId]);
+  }
+  return finishTotals(totals);
+}
+
+export function summarizeCells(
+  rows: Record<string, unknown>[],
+  cells: GridCellRef[],
+): SelectionStats | null {
+  if (cells.length === 0) return null;
+  const totals = startTotals(
+    new Set(cells.map((cell) => cell.rowIndex)).size,
+    new Set(cells.map((cell) => cell.columnId)).size,
+  );
+  for (const { rowIndex, columnId } of cells) {
+    const row = rows[rowIndex];
+    if (row) countCell(totals, row[columnId]);
+  }
+  return finishTotals(totals);
 }
 
 export function formatSelectionNumber(value: number): string {
