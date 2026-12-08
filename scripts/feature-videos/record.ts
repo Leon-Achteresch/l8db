@@ -8,6 +8,7 @@ import { seedAiWorkspace } from "../../tests/fixtures/ai-workspace";
 import { seedApp } from "../../tests/fixtures/perf-app";
 import { seedDashboardVideo } from "./dashboard-scenario";
 import { chat, seedMcpOpenVideo } from "./mcp-open-scenario";
+import { seedReportIssueVideo } from "./report-issue-scenario";
 import { dragTo, inside, seedSplitDndVideo } from "./split-dnd-scenario";
 
 const output = resolve(process.env.FEATURE_VIDEO_OUTPUT ?? "test-artifacts/feature-videos");
@@ -75,7 +76,8 @@ try {
     });
     if (item.id === "dashboard-workspace") await seedDashboardVideo(page);
     if (item.id === "mcp-open") await seedMcpOpenVideo(page);
-    if (item.id === "split-dnd") await seedSplitDndVideo(page);
+    if (item.id === "split-dnd" || item.id === "report-issue") await seedSplitDndVideo(page);
+    if (item.id === "report-issue") await seedReportIssueVideo(page);
     await page.route("https://api.github.com/**", (route) =>
       route.fulfill({ status: 404, body: "{}" }),
     );
@@ -119,7 +121,7 @@ try {
         ? "/dashboard"
         : item.id === "mcp-open" || item.id === "ai-issue-report"
           ? "/"
-          : item.id === "split-dnd"
+          : item.id === "split-dnd" || item.id === "report-issue"
             ? "/tables/public/table_0000"
             : `/settings?tab=${tab}`;
     await page.goto(`http://localhost:${server.port}${start}`);
@@ -130,7 +132,8 @@ try {
       await page.getByText("Shop · Beispieldaten").first().waitFor();
     else if (item.id === "dashboard-workspace")
       await page.getByRole("button", { name: "Chart bearbeiten", exact: true }).waitFor();
-    else if (item.id === "split-dnd") await page.locator("tbody tr[data-index]").first().waitFor();
+    else if (item.id === "split-dnd" || item.id === "report-issue")
+      await page.locator("tbody tr[data-index]").first().waitFor();
     else await page.getByRole("heading", { name: "Einstellungen", exact: true }).waitFor();
     await page.waitForFunction(() => document.fonts.status === "loaded");
     await page.waitForTimeout(1000);
@@ -430,6 +433,39 @@ try {
       await page.mouse.move(1240, 700, { steps: 20 });
       await caption(page, "Deine Anordnung bleibt erhalten. Jetzt selbst ausprobieren.");
       await page.waitForTimeout(2800);
+    } else if (item.id === "report-issue") {
+      const dialog = page.getByRole("dialog", { name: "Problem melden", exact: true });
+      await caption(page, "Etwas hakt? Zum Beispiel in der Splitview.", 28);
+      await dragTo(
+        page,
+        page.locator(
+          "nav[aria-label='Geöffnete Objekte'] [data-tab-key='table:public.table_0001']",
+        ),
+        await inside(page.locator("[data-drop-zone='pane:single']"), 0.9, 0.5),
+      );
+      await page.locator("[data-pane-strip='1'] [data-tab-key]").first().waitFor();
+      await page.waitForTimeout(1600);
+      await caption(page, "Strg+Umschalt+B öffnet „Problem melden“ – von überall.", 28);
+      await page.waitForTimeout(1400);
+      await page.evaluate(() =>
+        window.dispatchEvent(new CustomEvent("l8db:hotkey", { detail: "issue.report" })),
+      );
+      const note = dialog.getByLabel("Was ist kaputt?");
+      await note.waitFor();
+      await page.waitForTimeout(900);
+      await caption(page, "Ein Satz genügt.", 28);
+      await note.pressSequentially("Splitview springt beim Tabwechsel zurück", { delay: 55 });
+      await page.waitForTimeout(1100);
+      await note.press("Enter");
+      await dialog.getByLabel("Titel").waitFor();
+      await caption(page, "Die KI formuliert, l8db hängt den Kontext an.", 28);
+      await page.waitForTimeout(4200);
+      await caption(page, "Prüfen und senden – ohne GitHub-Konto.", 28);
+      await page.waitForTimeout(1400);
+      await clickVisible(dialog.getByRole("button", { name: "Senden", exact: true }));
+      await page.getByText("Issue erstellt", { exact: true }).waitFor();
+      await caption(page, "Fertig: Das Issue ist angelegt.", 28);
+      await page.waitForTimeout(2800);
     }
     if (errors.length) throw new Error(`App-Fehler während Aufnahme: ${errors.join("; ")}`);
     const recordedDuration = (performance.now() - recordingStart) / 1000 - trimStart;
@@ -437,7 +473,8 @@ try {
       item.id === "dashboard-workspace" ||
       item.id === "mcp-open" ||
       item.id === "ai-issue-report" ||
-      item.id === "split-dnd";
+      item.id === "split-dnd" ||
+      item.id === "report-issue";
     const duration = Math.min(speedUp ? 29.5 : 25, recordedDuration);
     const videoFilter = speedUp
       ? `trim=duration=${recordedDuration.toFixed(3)},setpts=${duration / recordedDuration}*(PTS-STARTPTS),scale=1280:720`
