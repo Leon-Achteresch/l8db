@@ -32,6 +32,8 @@ fn dependency_type(oracle_type: &str) -> String {
 
 type Objects = Result<Vec<CatalogObject>, String>;
 
+const SOURCE_FETCH_ROWS: u32 = 5000;
+
 type Line = Vec<String>;
 
 fn s(row: &[String], index: usize) -> String {
@@ -46,6 +48,7 @@ fn fetch_lines(
     conn: &Connection,
     sql: &str,
     binds: &[(String, String)],
+    array: u32,
 ) -> Result<Vec<Line>, String> {
     crate::db::sql_log::logged(
         "query",
@@ -54,8 +57,8 @@ fn fetch_lines(
         || {
             let mut stmt = conn
                 .statement(sql)
-                .fetch_array_size(META_FETCH_ROWS)
-                .prefetch_rows(META_FETCH_ROWS + 1)
+                .fetch_array_size(array)
+                .prefetch_rows(array + 1)
                 .build()
                 .map_err(map_err)?;
             let params: Vec<(&str, &dyn oracle::sql_type::ToSql)> = binds
@@ -278,7 +281,8 @@ fn table_objects(
 
 impl OracleAdapter {
     async fn lines(&self, sql: String, binds: Vec<(String, String)>) -> Result<Vec<Line>, String> {
-        self.run_meta(move |c| fetch_lines(c, &sql, &binds)).await
+        self.run_meta(move |c| fetch_lines(c, &sql, &binds, META_FETCH_ROWS))
+            .await
     }
 
     async fn plain_lines(&self, sql: String) -> Result<Vec<Line>, String> {
@@ -379,7 +383,7 @@ impl OracleAdapter {
                 let rows = c
                     .execute(&setup, &[])
                     .map_err(|e| e.to_string())
-                    .and_then(|_| fetch_lines(c, &sql, &[]));
+                    .and_then(|_| fetch_lines(c, &sql, &[], META_FETCH_ROWS));
                 let reset = format!("BEGIN {} END;", set("DEFAULT", "TRUE"));
                 c.execute(&reset, &[]).map_err(|e| e.to_string())?;
                 Ok(rows?
@@ -950,12 +954,13 @@ impl OracleAdapter {
             } else {
                 HashMap::new()
             };
-        let rows = self
-            .plain_lines(format!(
+        let sql = format!(
                 "SELECT name, type, text FROM all_source WHERE owner = {owner} AND type IN ({list}) \
                  AND name NOT LIKE 'BIN$%' AND name NOT LIKE 'SYS\\_PLSQL\\_%' ESCAPE '\\' AND name NOT LIKE 'SYSTP%' \
                  ORDER BY type, name, line"
-            ))
+            );
+        let rows = self
+            .run_meta(move |c| fetch_lines(c, &sql, &[], SOURCE_FETCH_ROWS))
             .await?;
         let mut current: Option<(String, String, String)> = None;
         let flush = |entry: Option<(String, String, String)>, out: &mut Vec<CatalogObject>| {

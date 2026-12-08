@@ -220,9 +220,9 @@ fn peak_rss_mb() -> f64 {
     }
 }
 
-async fn oracle_round_trips(adapter: &dyn crate::db::DatabaseAdapter) -> Option<i64> {
+async fn oracle_stat(adapter: &dyn crate::db::DatabaseAdapter, stat: &str) -> Option<i64> {
     let result = adapter
-        .execute_query(&format!("SELECT SUM(s.value) AS V FROM v$sesstat s JOIN v$statname n ON n.statistic# = s.statistic# JOIN v$session x ON x.sid = s.sid WHERE n.name = 'SQL*Net roundtrips to/from client' AND x.username = USER AND x.process = '{}'", std::process::id()))
+        .execute_query(&format!("SELECT SUM(s.value) AS V FROM v$sesstat s JOIN v$statname n ON n.statistic# = s.statistic# JOIN v$session x ON x.sid = s.sid WHERE n.name = '{stat}' AND x.username = USER AND x.process = '{}'", std::process::id()))
         .await
         .ok()?;
     let value = result.rows.first()?.as_object()?.values().next()?.clone();
@@ -281,14 +281,20 @@ async fn perf_schema_catalog() {
     }
     drop(first);
     let mut trips = None;
+    let mut db_time = None;
     if kind == DatabaseKind::Oracle {
-        let base = oracle_round_trips(adapter).await.unwrap_or(0);
-        let probe = oracle_round_trips(adapter).await.unwrap_or(0) - base;
-        let before = oracle_round_trips(adapter).await.unwrap_or(0);
+        let trip_stat = "SQL*Net roundtrips to/from client";
+        let base = oracle_stat(adapter, trip_stat).await.unwrap_or(0);
+        let probe = oracle_stat(adapter, trip_stat).await.unwrap_or(0) - base;
+        let before = oracle_stat(adapter, trip_stat).await.unwrap_or(0);
+        let time_before = oracle_stat(adapter, "DB time").await.unwrap_or(0);
         adapter.schema_catalog(&schema, &types).await.unwrap();
-        trips = oracle_round_trips(adapter)
+        db_time = oracle_stat(adapter, "DB time")
             .await
-            .map(|after| after - before - probe);
+            .map(|after| (after - time_before) * 10);
+        trips = oracle_stat(adapter, trip_stat)
+            .await
+            .map(|after| after - before - probe * 3);
     }
     let mut samples = Vec::with_capacity(runs);
     for _ in 0..runs {
@@ -299,7 +305,7 @@ async fn perf_schema_catalog() {
     samples.sort_by(f64::total_cmp);
     let p95 = samples[(runs * 95).div_ceil(100) - 1];
     println!(
-        "schema_catalog {kind:?} {schema}: median {:.0} ms, p95 {p95:.0} ms ({runs} runs), roundtrips {trips:?}, peak rss +{:.0} MB, objects {counts:?}",
+        "schema_catalog {kind:?} {schema}: median {:.0} ms, p95 {p95:.0} ms ({runs} runs), roundtrips {trips:?}, db time {db_time:?} ms, peak rss +{:.0} MB, objects {counts:?}",
         samples[runs / 2],
         rss_after - rss_before
     );
