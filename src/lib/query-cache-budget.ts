@@ -4,7 +4,7 @@ export const INACTIVE_QUERY_MAX_ENTRIES = 20;
 export const INACTIVE_QUERY_MAX_BYTES = 16 * 1024 * 1024;
 const MAX_VALUES = 16_384;
 const MAX_DEPTH = 32;
-const BUDGETED_ROOTS = new Set(["rows", "column-search", "source-search"]);
+const BUDGETED_ROOTS = new Set(["rows", "query-result-rows", "column-search", "source-search"]);
 
 export function retainedDataBytes(data: unknown, limit = INACTIVE_QUERY_MAX_BYTES): number {
   let bytes = 0;
