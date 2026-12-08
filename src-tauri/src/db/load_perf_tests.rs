@@ -209,6 +209,24 @@ async fn perf_table_loading() {
             transactions.rollback(&tx).await?;
             assert_eq!(in_transaction, capped);
         }
+        if let Ok(outgoing) = adapter.list_foreign_keys(schema, big).await {
+            let incoming = adapter.list_foreign_keys(schema, small).await?;
+            let link = |keys: &[super::ForeignKeyInfo]| {
+                keys.iter()
+                    .filter(|key| {
+                        key.from_table.eq_ignore_ascii_case(big)
+                            && key.to_table.eq_ignore_ascii_case(small)
+                            && key.from_column.eq_ignore_ascii_case("t1_id")
+                            && key.to_column.eq_ignore_ascii_case(id)
+                    })
+                    .count()
+            };
+            assert_eq!(link(&outgoing), 1, "{outgoing:?}");
+            assert!(link(&incoming) <= 1, "{incoming:?}");
+            if matches!(fixture.kind, DatabaseKind::Postgres | DatabaseKind::Oracle) {
+                assert_eq!(link(&incoming), 1, "{incoming:?}");
+            }
+        }
         report("columns detailed big", || {
             adapter.list_table_columns_detailed(schema, big)
         })
