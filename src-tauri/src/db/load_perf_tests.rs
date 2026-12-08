@@ -106,6 +106,11 @@ async fn perf_table_loading() {
     let adapter = create_adapter_from_string(fixture.kind, &fixture.url, None, create_pool_state())
         .expect("adapter");
     let adapter = adapter.as_ref();
+    if let Ok(setup) = std::env::var("L8DB_PERF_SETUP") {
+        for statement in setup.split(';').filter(|s| !s.trim().is_empty()) {
+            adapter.execute_query(statement).await.expect(statement);
+        }
+    }
     let options = ExecutionOptions {
         query_timeout: Some(300),
         ..Default::default()
