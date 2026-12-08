@@ -285,16 +285,10 @@ pub fn parse_moment(value: &str) -> Option<Moment> {
 
 fn oracle_number(value: &str) -> Option<&str> {
     let trimmed = value.trim();
-    let (mantissa, exponent) = match trimmed.find(['e', 'E']) {
-        Some(at) => (&trimmed[..at], Some(&trimmed[at + 1..])),
-        None => (trimmed, None),
-    };
-    let unsigned = mantissa.strip_prefix('-').unwrap_or(mantissa);
+    let unsigned = trimmed.strip_prefix('-').unwrap_or(trimmed);
     let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, "1"));
     let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
-    let exponent_ok = exponent.is_none_or(|e| digits(e.strip_prefix(['+', '-']).unwrap_or(e)));
-    (digits(whole) && digits(fraction) && exponent_ok && whole.len() + fraction.len() <= 38)
-        .then_some(trimmed)
+    (digits(whole) && digits(fraction) && whole.len() + fraction.len() <= 38).then_some(trimmed)
 }
 
 fn hex_body(value: &str) -> Option<String> {
@@ -1279,8 +1273,8 @@ impl BatchWriter {
                 .session
                 .execute(&sql)
                 .await
-                .is_ok_and(|result| cell_flag(&result, 0, 0));
-            if !table {
+                .map_err(|message| Failure { row: None, message })?;
+            if !cell_flag(&table, 0, 0) {
                 self.bulk = None;
             }
         }
@@ -1940,11 +1934,9 @@ mod tests {
                 Some("2024-01-02 03:04:05.000000 +02:00".into())
             ])
         );
-        assert_eq!(
-            bind([Some("-2.5E-3"), None, None, None]).unwrap()[0],
-            Some("-2.5E-3".into())
-        );
         for row in [
+            [Some("-2.5E-3"), None, None, None],
+            [Some("1e-200"), None, None, None],
             [Some("+1"), None, None, None],
             [Some(".5"), None, None, None],
             [Some("1".repeat(39).as_str()), None, None, None],
