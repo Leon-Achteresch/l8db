@@ -255,6 +255,25 @@ test("a large group from another Oracle user maps its schema with a constant num
   useSplitView.getState().setGroupShared(id, true);
   const source = useSplitView.getState().groups[home.id].find((group) => group.id === id);
   if (!source) throw new Error("keine Gruppe");
+  const { masterDetailKey, paneSourceKey, useMasterDetail } = await import(
+    "../src/lib/master-detail"
+  );
+  const link = (connection: string, panes: (Tab | null)[]) =>
+    masterDetailKey(
+      paneSourceKey(connection, panes[0] ? tabKey(panes[0]) : "split-detail:0"),
+      paneSourceKey(connection, panes[1] ? tabKey(panes[1]) : "split-detail:1"),
+    ) ?? "";
+  const linkSql = (schema: string) =>
+    `SELECT * FROM "${schema}"."T1" t JOIN SHARED.T400 s ON s.ID = t.ID WHERE t."A_ID" = :master.ID`;
+  useMasterDetail.setState({
+    scripts: {
+      ...Object.fromEntries(
+        Array.from({ length: 5000 }, (_, index) => [`andere-${index}`, linkSql(`S${index}`)]),
+      ),
+      [link(home.id, source.tabs)]: linkSql("APP_PROD"),
+    },
+    sourceColumns: {},
+  });
   useConnectionsStore.getState().setActiveId(target.id);
   const names = (schema: string, start: number, end: number) =>
     Array.from({ length: end - start }, (_, index) => ({ schema, name: `T${start + index}` }));
@@ -275,10 +294,11 @@ test("a large group from another Oracle user maps its schema with a constant num
     useSplitView.getState().deleteGroup(copy);
     useTableTabs.getState().closeAllTabs();
   });
-  const adoptRequests = invocations.length / runs;
+  const adoptRequests = invocations.filter((command) => command !== "list_providers").length / runs;
   const copy = (await openableGroup(source, home.id)) ?? "";
   const stored = useSplitView.getState().groups[target.id].find((group) => group.id === copy);
   const mapped = stored ? groupPaneTabs(stored).flat() : [];
+  const linked = useMasterDetail.getState().scripts[link(target.id, stored?.tabs ?? [])];
   invocations.length = 0;
   runs = 0;
   const reopen = await measureScenario(async () => {
@@ -301,6 +321,8 @@ test("a large group from another Oracle user maps its schema with a constant num
     400,
   );
   expect(mapped.filter((tab) => tab.kind === "table" && tab.schema === "SHARED")).toHaveLength(100);
+  expect(linked).toBe(linkSql("APP_TEST"));
+  expect(Object.keys(useMasterDetail.getState().scripts)).toHaveLength(5002);
   expect(adoptRequests).toBe(4);
   expect(reopenRequests).toBe(2);
   expect(adopt.p95Ms).toBeLessThan(40);

@@ -23,12 +23,12 @@ import {
   sharedTabLink,
   sharedViewOf,
 } from "@/lib/shared-tabs";
-import { groupPaneTabs, type SplitGroup, useSplitView } from "@/lib/split-view";
+import { groupPaneTabs, paneConnectionId, type SplitGroup, useSplitView } from "@/lib/split-view";
 import { effectiveConnectionString } from "@/lib/ssh";
 import { activateConnectionWithToast } from "@/lib/ssh/activation";
 import { navigateToTab, tabLabel } from "@/lib/tab-navigation";
 import type { Tab, TableTab } from "@/lib/table-tabs";
-import { useTableTabs } from "@/lib/table-tabs";
+import { tabKey, useTableTabs } from "@/lib/table-tabs";
 import { tableViewStateKey, useTableViewStateStore } from "@/lib/table-view-state";
 import { router } from "@/router";
 
@@ -132,8 +132,57 @@ export async function openableGroup(
     const schema = await resolve(tab);
     if (schema) schemas.set(tab.schema, schema);
   }
-  if (useConnectionsStore.getState().activeId === connection.id)
-    useSplitView.getState().retargetGroup(id, schemas);
+  const [{ copyMasterDetailScripts, masterDetailKey, paneSourceKey }, { requalify }] =
+    await Promise.all([import("@/lib/master-detail"), import("@/lib/schema-compare/diff")]);
+  if (useConnectionsStore.getState().activeId !== connection.id) return id;
+  useSplitView.getState().retargetGroup(id, schemas);
+  const { groups } = useSplitView.getState();
+  const target = groups[connection.id]?.find((entry) => entry.id === id);
+  const home = Object.keys(groups).find(
+    (key) => key !== connection.id && groups[key].some((entry) => entry.id === copy.origin),
+  );
+  const source = home ? groups[home].find((entry) => entry.id === copy.origin) : undefined;
+  if (!target || !home || !source) return id;
+  const paneKey = (tabs: (Tab | null)[], index: number) => {
+    const tab = tabs[index];
+    return tab ? tabKey(tab) : `split-detail:${index}`;
+  };
+  const link = (scope: string, tabs: (Tab | null)[], master: number, detail: number) =>
+    masterDetailKey(
+      paneSourceKey(scope, paneKey(tabs, master)),
+      paneSourceKey(scope, paneKey(tabs, detail)),
+    );
+  const localTables = (group: SplitGroup) =>
+    groupPaneTabs(group)
+      .flat()
+      .flatMap((tab) => (tab.kind === "table" && !tab.connectionId ? [tab] : []));
+  const homeSchema = new Map<string, string | null>();
+  for (const tab of localTables(source)) {
+    const key = `${tab.entityType ?? "table"}|${tab.table}`;
+    const known = homeSchema.get(key);
+    homeSchema.set(key, known === undefined || known === tab.schema ? tab.schema : null);
+  }
+  const moves = new Map<string, string>();
+  for (const tab of localTables(target)) {
+    const from = homeSchema.get(`${tab.entityType ?? "table"}|${tab.table}`);
+    if (from && from !== tab.schema) moves.set(from, tab.schema);
+  }
+  const requalified = (sql: string) =>
+    [...moves].reduce((text, [from, to]) => requalify(text, from, to, connection.kind), sql);
+  copyMasterDetailScripts(
+    source.masters.flatMap((master, detail) => {
+      if (master === null) return [];
+      const from = link(home, source.tabs, master, detail);
+      const to = link(connection.id, target.tabs, master, detail);
+      const local = !paneConnectionId(
+        useSplitView.getState(),
+        paneKey(target.tabs, detail),
+        connection.id,
+        connections,
+      );
+      return from && to ? [{ from, to, rewrite: local ? requalified : (sql: string) => sql }] : [];
+    }),
+  );
   return id;
 }
 
