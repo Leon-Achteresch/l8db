@@ -1401,3 +1401,51 @@ async fn perf_redis_keys() {
         assert!(sum <= limit, "{name}: {sum} SCAN calls > {limit}");
     }
 }
+
+async fn mongo_aggregates(probe: &mongodb::Client) -> i64 {
+    let status = probe
+        .database("admin")
+        .run_command(mongodb::bson::doc! { "serverStatus": 1 })
+        .await
+        .unwrap();
+    let total = status
+        .get_document("metrics")
+        .and_then(|m| m.get_document("commands"))
+        .and_then(|c| c.get_document("aggregate"))
+        .unwrap()
+        .get("total")
+        .unwrap();
+    total.as_i64().or(total.as_i32().map(i64::from)).unwrap()
+}
+
+#[tokio::test]
+#[ignore]
+async fn perf_mongo_many_collections() {
+    let url = std::env::var("L8DB_PERF_MONGO_URL")
+        .unwrap_or_else(|_| "mongodb://127.0.0.1:15017/l8db_many".to_string());
+    let schema = std::env::var("L8DB_PERF_SCHEMA").unwrap_or_else(|_| "l8db_many".to_string());
+    let adapter =
+        create_adapter_from_string(DatabaseKind::Mongodb, &url, None, create_pool_state())
+            .expect("adapter");
+    let adapter = adapter.as_ref();
+    let probe = mongodb::Client::with_uri_str(&url).await.unwrap();
+    let tables = adapter.list_tables(Some(&schema)).await.unwrap().len() as i64;
+    let before = mongo_aggregates(&probe).await;
+    let columns = adapter
+        .list_columns(Some(&schema), None, None)
+        .await
+        .unwrap();
+    let aggregates = mongo_aggregates(&probe).await - before;
+    let digest = format!("{columns:?}")
+        .bytes()
+        .fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64));
+    println!(
+        "perf_mongo_many_collections {tables} collections, {} columns, {aggregates} aggregates, result {digest:x}",
+        columns.len()
+    );
+    report("columns of all collections", || {
+        adapter.list_columns(Some(&schema), None, None)
+    })
+    .await;
+    assert!(aggregates <= tables, "{aggregates} aggregates > {tables}");
+}
