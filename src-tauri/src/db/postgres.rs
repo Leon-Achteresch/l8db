@@ -3462,26 +3462,36 @@ impl DatabaseAdapter for PostgresAdapter {
         self.timed(conn.cancel_token(), async {
             let schema_filter = schema.unwrap_or("public");
 
+            let cockroach = self.cockroach(&conn).await;
+            let primary_keys = if cockroach {
+                "SELECT ku.table_schema, ku.table_name, ku.column_name \
+                 FROM information_schema.table_constraints tc \
+                 JOIN information_schema.key_column_usage ku \
+                   ON tc.constraint_name = ku.constraint_name \
+                  AND tc.table_schema = ku.table_schema \
+                 WHERE tc.constraint_type = 'PRIMARY KEY'"
+            } else {
+                "SELECT n.nspname AS table_schema, cl.relname AS table_name, a.attname AS column_name \
+                 FROM pg_catalog.pg_index i \
+                 JOIN pg_catalog.pg_class cl ON cl.oid = i.indrelid \
+                 JOIN pg_catalog.pg_namespace n ON n.oid = cl.relnamespace \
+                 JOIN pg_catalog.pg_attribute a \
+                   ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) \
+                 WHERE i.indisprimary AND n.nspname = $1"
+            };
             let col_rows = conn
                 .query(
-                    &*visible_columns("SELECT c.table_schema, c.table_name, c.column_name, c.data_type, c.is_nullable, \
+                    &*visible_columns(&format!("SELECT c.table_schema, c.table_name, c.column_name, c.data_type, c.is_nullable, \
                          CASE WHEN pk.column_name IS NOT NULL THEN true ELSE false END AS is_pk \
                      FROM information_schema.columns c \
                      JOIN information_schema.tables t \
                        ON c.table_schema = t.table_schema AND c.table_name = t.table_name \
-                     LEFT JOIN ( \
-                         SELECT ku.table_schema, ku.table_name, ku.column_name \
-                         FROM information_schema.table_constraints tc \
-                         JOIN information_schema.key_column_usage ku \
-                           ON tc.constraint_name = ku.constraint_name \
-                          AND tc.table_schema = ku.table_schema \
-                         WHERE tc.constraint_type = 'PRIMARY KEY' \
-                     ) pk ON pk.table_schema = c.table_schema \
+                     LEFT JOIN ({primary_keys}) pk ON pk.table_schema = c.table_schema \
                          AND pk.table_name = c.table_name \
                          AND pk.column_name = c.column_name \
                      WHERE t.table_type = 'BASE TABLE' AND c.table_schema = $1 \
                        AND COALESCE(to_jsonb(c) ->> 'is_hidden', 'NO') <> 'YES' \
-                     ORDER BY c.table_schema, c.table_name, c.ordinal_position", self.cockroach(&conn).await),
+                     ORDER BY c.table_schema, c.table_name, c.ordinal_position"), cockroach),
                     &[&schema_filter],
                 )
                 .await
