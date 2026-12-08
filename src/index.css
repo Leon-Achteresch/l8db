@@ -1438,7 +1438,8 @@ table[data-grid-layout] > * > tr > th[colspan] {
 @keyframes illustration-in {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.94);
+    translate: 0 10px;
+    scale: 0.94;
   }
 }
 
