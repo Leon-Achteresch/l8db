@@ -51,7 +51,7 @@
           "description": "npm semver range"
         },
         "api": {
-          "enum": ["^1.0.0", "^1.1.0", "^1.2.0"],
+          "enum": ["^1.0.0", "^1.1.0", "^1.2.0", "^1.3.0"],
           "default": "^1.0.0"
         }
       }
@@ -78,7 +78,8 @@
           "process:execute",
           "connections:read",
           "connections:write",
-          "editor:read"
+          "editor:read",
+          "ai"
         ]
       }
     },
@@ -281,7 +282,7 @@
             "required": ["command", "location"],
             "properties": {
               "command": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$" },
-              "location": { "enum": ["palette", "view/title", "view/item", "statusBar", "explain/toolbar", "editor/plan", "table/toolbar", "editor/toolbar"] },
+              "location": { "enum": ["palette", "view/title", "view/item", "statusBar", "explain/toolbar", "editor/plan", "table/toolbar", "editor/toolbar", "navigation"] },
               "view": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$" },
               "group": { "type": "string", "minLength": 1, "maxLength": 4096 }
             }

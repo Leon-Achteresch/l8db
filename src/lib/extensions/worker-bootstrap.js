@@ -120,7 +120,7 @@
       if (message.method === "load") {
         context = { ...message.context, subscriptions: [] };
         api = {
-          version: "1.2.0",
+          version: "1.3.0",
           commands: {
             registerCommand: (id, handler) => {
               if (handlers.has(id)) throw new Error(`DuplicateCommandError: ${id}`);
@@ -176,6 +176,10 @@
           database: {
             getActive: () => rpc("database.active"),
             query: (sql, params) => rpc("database.query", sql, params ?? null),
+            redact: (text) => rpc("database.redact", text),
+          },
+          ai: {
+            ask: (prompt, options) => rpc("ai.ask", prompt, options ?? null),
           },
           network: { fetch: (url, options) => rpc("network.fetch", url, options ?? null) },
           secrets: {
@@ -192,6 +196,14 @@
             showSaveDialog: (filename) => rpc("workspace.showSaveDialog", filename ?? null),
             readTextFile: (path) => rpc("workspace.readFile", path),
             writeTextFile: (path, contents) => rpc("workspace.writeFile", path, contents),
+            showFolderDialog: (title) => rpc("workspace.showFolderDialog", title ?? null),
+            grantedFolders: () => rpc("workspace.grantedFolders"),
+            revokeFolder: (path) => rpc("workspace.revokeFolder", path),
+            listDirectory: (path, options) => rpc("workspace.listDirectory", path, options ?? null),
+            stat: (path) => rpc("workspace.stat", path),
+            readFileRange: (path, offset, length) =>
+              rpc("workspace.readFileRange", path, offset, length),
+            open: (target) => rpc("workspace.open", target),
           },
           connections: {
             list: () => rpc("connections.list"),
@@ -239,6 +251,7 @@
           panels: {
             open: (panelId, html) => rpc("panels.open", panelId, html ?? ""),
             openJson: (panelId, options) => rpc("panels.openJson", panelId, options),
+            reveal: (panelId) => rpc("panels.reveal", panelId),
             close: (panelId) => rpc("panels.close", panelId),
             postMessage: (panelId, msg) => rpc("panels.postMessage", panelId, msg ?? null),
             onDidReceiveMessage: (panelId, listener) => subscribeWebview(panelId, listener),

@@ -4,6 +4,7 @@ import { MorphIcon } from "morphicons/react";
 import { Fragment, useId } from "react";
 import { SelectionHighlight } from "@/components/motion/selection-highlight";
 import { Tooltip } from "@/components/motion/tooltip";
+import { ExtensionNavItems } from "@/features/extensions/extension-nav-items";
 import { type AppSidebarNavItem, appSidebarData } from "@/features/sidebar/app-sidebar-data";
 import { warmQueryEditor } from "@/lib/app-router";
 import { useActiveConnection } from "@/lib/connections";
@@ -104,6 +105,7 @@ export function AppNavRail() {
           </Fragment>
         );
       })}
+      <ExtensionNavItems />
     </nav>
   );
 }

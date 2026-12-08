@@ -129,6 +129,11 @@ export class PanelRegistry {
       description: options.description,
     };
   }
+  snapshot(owner: string, panelId: string): PanelSnapshot | null {
+    const panel = this.panels.get(panelId);
+    if (!panel || panel.owner !== owner) return null;
+    return this.states.get(`${owner}:${panelId}`) ?? null;
+  }
   close(owner: string, panelId: string) {
     const key = `${owner}:${panelId}`;
     const state = this.states.get(key);
@@ -167,6 +172,7 @@ export class PermissionManager {
     "connections:read",
     "connections:write",
     "editor:read",
+    "ai",
   ];
   validate(manifest: ExtensionManifest, grants: Permission[]) {
     for (const grant of grants)

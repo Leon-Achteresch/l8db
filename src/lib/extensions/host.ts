@@ -2,10 +2,17 @@ import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
 import { toast } from "sonner";
+import { redactSecrets } from "@/lib/ai/editor/redact";
 import { copyText, pasteText } from "@/lib/clipboard";
 import { mergeVaultConnections, toVaultConnection } from "@/lib/connection-export/vault";
 import { useConnectionsStore } from "@/lib/connections";
 import { executeQuery, executeQueryWithParams, isReadOnlyActive } from "@/lib/db";
+import {
+  listExtensionDirectory,
+  readExtensionFileRange,
+  readExtensionTextFile,
+  statExtensionFile,
+} from "@/lib/db/extension-files";
 import { databaseFromConnectionString, useDbSelectionStore } from "@/lib/db-selection";
 import { gridCellText } from "@/lib/grid-search";
 import { loadSecret, rememberSecret } from "@/lib/secrets";
@@ -114,9 +121,9 @@ export function createExtensionHost() {
       const path = await save({ defaultPath: filename ?? undefined });
       return typeof path === "string" ? path : null;
     },
-    async readTextFile(path) {
+    async readTextFile(path, folders) {
       try {
-        return await readTextFile(path);
+        return folders ? await readExtensionTextFile(path, folders) : await readTextFile(path);
       } catch (error) {
         throw new ExtensionError("FilesystemError", String(error));
       }
@@ -198,6 +205,47 @@ export function createExtensionHost() {
       const targets = [...new Set(ids)].filter((id) => known.has(id));
       for (const id of targets) store.removeConnection(id);
       return targets.length;
+    },
+    async showFolderDialog(title) {
+      const path = await open({ multiple: false, directory: true, title });
+      return typeof path === "string" ? path : null;
+    },
+    async listDirectory(path, options, folders, signal) {
+      try {
+        return await listExtensionDirectory(path, options, folders, signal);
+      } catch (error) {
+        throw new ExtensionError("FilesystemError", String(error));
+      }
+    },
+    async statFile(path, folders) {
+      try {
+        return await statExtensionFile(path, folders);
+      } catch (error) {
+        throw new ExtensionError("FilesystemError", String(error));
+      }
+    },
+    async readFileRange(path, offset, length, folders) {
+      try {
+        return await readExtensionFileRange(path, offset, length, folders);
+      } catch (error) {
+        throw new ExtensionError("FilesystemError", String(error));
+      }
+    },
+    async redactText(connectionId, text) {
+      const masked = await tauriInvoke<string>("extension_redact_text", { connectionId, text });
+      return redactSecrets(masked);
+    },
+    async openTarget(target) {
+      const { openExtensionTarget } = await import("./open-target");
+      await openExtensionTarget(target);
+    },
+    async revealPanel(panel) {
+      const { revealExtensionPanel } = await import("./open-target");
+      await revealExtensionPanel(panel);
+    },
+    async askAi(prompt, send) {
+      const { askExtensionAi } = await import("./open-target");
+      askExtensionAi(prompt, send);
     },
   };
   const manager = new ExtensionManager(

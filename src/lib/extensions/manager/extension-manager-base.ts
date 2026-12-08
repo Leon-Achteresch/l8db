@@ -13,6 +13,7 @@ import type {
   ViewSnapshot,
 } from "../contracts";
 import { ExtensionError } from "../contracts";
+import { FolderGrants } from "../folder-grants";
 import { ExtensionLoader } from "../loader";
 import {
   CommandRegistry,
@@ -57,6 +58,7 @@ export class ExtensionManagerBase {
   protected activating = new Map<string, Promise<void>>();
   protected mutation: Promise<unknown> = Promise.resolve();
   protected fsGrants = new Map<string, Set<string>>();
+  readonly folders = new FolderGrants();
   constructor(
     protected readonly storage: ExtensionStorage,
     protected readonly runtime: ExtensionRuntime,
@@ -355,6 +357,7 @@ export class ExtensionManagerBase {
       log: (logId, level, message) => this.log(logId, level, message),
       allowFs: (fsId, path) => this.allowFs(fsId, path),
       requireFs: (fsId, path) => this.requireFs(fsId, path),
+      folders: this.folders,
     });
   }
 }

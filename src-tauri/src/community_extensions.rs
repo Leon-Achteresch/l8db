@@ -33,6 +33,7 @@ const PERMISSIONS: &[&str] = &[
     "connections:read",
     "connections:write",
     "editor:read",
+    "ai",
 ];
 
 fn safe_id(id: &str) -> bool {

@@ -76,6 +76,13 @@ async function handlePanelsOpenJson(ctx: RpcContext): Promise<void> {
   ctx.changed();
 }
 
+async function handlePanelsReveal(ctx: RpcContext): Promise<void> {
+  const panelId = ctx.text(0, 128);
+  const snapshot = ctx.panels.snapshot(ctx.id, panelId);
+  if (!snapshot) throw new ExtensionError("PanelNotFoundError", panelId);
+  await ctx.core.revealPanel({ extensionId: ctx.id, panelId, title: snapshot.title });
+}
+
 async function handlePanelsPostmessage(ctx: RpcContext): Promise<Json | void> {
   const { id, args, text } = ctx;
   ctx.panels.postToWebview(id, text(0, 128), args[1] ?? null);
@@ -104,6 +111,7 @@ export const rpcViewsHandlers: Record<string, RpcHandler> = {
   "statusBar.hide": handleStatusbarHide,
   "panels.open": handlePanelsOpen,
   "panels.openJson": handlePanelsOpenJson,
+  "panels.reveal": handlePanelsReveal,
   "panels.close": handlePanelsClose,
   "panels.postMessage": handlePanelsPostmessage,
   "panels.onMessage": handlePanelsOnmessage,

@@ -9,6 +9,7 @@ import {
   STORAGE_MIGRATED_KEY,
   storageEntries,
 } from "../src/lib/app-storage";
+import { FolderGrants } from "../src/lib/extensions/folder-grants";
 
 function nativeStorage(seed: Record<string, string>) {
   const values = new Map(Object.entries(seed));
@@ -147,4 +148,22 @@ test("5 MB tab state saves without blocking typing and stays bounded in memory",
     databaseRequests: 0,
     limits: { p95Ms: 15 },
   });
+});
+
+test("folder mutations merge against the shared database, including revocation and uninstall", async () => {
+  const a = new FolderGrants();
+  const b = new FolderGrants();
+  const timings = await measureScenario(async () => {
+    await Promise.all([a.allow("test.first", "/logs/a"), b.allow("test.first", "/logs/b")]);
+    expect(await b.list("test.first")).toEqual(["/logs/a", "/logs/b"]);
+    await Promise.all([a.revoke("test.first", "/logs/a"), b.allow("test.first", "/logs/c")]);
+    expect(await a.list("test.first")).toEqual(["/logs/b", "/logs/c"]);
+    await Promise.all([a.clear("test.first"), b.allow("test.second", "/logs/d")]);
+    const restarted = new FolderGrants();
+    expect(await restarted.list("test.first")).toEqual([]);
+    expect(await restarted.list("test.second")).toEqual(["/logs/d"]);
+    await b.clear("test.second");
+  }, 20);
+  expect(timings.p95Ms).toBeLessThan(50);
+  await reportScenario("extension-folder-grants", { ...timings, limits: { p95Ms: 50 } });
 });

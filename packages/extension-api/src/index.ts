@@ -1,6 +1,6 @@
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export interface Disposable { dispose(): void }
-export type Permission = "database:read" | "database:write" | "network" | "filesystem:extension-storage" | "filesystem" | "clipboard:read" | "clipboard:write" | "process:execute" | "connections:read" | "connections:write" | "editor:read";
+export type Permission = "database:read" | "database:write" | "network" | "filesystem:extension-storage" | "filesystem" | "clipboard:read" | "clipboard:write" | "process:execute" | "connections:read" | "connections:write" | "editor:read" | "ai";
 export interface ConfigurationProperty {
   type: "boolean" | "string" | "number";
   default: boolean | string | number;
@@ -23,7 +23,7 @@ export interface StatusBarContribution {
   alignment?: "left" | "right";
   priority?: number;
 }
-export type MenuLocation = "palette" | "view/title" | "view/item" | "statusBar" | "explain/toolbar" | "editor/plan" | "table/toolbar" | "editor/toolbar";
+export type MenuLocation = "palette" | "view/title" | "view/item" | "statusBar" | "explain/toolbar" | "editor/plan" | "table/toolbar" | "editor/toolbar" | "navigation";
 export interface MenuContribution {
   command: string;
   location: MenuLocation;
@@ -46,7 +46,7 @@ export interface ExtensionManifest {
   version: string;
   description?: string;
   publisher: string;
-  engines: { l8db: string; api: "^1.0.0" | "^1.1.0" | "^1.2.0" };
+  engines: { l8db: string; api: "^1.0.0" | "^1.1.0" | "^1.2.0" | "^1.3.0" };
   main: string;
   activationEvents: ("onStartup" | "onDatabaseOpen" | `onCommand:${string}` | `onView:${string}`)[];
   permissions?: Permission[];
@@ -120,6 +120,34 @@ export interface PanelSnapshot {
   json?: JsonPanelOptions;
   open: boolean;
   updatedAt: number;
+}
+export interface FileEntry {
+  path: string;
+  name: string;
+  size: number;
+  modified: number | null;
+  directory: boolean;
+}
+export interface ListDirectoryOptions {
+  pattern?: string;
+  recursive?: boolean;
+  limit?: number;
+}
+export interface FileRange {
+  data: string;
+  offset: number;
+  length: number;
+  size: number;
+  modified: number | null;
+}
+export type RoutineType = "PACKAGE" | "PACKAGE BODY" | "PROCEDURE" | "FUNCTION" | "TRIGGER" | "TYPE" | "TYPE BODY";
+export type OpenTarget =
+  | { kind: "routine"; schema: string; name: string; type?: RoutineType; line?: number; member?: string }
+  | { kind: "table"; schema: string; table: string; filter?: string; view?: boolean }
+  | { kind: "query"; sql: string; title?: string }
+  | { kind: "jobs" };
+export interface AskAiOptions {
+  send?: boolean;
 }
 export interface JsonPanelOptions {
   text: string;
@@ -224,7 +252,7 @@ export interface VaultConnection {
 }
 export interface SaveConnectionsResult { added: number; updated: number; skipped: string[] }
 export interface L8dbApi {
-  readonly version: "1.2.0";
+  readonly version: "1.3.0";
   commands: {
     registerCommand(id: string, handler: (payload?: Json) => Json | void | Promise<Json | void>): Disposable;
     executeCommand(id: string, payload?: Json): Promise<Json | void>;
@@ -248,6 +276,10 @@ export interface L8dbApi {
   database: {
     getActive(): Promise<DatabaseInfo | null>;
     query(sql: string, params?: (string | null)[]): Promise<QueryResult>;
+    redact(text: string): Promise<string>;
+  };
+  ai: {
+    ask(prompt: string, options?: AskAiOptions): Promise<void>;
   };
   network: {
     fetch(url: string, options?: FetchOptions): Promise<FetchResponse>;
@@ -266,6 +298,13 @@ export interface L8dbApi {
     showSaveDialog(filename?: string): Promise<string | null>;
     readTextFile(path: string): Promise<string>;
     writeTextFile(path: string, contents: string): Promise<void>;
+    showFolderDialog(title?: string): Promise<string | null>;
+    grantedFolders(): Promise<string[]>;
+    revokeFolder(path: string): Promise<void>;
+    listDirectory(path: string, options?: ListDirectoryOptions): Promise<FileEntry[]>;
+    stat(path: string): Promise<FileEntry>;
+    readFileRange(path: string, offset: number, length: number): Promise<FileRange>;
+    open(target: OpenTarget): Promise<void>;
   };
   connections: {
     list(): Promise<VaultConnection[]>;
@@ -300,6 +339,7 @@ export interface L8dbApi {
   panels: {
     open(panelId: string, html?: string): Promise<void>;
     openJson(panelId: string, options: JsonPanelOptions): Promise<void>;
+    reveal(panelId: string): Promise<void>;
     close(panelId: string): Promise<void>;
     postMessage(panelId: string, message: Json): Promise<void>;
     onDidReceiveMessage(panelId: string, listener: (message: Json) => void | Promise<void>): Disposable;
