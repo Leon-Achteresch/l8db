@@ -625,7 +625,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "about",
     title: "Bug melden",
     description:
-      "Problem beschreiben und direkt auf GitHub melden, kopieren oder per E-Mail senden.",
+      "Ein Satz genügt: l8db hängt Ansicht, letzte Klicks und Fehler an und meldet das Problem auf GitHub.",
     keywords: ["bug", "fehler", "melden", "report", "github", "issue", "email", "mail", "support"],
   },
   {

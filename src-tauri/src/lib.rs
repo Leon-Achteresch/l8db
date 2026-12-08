@@ -307,6 +307,7 @@ pub fn run() {
             ai::ai_respond,
             ai::complete::ai_complete,
             issues::issue_report_detected,
+            issues::issue_report_manual,
             issues::issue_reports_available,
             ai::complete::ai_complete_cancel,
             ai::knowledge::ai_knowledge_get,

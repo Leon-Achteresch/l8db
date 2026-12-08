@@ -287,6 +287,19 @@ pub async fn issue_report_detected(
     submit_automatic(&title, &body).await
 }
 
+#[tauri::command]
+pub async fn issue_report_manual(
+    title: String,
+    body: String,
+    context: String,
+) -> Result<String, String> {
+    let (title, body) = compose(
+        &json!({"title": title, "body": body}),
+        &format!("Manuell gemeldet\n{context}"),
+    )?;
+    submit(&title, &body, None).await
+}
+
 pub async fn submit(title: &str, body: &str, screenshot: Option<&str>) -> Result<String, String> {
     send(title, body, screenshot, false).await
 }

@@ -31,6 +31,15 @@ export const GENERAL_COMMANDS: HotkeyCommand[] = [
     reference: "VS Code: F1 Befehlspalette/Hilfe",
   },
   {
+    id: "issue.report",
+    label: "Problem melden",
+    description: "Ein Satz genügt, Ansicht und letzte Schritte hängen an",
+    area: "Allgemein",
+    defaultHotkey: "Mod+Shift+B",
+    ignoreInputs: false,
+    origin: "l8db",
+  },
+  {
     id: "window.new",
     label: "Neues Fenster öffnen",
     description: "Weiteres l8db-Fenster für eine andere Verbindung",

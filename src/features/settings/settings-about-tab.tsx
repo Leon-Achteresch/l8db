@@ -6,8 +6,9 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { BugReportDialog, collectDiagnosticText } from "@/features/settings/bug-report-dialog";
+import { collectDiagnosticText } from "@/features/settings/bug-report-dialog";
 import { OpenSourceLicensesDialog } from "@/features/settings/open-source-licenses-dialog";
+import { ReportIssueDialog } from "@/features/settings/report-issue-dialog";
 import { SettingsRow } from "@/features/settings/settings-row";
 import { UpdateSection } from "@/features/settings/update-section";
 import { copyText } from "@/lib/clipboard";
@@ -93,13 +94,13 @@ export function SettingsAboutTab() {
             aria-label="Nutzungs- und Leistungsdaten an Sentry senden"
           />
         </SettingsRow>
-        <SettingsRow settingId="bug-report">
+        <SettingsRow settingId="bug-report" featureId="settings.about.report-issue">
           <Button variant="outline" size="sm" onClick={() => setReportOpen(true)}>
             <Bug className="size-3.5" />
             <span>Bug melden</span>
           </Button>
         </SettingsRow>
-        <BugReportDialog open={reportOpen} onOpenChange={setReportOpen} />
+        <ReportIssueDialog open={reportOpen} onOpenChange={setReportOpen} />
       </div>
 
       <div className="flex flex-wrap items-center gap-3 pt-2 text-xs text-muted-foreground">

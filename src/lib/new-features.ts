@@ -81,6 +81,7 @@ export const NEW_FEATURES = {
   "discover.palette-features": "0.18.0",
   "settings.discovery": "0.18.0",
   "settings.reports.auto": "0.21.0",
+  "settings.about.report-issue": NEXT_FEATURE_VERSION,
   "settings.hotkeys.focus-regions": "0.18.0",
   "settings.general.workspaces": "0.17.0",
   "connections.search.host-groups": "0.20.0",
