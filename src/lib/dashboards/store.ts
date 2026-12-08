@@ -35,6 +35,7 @@ const VOLATILE = [
   "sharedId",
   "teamId",
   "teamRev",
+  "teamServer",
 ] as const;
 
 type Volatile = Pick<Dashboard, (typeof VOLATILE)[number]>;
@@ -160,6 +161,7 @@ export const useDashboardsStore = create<DashboardsState>()(
               sharedId: null,
               teamId: null,
               teamRev: null,
+              teamServer: null,
               name: `${source.name} (Kopie)`,
             },
             source.connectionId,
@@ -173,7 +175,9 @@ export const useDashboardsStore = create<DashboardsState>()(
             (d) =>
               d.connectionId === connectionId &&
               ((dashboard.filePath && d.filePath === dashboard.filePath) ||
-                (dashboard.teamId && d.teamId === dashboard.teamId) ||
+                (dashboard.teamId &&
+                  d.teamId === dashboard.teamId &&
+                  d.teamServer === dashboard.teamServer) ||
                 (dashboard.sharedId &&
                   d.sharedId === dashboard.sharedId &&
                   d.database === database)),

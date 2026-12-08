@@ -358,6 +358,7 @@ export interface Dashboard {
   sharedId?: string | null;
   teamId?: string | null;
   teamRev?: number | null;
+  teamServer?: string | null;
 }
 
 export const GRID_COLS = 12;

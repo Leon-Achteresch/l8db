@@ -62,12 +62,12 @@ beforeEach(() => {
 
 test("publishing creates with rev null, updates with the read rev and never overwrites on a conflict", async () => {
   const first = await publishTeamDashboard(dashboard(), () => "team-1");
-  expect(first).toEqual({ teamId: "team-1", teamRev: 1 });
+  expect(first).toEqual({ teamId: "team-1", teamRev: 1, teamServer: SERVER });
   expect(calls).toHaveLength(1);
   expect(calls[0].args).toMatchObject({ server: SERVER, kind: "dashboards", rev: null });
   expect(JSON.stringify(calls[0].args.data)).not.toContain("connectionId");
   const second = await publishTeamDashboard({ ...dashboard(), ...first }, () => "unused");
-  expect(second).toEqual({ teamId: "team-1", teamRev: 2 });
+  expect(second).toEqual({ teamId: "team-1", teamRev: 2, teamServer: SERVER });
   const kept = structuredClone(stored);
   await expect(
     publishTeamDashboard({ ...dashboard(), ...first, name: "Veraltet" }, () => "unused"),
@@ -75,7 +75,14 @@ test("publishing creates with rev null, updates with the read rev and never over
   expect(stored).toEqual(kept);
   stored = null;
   const again = await publishTeamDashboard({ ...dashboard(), ...second }, () => "unused");
-  expect(again).toEqual({ teamId: "team-1", teamRev: 1 });
+  expect(again).toEqual({ teamId: "team-1", teamRev: 1, teamServer: SERVER });
+});
+
+test("a dashboard linked to another team server is published there as a new dashboard", async () => {
+  const link = { teamId: "team-1", teamRev: 1, teamServer: "https://alt.example.com" };
+  const fresh = await publishTeamDashboard({ ...dashboard(), ...link }, () => "team-2");
+  expect(fresh).toEqual({ teamId: "team-2", teamRev: 1, teamServer: SERVER });
+  expect(calls[0].args).toMatchObject({ server: SERVER, id: "team-2", rev: null });
 });
 
 test("a team dashboard is validated like a file and its foreign SQL is listed for confirmation", async () => {
@@ -83,7 +90,12 @@ test("a team dashboard is validated like a file and its foreign SQL is listed fo
   calls.length = 0;
   const loaded = await loadTeamDashboard("team-1");
   expect(calls.map((call) => call.command)).toEqual(["team_server_get"]);
-  expect(loaded).toMatchObject({ name: "Umsatz", teamId: "team-1", teamRev: 1 });
+  expect(loaded).toMatchObject({
+    name: "Umsatz",
+    teamId: "team-1",
+    teamRev: 1,
+    teamServer: SERVER,
+  });
   expect(dashboardSqlParts(loaded)).toEqual(["Bestellungen:\nselect * from orders"]);
   stored = { id: "kaputt", rev: 1, name: "Kaputt", data: { widgets: "nein" } };
   await expect(loadTeamDashboard("kaputt")).rejects.toThrow("Ungültiges Dashboard-Format");
