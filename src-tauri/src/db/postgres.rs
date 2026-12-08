@@ -1641,15 +1641,17 @@ impl DatabaseAdapter for PostgresAdapter {
                        AND ($2::text IS NULL OR n.nspname = $2) \
                        AND p.prosrc ILIKE $1 \
                      UNION ALL \
-                     SELECT n.nspname, c.relname, c.oid::text, ''::text, \
+                     SELECT c.nspname, c.relname, c.oid::text, ''::text, \
                             CASE WHEN c.relkind = 'm' THEN 'materialized_view'::text \
                                  ELSE 'view'::text END, \
                             pg_get_viewdef(c.oid, true) \
-                     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
-                     WHERE c.relkind IN ('v', 'm') \
-                       AND n.nspname NOT IN ('pg_catalog', 'information_schema') \
-                       AND ($2::text IS NULL OR n.nspname = $2) \
-                       AND pg_get_viewdef(c.oid, true) ILIKE $1 \
+                     FROM (SELECT n.nspname, c.relname, c.oid, c.relkind \
+                           FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+                           WHERE c.relkind IN ('v', 'm') \
+                             AND n.nspname NOT IN ('pg_catalog', 'information_schema') \
+                             AND ($2::text IS NULL OR n.nspname = $2) \
+                           OFFSET 0) c \
+                     WHERE pg_get_viewdef(c.oid, true) ILIKE $1 \
                      ORDER BY 1, 2 \
                      LIMIT $3",
                     &[&pattern, &schema, &limit],
@@ -2083,7 +2085,7 @@ impl DatabaseAdapter for PostgresAdapter {
                 break;
             }
             let remaining = max_rows - total;
-            let batch = (remaining + 1).min(export::EXPORT_BATCH_ROWS);
+            let batch = (remaining + 1).min(std::env::var("L8DB_IO_EXPORT_BATCH").ok().and_then(|v| v.parse().ok()).unwrap_or(export::EXPORT_BATCH_ROWS));
             let fetch = format!("FETCH FORWARD {batch} FROM l8db_export");
             let data_rows = match cancellable_export(
                 &conn,
