@@ -1453,6 +1453,44 @@ pub fn endpoint(value: &str) -> Result<super::endpoint::EndpointIdentity, String
     })
 }
 
+type BrowseMetadataKey = (String, String, String, Option<String>, bool, bool);
+
+const BROWSE_METADATA_TTL: Duration = Duration::from_secs(30);
+const BROWSE_METADATA_ENTRIES: usize = 256;
+
+static BROWSE_METADATA: std::sync::LazyLock<
+    Mutex<std::collections::HashMap<BrowseMetadataKey, (Instant, Arc<BrowseMetadata>)>>,
+> = std::sync::LazyLock::new(Default::default);
+
+fn cached_browse_metadata(key: &BrowseMetadataKey) -> Option<Arc<BrowseMetadata>> {
+    let cache = BROWSE_METADATA.lock().ok()?;
+    let (loaded, metadata) = cache.get(key)?;
+    (loaded.elapsed() < BROWSE_METADATA_TTL).then(|| metadata.clone())
+}
+
+fn remember_browse_metadata(key: BrowseMetadataKey, metadata: Arc<BrowseMetadata>) {
+    if let Ok(mut cache) = BROWSE_METADATA.lock() {
+        if cache.len() >= BROWSE_METADATA_ENTRIES {
+            cache.retain(|_, (loaded, _)| loaded.elapsed() < BROWSE_METADATA_TTL);
+        }
+        if cache.len() < BROWSE_METADATA_ENTRIES {
+            cache.insert(key, (Instant::now(), metadata));
+        }
+    }
+}
+
+fn forget_browse_metadata(key: &BrowseMetadataKey) {
+    if let Ok(mut cache) = BROWSE_METADATA.lock() {
+        cache.remove(key);
+    }
+}
+
+fn browse_columns_match(metadata: &BrowseMetadata, cols: &[String]) -> bool {
+    cols.iter()
+        .filter(|col| *col != "__ctid__")
+        .eq(metadata.columns.iter())
+}
+
 #[derive(Default)]
 struct BrowseMetadata {
     columns: Vec<String>,
@@ -1623,6 +1661,7 @@ impl OracleAdapter {
         let (schema, table) = (schema.to_string(), table.to_string());
         let order_by = order_by.map(str::to_string);
         let after = after.cloned();
+        let connection = self.key.clone();
         let (columns, cols, rows) = self
             .run_browse(move |c| {
                 let target = format!("{}.{}", quote(&schema), quote(&table));
@@ -1631,63 +1670,103 @@ impl OracleAdapter {
                     && where_sql.is_empty()
                     && offset >= 4096
                     && (1..=1000).contains(&limit);
-                let metadata = browse_metadata(
-                    c,
-                    &schema,
-                    &table,
-                    order_by.as_deref(),
+                let cache_key: BrowseMetadataKey = (
+                    connection.clone(),
+                    schema.clone(),
+                    table.clone(),
+                    order_by.clone(),
                     is_view,
                     deep && order_desc,
-                )?;
-                let order = order_by
-                    .as_deref()
-                    .and_then(|col| order_column(&metadata.columns, col))
-                    .map(|col| (col, order_desc));
-                if deep {
-                    if let Some(anchor) = after.as_ref() {
-                        if let Some((cols, rows)) =
-                            read_after(c, &target, &metadata, order, limit, anchor)?
-                        {
-                            return Ok((metadata.columns, cols, rows));
-                        }
-                    }
-                }
-                let page = |rowid: bool| {
-                    if rowid && metadata.reverse_index && metadata.keys.len() == 1 {
-                        if let (Some(col), Some(key)) = (&metadata.text_sort, &metadata.numeric_key)
-                        {
-                            return descending_text_jump(
-                                &target,
-                                &format!("t.{}", quote(col)),
-                                &format!("t.{}", quote(key)),
-                                offset,
-                                limit,
-                            );
-                        }
-                    }
-                    let mut terms = super::stable_order_terms(order, &metadata.keys, |col| {
-                        format!("t.{}", quote(col))
-                    });
-                    if metadata.keys.is_empty() && order.is_some() && rowid {
-                        terms.push("t.ROWID".to_string());
-                    }
-                    let order_sql = super::order_clause(&where_sql, &terms);
-                    browse_page_sql(
-                        &target,
-                        &where_sql,
-                        &order_sql,
-                        rowid,
-                        offset.max(0),
-                        limit.max(1),
-                        legacy,
+                );
+                let load = || {
+                    browse_metadata(
+                        c,
+                        &schema,
+                        &table,
+                        order_by.as_deref(),
+                        is_view,
+                        deep && order_desc,
                     )
+                    .map(Arc::new)
                 };
-                let (mut cols, mut rows) = match run_query(c, &page(!is_view)) {
-                    Err(e) if !is_view && e.contains("ORA-01410") => run_query(c, &page(false))?,
-                    result => result?,
+                let cached = (!deep)
+                    .then(|| cached_browse_metadata(&cache_key))
+                    .flatten();
+                let reused = cached.is_some();
+                let mut metadata = match cached {
+                    Some(metadata) => metadata,
+                    None => load()?,
                 };
+                let attempt = |metadata: &BrowseMetadata| -> Result<Grid, String> {
+                    let order = order_by
+                        .as_deref()
+                        .and_then(|col| order_column(&metadata.columns, col))
+                        .map(|col| (col, order_desc));
+                    if deep {
+                        if let Some(anchor) = after.as_ref() {
+                            if let Some(grid) =
+                                read_after(c, &target, metadata, order, limit, anchor)?
+                            {
+                                return Ok(grid);
+                            }
+                        }
+                    }
+                    let page = |rowid: bool| {
+                        if rowid && metadata.reverse_index && metadata.keys.len() == 1 {
+                            if let (Some(col), Some(key)) =
+                                (&metadata.text_sort, &metadata.numeric_key)
+                            {
+                                return descending_text_jump(
+                                    &target,
+                                    &format!("t.{}", quote(col)),
+                                    &format!("t.{}", quote(key)),
+                                    offset,
+                                    limit,
+                                );
+                            }
+                        }
+                        let mut terms = super::stable_order_terms(order, &metadata.keys, |col| {
+                            format!("t.{}", quote(col))
+                        });
+                        if metadata.keys.is_empty() && order.is_some() && rowid {
+                            terms.push("t.ROWID".to_string());
+                        }
+                        let order_sql = super::order_clause(&where_sql, &terms);
+                        browse_page_sql(
+                            &target,
+                            &where_sql,
+                            &order_sql,
+                            rowid,
+                            offset.max(0),
+                            limit.max(1),
+                            legacy,
+                        )
+                    };
+                    match run_query(c, &page(!is_view)) {
+                        Err(e) if !is_view && e.contains("ORA-01410") => run_query(c, &page(false)),
+                        result => result,
+                    }
+                };
+                let mut result = attempt(&metadata);
+                let stale = reused
+                    && match &result {
+                        Ok((cols, _)) => {
+                            let shown = cols.len() - usize::from(legacy && !cols.is_empty());
+                            !browse_columns_match(&metadata, &cols[..shown])
+                        }
+                        Err(e) => e.contains("ORA-00904"),
+                    };
+                if stale {
+                    forget_browse_metadata(&cache_key);
+                    metadata = load()?;
+                    result = attempt(&metadata);
+                }
+                let (mut cols, mut rows) = result?;
+                if !deep && !reused && !metadata.columns.is_empty() {
+                    remember_browse_metadata(cache_key, metadata.clone());
+                }
                 drop_page_column(legacy, &mut cols, &mut rows);
-                Ok((metadata.columns, cols, rows))
+                Ok((metadata.columns.clone(), cols, rows))
             })
             .await?;
         Ok(TableData {
