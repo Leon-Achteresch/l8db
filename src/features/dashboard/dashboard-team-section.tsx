@@ -7,8 +7,8 @@ import { confirmExpertSql } from "@/lib/dashboard-file";
 import { createId, type Dashboard, useDashboardsStore } from "@/lib/dashboards";
 import { teamServerList } from "@/lib/db/team-server";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
-import { loadTeamDashboard, publishTeamDashboard } from "@/lib/team/dashboards";
-import { teamServerHost } from "@/lib/team/server";
+import { loadTeamDashboard, publishTeamDashboard, teamLinked } from "@/lib/team/dashboards";
+import { teamServerAddress, teamServerHost } from "@/lib/team/server";
 import { useTeamStore } from "@/lib/team/store";
 
 export function DashboardTeamSection({
@@ -65,7 +65,7 @@ export function DashboardTeamSection({
             })
           }
         >
-          {dashboard?.teamId ? "Team-Fassung aktualisieren" : "Im Team veröffentlichen"}
+          {teamLinked(dashboard) ? "Team-Fassung aktualisieren" : "Im Team veröffentlichen"}
         </Button>
       )}
       {list.isError && <p className="text-xs text-destructive">{String(list.error)}</p>}
@@ -87,7 +87,10 @@ export function DashboardTeamSection({
                   const local = useDashboardsStore
                     .getState()
                     .dashboards.find(
-                      (item) => item.connectionId === connectionId && item.teamId === entry.id,
+                      (item) =>
+                        item.connectionId === connectionId &&
+                        item.teamId === entry.id &&
+                        item.teamServer === teamServerAddress(),
                     );
                   if (
                     local &&
