@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 #[derive(Default, Serialize, Deserialize)]
 struct Cache {
     url: String,
-    etag: String,
     policy: Value,
 }
 
@@ -54,11 +53,7 @@ pub(crate) async fn refresh(base: Option<&url::Url>, path: &Path) {
     let Ok(url) = endpoint(base, "api/policy") else {
         return;
     };
-    let mut request = client().get(url);
-    if !cache.etag.is_empty() {
-        request = request.header(reqwest::header::IF_NONE_MATCH, &cache.etag);
-    }
-    let Ok(reply) = send(request, SMALL).await else {
+    let Ok(reply) = send(client().get(url), SMALL).await else {
         return;
     };
     if reply.status != 200 {
@@ -75,7 +70,6 @@ pub(crate) async fn refresh(base: Option<&url::Url>, path: &Path) {
         path,
         &Cache {
             url: base.to_string(),
-            etag: reply.etag.unwrap_or_default(),
             policy,
         },
     )
