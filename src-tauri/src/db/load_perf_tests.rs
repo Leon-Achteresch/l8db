@@ -981,6 +981,7 @@ async fn perf_oracle_objects() {
         .collect::<Vec<_>>()
         .join("\n");
     let output = "BEGIN FOR i IN 1 .. 2000 LOOP DBMS_OUTPUT.PUT_LINE('line ' || i); END LOOP; END;";
+    let short_output = "BEGIN DBMS_OUTPUT.PUT_LINE('a'); DBMS_OUTPUT.PUT_LINE('b'); DBMS_OUTPUT.PUT_LINE('c'); END;";
     adapter.set_server_output(true).await.unwrap();
     let a = session_round_trips(adapter).await;
     let base = session_round_trips(adapter).await - a;
@@ -1028,6 +1029,25 @@ async fn perf_oracle_objects() {
         adapter.get_view_definition(schema, "V_1")
     );
     let ddl = measure!("table ddl", adapter.get_table_ddl(schema, "P_1"));
+    let wide = "L8DB_WIDE_DDL";
+    let _ = adapter
+        .execute_query(&format!("DROP TABLE {schema}.{wide} PURGE"))
+        .await;
+    let columns_sql = (1..=300)
+        .map(|n| format!("COLUMN_WITH_LONG_NAME_{n} VARCHAR2(100)"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    adapter
+        .execute_query(&format!(
+            "CREATE TABLE {schema}.{wide} (ID NUMBER PRIMARY KEY, {columns_sql})"
+        ))
+        .await
+        .unwrap();
+    let wide_ddl = measure!("table ddl wide", adapter.get_table_ddl(schema, wide));
+    adapter
+        .execute_query(&format!("DROP TABLE {schema}.{wide} PURGE"))
+        .await
+        .unwrap();
     measure!("triggers", adapter.list_triggers(schema, "P_1"));
     measure!("indexes", adapter.list_indexes(schema, "P_1"));
     measure!("constraints", adapter.list_constraints(schema, "C_1"));
@@ -1070,11 +1090,18 @@ async fn perf_oracle_objects() {
     measure!("principal options", adapter.principal_options());
     measure!("overview", adapter.get_database_overview());
     measure!("script 200 selects", adapter.execute_script(&script));
+    let printed = measure!("dbms_output 3 lines", async {
+        adapter.execute_query(short_output).await?;
+        adapter.take_server_output().await
+    });
     measure!("dbms_output 2000 lines", async {
         adapter.execute_query(output).await?;
         adapter.take_server_output().await
     });
-    assert!(ddl <= 4, "table ddl {ddl}");
+    assert!(
+        ddl <= 2 && wide_ddl <= 4 && printed <= 3,
+        "table ddl {ddl}, wide {wide_ddl}, output {printed}"
+    );
     assert!(
         members <= 12 && columns <= 7 && tables <= 3,
         "members {members}, columns {columns}, tables {tables}"

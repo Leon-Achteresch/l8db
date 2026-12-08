@@ -954,7 +954,7 @@ BEGIN \
     DBMS_METADATA.SET_TRANSFORM_PARAM(DBMS_METADATA.SESSION_TRANSFORM, 'DEFAULT', TRUE); RAISE; \
   END; \
   DBMS_METADATA.SET_TRANSFORM_PARAM(DBMS_METADATA.SESSION_TRANSFORM, 'DEFAULT', TRUE); \
-  IF DBMS_LOB.GETLENGTH(r) <= 8000 THEN :text := r; ELSE :ddl := r; END IF; \
+  IF DBMS_LOB.GETLENGTH(r) <= 8000 THEN :text := r; :ddl := NULL; ELSE :text := NULL; :ddl := r; END IF; \
 END;";
 
 fn table_script(c: &Connection, owner: &str, name: &str) -> Result<String, String> {
@@ -967,7 +967,7 @@ fn table_script(c: &Connection, owner: &str, name: &str) -> Result<String, Strin
             stmt.execute_named(&[
                 ("owner", &owner),
                 ("name", &name),
-                ("text", &OracleType::Varchar2(32767)),
+                ("text", &OracleType::Varchar2(8000)),
                 ("ddl", &OracleType::CLOB),
             ])
             .map_err(map_err)?;
@@ -1051,7 +1051,7 @@ pub(crate) fn script_items(sql: &str) -> Vec<(bool, String)> {
 const OUTPUT_BATCH: i64 = 2000;
 const MAX_OUTPUT_LINES: usize = 100_000;
 
-const READ_OUTPUT: &str = "DECLARE l_lines DBMS_OUTPUT.CHARARR; l_count INTEGER := :count; l_out CLOB; BEGIN DBMS_OUTPUT.GET_LINES(l_lines, l_count); IF l_count > 0 THEN DBMS_LOB.CREATETEMPORARY(l_out, TRUE); FOR i IN 1 .. l_count LOOP IF l_lines(i) IS NOT NULL THEN DBMS_LOB.WRITEAPPEND(l_out, LENGTH(l_lines(i)), l_lines(i)); END IF; DBMS_LOB.WRITEAPPEND(l_out, 1, CHR(10)); END LOOP; END IF; :text := l_out; :count := l_count; END;";
+const READ_OUTPUT: &str = "DECLARE l_lines DBMS_OUTPUT.CHARARR; l_count INTEGER := :count; l_out CLOB; BEGIN DBMS_OUTPUT.GET_LINES(l_lines, l_count); IF l_count > 0 THEN DBMS_LOB.CREATETEMPORARY(l_out, TRUE); FOR i IN 1 .. l_count LOOP IF l_lines(i) IS NOT NULL THEN DBMS_LOB.WRITEAPPEND(l_out, LENGTH(l_lines(i)), l_lines(i)); END IF; DBMS_LOB.WRITEAPPEND(l_out, 1, CHR(10)); END LOOP; END IF; IF DBMS_LOB.GETLENGTH(l_out) <= 8000 THEN :short := l_out; :text := NULL; ELSE :short := NULL; :text := l_out; END IF; :count := l_count; END;";
 
 pub(crate) fn output_limit_note() -> String {
     format!("… Grenze von {MAX_OUTPUT_LINES} Zeilen erreicht, weitere Ausgabe verworfen.")
@@ -1073,8 +1073,12 @@ pub(crate) fn read_output(c: &Connection) -> Result<Vec<String>, String> {
     let mut lines = Vec::new();
     loop {
         let mut stmt = c.statement(READ_OUTPUT).build().map_err(map_err)?;
-        stmt.execute_named(&[("text", &OracleType::CLOB), ("count", &OUTPUT_BATCH)])
-            .map_err(map_err)?;
+        stmt.execute_named(&[
+            ("short", &OracleType::Varchar2(8000)),
+            ("text", &OracleType::CLOB),
+            ("count", &OUTPUT_BATCH),
+        ])
+        .map_err(map_err)?;
         let count: i64 = stmt.bind_value("count").map_err(map_err)?;
         if count <= 0 {
             return Ok(lines);
@@ -1088,8 +1092,14 @@ pub(crate) fn read_output(c: &Connection) -> Result<Vec<String>, String> {
             lines.push(output_limit_note());
             return Ok(lines);
         }
-        let text: Option<String> = stmt.bind_value("text").map_err(map_err)?;
-        let text = text.unwrap_or_default();
+        let short: Option<String> = stmt.bind_value("short").map_err(map_err)?;
+        let text = match short {
+            Some(short) => short,
+            None => stmt
+                .bind_value::<_, Option<String>>("text")
+                .map_err(map_err)?
+                .unwrap_or_default(),
+        };
         lines.extend(
             text.strip_suffix('\n')
                 .unwrap_or(&text)
