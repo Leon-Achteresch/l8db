@@ -785,75 +785,6 @@ async fn oracle_round_trips_stay_bounded() {
         ))
     );
     assert!(page <= 1 && wide <= 1, "page {page}, wide {wide}");
-    let start = std::time::Instant::now();
-    let diagram = adapter.get_er_schema(Some(schema)).await.unwrap();
-    let elapsed = start.elapsed();
-    let listed = adapter.list_tables(Some(schema)).await.unwrap();
-    println!(
-        "er schema: {} tables, {} foreign key columns in {elapsed:?}",
-        diagram.tables.len(),
-        diagram.foreign_keys.len()
-    );
-    assert_eq!(
-        diagram
-            .tables
-            .iter()
-            .map(|table| table.name.as_str())
-            .collect::<Vec<_>>(),
-        listed
-            .iter()
-            .map(|table| table.name.as_str())
-            .collect::<Vec<_>>()
-    );
-    for table in diagram.tables.iter().step_by(diagram.tables.len() / 8 + 1) {
-        let detailed = adapter
-            .list_table_columns_detailed(schema, &table.name)
-            .await
-            .unwrap();
-        assert_eq!(
-            table
-                .columns
-                .iter()
-                .map(|c| (&c.name, &c.data_type, c.is_nullable, c.is_primary_key))
-                .collect::<Vec<_>>(),
-            detailed
-                .iter()
-                .map(|c| (&c.name, &c.data_type, c.is_nullable, c.is_primary_key))
-                .collect::<Vec<_>>(),
-            "{}",
-            table.name
-        );
-        let outgoing = adapter
-            .list_foreign_keys(schema, &table.name)
-            .await
-            .unwrap()
-            .into_iter()
-            .filter(|key| key.from_table == table.name && key.from_schema == schema)
-            .map(|key| {
-                (
-                    key.constraint_name,
-                    key.from_column,
-                    key.to_table,
-                    key.to_column,
-                )
-            })
-            .collect::<Vec<_>>();
-        let drawn = diagram
-            .foreign_keys
-            .iter()
-            .filter(|key| key.from_table == table.name && key.from_schema == schema)
-            .map(|key| {
-                (
-                    key.constraint_name.clone(),
-                    key.from_column.clone(),
-                    key.to_table.clone(),
-                    key.to_column.clone(),
-                )
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(drawn, outgoing, "{}", table.name);
-    }
-    assert!(elapsed < std::time::Duration::from_secs(10), "{elapsed:?}");
     let scratch = "L8DB_PAGE_CACHE";
     let _ = adapter
         .execute_query(&format!("DROP TABLE {schema}.{scratch} PURGE"))
@@ -919,4 +850,87 @@ async fn oracle_round_trips_stay_bounded() {
     );
     assert!(columns <= 2 && many <= 11, "{columns} {many}");
     assert!(tables <= 8, "{tables}");
+}
+
+#[tokio::test]
+#[ignore]
+async fn perf_er_schema() {
+    let fixture = fixture();
+    let schema = fixture.schema.as_str();
+    let adapter = create_adapter_from_string(fixture.kind, &fixture.url, None, create_pool_state())
+        .expect("adapter");
+    let adapter = adapter.as_ref();
+    let start = std::time::Instant::now();
+    let diagram = adapter.get_er_schema(Some(schema)).await.unwrap();
+    let elapsed = start.elapsed();
+    let listed = adapter.list_tables(Some(schema)).await.unwrap();
+    println!(
+        "er schema: {} tables, {} foreign key columns in {elapsed:?}",
+        diagram.tables.len(),
+        diagram.foreign_keys.len()
+    );
+    assert_eq!(
+        diagram
+            .tables
+            .iter()
+            .map(|table| table.name.as_str())
+            .collect::<Vec<_>>(),
+        listed
+            .iter()
+            .map(|table| table.name.as_str())
+            .collect::<Vec<_>>()
+    );
+    for table in diagram.tables.iter().step_by(diagram.tables.len() / 8 + 1) {
+        let detailed = adapter
+            .list_table_columns_detailed(schema, &table.name)
+            .await
+            .unwrap();
+        assert_eq!(
+            table
+                .columns
+                .iter()
+                .map(|c| (&c.name, &c.data_type, c.is_nullable, c.is_primary_key))
+                .collect::<Vec<_>>(),
+            detailed
+                .iter()
+                .map(|c| (&c.name, &c.data_type, c.is_nullable, c.is_primary_key))
+                .collect::<Vec<_>>(),
+            "{}",
+            table.name
+        );
+        let outgoing = adapter
+            .list_foreign_keys(schema, &table.name)
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|key| {
+                key.from_table == table.name && key.from_schema.eq_ignore_ascii_case(schema)
+            })
+            .map(|key| {
+                (
+                    key.constraint_name,
+                    key.from_column,
+                    key.to_table,
+                    key.to_column,
+                )
+            })
+            .collect::<Vec<_>>();
+        let drawn = diagram
+            .foreign_keys
+            .iter()
+            .filter(|key| {
+                key.from_table == table.name && key.from_schema.eq_ignore_ascii_case(schema)
+            })
+            .map(|key| {
+                (
+                    key.constraint_name.clone(),
+                    key.from_column.clone(),
+                    key.to_table.clone(),
+                    key.to_column.clone(),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(drawn, outgoing, "{}", table.name);
+    }
+    assert!(elapsed < std::time::Duration::from_secs(10), "{elapsed:?}");
 }

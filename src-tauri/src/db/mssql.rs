@@ -1857,6 +1857,77 @@ impl DatabaseAdapter for MssqlAdapter {
         .map(|_| ())
     }
 
+    async fn get_er_schema(&self, schema: Option<&str>) -> Result<super::ERSchema, String> {
+        let filter = |column: &str| {
+            schema
+                .map(|s| format!(" WHERE {column} = {}", lit(s)))
+                .unwrap_or_default()
+        };
+        let columns = self
+            .rows(&format!(
+                "SELECT s.name, t.name, c.COLUMN_NAME, c.DATA_TYPE, c.IS_NULLABLE, \
+                 CASE WHEN pk.column_id IS NULL THEN 0 ELSE 1 END, \
+                 c.NUMERIC_PRECISION, c.NUMERIC_SCALE, c.DATETIME_PRECISION \
+                 FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id \
+                 JOIN INFORMATION_SCHEMA.COLUMNS c ON c.TABLE_SCHEMA = s.name AND c.TABLE_NAME = t.name \
+                 JOIN sys.columns sc ON sc.object_id = t.object_id AND sc.name = c.COLUMN_NAME \
+                 LEFT JOIN (SELECT ic.object_id, ic.column_id FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id WHERE i.is_primary_key = 1) pk \
+                 ON pk.object_id = sc.object_id AND pk.column_id = sc.column_id{} \
+                 ORDER BY s.name, t.name, c.ORDINAL_POSITION",
+                filter("s.name")
+            ))
+            .await?;
+        let keys = self
+            .rows(&format!(
+                "SELECT fk.name, ps.name, pt.name, pc.name, rs.name, rt.name, rc.name FROM sys.foreign_keys fk \
+                 JOIN sys.foreign_key_columns fkc ON fkc.constraint_object_id = fk.object_id \
+                 JOIN sys.tables pt ON pt.object_id = fk.parent_object_id JOIN sys.schemas ps ON ps.schema_id = pt.schema_id \
+                 JOIN sys.columns pc ON pc.object_id = fkc.parent_object_id AND pc.column_id = fkc.parent_column_id \
+                 JOIN sys.tables rt ON rt.object_id = fk.referenced_object_id JOIN sys.schemas rs ON rs.schema_id = rt.schema_id \
+                 JOIN sys.columns rc ON rc.object_id = fkc.referenced_object_id AND rc.column_id = fkc.referenced_column_id{} \
+                 ORDER BY ps.name, pt.name, fk.name, fkc.constraint_column_id",
+                filter("ps.name")
+            ))
+            .await?;
+        let mut tables: Vec<super::ERTable> = Vec::new();
+        for r in &columns {
+            let (owner, name) = (text(r, 0), text(r, 1));
+            if tables
+                .last()
+                .is_none_or(|table| table.schema != owner || table.name != name)
+            {
+                tables.push(super::ERTable {
+                    schema: owner,
+                    name,
+                    columns: Vec::new(),
+                });
+            }
+            if let Some(table) = tables.last_mut() {
+                table.columns.push(super::ERColumn {
+                    name: text(r, 2),
+                    data_type: sized_type(&text(r, 3), int(r, 6), int(r, 7), int(r, 8)),
+                    is_nullable: text(r, 4) == "YES",
+                    is_primary_key: int(r, 5) == 1,
+                });
+            }
+        }
+        Ok(super::ERSchema {
+            tables,
+            foreign_keys: keys
+                .iter()
+                .map(|r| ForeignKeyInfo {
+                    constraint_name: text(r, 0),
+                    from_schema: text(r, 1),
+                    from_table: text(r, 2),
+                    from_column: text(r, 3),
+                    to_schema: text(r, 4),
+                    to_table: text(r, 5),
+                    to_column: text(r, 6),
+                })
+                .collect(),
+        })
+    }
+
     async fn list_foreign_keys(
         &self,
         schema: &str,
