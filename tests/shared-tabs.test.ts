@@ -923,3 +923,78 @@ test("copies made before the schema fix are repaired on open, same-named compari
     ["table:APP_TEST.ORDERS"],
   ]);
 });
+
+test("master-detail links of a shared Oracle split view follow it into the own schema", async () => {
+  const { useSplitView } = await import("../src/lib/split-view");
+  const { useMasterDetail, masterDetailKey, paneSourceKey } = await import(
+    "../src/lib/master-detail"
+  );
+  const owner = addConnection("A@ORCL", "oracle://A@db.example.com:1521/ORCL", { kind: "oracle" });
+  const colleague = addConnection("B@ORCL", "oracle://B@db.example.com:1521/ORCL", {
+    kind: "oracle",
+  });
+  useSplitView.setState({
+    panes: [],
+    paneTabs: [],
+    layout: null,
+    masters: [],
+    focusedPane: 0,
+    byConnection: {},
+    paneConnections: {},
+    activeGroup: null,
+    groups: {},
+    closedTabs: {},
+    openGroups: {},
+    away: true,
+  });
+  useMasterDetail.setState({ scripts: {}, sourceColumns: {}, savedScripts: {}, selections: {} });
+  useConnectionsStore.getState().setActiveId(owner.id);
+  useTableTabs.getState().openTab({ schema: "A", table: "T1", entityType: "table" });
+  useTableTabs.getState().openTab({ schema: "A", table: "T2", entityType: "table" });
+  useSplitView.getState().split({ activeKey: "table:A.T1", key: "table:A.T2", edge: "right" });
+  expect(useSplitView.getState().masters).toEqual([null, 0]);
+  const pair = (connection: string, schema: string) =>
+    masterDetailKey(
+      paneSourceKey(connection, `table:${schema}.T1`),
+      paneSourceKey(connection, `table:${schema}.T2`),
+    ) ?? "";
+  const sql = (schema: string) =>
+    `SELECT *\nFROM "${schema}"."T2"\nWHERE "A_ID" = :master.ID\nFETCH FIRST 100 ROWS ONLY`;
+  useMasterDetail
+    .getState()
+    .saveScript(pair(owner.id, "A"), sql("A"), { master: "T1", detail: "T2", column: "ID" });
+  const shared = useSplitView.getState().activeGroup ?? "";
+  useSplitView.getState().setGroupShared(shared, true);
+  useConnectionsStore.getState().setActiveId(colleague.id);
+  invokeHandler = (command, args) => {
+    if (!String(args?.connectionString ?? "").includes("//B@")) return [];
+    if (command === "list_schemas") return ["B"];
+    if (command === "list_tables" && args?.schema === "B")
+      return [
+        { schema: "B", name: "T1" },
+        { schema: "B", name: "T2" },
+      ];
+    return [];
+  };
+  const source = useSplitView.getState().groups[owner.id]?.[0];
+  if (!source) throw new Error("keine Gruppe");
+
+  const copy = (await open.openableGroup(source, owner.id)) ?? "";
+  expect(useSplitView.getState().openGroup(copy)).not.toBeNull();
+  expect(useSplitView.getState().panes).toEqual(["table:B.T1", "table:B.T2"]);
+  expect(useSplitView.getState().masters).toEqual([null, 0]);
+  const adopted = pair(colleague.id, "B");
+  expect(useMasterDetail.getState().scripts[adopted]).toBe(sql("B"));
+  expect(useMasterDetail.getState().sourceColumns[adopted]).toBe("ID");
+  expect(useMasterDetail.getState().scripts[pair(owner.id, "A")]).toBe(sql("A"));
+
+  const edited = `${sql("B")} -- eigene Änderung`;
+  useMasterDetail.getState().saveScript(adopted, edited);
+  const stored = useSplitView.getState().groups[colleague.id]?.find((group) => group.id === copy);
+  expect(await open.openableGroup(stored ?? source)).toBe(copy);
+  expect(useMasterDetail.getState().scripts[adopted]).toBe(edited);
+
+  useMasterDetail.getState().removeScript(adopted);
+  expect(await open.openableGroup(stored ?? source)).toBe(copy);
+  expect(useMasterDetail.getState().scripts[adopted]).toBe(sql("B"));
+});

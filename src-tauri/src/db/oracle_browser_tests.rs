@@ -279,6 +279,69 @@ async fn dispatch(
         )
         .await
         .map(|v| json!(v)),
+        "fetch_table_rows" => crate::db::commands::fetch_table_rows(
+            a(x, "kind")?,
+            a(x, "connectionString")?,
+            a(x, "database")?,
+            a(x, "schema")?,
+            a(x, "table")?,
+            a(x, "filter")?,
+            a(x, "limit")?,
+            a(x, "offset")?,
+            a(x, "orderBy")?,
+            a(x, "orderDesc")?,
+            a(x, "isView")?,
+            a(x, "allowRaw")?,
+            a(x, "txId")?,
+            a(x, "after")?,
+            st(&tx),
+            st(&pool),
+            a(x, "options")?,
+        )
+        .await
+        .map(|v| json!(v)),
+        "count_table_rows" => crate::db::commands::count_table_rows(
+            a(x, "kind")?,
+            a(x, "connectionString")?,
+            a(x, "database")?,
+            a(x, "schema")?,
+            a(x, "table")?,
+            a(x, "filter")?,
+            a(x, "allowRaw")?,
+            a(x, "txId")?,
+            st(&tx),
+            st(&pool),
+            a(x, "options")?,
+        )
+        .await
+        .map(|v| json!(v)),
+        "count_table_rows_capped" => crate::db::commands::count_table_rows_capped(
+            a(x, "kind")?,
+            a(x, "connectionString")?,
+            a(x, "database")?,
+            a(x, "schema")?,
+            a(x, "table")?,
+            a(x, "filter")?,
+            a(x, "allowRaw")?,
+            a(x, "cap")?,
+            a(x, "txId")?,
+            st(&tx),
+            st(&pool),
+            a(x, "options")?,
+        )
+        .await
+        .map(|v| json!(v)),
+        "execute_query_with_params" => crate::db::commands::execute_query_with_params(
+            a(x, "kind")?,
+            a(x, "connectionString")?,
+            a(x, "database")?,
+            a(x, "sql")?,
+            a(x, "params")?,
+            st(&pool),
+            a(x, "options")?,
+        )
+        .await
+        .map(|v| json!(v)),
         "list_table_columns_detailed" => crate::db::commands::list_table_columns_detailed(
             a(x, "kind")?,
             a(x, "connectionString")?,
