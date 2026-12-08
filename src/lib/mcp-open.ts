@@ -1,4 +1,3 @@
-import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { useAutoRefreshStore } from "@/lib/auto-refresh";
 import { useAiFlashStore } from "@/lib/automation/ai-activity";
@@ -12,6 +11,7 @@ import {
   useDashboardChoiceStore,
 } from "@/lib/dashboards/choice";
 import { listForeignKeys } from "@/lib/db";
+import { takeMcpOpenRequests } from "@/lib/db/mcp-open";
 import { databaseFromConnectionString, useDbSelectionStore } from "@/lib/db-selection";
 import { formatPaneSourceKey, masterDetailKey, useMasterDetail } from "@/lib/master-detail";
 import { masterDetailRelationSql, masterDetailRelations } from "@/lib/master-detail-relations";
@@ -205,7 +205,7 @@ let started = false;
 let queue = Promise.resolve();
 
 function takeOpenRequests(): void {
-  void invoke<McpOpenRequest[]>("mcp_take_open_requests")
+  void takeMcpOpenRequests<McpOpenRequest>()
     .then((requests) => {
       for (const request of requests) {
         if (isChoiceClosed(request)) {
