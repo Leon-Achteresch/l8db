@@ -2764,4 +2764,121 @@ mod tests {
         assert_eq!((line, text.as_str(), count), (2, "insert into ORDERS x", 2));
         assert!(literal("o'brien").unwrap() == "'o''brien'" && literal("a\\b").is_none());
     }
+
+    #[test]
+    #[ignore]
+    fn perf_mcp_tools_on_6000_postgres_tables() {
+        let url = std::env::var("L8DB_PERF_PG_URL")
+            .unwrap_or_else(|_| "postgres://postgres:testpw@127.0.0.1:15498/postgres".into());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let probe = crate::db::create_adapter_from_string(
+            DatabaseKind::Postgres,
+            &url,
+            None,
+            crate::db::pool::create_pool_state(),
+        )
+        .unwrap();
+        let connection = McpConnection {
+            id: "perf-pg".into(),
+            name: "pg".into(),
+            kind: DatabaseKind::Postgres,
+            connection_string: url.clone(),
+            schemas: vec!["public".into()],
+            ssh: false,
+            exposed: true,
+            read_only: true,
+            allow_ddl: false,
+            allow_scripts: false,
+            redact_columns: Vec::new(),
+            mask_rules: Vec::new(),
+            environment: None,
+            allow_production_writes: false,
+            database: None,
+        };
+        let config = McpConfig {
+            enabled: true,
+            connections: vec![connection.clone()],
+            ..McpConfig::default()
+        };
+        let cases = [
+            ("overview", serde_json::json!({})),
+            ("search", serde_json::json!({"term": "c_10"})),
+            (
+                "search",
+                serde_json::json!({"term": "amount", "in": "source"}),
+            ),
+            (
+                "describe",
+                serde_json::json!({"tables": ["t_1", "t_2", "c_3", "p_4", "big"]}),
+            ),
+            ("relations", serde_json::json!({"from": "t_1"})),
+            ("relations", serde_json::json!({"from": "c_1", "to": "t_1"})),
+        ];
+        let mut run_tool = |server: &mut Server, tool: &str, args: &Value| {
+            let reply = runtime.block_on(server.call_with_config(
+                &serde_json::json!({"name": tool, "arguments": args}),
+                &config,
+            ));
+            (
+                reply["isError"].as_bool().unwrap(),
+                reply["content"][0]["text"].as_str().unwrap().to_string(),
+            )
+        };
+        let median = |mut samples: Vec<std::time::Duration>| {
+            samples.sort();
+            (
+                samples[samples.len() / 2].as_secs_f64() * 1000.0,
+                samples[(samples.len() * 95).div_ceil(100) - 1].as_secs_f64() * 1000.0,
+            )
+        };
+        let only = std::env::var("L8DB_PERF_ONLY").unwrap_or_default();
+        for (tool, args) in cases {
+            let label = format!("{tool} {args}");
+            if !label.contains(only.as_str()) {
+                continue;
+            }
+            let mut cold = Vec::new();
+            let mut warm = Vec::new();
+            let mut digest = 0u64;
+            let mut size = 0;
+            let mut queries = 0;
+            for run in 0..7 {
+                let mut server = Server {
+                    pool: crate::db::pool::create_pool_state(),
+                    columns: Default::default(),
+                };
+                server.forget_catalog(&connection);
+                runtime
+                    .block_on(probe.execute_query(&format!("SELECT 'l8db-mark {label} {run}'")))
+                    .unwrap();
+                let before = calls();
+                let start = std::time::Instant::now();
+                let (error, text) = run_tool(&mut server, tool, &args);
+                cold.push(start.elapsed());
+                queries = calls() - before;
+                assert!(!error, "{label}: {text}");
+                digest = text
+                    .bytes()
+                    .fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64));
+                size = text.len();
+                for _ in 0..3 {
+                    let start = std::time::Instant::now();
+                    run_tool(&mut server, tool, &args);
+                    warm.push(start.elapsed());
+                }
+            }
+            let (cold_median, cold_p95) = median(cold);
+            let (warm_median, warm_p95) = median(warm);
+            println!(
+                "mcp {label:<60} cold median {cold_median:>8.1} ms p95 {cold_p95:>8.1} ms, warm median {warm_median:>7.2} ms p95 {warm_p95:>7.2} ms, {size} chars, {queries} catalog queries, result {digest:x}"
+            );
+            assert!(queries <= 10, "{label}: {queries} catalog queries");
+        }
+        runtime
+            .block_on(probe.execute_query("SELECT 'l8db-mark end'"))
+            .unwrap();
+    }
 }

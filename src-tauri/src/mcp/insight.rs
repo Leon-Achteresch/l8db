@@ -654,14 +654,14 @@ pub(super) fn keys_from(result: &QueryResult) -> Vec<ForeignKeyInfo> {
         .collect()
 }
 
-const POSTGRES_KEYS: &str =
-    "SELECT con.conname, n1.nspname, c1.relname, a1.attname, n2.nspname, c2.relname, a2.attname \
+const POSTGRES_KEYS: &str = "SELECT con.conname, n1.nspname, c1.relname, \
+(SELECT a.attname FROM pg_attribute a WHERE a.attrelid = con.conrelid AND a.attnum = u.f), \
+n2.nspname, c2.relname, \
+(SELECT a.attname FROM pg_attribute a WHERE a.attrelid = con.confrelid AND a.attnum = u.t) \
 FROM pg_constraint con \
 JOIN pg_class c1 ON c1.oid = con.conrelid JOIN pg_namespace n1 ON n1.oid = c1.relnamespace \
 JOIN pg_class c2 ON c2.oid = con.confrelid JOIN pg_namespace n2 ON n2.oid = c2.relnamespace \
 CROSS JOIN LATERAL unnest(con.conkey, con.confkey) WITH ORDINALITY AS u(f, t, o) \
-JOIN pg_attribute a1 ON a1.attrelid = con.conrelid AND a1.attnum = u.f \
-JOIN pg_attribute a2 ON a2.attrelid = con.confrelid AND a2.attnum = u.t \
 WHERE con.contype = 'f'{filter} ORDER BY 1, 2, 3, u.o LIMIT 50000";
 
 const MYSQL_KEYS: &str = "SELECT CONSTRAINT_NAME, TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, REFERENCED_TABLE_SCHEMA, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME \
