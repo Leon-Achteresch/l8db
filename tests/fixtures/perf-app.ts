@@ -174,8 +174,8 @@ export async function seedApp(
             if (String(args?.sql ?? "").includes("perf wide"))
               return {
                 columns: columns.map((column) => column.name),
-                rows,
-                rows_affected: rows.length,
+                rows: rows.length ? rows : Array.from({ length: rowCount }, (_, row) => rowAt(row)),
+                rows_affected: rowCount,
                 execution_time_ms: 4,
               };
             return String(args?.sql ?? "").includes("perf")

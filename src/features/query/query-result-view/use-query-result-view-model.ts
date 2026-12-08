@@ -1,4 +1,10 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useContext, useEffect, useMemo } from "react";
 import { toast } from "sonner";
@@ -34,6 +40,99 @@ interface Options {
   tables: TableInfo[];
 }
 
+interface ResultFetchInput {
+  connection: ReturnType<typeof useActiveConnection>;
+  database: ReturnType<typeof useActiveDatabase>;
+  transactionsCapable: boolean;
+  foreignKeys: boolean;
+  text: string;
+  columns: string[];
+  tables: TableInfo[];
+  where: string;
+  sort: { column: string; desc: boolean } | null;
+  rowLimit: number;
+  page: number;
+}
+
+function resultFetchers({
+  connection,
+  database,
+  transactionsCapable,
+  foreignKeys,
+  text,
+  columns,
+  tables,
+  where,
+  sort,
+  rowLimit,
+  page,
+}: ResultFetchInput) {
+  const read = async (sql: string, signal: AbortSignal) => {
+    if (!connection) throw new Error("Keine Verbindung aktiv.");
+    let job: string | null = null;
+    const abort = () => {
+      if (job) void cancelExecution(job).catch(() => undefined);
+    };
+    signal.addEventListener("abort", abort);
+    try {
+      return await executeSqlWithTransactions({
+        connection,
+        database,
+        sql,
+        transactionsCapable,
+        onJob: (id) => {
+          job = id;
+        },
+      });
+    } finally {
+      signal.removeEventListener("abort", abort);
+    }
+  };
+  const kind = () => {
+    if (!connection) throw new Error("Keine Verbindung aktiv.");
+    return connection.kind;
+  };
+  return {
+    rows: async ({ signal }: { signal: AbortSignal }) => {
+      const fetched = await read(
+        queryPageSql(text, kind(), {
+          columns,
+          filter: where,
+          sort,
+          limit: rowLimit,
+          offset: page * rowLimit,
+        }),
+        signal,
+      );
+      return { columns: fetched.columns, rows: fetched.rows };
+    },
+    count: async ({ signal }: { signal: AbortSignal }): Promise<RowCount> => {
+      const counted = await read(
+        queryCountSql(text, kind(), columns, where, ROW_COUNT_CAP),
+        signal,
+      );
+      const count = readCount(counted.rows);
+      return { count, exact: count <= ROW_COUNT_CAP, estimate: null };
+    },
+    exactCount: async () => {
+      const counted = await read(
+        queryCountSql(text, kind(), columns, where),
+        new AbortController().signal,
+      );
+      return readCount(counted.rows);
+    },
+    meta: () => {
+      if (!connection) throw new Error("Keine Verbindung aktiv.");
+      return loadResultMeta({ connection, database, text, columns, tables, foreignKeys });
+    },
+  };
+}
+
+function storeExactCount(queryClient: QueryClient, countKey: unknown[]) {
+  return (count: number) =>
+    queryClient.setQueryData<RowCount>(countKey, { count, exact: true, estimate: null });
+}
+
 export function useQueryResultViewModel({ text, runId, result, tables }: Options) {
   const connection = useActiveConnection();
   const database = useActiveDatabase();
@@ -61,27 +160,19 @@ export function useQueryResultViewModel({ text, runId, result, tables }: Options
   const seedRows =
     where === "" && !sort && page === 0 && (complete || result.rows.length >= rowLimit);
 
-  const read = async (sql: string, signal: AbortSignal) => {
-    if (!connection) throw new Error("Keine Verbindung aktiv.");
-    let job: string | null = null;
-    const abort = () => {
-      if (job) void cancelExecution(job).catch(() => undefined);
-    };
-    signal.addEventListener("abort", abort);
-    try {
-      return await executeSqlWithTransactions({
-        connection,
-        database,
-        sql,
-        transactionsCapable: caps.transactions,
-        onJob: (id) => {
-          job = id;
-        },
-      });
-    } finally {
-      signal.removeEventListener("abort", abort);
-    }
-  };
+  const fetchers = resultFetchers({
+    connection,
+    database,
+    transactionsCapable: caps.transactions,
+    foreignKeys: caps.foreign_keys,
+    text,
+    columns,
+    tables,
+    where,
+    sort,
+    rowLimit,
+    page,
+  });
 
   const connectionId = connection?.id;
   const base = [connectionId, database, text, runId] as const;
@@ -96,20 +187,7 @@ export function useQueryResultViewModel({ text, runId, result, tables }: Options
       page,
       rowLimit,
     ],
-    queryFn: async ({ signal }) => {
-      if (!connection) throw new Error("Keine Verbindung aktiv.");
-      const fetched = await read(
-        queryPageSql(text, connection.kind, {
-          columns,
-          filter: where,
-          sort,
-          limit: rowLimit,
-          offset: page * rowLimit,
-        }),
-        signal,
-      );
-      return { columns: fetched.columns, rows: fetched.rows };
-    },
+    queryFn: fetchers.rows,
     enabled: Boolean(connection),
     initialData: seedRows ? { columns, rows: result.rows.slice(0, rowLimit) } : undefined,
     placeholderData: keepPreviousData,
@@ -122,15 +200,7 @@ export function useQueryResultViewModel({ text, runId, result, tables }: Options
   );
   const countQuery = useQuery<RowCount>({
     queryKey: countKey,
-    queryFn: async ({ signal }) => {
-      if (!connection) throw new Error("Keine Verbindung aktiv.");
-      const counted = await read(
-        queryCountSql(text, connection.kind, columns, where, ROW_COUNT_CAP),
-        signal,
-      );
-      const count = readCount(counted.rows);
-      return { count, exact: count <= ROW_COUNT_CAP, estimate: null };
-    },
+    queryFn: fetchers.count,
     enabled: Boolean(connection) && (rowsQuery.data !== undefined || rowsQuery.isError),
     initialData:
       complete && where === ""
@@ -140,31 +210,13 @@ export function useQueryResultViewModel({ text, runId, result, tables }: Options
   });
 
   const exactCount = useMutation({
-    mutationFn: async () => {
-      if (!connection) throw new Error("Keine Verbindung aktiv.");
-      const counted = await read(
-        queryCountSql(text, connection.kind, columns, where),
-        new AbortController().signal,
-      );
-      return readCount(counted.rows);
-    },
-    onSuccess: (count) =>
-      queryClient.setQueryData<RowCount>(countKey, { count, exact: true, estimate: null }),
+    mutationFn: fetchers.exactCount,
+    onSuccess: storeExactCount(queryClient, countKey),
   });
 
   const metaQuery = useQuery({
     queryKey: ["query-result-meta", connection?.id, database, text, columns],
-    queryFn: () => {
-      if (!connection) throw new Error("Keine Verbindung aktiv.");
-      return loadResultMeta({
-        connection,
-        database,
-        text,
-        columns,
-        tables,
-        foreignKeys: caps.foreign_keys,
-      });
-    },
+    queryFn: fetchers.meta,
     enabled: Boolean(connection),
     staleTime: Number.POSITIVE_INFINITY,
   });
