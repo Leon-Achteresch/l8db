@@ -2084,6 +2084,18 @@ impl OracleAdapter {
         self.run_meta(move |c| fetch_bound(c, &sql, &binds)).await
     }
 
+    async fn mview_definition(&self, schema: &str, view: &str) -> Result<String, String> {
+        self.rows(format!(
+            "SELECT DBMS_METADATA.GET_DDL('MATERIALIZED_VIEW', mview_name, owner) FROM all_mviews WHERE owner = {} AND mview_name = {}",
+            lit(schema),
+            lit(view)
+        ))
+        .await?
+        .first()
+        .map(|r| format!("{};\n", s(r, 0).trim()))
+        .ok_or_else(|| "View nicht gefunden".to_string())
+    }
+
     async fn source_script(
         &self,
         owner: &str,
@@ -3123,42 +3135,68 @@ impl DatabaseAdapter for OracleAdapter {
 
     async fn get_view_definition(&self, schema: &str, view: &str) -> Result<String, String> {
         let filter = format!("owner = {} AND view_name = {}", lit(schema), lit(view));
-        let found = match self
+        let columns_sql = format!(
+            "SELECT column_name FROM all_tab_columns WHERE owner = {} AND table_name = {} ORDER BY column_id",
+            lit(schema),
+            lit(view)
+        );
+        let fast = self
             .rows(format!(
-                "SELECT text, bequeath FROM all_views WHERE {filter}"
-            ))
-            .await
-        {
-            Ok(rows) => rows.first().map(|r| (s(r, 0), s(r, 1))),
-            Err(_) => self
-                .rows(format!("SELECT text FROM all_views WHERE {filter}"))
-                .await?
-                .first()
-                .map(|r| (s(r, 0), String::new())),
-        };
-        let Some((text, bequeath)) = found else {
-            return self
-                .rows(format!(
-                    "SELECT DBMS_METADATA.GET_DDL('MATERIALIZED_VIEW', mview_name, owner) FROM all_mviews WHERE owner = {} AND mview_name = {}",
-                    lit(schema),
-                    lit(view)
-                ))
-                .await?
-                .first()
-                .map(|r| format!("{};\n", s(r, 0).trim()))
-                .ok_or_else(|| "View nicht gefunden".to_string());
-        };
-        let bequeath = Some(bequeath).filter(|b| !b.is_empty());
-        let columns: Vec<String> = self
-            .rows(format!(
-                "SELECT column_name FROM all_tab_columns WHERE owner = {} AND table_name = {} ORDER BY column_id",
+                "SELECT 0, text_vc, bequeath, CASE WHEN NVL(LENGTHB(text_vc), 0) >= NVL(text_length, 0) THEN 1 ELSE 0 END FROM all_views WHERE {filter} \
+                 UNION ALL SELECT column_id, column_name, NULL, NULL FROM all_tab_columns WHERE owner = {} AND table_name = {} ORDER BY 1",
                 lit(schema),
                 lit(view)
             ))
-            .await?
-            .iter()
-            .map(|r| s(r, 0))
-            .collect();
+            .await;
+        let (text, bequeath, columns) = match fast {
+            Ok(rows) => {
+                let Some((text, bequeath, complete)) = rows
+                    .first()
+                    .filter(|r| i(r, 0) == 0)
+                    .map(|r| (s(r, 1), s(r, 2), i(r, 3) == 1))
+                else {
+                    return self.mview_definition(schema, view).await;
+                };
+                let columns: Vec<String> = rows[1..].iter().map(|r| s(r, 1)).collect();
+                drop(rows);
+                let text = if complete {
+                    text
+                } else {
+                    self.rows(format!("SELECT text FROM all_views WHERE {filter}"))
+                        .await?
+                        .first()
+                        .map(|r| s(r, 0))
+                        .ok_or_else(|| "View nicht gefunden".to_string())?
+                };
+                (text, bequeath, columns)
+            }
+            Err(_) => {
+                let found = match self
+                    .rows(format!(
+                        "SELECT text, bequeath FROM all_views WHERE {filter}"
+                    ))
+                    .await
+                {
+                    Ok(rows) => rows.first().map(|r| (s(r, 0), s(r, 1))),
+                    Err(_) => self
+                        .rows(format!("SELECT text FROM all_views WHERE {filter}"))
+                        .await?
+                        .first()
+                        .map(|r| (s(r, 0), String::new())),
+                };
+                let Some((text, bequeath)) = found else {
+                    return self.mview_definition(schema, view).await;
+                };
+                let columns = self
+                    .rows(columns_sql)
+                    .await?
+                    .iter()
+                    .map(|r| s(r, 0))
+                    .collect();
+                (text, bequeath, columns)
+            }
+        };
+        let bequeath = Some(bequeath).filter(|b| !b.is_empty());
         Ok(view_create_script(
             schema,
             view,
@@ -3977,37 +4015,48 @@ impl DatabaseAdapter for OracleAdapter {
     }
 
     async fn list_triggers(&self, schema: &str, table: &str) -> Result<Vec<TriggerInfo>, String> {
-        let sql = String::from("SELECT trigger_name, trigger_type, triggering_event, status, trigger_body, owner FROM all_triggers WHERE table_owner = :owner AND table_name = :tbl ORDER BY trigger_name");
-        let rows: Vec<Vec<String>> = self
+        let sql = String::from(
+            "SELECT t.trigger_name, t.trigger_type, t.triggering_event, t.status, t.owner, s.line, s.text FROM all_triggers t \
+             LEFT JOIN all_source s ON s.owner = t.owner AND s.name = t.trigger_name AND s.type = 'TRIGGER' \
+             WHERE t.table_owner = :owner AND t.table_name = :tbl ORDER BY t.trigger_name, t.owner, s.line",
+        );
+        let mut rows: Vec<(Vec<String>, Option<String>)> = Vec::new();
+        for r in self
             .rows_bound(sql, binds(&[("owner", schema), ("tbl", table)]))
             .await?
-            .iter()
-            .map(|r| (0..6).map(|i| s(r, i)).collect())
-            .collect();
-        let mut sources: std::collections::HashMap<(String, String), String> =
+        {
+            let head: Vec<String> = (0..5).map(|i| s(&r, i)).collect();
+            let line = s_opt(&r, 5).map(|_| s(&r, 6));
+            match rows.last_mut() {
+                Some((last, source)) if last[0] == head[0] && last[4] == head[4] => {
+                    if let (Some(source), Some(line)) = (source.as_mut(), line) {
+                        source.push_str(&line);
+                    }
+                }
+                _ => rows.push((head, line)),
+            }
+        }
+        let mut bodies: std::collections::HashMap<(String, String), String> =
             std::collections::HashMap::new();
-        if !rows.is_empty() {
+        if rows.iter().any(|(_, source)| source.is_none()) {
             let sql = String::from(
-                "SELECT s.owner, s.name, s.text FROM all_source s JOIN all_triggers t ON t.owner = s.owner AND t.trigger_name = s.name \
-                 WHERE t.table_owner = :owner AND t.table_name = :tbl AND s.type = 'TRIGGER' ORDER BY s.owner, s.name, s.line",
+                "SELECT owner, trigger_name, trigger_body FROM all_triggers WHERE table_owner = :owner AND table_name = :tbl",
             );
             for r in self
                 .rows_bound(sql, binds(&[("owner", schema), ("tbl", table)]))
-                .await
-                .unwrap_or_default()
+                .await?
             {
-                sources
-                    .entry((s(&r, 0), s(&r, 1)))
-                    .or_default()
-                    .push_str(&s(&r, 2));
+                bodies.insert((s(&r, 0), s(&r, 1)), s(&r, 2));
             }
         }
         let mut out = Vec::with_capacity(rows.len());
-        for r in rows {
-            let definition = sources
-                .get(&(r[5].clone(), r[0].clone()))
-                .map(|source| create_script(&r[5], &r[0], "TRIGGER", source))
-                .unwrap_or_else(|| r[4].clone());
+        for (r, source) in rows {
+            let definition = match source {
+                Some(source) => create_script(&r[4], &r[0], "TRIGGER", &source),
+                None => bodies
+                    .remove(&(r[4].clone(), r[0].clone()))
+                    .unwrap_or_default(),
+            };
             let trigger_type = r[1].clone();
             out.push(TriggerInfo {
                 trigger_name: r[0].clone(),

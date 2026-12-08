@@ -1024,10 +1024,6 @@ async fn perf_oracle_objects() {
         "procedure source",
         adapter.get_function_definition(&proc_oid)
     );
-    measure!(
-        "view definition",
-        adapter.get_view_definition(schema, "V_1")
-    );
     let ddl = measure!("table ddl", adapter.get_table_ddl(schema, "P_1"));
     let wide = "L8DB_WIDE_DDL";
     let _ = adapter
@@ -1048,7 +1044,112 @@ async fn perf_oracle_objects() {
         .execute_query(&format!("DROP TABLE {schema}.{wide} PURGE"))
         .await
         .unwrap();
-    measure!("triggers", adapter.list_triggers(schema, "P_1"));
+    let view_trips = measure!(
+        "view definition",
+        adapter.get_view_definition(schema, "V_1")
+    );
+    let trigger_trips = measure!("triggers", adapter.list_triggers(schema, "P_1"));
+    let long_text = |name: String| async move {
+        adapter
+            .execute_query(&format!(
+                "SELECT text FROM all_views WHERE owner = '{schema}' AND view_name = '{name}'"
+            ))
+            .await
+            .unwrap()
+            .rows
+            .first()
+            .and_then(|r| r["TEXT"].as_str().map(str::to_string))
+            .unwrap()
+    };
+    let text = long_text("V_1".into()).await;
+    assert!(adapter
+        .get_view_definition(schema, "V_1")
+        .await
+        .unwrap()
+        .contains(&text));
+    let long_table = "L8DB_LONG_TEXT";
+    let _ = adapter
+        .execute_query(&format!("DROP TABLE {schema}.{long_table} PURGE"))
+        .await;
+    adapter
+        .execute_query(&format!(
+            "CREATE TABLE {schema}.{long_table} (ID NUMBER, NOTE VARCHAR2(4000))"
+        ))
+        .await
+        .unwrap();
+    for (n, size) in [(1, 5_000), (2, 40_000)] {
+        let literal = "Größe äöü ÄÖÜ ß € ".repeat(50);
+        let select = format!(
+            "SELECT {} FROM DUAL",
+            (1..)
+                .map(|c| format!("'{literal}{c}' AS \"Spalte_ä_{c}\""))
+                .scan(0, |len, part| {
+                    let keep = *len < size;
+                    *len += part.len() + 2;
+                    keep.then_some(part)
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        let name = format!("L8DB_LONG_V{n}");
+        adapter
+            .execute_query(&format!(
+                "CREATE OR REPLACE VIEW {schema}.{name} AS {select}"
+            ))
+            .await
+            .unwrap();
+        let definition = adapter.get_view_definition(schema, &name).await.unwrap();
+        assert!(definition.contains(&select), "{name}: {}", definition.len());
+        assert!(
+            definition.contains(&long_text(name.clone()).await),
+            "{name}"
+        );
+        let body = (0..size / 30)
+            .map(|line| format!("  v := 'Größe äöü ß € {line:06}';\n"))
+            .collect::<String>();
+        let trigger = format!("L8DB_LONG_T{n}");
+        adapter
+            .execute_query(&format!(
+                "CREATE OR REPLACE TRIGGER {schema}.{trigger} BEFORE INSERT ON {schema}.{long_table} FOR EACH ROW\nDECLARE\n  v VARCHAR2(100);\nBEGIN\n{body}  :NEW.NOTE := v;\nEND;"
+            ))
+            .await
+            .unwrap();
+        let view_long = measure!(
+            &format!("view definition {}", select.len()),
+            adapter.get_view_definition(schema, &name)
+        );
+        assert!(view_long <= 3, "{view_long}");
+    }
+    let triggers = adapter.list_triggers(schema, long_table).await.unwrap();
+    assert_eq!(triggers.len(), 2);
+    for (trigger, size) in triggers.iter().zip([5_000, 40_000]) {
+        assert!(
+            trigger.definition.len() > size,
+            "{}",
+            trigger.definition.len()
+        );
+        assert!(trigger.definition.contains("Größe äöü ß € 000000"));
+        assert!(trigger
+            .definition
+            .contains(&format!("Größe äöü ß € {:06}", size / 30 - 1)));
+        assert!(trigger.definition.contains(":NEW.NOTE := v;\nEND;"));
+    }
+    let long_trips = measure!("triggers long", adapter.list_triggers(schema, long_table));
+    adapter
+        .execute_query(&format!("DROP TABLE {schema}.{long_table} PURGE"))
+        .await
+        .unwrap();
+    for n in [1, 2] {
+        adapter
+            .execute_query(&format!("DROP VIEW {schema}.L8DB_LONG_V{n}"))
+            .await
+            .unwrap();
+    }
+    if only.is_empty() {
+        assert!(view_trips <= 1, "{view_trips}");
+        assert!(trigger_trips <= 1, "{trigger_trips}");
+        assert!(long_trips <= 2, "{long_trips}");
+    }
     measure!("indexes", adapter.list_indexes(schema, "P_1"));
     measure!("constraints", adapter.list_constraints(schema, "C_1"));
     measure!("object times", adapter.object_times(schema, "P_1"));
