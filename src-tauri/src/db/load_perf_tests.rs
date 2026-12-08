@@ -943,3 +943,129 @@ async fn perf_er_schema() {
     }
     assert!(elapsed < std::time::Duration::from_secs(10), "{elapsed:?}");
 }
+
+async fn session_round_trips(adapter: &dyn DatabaseAdapter) -> i64 {
+    let result = adapter
+        .execute_query("SELECT SUM(s.value) AS V FROM v$sesstat s JOIN v$statname n ON n.statistic# = s.statistic# JOIN v$session x ON x.sid = s.sid WHERE n.name = 'SQL*Net roundtrips to/from client' AND x.username = USER")
+        .await
+        .expect("stat");
+    let value = result.rows[0]
+        .as_object()
+        .unwrap()
+        .values()
+        .next()
+        .unwrap()
+        .clone();
+    value
+        .as_i64()
+        .or_else(|| value.as_str()?.parse().ok())
+        .unwrap()
+}
+
+#[tokio::test]
+#[ignore]
+async fn perf_oracle_objects() {
+    let fixture = fixture();
+    let adapter = create_adapter_from_string(fixture.kind, &fixture.url, None, create_pool_state())
+        .expect("adapter");
+    let adapter = adapter.as_ref();
+    let schema = fixture.schema.as_str();
+    let body_oid = format!("{schema}\u{1f}PKG_1\u{1f}PACKAGE BODY");
+    let spec_oid = format!("{schema}\u{1f}PKG_1\u{1f}PACKAGE");
+    let proc_oid = format!("{schema}\u{1f}SP_1\u{1f}PROCEDURE");
+    let bad_oid = format!("{schema}\u{1f}BAD_1\u{1f}PROCEDURE");
+    let pkg_oid = format!("{schema}\u{1f}PKG_2\u{1f}PACKAGE");
+    let only = std::env::var("L8DB_PERF_ONLY").unwrap_or_default();
+    let script = (1..=200)
+        .map(|n| format!("SELECT {n} AS N FROM DUAL;"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let output = "BEGIN FOR i IN 1 .. 2000 LOOP DBMS_OUTPUT.PUT_LINE('line ' || i); END LOOP; END;";
+    adapter.set_server_output(true).await.unwrap();
+    let a = session_round_trips(adapter).await;
+    let base = session_round_trips(adapter).await - a;
+    macro_rules! measure {
+        ($name:expr, $call:expr) => {{
+            if only.is_empty() || $name.contains(only.as_str()) {
+                let before = session_round_trips(adapter).await;
+                let size = format!("{:?}", $call.await.unwrap()).len();
+                let trips = session_round_trips(adapter).await - before - base;
+                println!("roundtrips {:<28} {trips:>5}  ({size} bytes debug)", $name);
+                report($name, || $call).await;
+            }
+        }};
+    }
+    measure!("list functions", adapter.list_functions(Some(schema)));
+    measure!("list procedures", adapter.list_procedures(Some(schema)));
+    measure!(
+        "package members",
+        adapter.list_package_members(Some(schema))
+    );
+    measure!("list views", adapter.list_views(Some(schema)));
+    measure!("list synonyms", adapter.list_synonyms(Some(schema)));
+    measure!("list sequences", adapter.list_sequences(Some(schema)));
+    measure!(
+        "package body source",
+        adapter.get_function_definition(&body_oid)
+    );
+    measure!(
+        "package spec source",
+        adapter.get_function_definition(&spec_oid)
+    );
+    measure!(
+        "procedure source",
+        adapter.get_function_definition(&proc_oid)
+    );
+    measure!(
+        "view definition",
+        adapter.get_view_definition(schema, "V_1")
+    );
+    measure!("table ddl", adapter.get_table_ddl(schema, "P_1"));
+    measure!("triggers", adapter.list_triggers(schema, "P_1"));
+    measure!("indexes", adapter.list_indexes(schema, "P_1"));
+    measure!("constraints", adapter.list_constraints(schema, "C_1"));
+    measure!("object times", adapter.object_times(schema, "P_1"));
+    measure!(
+        "invalid objects",
+        adapter.list_invalid_objects(Some(schema))
+    );
+    measure!("compile errors", adapter.list_compile_errors(Some(schema)));
+    measure!("debug compiled", adapter.list_debug_compiled(Some(schema)));
+    measure!(
+        "compile invalid proc",
+        adapter.compile_object(&bad_oid, "PROCEDURE")
+    );
+    measure!(
+        "compile valid package",
+        adapter.compile_object(&pkg_oid, "PACKAGE")
+    );
+    measure!("used by package", adapter.list_used_by(schema, "PKG_1"));
+    measure!("used by table", adapter.list_used_by(schema, "P_1"));
+    measure!(
+        "used by hot table",
+        adapter.list_used_by(schema, &fixture.small)
+    );
+    let start = Instant::now();
+    adapter.list_used_by(schema, &fixture.small).await.unwrap();
+    assert!(
+        start.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        start.elapsed()
+    );
+    measure!("object grants", adapter.list_object_grants(schema, "P_1"));
+    measure!(
+        "explain",
+        adapter.explain_query("SELECT * FROM BIG WHERE ID = 5", false)
+    );
+    measure!("sessions", adapter.list_sessions());
+    measure!("locks", adapter.list_locks());
+    measure!("principals", adapter.list_principals());
+    measure!("principal detail", adapter.principal_detail("user", schema));
+    measure!("principal options", adapter.principal_options());
+    measure!("overview", adapter.get_database_overview());
+    measure!("script 200 selects", adapter.execute_script(&script));
+    measure!("dbms_output 2000 lines", async {
+        adapter.execute_query(output).await?;
+        adapter.take_server_output().await
+    });
+}

@@ -3388,7 +3388,9 @@ impl DatabaseAdapter for OracleAdapter {
     async fn list_used_by(&self, schema: &str, name: &str) -> Result<Vec<DependencyInfo>, String> {
         let deps = self
             .rows(format!(
-                "SELECT h.owner, h.name, h.type, NVL(o.status, 'UNKNOWN'), h.lvl, h.via \
+                "SELECT h.owner, h.name, h.type, \
+                        NVL((SELECT o.status FROM all_objects o WHERE o.owner = h.owner AND o.object_name = h.name AND o.object_type = h.type AND ROWNUM = 1), 'UNKNOWN'), \
+                        h.lvl, h.via \
                  FROM (SELECT owner, name, type, LEVEL lvl, PRIOR owner || '.' || PRIOR name via, ROWNUM ord \
                        FROM all_dependencies \
                        WHERE ROWNUM <= {MAX_DEPENDENCY_ROWS} \
@@ -3396,7 +3398,6 @@ impl DatabaseAdapter for OracleAdapter {
                        CONNECT BY NOCYCLE PRIOR owner = referenced_owner AND PRIOR name = referenced_name \
                          AND PRIOR type = referenced_type AND (owner <> PRIOR owner OR name <> PRIOR name) \
                          AND LEVEL <= {MAX_DEPENDENCY_DEPTH}) h \
-                 LEFT JOIN all_objects o ON o.owner = h.owner AND o.object_name = h.name AND o.object_type = h.type \
                  ORDER BY h.ord",
                 lit(schema),
                 lit(name)
