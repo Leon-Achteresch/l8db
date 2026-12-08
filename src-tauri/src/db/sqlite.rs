@@ -198,7 +198,13 @@ fn engine_summary(message: &str) -> Option<&'static str> {
 
 type Rows = (Vec<String>, Vec<Vec<serde_json::Value>>);
 
-fn collect(stmt: &mut rusqlite::Statement<'_>, limit: usize) -> Result<Rows, String> {
+const DEEP_SORT_OFFSET: i64 = 32_768;
+
+fn collect(
+    stmt: &mut rusqlite::Statement<'_>,
+    mut skip: usize,
+    limit: usize,
+) -> Result<Rows, String> {
     let columns = super::unique_column_names(stmt.column_names().map(|c| c.to_string()).collect());
     let count = columns.len();
     let mut rows = Vec::new();
@@ -207,6 +213,10 @@ fn collect(stmt: &mut rusqlite::Statement<'_>, limit: usize) -> Result<Rows, Str
         let Some(row) = result.next().map_err(map_err)? else {
             break;
         };
+        if skip > 0 {
+            skip -= 1;
+            continue;
+        }
         let mut values = Vec::with_capacity(count);
         for i in 0..count {
             values.push(value_to_json(row.get_ref(i).map_err(map_err)?));
@@ -217,7 +227,7 @@ fn collect(stmt: &mut rusqlite::Statement<'_>, limit: usize) -> Result<Rows, Str
 }
 
 fn query_all(conn: &Connection, sql: &str) -> Result<Rows, String> {
-    collect(&mut conn.prepare(sql).map_err(map_err)?, usize::MAX)
+    collect(&mut conn.prepare(sql).map_err(map_err)?, 0, usize::MAX)
 }
 
 fn strings(conn: &Connection, sql: &str) -> Result<Vec<String>, String> {
@@ -355,7 +365,7 @@ fn run_query(c: &Connection, sql: &str, limit: usize) -> Result<QueryResult, Str
     let start = std::time::Instant::now();
     match c.prepare(sql) {
         Ok(mut stmt) if stmt.column_count() > 0 => {
-            let (columns, rows) = collect(&mut stmt, limit)?;
+            let (columns, rows) = collect(&mut stmt, 0, limit)?;
             Ok(QueryResult {
                 rows: rows_to_objects(&columns, rows),
                 columns,
@@ -608,16 +618,32 @@ impl DatabaseAdapter for SqliteAdapter {
                 ),
                 _ => String::new(),
             };
-            let sql = format!(
-                "SELECT * FROM {}.{}{}{} LIMIT {} OFFSET {}",
-                quote(&schema),
-                quote(&table),
-                where_sql,
-                order_sql,
-                limit.max(0),
-                offset.max(0)
-            );
-            let (cols, rows) = query_all(c, &sql)?;
+            let from = format!("{}.{}{}", quote(&schema), quote(&table), where_sql);
+            let deep = !order_sql.is_empty()
+                && offset >= DEEP_SORT_OFFSET
+                && offset.saturating_mul(16)
+                    >= c.query_row(&format!("SELECT COUNT(*) FROM {from}"), [], |r| {
+                        r.get::<_, i64>(0)
+                    })
+                    .map_err(map_err)?;
+            let (cols, rows) = if deep {
+                collect(
+                    &mut c
+                        .prepare(&format!("SELECT * FROM {from}{order_sql}"))
+                        .map_err(map_err)?,
+                    offset as usize,
+                    limit.max(0) as usize,
+                )?
+            } else {
+                query_all(
+                    c,
+                    &format!(
+                        "SELECT * FROM {from}{order_sql} LIMIT {} OFFSET {}",
+                        limit.max(0),
+                        offset.max(0)
+                    ),
+                )?
+            };
             let mut rows = rows_to_objects(&cols, rows);
             attach_row_keys(&mut rows, &pk);
             Ok(TableData {
@@ -1264,6 +1290,81 @@ mod tests {
 
     fn adapter() -> SqliteAdapter {
         SqliteAdapter::new(":memory:", create_pool_state(), "test".to_string()).unwrap()
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn deep_sorted_page_large_table_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("deep.sqlite");
+        std::fs::write(&path, b"").unwrap();
+        let db = SqliteAdapter::new(
+            &format!("sqlite://{}", path.display()),
+            create_pool_state(),
+            "deep".into(),
+        )
+        .unwrap();
+        db.execute_query(
+            "CREATE TABLE events (id INTEGER PRIMARY KEY, name TEXT, bucket INTEGER, note TEXT)",
+        )
+        .await
+        .unwrap();
+        db.execute_query(
+            "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<1000000)
+             INSERT INTO events SELECT i, 'name ' || (i * 7919 % 1000000), i % 1000, 'note for row ' || i FROM n",
+        )
+        .await
+        .unwrap();
+        let ids = |data: &TableData| -> Vec<i64> {
+            data.rows
+                .iter()
+                .map(|row| row["id"].as_i64().unwrap())
+                .collect()
+        };
+        let mut samples = Vec::new();
+        for (column, desc, filter, offset) in [
+            ("name", false, None, 999_900),
+            ("name", true, None, 500_000),
+            ("bucket", false, None, 999_900),
+            ("bucket", true, Some("bucket >= 500"), 499_950),
+            ("bucket", false, None, 1_000_000),
+            ("name", false, None, 40_000),
+        ] {
+            let start = std::time::Instant::now();
+            let page = db
+                .fetch_rows(
+                    "main",
+                    "events",
+                    filter,
+                    100,
+                    offset,
+                    Some(column),
+                    desc,
+                    false,
+                    false,
+                )
+                .await
+                .unwrap();
+            samples.push(start.elapsed());
+            let expected = db
+                .execute_query(&format!(
+                    "SELECT id FROM events{} ORDER BY {column} {} LIMIT 100 OFFSET {offset}",
+                    filter.map(|f| format!(" WHERE {f}")).unwrap_or_default(),
+                    if desc { "DESC" } else { "ASC" }
+                ))
+                .await
+                .unwrap();
+            let expected: Vec<i64> = expected
+                .rows
+                .iter()
+                .map(|row| row["id"].as_i64().unwrap())
+                .collect();
+            assert_eq!(ids(&page), expected, "{column} {desc} {filter:?} {offset}");
+        }
+        println!("SQLite deep sorted pages, 1M rows: {samples:?}");
+        assert!(samples
+            .iter()
+            .all(|sample| *sample < std::time::Duration::from_secs(2)));
     }
 
     #[tokio::test]
