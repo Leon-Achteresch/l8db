@@ -29,6 +29,7 @@ const { loadTeamDashboard, publishTeamDashboard, TEAM_CONFLICT } = await import(
 );
 const { useTeamStore } = await import("@/lib/team/store");
 const { dashboardSqlParts } = await import("@/lib/dashboard-file");
+const { useDashboardsStore } = await import("@/lib/dashboards");
 
 const SERVER = "https://l8db.firma.de";
 
@@ -110,4 +111,21 @@ test("performance opening a team dashboard with 300 widgets costs one request", 
   expect(calls).toHaveLength(timing.runs + 2);
   reportScenario("team-dashboard-open", { widgets: 300, requestsPerOpen: 1, ...timing });
   expect(timing.p95Ms).toBeLessThan(10);
+});
+
+test("opening a team dashboard keeps the copies of other databases and servers", async () => {
+  useDashboardsStore.setState({ dashboards: [], active: {} });
+  const link = { teamId: "team-1", teamRev: 1, teamServer: SERVER };
+  const store = useDashboardsStore.getState();
+  const sales = store.importDashboard({ ...dashboard(), ...link }, "conn", "sales");
+  const hr = store.importDashboard({ ...dashboard(), ...link }, "conn", "hr");
+  const other = store.importDashboard(
+    { ...dashboard(), ...link, teamServer: "https://alt.example.com" },
+    "conn",
+    "sales",
+  );
+  expect(new Set([sales, hr, other]).size).toBe(3);
+  const again = store.importDashboard({ ...dashboard(), ...link, name: "Neu" }, "conn", "sales");
+  expect(again).toBe(sales);
+  expect(useDashboardsStore.getState().dashboards).toHaveLength(3);
 });
