@@ -2,6 +2,7 @@ import { temporal } from "zundo";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { createBufferedJsonStorage } from "@/lib/buffered-storage";
+import { sameTeamServer } from "@/lib/team/same-server";
 import { groupRapidEdits, HISTORY_LIMIT } from "@/lib/undo-history";
 import { syncAcrossWindows } from "@/lib/window-sync";
 import type { Dashboard, Dataset } from "./model";
@@ -177,7 +178,7 @@ export const useDashboardsStore = create<DashboardsState>()(
               ((dashboard.filePath && d.filePath === dashboard.filePath) ||
                 (dashboard.teamId &&
                   d.teamId === dashboard.teamId &&
-                  d.teamServer === dashboard.teamServer &&
+                  sameTeamServer(d.teamServer, dashboard.teamServer) &&
                   d.database === database) ||
                 (dashboard.sharedId &&
                   d.sharedId === dashboard.sharedId &&

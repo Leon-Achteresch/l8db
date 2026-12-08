@@ -1,12 +1,13 @@
 import { type DashboardFile, parseDashboard, serializeDashboard } from "@/lib/dashboard-file";
 import type { Dashboard } from "@/lib/dashboards";
 import { teamServerGet, teamServerPut } from "@/lib/db/team-server";
+import { sameTeamServer } from "./same-server";
 import { teamServerAddress } from "./server";
 
 type TeamLink = { teamId: string; teamRev: number; teamServer: string };
 
 export function teamLinked(dashboard: Dashboard | null, server = teamServerAddress()): boolean {
-  return Boolean(dashboard?.teamId) && dashboard?.teamServer === server;
+  return Boolean(dashboard?.teamId) && sameTeamServer(dashboard?.teamServer, server);
 }
 
 export const TEAM_CONFLICT =
