@@ -1680,3 +1680,45 @@ test.skipIf(!process.env.L8DB_PERF_APP || process.env.L8DB_PERF_ENGINE === "webk
   },
   120000,
 );
+
+test.skipIf(!process.env.L8DB_PERF_APP || process.env.L8DB_PERF_ENGINE === "webkit")(
+  "Illustrationen schweben ohne Stilberechnung pro Bild",
+  async () => {
+    const app = await open("/sessions", "img.illustration");
+    try {
+      const session = await app.page.context().newCDPSession(app.page);
+      await session.send("Performance.enable");
+      const read = async () => {
+        const { metrics } = await session.send("Performance.getMetrics");
+        const value = (name: string) => metrics.find((metric) => metric.name === name)?.value ?? 0;
+        return { styles: value("RecalcStyleCount"), taskMs: value("TaskDuration") * 1000 };
+      };
+      const before = await read();
+      await app.page.waitForTimeout(3000);
+      const after = await read();
+      const drifting = await app.page.evaluate(() =>
+        document
+          .getAnimations()
+          .some(
+            (animation) =>
+              animation.playState === "running" &&
+              (animation as CSSAnimation).animationName === "illustration-drift",
+          ),
+      );
+      const result = {
+        windowMs: 3000,
+        styles: after.styles - before.styles,
+        taskMs: after.taskMs - before.taskMs,
+      };
+      console.log(`perf illustration-drift ${JSON.stringify(result)}`);
+      await reportScenario("illustration-drift-chromium", result);
+      expect(drifting).toBe(true);
+      expect(result.styles).toBeLessThan(90);
+      expect(result.taskMs).toBeLessThan(200);
+      expect(app.errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  },
+  60000,
+);
