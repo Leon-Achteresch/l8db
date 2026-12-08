@@ -387,7 +387,7 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
       await app.page.reload();
       await app.page.getByRole("button", { name: "Weitere Monitor-Aktionen" }).click();
       await app.page.getByRole("menuitem", { name: "Query-Verlauf" }).click();
-      await app.page.locator('[data-slot="chart"]').waitFor();
+      await app.page.locator("svg.chart-surface").first().waitFor();
       expect(
         await app.page.evaluate(() =>
           performance
@@ -413,7 +413,7 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
       await app.page.goto(app.page.url().replace(/\/$/, "/monitor"));
       await app.page.getByText("Aktive Sessions (1000)").waitFor({ timeout: 30000 });
       const ready = Date.now() - started;
-      await app.page.locator('[data-slot="chart"]').waitFor({ timeout: 20000 });
+      await app.page.locator("svg.chart-surface").first().waitFor({ timeout: 20000 });
       const before = await app.page.evaluate(
         () => (window as unknown as { __liveMetricsCalls?: number }).__liveMetricsCalls ?? 0,
       );
