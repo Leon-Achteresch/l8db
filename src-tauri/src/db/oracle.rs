@@ -3888,6 +3888,65 @@ impl DatabaseAdapter for OracleAdapter {
             .collect())
     }
 
+    async fn get_er_schema(&self, schema: Option<&str>) -> Result<super::ERSchema, String> {
+        let columns = format!(
+            "SELECT c.owner, c.table_name, c.column_name, c.data_type || CASE WHEN c.data_type IN ('VARCHAR2', 'CHAR', 'NVARCHAR2', 'NCHAR') THEN '(' || c.char_length || ')' WHEN c.data_type = 'NUMBER' AND c.data_precision IS NOT NULL THEN '(' || c.data_precision || ',' || NVL(c.data_scale, 0) || ')' ELSE '' END, \
+             c.nullable, CASE WHEN pk.column_name IS NULL THEN 0 ELSE 1 END \
+             FROM all_tab_columns c JOIN (SELECT owner, table_name FROM all_tables WHERE {} AND {USER_TABLES}) t ON t.owner = c.owner AND t.table_name = c.table_name \
+             LEFT JOIN (SELECT DISTINCT k.owner, k.table_name, kc.column_name FROM all_constraints k JOIN all_cons_columns kc ON kc.owner = k.owner AND kc.constraint_name = k.constraint_name AND kc.table_name = k.table_name \
+             WHERE k.constraint_type = 'P' AND {}) pk ON pk.owner = c.owner AND pk.table_name = c.table_name AND pk.column_name = c.column_name \
+             ORDER BY c.table_name, c.owner, c.column_id",
+            Self::owner_filter(schema, "owner"),
+            Self::owner_filter(schema, "k.owner"),
+        );
+        let keys = format!(
+            "SELECT c.constraint_name, c.owner, c.table_name, cc.column_name, rc.owner, rc.table_name, rc.column_name \
+             FROM all_constraints c JOIN all_cons_columns cc ON cc.owner = c.owner AND cc.constraint_name = c.constraint_name AND cc.table_name = c.table_name \
+             JOIN all_cons_columns rc ON rc.owner = c.r_owner AND rc.constraint_name = c.r_constraint_name AND rc.position = cc.position \
+             WHERE c.constraint_type = 'R' AND ({} OR {}) ORDER BY c.owner, c.table_name, c.constraint_name, cc.position",
+            Self::owner_filter(schema, "c.owner"),
+            Self::owner_filter(schema, "c.r_owner"),
+        );
+        let (columns, keys) = tokio::try_join!(self.rows(columns), self.rows(keys))?;
+        let mut tables: Vec<super::ERTable> = Vec::new();
+        for r in &columns {
+            let (owner, name) = (s(r, 0), s(r, 1));
+            if tables
+                .last()
+                .is_none_or(|table| table.schema != owner || table.name != name)
+            {
+                tables.push(super::ERTable {
+                    schema: owner,
+                    name,
+                    columns: Vec::new(),
+                });
+            }
+            if let Some(table) = tables.last_mut() {
+                table.columns.push(super::ERColumn {
+                    name: s(r, 2),
+                    data_type: s(r, 3),
+                    is_nullable: s(r, 4) == "Y",
+                    is_primary_key: i(r, 5) > 0,
+                });
+            }
+        }
+        Ok(super::ERSchema {
+            tables,
+            foreign_keys: keys
+                .iter()
+                .map(|r| ForeignKeyInfo {
+                    constraint_name: s(r, 0),
+                    from_schema: s(r, 1),
+                    from_table: s(r, 2),
+                    from_column: s(r, 3),
+                    to_schema: s(r, 4),
+                    to_table: s(r, 5),
+                    to_column: s(r, 6),
+                })
+                .collect(),
+        })
+    }
+
     async fn list_triggers(&self, schema: &str, table: &str) -> Result<Vec<TriggerInfo>, String> {
         let sql = String::from("SELECT trigger_name, trigger_type, triggering_event, status, trigger_body, owner FROM all_triggers WHERE table_owner = :owner AND table_name = :tbl ORDER BY trigger_name");
         let rows: Vec<Vec<String>> = self
