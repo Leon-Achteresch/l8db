@@ -527,7 +527,7 @@ impl OracleAdapter {
             ), scope(schema, table)),
             self.rows_bound(format!(
                 "SELECT table_name, constraint_name, constraint_type, search_condition_vc, r_owner, r_constraint_name, \
-                        delete_rule, status, deferrable, deferred, generated, validated, index_owner, index_name \
+                        delete_rule, status, deferrable, deferred, generated, validated, index_owner, index_name, LENGTHB(search_condition_vc) \
                  FROM all_constraints \
                  WHERE owner = {owner}{only} AND constraint_type IN ('P', 'U', 'R', 'C') AND table_name NOT LIKE 'BIN$%' \
                  AND {PLAIN_TABLE} ORDER BY table_name, constraint_name"
@@ -553,6 +553,14 @@ impl OracleAdapter {
         {
             columns.extend(chunk);
         }
+        let checks = if rows
+            .iter()
+            .any(|r| super::i(r, 14) >= super::CHECK_VC_TRUNCATED)
+        {
+            self.check_conditions(schema, table).await?
+        } else {
+            HashMap::new()
+        };
         let mut cols: HashMap<(String, String), (String, Vec<String>)> = HashMap::new();
         for r in &columns {
             cols.entry((s(r, 0), s(r, 1)))
@@ -613,7 +621,10 @@ impl OracleAdapter {
                     body
                 }
                 _ => {
-                    let condition = s(r, 3);
+                    let condition = checks
+                        .get(&(table.clone(), name.clone()))
+                        .cloned()
+                        .unwrap_or_else(|| s(r, 3));
                     if is_not_null_check(&condition) {
                         continue;
                     }

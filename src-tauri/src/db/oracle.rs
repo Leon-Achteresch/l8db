@@ -1333,6 +1333,8 @@ fn fetch_bound(
 
 const META_FETCH_ROWS: u32 = 1000;
 
+pub(crate) const CHECK_VC_TRUNCATED: i64 = 3997;
+
 const LIST_FETCH_ROWS: u32 = 5000;
 
 fn fetch_list(conn: &Connection, sql: &str) -> Result<Vec<Row>, String> {
@@ -2082,6 +2084,30 @@ impl OracleAdapter {
         binds: Vec<(String, String)>,
     ) -> Result<Vec<Row>, String> {
         self.run_meta(move |c| fetch_bound(c, &sql, &binds)).await
+    }
+
+    async fn check_conditions(
+        &self,
+        schema: &str,
+        table: Option<&str>,
+    ) -> Result<std::collections::HashMap<(String, String), String>, String> {
+        let mut scope = vec![("owner".to_string(), schema.to_string())];
+        let only = match table {
+            Some(table) => {
+                scope.push(("tbl".to_string(), table.to_string()));
+                " AND table_name = :tbl"
+            }
+            None => "",
+        };
+        Ok(self
+            .rows_bound(
+                format!("SELECT table_name, constraint_name, search_condition FROM all_constraints WHERE owner = :owner{only} AND constraint_type = 'C'"),
+                scope,
+            )
+            .await?
+            .iter()
+            .map(|r| ((s(r, 0), s(r, 1)), s(r, 2)))
+            .collect())
     }
 
     async fn mview_definition(&self, schema: &str, view: &str) -> Result<String, String> {
@@ -4166,13 +4192,15 @@ impl DatabaseAdapter for OracleAdapter {
         table: &str,
     ) -> Result<Vec<ConstraintInfo>, String> {
         let sql = String::from(
-            "SELECT c.constraint_name, c.constraint_type, LISTAGG(cc.column_name, ',') WITHIN GROUP (ORDER BY cc.position), MAX(c.search_condition_vc) \
+            "SELECT c.constraint_name, c.constraint_type, LISTAGG(cc.column_name, ',') WITHIN GROUP (ORDER BY cc.position), MAX(c.search_condition_vc), MAX(LENGTHB(c.search_condition_vc)) \
              FROM all_constraints c LEFT JOIN all_cons_columns cc ON cc.owner = c.owner AND cc.constraint_name = c.constraint_name \
              WHERE c.owner = :owner AND c.table_name = :tbl GROUP BY c.constraint_name, c.constraint_type ORDER BY c.constraint_type, c.constraint_name"
         );
-        Ok(self
+        let rows = self
             .rows_bound(sql, binds(&[("owner", schema), ("tbl", table)]))
-            .await?
+            .await?;
+        let truncated = rows.iter().any(|r| i(r, 4) >= CHECK_VC_TRUNCATED);
+        let mut constraints: Vec<ConstraintInfo> = rows
             .iter()
             .map(|r| {
                 let constraint_type = match s(r, 1).as_str() {
@@ -4196,7 +4224,17 @@ impl DatabaseAdapter for OracleAdapter {
                     definition,
                 }
             })
-            .collect())
+            .collect();
+        drop(rows);
+        if truncated {
+            let checks = self.check_conditions(schema, Some(table)).await?;
+            for constraint in &mut constraints {
+                if let Some(check) = checks.get(&(table.to_string(), constraint.name.clone())) {
+                    constraint.definition = format!("CHECK ({check})");
+                }
+            }
+        }
+        Ok(constraints)
     }
 
     async fn list_sequences(&self, schema: Option<&str>) -> Result<Vec<SequenceInfo>, String> {

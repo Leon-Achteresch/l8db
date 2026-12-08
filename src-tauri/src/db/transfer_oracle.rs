@@ -600,7 +600,7 @@ const CATALOG_FOREIGN_KEYS: &str = "SELECT c.table_name, c.constraint_name, cc.c
 
 fn catalog_constraints(primary_only: bool) -> String {
     format!(
-        "SELECT c.table_name, c.constraint_name, c.constraint_type, cc.column_name, c.search_condition_vc \
+        "SELECT c.table_name, c.constraint_name, c.constraint_type, cc.column_name, c.search_condition_vc, LENGTHB(c.search_condition_vc) \
          FROM all_constraints c LEFT JOIN all_cons_columns cc ON cc.owner = c.owner AND cc.constraint_name = c.constraint_name \
          WHERE c.owner = :owner{} ORDER BY c.table_name, c.constraint_type, c.constraint_name, cc.position",
         if primary_only { " AND c.constraint_type = 'P'" } else { "" }
@@ -701,6 +701,7 @@ fn read_catalog(
             Ok(())
         })?;
     }
+    let mut truncated = false;
     scan(
         conn,
         &catalog_constraints(!need.details),
@@ -733,6 +734,8 @@ fn read_catalog(
             }
             .to_string();
             let check: Option<String> = row.get(4)?;
+            truncated |=
+                row.get::<_, Option<i64>>(5)?.unwrap_or(0) >= crate::db::oracle::CHECK_VC_TRUNCATED;
             constraints.push(ConstraintInfo {
                 name,
                 definition: check
@@ -744,6 +747,29 @@ fn read_catalog(
             Ok(())
         },
     )?;
+    if truncated {
+        let mut checks = HashMap::new();
+        scan(
+            conn,
+            "SELECT table_name, constraint_name, search_condition FROM all_constraints WHERE owner = :owner AND constraint_type = 'C'",
+            owner,
+            cancel,
+            |row| {
+                checks.insert(
+                    (row.get::<_, String>(0)?, row.get::<_, String>(1)?),
+                    row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                );
+                Ok(())
+            },
+        )?;
+        for meta in &mut metas {
+            for constraint in &mut meta.constraints {
+                if let Some(check) = checks.get(&(meta.name.clone(), constraint.name.clone())) {
+                    constraint.definition = format!("CHECK ({check})");
+                }
+            }
+        }
+    }
     for meta in &mut metas {
         for constraint in &mut meta.constraints {
             if constraint.definition.is_empty() {

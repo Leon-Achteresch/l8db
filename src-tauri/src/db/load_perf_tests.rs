@@ -1040,6 +1040,45 @@ async fn perf_oracle_objects() {
         .await
         .unwrap();
     let wide_ddl = measure!("table ddl wide", adapter.get_table_ddl(schema, wide));
+    let metadata_trips = measure!(
+        "column metadata wide",
+        adapter.list_table_column_metadata(schema, wide)
+    );
+    let long_default = format!(
+        "SUBSTR('{}', 1, 10) || SUBSTR('{}', 1, 10)",
+        "ä".repeat(1_500),
+        "ö".repeat(1_500)
+    );
+    adapter
+        .execute_query(&format!(
+            "ALTER TABLE {schema}.{wide} ADD (LONG_DEFAULT VARCHAR2(20 CHAR) DEFAULT {long_default}, SHORT_DEFAULT VARCHAR2(20) DEFAULT 'Größe')"
+        ))
+        .await
+        .unwrap();
+    let metadata = adapter
+        .list_table_column_metadata(schema, wide)
+        .await
+        .unwrap();
+    let default_of = |name: &str| {
+        metadata
+            .iter()
+            .find(|c| c.column.name == name)
+            .and_then(|c| c.column.column_default.clone())
+    };
+    assert_eq!(
+        default_of("LONG_DEFAULT").as_deref(),
+        Some(long_default.as_str())
+    );
+    assert_eq!(default_of("SHORT_DEFAULT").as_deref(), Some("'Größe'"));
+    assert_eq!(default_of("ID"), None);
+    let long_default_trips = measure!(
+        "column metadata long default",
+        adapter.list_table_column_metadata(schema, wide)
+    );
+    if only.is_empty() {
+        assert!(metadata_trips <= 2, "{metadata_trips}");
+        assert!(long_default_trips <= 2, "{long_default_trips}");
+    }
     adapter
         .execute_query(&format!("DROP TABLE {schema}.{wide} PURGE"))
         .await
@@ -1135,6 +1174,41 @@ async fn perf_oracle_objects() {
         assert!(trigger.definition.contains(":NEW.NOTE := v;\nEND;"));
     }
     let long_trips = measure!("triggers long", adapter.list_triggers(schema, long_table));
+    let values = (0..400)
+        .map(|n| format!("'Größe äöü {n:04}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    adapter
+        .execute_query(&format!(
+            "ALTER TABLE {schema}.{long_table} ADD CONSTRAINT L8DB_LONG_CHECK CHECK (NOTE IN ({values}))"
+        ))
+        .await
+        .unwrap();
+    let check = adapter
+        .list_constraints(schema, long_table)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|c| c.name == "L8DB_LONG_CHECK")
+        .unwrap();
+    assert_eq!(check.definition, format!("CHECK (NOTE IN ({values}))"));
+    let catalog = adapter
+        .schema_catalog(schema, &["constraint".to_string()])
+        .await
+        .unwrap();
+    let check_ddl = &catalog
+        .iter()
+        .find(|o| o.name.contains("L8DB_LONG_CHECK"))
+        .unwrap()
+        .ddl;
+    assert!(
+        check_ddl.contains(&format!("CHECK (NOTE IN ({values}))")),
+        "{check_ddl}"
+    );
+    let check_trips = measure!(
+        "constraints long check",
+        adapter.list_constraints(schema, long_table)
+    );
     adapter
         .execute_query(&format!("DROP TABLE {schema}.{long_table} PURGE"))
         .await
@@ -1149,9 +1223,13 @@ async fn perf_oracle_objects() {
         assert!(view_trips <= 1, "{view_trips}");
         assert!(trigger_trips <= 1, "{trigger_trips}");
         assert!(long_trips <= 2, "{long_trips}");
+        assert!(check_trips <= 3, "{check_trips}");
     }
     measure!("indexes", adapter.list_indexes(schema, "P_1"));
-    measure!("constraints", adapter.list_constraints(schema, "C_1"));
+    let constraint_trips = measure!("constraints", adapter.list_constraints(schema, "C_1"));
+    if only.is_empty() {
+        assert!(constraint_trips <= 1, "{constraint_trips}");
+    }
     measure!("object times", adapter.object_times(schema, "P_1"));
     measure!(
         "invalid objects",
