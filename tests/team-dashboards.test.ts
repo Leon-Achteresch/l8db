@@ -83,6 +83,12 @@ test("a dashboard linked to another team server is published there as a new dash
   const link = { teamId: "team-1", teamRev: 1, teamServer: "https://alt.example.com" };
   const fresh = await publishTeamDashboard({ ...dashboard(), ...link }, () => "team-2");
   expect(fresh).toEqual({ teamId: "team-2", teamRev: 1, teamServer: SERVER });
+  stored = null;
+  const slash = await publishTeamDashboard(
+    { ...dashboard(), teamId: "team-3", teamRev: null, teamServer: `${SERVER}/` },
+    () => "unused",
+  );
+  expect(slash.teamId).toBe("team-3");
   expect(calls[0].args).toMatchObject({ server: SERVER, id: "team-2", rev: null });
 });
 

@@ -8,6 +8,7 @@ import { createId, type Dashboard, useDashboardsStore } from "@/lib/dashboards";
 import { teamServerList } from "@/lib/db/team-server";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { loadTeamDashboard, publishTeamDashboard, teamLinked } from "@/lib/team/dashboards";
+import { sameTeamServer } from "@/lib/team/same-server";
 import { teamServerAddress, teamServerHost } from "@/lib/team/server";
 import { useTeamStore } from "@/lib/team/store";
 
@@ -90,7 +91,7 @@ export function DashboardTeamSection({
                       (item) =>
                         item.connectionId === connectionId &&
                         item.teamId === entry.id &&
-                        item.teamServer === teamServerAddress() &&
+                        sameTeamServer(item.teamServer, teamServerAddress()) &&
                         item.database === database,
                     );
                   if (
