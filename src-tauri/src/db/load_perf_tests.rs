@@ -243,6 +243,125 @@ async fn perf_table_loading() {
     .expect("perf run");
 }
 
+#[tokio::test]
+#[ignore]
+async fn perf_catalog_loading() {
+    let fixture = fixture();
+    let (schema, table) = (fixture.schema.as_str(), fixture.small.as_str());
+    println!("perf_catalog_loading {:?} {schema}.{table}", fixture.kind);
+    let adapter = create_adapter_from_string(fixture.kind, &fixture.url, None, create_pool_state())
+        .expect("adapter");
+    let adapter = adapter.as_ref();
+    let options = ExecutionOptions {
+        query_timeout: Some(300),
+        ..Default::default()
+    };
+    execution::run(Some(options), true, async {
+        adapter.list_schemas().await?;
+        report("list tables", || adapter.list_tables(Some(schema))).await;
+        report("list views", || adapter.list_views(Some(schema))).await;
+        report("list materialized views", || {
+            adapter.list_materialized_views(Some(schema))
+        })
+        .await;
+        report("list functions", || adapter.list_functions(Some(schema))).await;
+        report("list procedures", || adapter.list_procedures(Some(schema))).await;
+        report("list sequences", || adapter.list_sequences(Some(schema))).await;
+        report("list synonyms", || adapter.list_synonyms(Some(schema))).await;
+        report("list invalid objects", || {
+            adapter.list_invalid_objects(Some(schema))
+        })
+        .await;
+        report("list columns of schema", || {
+            adapter.list_columns(Some(schema), None, None)
+        })
+        .await;
+        report("list columns of table", || {
+            adapter.list_columns(Some(schema), Some(table), None)
+        })
+        .await;
+        report("table columns detailed", || {
+            adapter.list_table_columns_detailed(schema, table)
+        })
+        .await;
+        report("table column metadata", || {
+            adapter.list_table_column_metadata(schema, table)
+        })
+        .await;
+        report("table indexes", || adapter.list_indexes(schema, table)).await;
+        report("table index metadata", || {
+            adapter.list_index_metadata(schema, table)
+        })
+        .await;
+        report("table constraints", || {
+            adapter.list_constraints(schema, table)
+        })
+        .await;
+        report("table triggers", || adapter.list_triggers(schema, table)).await;
+        report("table foreign keys", || {
+            adapter.list_foreign_keys(schema, table)
+        })
+        .await;
+        report("table partitions", || {
+            adapter.get_partition_info(schema, table)
+        })
+        .await;
+        report("table ddl", || adapter.get_table_ddl(schema, table)).await;
+        report("table grants", || adapter.list_object_grants(schema, table)).await;
+        report("table used by", || adapter.list_used_by(schema, table)).await;
+        report("database overview", || adapter.get_database_overview()).await;
+        report("sessions", || adapter.list_sessions()).await;
+        report("locks", || adapter.list_locks()).await;
+        report("roles", || adapter.list_roles()).await;
+        Ok::<_, String>(())
+    })
+    .await
+    .expect("perf run");
+}
+
+#[tokio::test]
+#[ignore]
+async fn perf_large_result() {
+    let fixture = fixture();
+    let target = std::env::var("L8DB_PERF_TARGET")
+        .unwrap_or_else(|_| format!("{}.{}", fixture.schema, fixture.big));
+    let sql = match fixture.kind {
+        DatabaseKind::Mssql => format!("SELECT TOP 100000 * FROM {target}"),
+        DatabaseKind::Oracle => format!("SELECT * FROM {target} WHERE ROWNUM <= 100000"),
+        _ => format!("SELECT * FROM {target} LIMIT 100000"),
+    };
+    println!("perf_large_result {:?} {sql}", fixture.kind);
+    let adapter = create_adapter_from_string(fixture.kind, &fixture.url, None, create_pool_state())
+        .expect("adapter");
+    let adapter = adapter.as_ref();
+    let options = ExecutionOptions {
+        query_timeout: Some(300),
+        max_rows: Some(100_000),
+        ..Default::default()
+    };
+    execution::run(Some(options), true, async {
+        let result = adapter.execute_query(&sql).await?;
+        assert_eq!(result.rows.len(), 100_000);
+        let json = serde_json::to_string(&result).map_err(|error| error.to_string())?;
+        println!(
+            "result: {} rows, {} columns, {:.1} MB JSON",
+            result.rows.len(),
+            result.columns.len(),
+            json.len() as f64 / 1_048_576.0
+        );
+        report("query 100k rows", || adapter.execute_query(&sql)).await;
+        report("serialize 100k rows", || async {
+            serde_json::to_string(&result)
+                .map(|json| json.len())
+                .map_err(|error| error.to_string())
+        })
+        .await;
+        Ok::<_, String>(())
+    })
+    .await
+    .expect("perf run");
+}
+
 fn guard_url() -> String {
     std::env::var("L8DB_GUARD_PG_URL")
         .unwrap_or_else(|_| "postgresql://leon@127.0.0.1:5432/l8db_small".to_string())
@@ -564,4 +683,90 @@ async fn deep_forward_oracle() {
         "NAME",
     )
     .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn oracle_round_trips_stay_bounded() {
+    let fixture = fixture();
+    let adapter = create_adapter_from_string(fixture.kind, &fixture.url, None, create_pool_state())
+        .expect("adapter");
+    let adapter = adapter.as_ref();
+    let (schema, big, small) = (
+        fixture.schema.as_str(),
+        fixture.big.as_str(),
+        fixture.small.as_str(),
+    );
+    let stat = || async {
+        let result = adapter
+            .execute_query("SELECT SUM(s.value) AS V FROM v$sesstat s JOIN v$statname n ON n.statistic# = s.statistic# JOIN v$session x ON x.sid = s.sid WHERE n.name = 'SQL*Net roundtrips to/from client' AND x.username = USER")
+            .await
+            .expect("stat");
+        let value = result.rows[0]
+            .as_object()
+            .unwrap()
+            .values()
+            .next()
+            .unwrap()
+            .clone();
+        value
+            .as_i64()
+            .or_else(|| value.as_str()?.parse().ok())
+            .unwrap()
+    };
+    adapter.list_schemas().await.unwrap();
+    adapter
+        .fetch_rows(schema, big, None, 100, 0, None, false, false, false)
+        .await
+        .unwrap();
+    adapter.list_tables(Some(schema)).await.unwrap();
+    adapter.list_foreign_keys(schema, small).await.unwrap();
+    adapter
+        .count_rows(schema, small, None, false)
+        .await
+        .unwrap();
+    let a = stat().await;
+    let b = stat().await;
+    let base = b - a;
+    macro_rules! trips {
+        ($name:expr, $call:expr) => {{
+            let before = stat().await;
+            $call.await.unwrap();
+            let after = stat().await;
+            let trips = after - before - base;
+            println!("roundtrips {:<28} {}", $name, trips);
+            trips
+        }};
+    }
+    println!("stat query itself: {base}");
+    let page = trips!(
+        "rows page 100",
+        adapter.fetch_rows(schema, big, None, 100, 0, None, false, false, false)
+    );
+    let wide = trips!(
+        "rows page 500",
+        adapter.fetch_rows(schema, big, None, 500, 0, None, false, false, false)
+    );
+    let count = trips!("count", adapter.count_rows(schema, small, None, false));
+    let tables = trips!("list tables", adapter.list_tables(Some(schema)));
+    let keys = trips!("foreign keys", adapter.list_foreign_keys(schema, small));
+    let columns = trips!(
+        "columns detailed",
+        adapter.list_table_columns_detailed(schema, small)
+    );
+    let single = trips!("query 1 row", adapter.execute_query("SELECT 1 FROM DUAL"));
+    let many = trips!(
+        "query 5000 rows",
+        adapter.execute_query(&format!(
+            "SELECT {} FROM {schema}.{big} WHERE ROWNUM <= 5000",
+            fixture.id
+        ))
+    );
+    assert!(page <= 2 && wide <= 2, "page {page}, wide {wide}");
+    assert!(
+        count <= 1 && keys <= 1 && single <= 1,
+        "{count} {keys} {single}"
+    );
+    assert!(columns <= 2 && many <= 11, "{columns} {many}");
+    assert!(tables <= 8, "{tables}");
 }
