@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use futures_util::TryStreamExt;
+use futures_util::{StreamExt, TryStreamExt};
 use mongodb::bson::{doc, Bson, Document};
 use mongodb::Client;
 
@@ -17,6 +17,7 @@ pub struct MongoAdapter {
 }
 
 pub const FIELD_SAMPLE: usize = 1000;
+const SAMPLE_CONCURRENCY: usize = 4;
 
 static CLIENTS: std::sync::Mutex<Option<Vec<Client>>> = std::sync::Mutex::new(None);
 
@@ -625,9 +626,17 @@ impl DatabaseAdapter for MongoAdapter {
             }],
             None => self.list_tables(schema).await?,
         };
+        let sampled: Vec<_> = futures_util::stream::iter(tables)
+            .map(|t| async move {
+                let columns = self.sample_columns(&t.schema, &t.name).await?;
+                Ok::<_, String>((t, columns))
+            })
+            .buffered(SAMPLE_CONCURRENCY)
+            .try_collect()
+            .await?;
         let mut out = Vec::new();
-        for t in tables {
-            for (name, data_type, _) in self.sample_columns(&t.schema, &t.name).await? {
+        for (t, columns) in sampled {
+            for (name, data_type, _) in columns {
                 out.push(ColumnInfo {
                     schema: t.schema.clone(),
                     table: t.name.clone(),
