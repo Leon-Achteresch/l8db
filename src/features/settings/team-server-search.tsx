@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRightIcon, RadarIcon } from "lucide-react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { teamServerDiscover } from "@/lib/db/team-server";
+import { TeamServerConfirm } from "@/features/settings/team-server-confirm";
+import { type TeamServerFound, teamServerDiscover } from "@/lib/db/team-server";
 import { cn } from "@/lib/utils";
 
 interface TeamServerSearchProps {
@@ -21,6 +23,7 @@ export function TeamServerSearch({ auto, disabled, onPick }: TeamServerSearchPro
     refetchOnReconnect: false,
   });
   const found = search.data ?? [];
+  const [picked, setPicked] = useState<TeamServerFound | null>(null);
 
   return (
     <div className="space-y-2">
@@ -29,7 +32,7 @@ export function TeamServerSearch({ auto, disabled, onPick }: TeamServerSearchPro
           key={server.url}
           type="button"
           disabled={disabled}
-          onClick={() => onPick(server.url)}
+          onClick={() => setPicked(server)}
           className="group flex w-full max-w-md cursor-pointer items-center gap-3 rounded-lg bg-muted/40 px-3 py-2 text-left transition-colors hover:bg-muted active:bg-muted/70 disabled:pointer-events-none disabled:opacity-50"
         >
           <span className="size-1.5 shrink-0 rounded-full bg-blue-500" />
@@ -59,6 +62,14 @@ export function TeamServerSearch({ auto, disabled, onPick }: TeamServerSearchPro
           <span className="text-muted-foreground">Kein Server gefunden</span>
         )}
       </div>
+      <TeamServerConfirm
+        server={picked}
+        onCancel={() => setPicked(null)}
+        onConfirm={(url) => {
+          setPicked(null);
+          onPick(url);
+        }}
+      />
     </div>
   );
 }
