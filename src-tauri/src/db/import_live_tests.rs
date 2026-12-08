@@ -798,3 +798,75 @@ async fn perf_table_export_large() {
         .await;
     assert!(io_peak_rss_mb() < 512.0, "{:.0} MB", io_peak_rss_mb());
 }
+
+#[tokio::test]
+#[ignore]
+async fn perf_data_compare_large() {
+    let Ok(url) = std::env::var("L8DB_IO_PG_URL") else {
+        return;
+    };
+    let rows: usize = std::env::var("L8DB_IO_ROWS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(800_000);
+    let (config, ssl) = super::connection::parse_connection(&url, None).unwrap();
+    let client = super::execution::connect_postgres(&config, &ssl)
+        .await
+        .unwrap();
+    client
+        .batch_execute(&format!(
+            "DROP TABLE IF EXISTS l8db_io_left, l8db_io_right; CREATE TABLE l8db_io_left AS SELECT n AS a, 'n' || n AS b, (n % 100000)::numeric(12,2) / 7 AS c, DATE '2020-01-01' + n % 3000 AS d FROM generate_series(1, {rows}) n; CREATE TABLE l8db_io_right AS TABLE l8db_io_left; UPDATE l8db_io_right SET b = b || 'x' WHERE a % 1000 = 0; DELETE FROM l8db_io_right WHERE a % 5000 = 1; INSERT INTO l8db_io_right VALUES ({rows} + 1, 'neu', 1, DATE '2024-01-01')"
+        ))
+        .await
+        .unwrap();
+    let side = |table: &str| super::data_compare::CompareSide {
+        connection_string: url.clone(),
+        database: None,
+        kind: None,
+        source: super::snapshot::SnapshotRequest {
+            schema: "public".into(),
+            table: table.into(),
+            filter: None,
+            allow_raw_filter: false,
+            order_by: None,
+            order_desc: false,
+            is_view: false,
+            max_rows: 1_048_576,
+        },
+    };
+    let request = super::data_compare::CompareRequest {
+        left: side("l8db_io_left"),
+        right: side("l8db_io_right"),
+        key_columns: vec!["a".into()],
+        compare_columns: vec![],
+        compare_all: true,
+    };
+    let pool = create_pool_state();
+    let start = std::time::Instant::now();
+    let result = super::data_compare::compare(&request, &pool).await.unwrap();
+    let seconds = start.elapsed().as_secs_f64();
+    let counts = &result.counts;
+    let details = std::hash::BuildHasher::hash_one(
+        &std::hash::BuildHasherDefault::<std::collections::hash_map::DefaultHasher>::default(),
+        serde_json::to_string(&result.rows).unwrap(),
+    );
+    println!(
+        "io-compare rows={rows} seconds={seconds:.2} rows_per_s={:.0} peak_rss_mb={:.0} equal={} changed={} only_left={} only_right={} details={} truncated={} details_hash={details:x}",
+        rows as f64 / seconds,
+        io_peak_rss_mb(),
+        counts.equal,
+        counts.changed,
+        counts.only_left,
+        counts.only_right,
+        result.rows.len(),
+        result.details_truncated
+    );
+    assert_eq!(counts.only_left, rows / 5000);
+    assert_eq!(counts.only_right, 1);
+    assert_eq!(counts.changed + counts.equal + counts.only_left, rows);
+    assert!(io_peak_rss_mb() < 1024.0, "{:.0} MB", io_peak_rss_mb());
+    client
+        .batch_execute("DROP TABLE l8db_io_left, l8db_io_right")
+        .await
+        .unwrap();
+}

@@ -15,25 +15,88 @@ pub struct CompareSide {
     pub source: snapshot::SnapshotRequest,
 }
 
-async fn read(side: &CompareSide, pool_state: &PoolState) -> Result<TableData, String> {
-    match side.kind {
-        None | Some(DatabaseKind::Postgres) => {
-            snapshot::read(
-                &side.connection_string,
-                side.database.as_deref(),
-                &side.source,
-            )
-            .await
+type Keyed = (Result<String, String>, Box<str>);
+
+struct Side {
+    columns: Vec<String>,
+    rows: Vec<Keyed>,
+}
+
+fn keyed(value: Value, keys: &[String]) -> Result<Keyed, String> {
+    let text = serde_json::to_string(&value).map_err(|error| error.to_string())?;
+    let mut parts = Vec::new();
+    for key in keys {
+        if value[key].is_null() {
+            return Ok((Err(key.clone()), text.into_boxed_str()));
         }
+        parts.push(canonical(&value[key]));
+    }
+    let key = serde_json::to_string(&parts).map_err(|error| error.to_string())?;
+    Ok((Ok(key), text.into_boxed_str()))
+}
+
+async fn read_postgres(side: &CompareSide, keys: &[String]) -> Result<Side, String> {
+    let request = &side.source;
+    let (config, ssl) =
+        super::connection::parse_connection(&side.connection_string, side.database.as_deref())?;
+    let client = execution::connect_postgres(&config, &ssl).await?;
+    let result = execution::postgres(&client, &ssl, None, async {
+        client.batch_execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY").await.map_err(super::map_pg_err)?;
+        let columns = client.query("SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 ORDER BY ordinal_position", &[&request.schema, &request.table]).await.map_err(super::map_pg_err)?.iter().map(|row| row.get::<_, String>(0)).collect::<Vec<_>>();
+        if columns.is_empty() { return Err("Keine Exportspalten gefunden.".into()); }
+        let where_sql = super::where_clause_in(request.filter.as_deref(), request.allow_raw_filter, false)?;
+        let mut order = Vec::new();
+        if let Some(column) = &request.order_by {
+            if !columns.contains(column) { return Err("Unbekannte Sortierspalte.".into()); }
+            order.push(format!("{} {}", super::quote_ident(column), if request.order_desc { "DESC" } else { "ASC" }));
+        }
+        if !request.is_view { order.push("t.ctid".into()); }
+        let sql = format!("DECLARE l8db_snapshot NO SCROLL CURSOR FOR SELECT to_jsonb(t) FROM {}.{} t{}{}", super::quote_ident(&request.schema), super::quote_ident(&request.table), where_sql, if order.is_empty() { String::new() } else { format!(" ORDER BY {}", order.join(", ")) });
+        client.query(&sql, &[]).await.map_err(super::map_pg_err)?;
+        let mut rows = Vec::new();
+        let mut bytes = 0;
+        loop {
+            let page = client.query("FETCH FORWARD 1000 FROM l8db_snapshot", &[]).await.map_err(super::map_pg_err)?;
+            if page.is_empty() { break; }
+            for row in page {
+                let row = keyed(row.get::<_, super::exact_number::ExactJson>(0).0, keys)?;
+                bytes += row.1.len();
+                if bytes > 64 * 1024 * 1024 { return Err("Der Lesevorgang überschreitet 64 MiB Rohdaten je Seite. Filter einschränken oder CSV verwenden.".into()); }
+                if rows.len() >= request.max_rows.min(1_048_576) { return Err("Die Daten überschreiten das gewählte Zeilenlimit.".into()); }
+                rows.push(row);
+            }
+            execution::progress(rows.len() as u64);
+        }
+        Ok(Side { columns, rows })
+    }).await;
+    let cleanup = client
+        .batch_execute("ROLLBACK")
+        .await
+        .map_err(super::map_pg_err);
+    cleanup?;
+    result
+}
+
+async fn read(side: &CompareSide, pool_state: &PoolState, keys: &[String]) -> Result<Side, String> {
+    match side.kind {
+        None | Some(DatabaseKind::Postgres) => read_postgres(side, keys).await,
         Some(kind) => {
-            create_adapter_from_string(
+            let data: TableData = create_adapter_from_string(
                 kind,
                 &side.connection_string,
                 side.database.as_deref(),
                 pool_state.clone(),
             )?
             .snapshot_rows(&side.source)
-            .await
+            .await?;
+            Ok(Side {
+                columns: data.columns,
+                rows: data
+                    .rows
+                    .into_iter()
+                    .map(|row| keyed(row, keys))
+                    .collect::<Result<_, _>>()?,
+            })
         }
     }
 }
@@ -119,20 +182,17 @@ fn canonical(value: &Value) -> String {
     }
 }
 
-fn index(rows: Vec<Value>, keys: &[String], side: &str) -> Result<BTreeMap<String, Value>, String> {
+fn index(
+    rows: Vec<Keyed>,
+    keys: &[String],
+    side: &str,
+) -> Result<BTreeMap<String, Box<str>>, String> {
     let mut result = BTreeMap::new();
-    for row in rows {
-        let mut parts = Vec::new();
-        for key in keys {
-            if row[key].is_null() {
-                return Err(format!(
-                    "Seite {side}: Schlüsselspalte {key} enthält NULL oder fehlt."
-                ));
-            }
-            parts.push(canonical(&row[key]));
-        }
-        let key = serde_json::to_string(&parts).map_err(|error| error.to_string())?;
-        if result.insert(key, row).is_some() {
+    for (key, text) in rows {
+        let key = key.map_err(|column| {
+            format!("Seite {side}: Schlüsselspalte {column} enthält NULL oder fehlt.")
+        })?;
+        if result.insert(key, text).is_some() {
             return Err(format!(
                 "Seite {side}: Schlüssel ({}) kommt mehrfach vor.",
                 keys.join(", ")
@@ -140,6 +200,10 @@ fn index(rows: Vec<Value>, keys: &[String], side: &str) -> Result<BTreeMap<Strin
         }
     }
     Ok(result)
+}
+
+fn parse(text: &str) -> Result<Value, String> {
+    serde_json::from_str(text).map_err(|error| error.to_string())
 }
 
 pub async fn compare(
@@ -150,8 +214,8 @@ pub async fn compare(
         return Err("Vergleich benötigt eindeutige Schlüssel.".into());
     }
     let (left, right) = tokio::try_join!(
-        read(&request.left, pool_state),
-        read(&request.right, pool_state)
+        read(&request.left, pool_state, &request.key_columns),
+        read(&request.right, pool_state, &request.key_columns)
     )?;
     let compare_columns = if request.compare_all && request.compare_columns.is_empty() {
         left.columns
@@ -175,11 +239,17 @@ pub async fn compare(
         details_truncated: false,
     };
     let mut detail_bytes = 0;
-    for (key, row) in left {
+    for (key, text) in left {
         if execution::cancellation_token().is_cancelled() {
             return Err("Vergleich abgebrochen; kein vollständiges Ergebnis.".into());
         }
         let other = right.remove(&key);
+        if other.as_deref() == Some(&*text) {
+            result.counts.equal += 1;
+            continue;
+        }
+        let row = parse(&text)?;
+        let other = other.as_deref().map(parse).transpose()?;
         let differences: Vec<Value> = compare_columns
             .iter()
             .filter_map(|column| {
@@ -208,8 +278,9 @@ pub async fn compare(
         let detail = json!({ "keyText": key, "keyValues": key_values, "category": category, "left": row, "right": other, "differences": differences });
         append_detail(&mut result, detail, &mut detail_bytes);
     }
-    for (key, row) in right {
+    for (key, text) in right {
         result.counts.only_right += 1;
+        let row = parse(&text)?;
         let key_values: serde_json::Map<String, Value> = request
             .key_columns
             .iter()
@@ -241,6 +312,18 @@ fn append_detail(result: &mut CompareResult, detail: Value, bytes: &mut usize) {
 mod tests {
     use super::*;
 
+    fn idx(
+        values: Vec<Value>,
+        keys: &[String],
+        side: &str,
+    ) -> Result<BTreeMap<String, Box<str>>, String> {
+        let rows = values
+            .into_iter()
+            .map(|value| keyed(value, keys))
+            .collect::<Result<_, _>>()?;
+        index(rows, keys, side)
+    }
+
     #[test]
     fn codec_is_framed_and_keys_are_unique() {
         assert_ne!(canonical(&json!(["a,s:b"])), canonical(&json!(["a", "b"])));
@@ -261,15 +344,15 @@ mod tests {
             canonical(&json!({"a":1,"b":2})),
             canonical(&json!({"b":2,"a":1}))
         );
-        assert!(index(vec![json!({"a": null})], &["a".into()], "links").is_err());
-        assert!(index(
+        assert!(idx(vec![json!({"a": null})], &["a".into()], "links").is_err());
+        assert!(idx(
             vec![json!({"a":1}), json!({"a":"1"})],
             &["a".into()],
             "rechts"
         )
         .is_err());
         assert_eq!(
-            index(
+            idx(
                 vec![
                     json!({"a":"x\u{0001}s:y","b":"z"}),
                     json!({"a":"x","b":"y\u{0001}s:z"})
