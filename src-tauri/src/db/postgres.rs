@@ -2085,7 +2085,7 @@ impl DatabaseAdapter for PostgresAdapter {
                 break;
             }
             let remaining = max_rows - total;
-            let batch = (remaining + 1).min(std::env::var("L8DB_IO_EXPORT_BATCH").ok().and_then(|v| v.parse().ok()).unwrap_or(export::EXPORT_BATCH_ROWS));
+            let batch = (remaining + 1).min(export::EXPORT_BATCH_ROWS);
             let fetch = format!("FETCH FORWARD {batch} FROM l8db_export");
             let data_rows = match cancellable_export(
                 &conn,
