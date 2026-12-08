@@ -2,9 +2,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::future::Future;
 
 use futures_util::future::try_join_all;
-use oracle::Row;
+use oracle::Connection;
 
-use super::{binds, create_script, fetch, lit, quote, s, view_create_script, OracleAdapter};
+use super::{
+    binds, create_script, lit, map_err, quote, view_create_script, OracleAdapter, META_FETCH_ROWS,
+};
 use crate::db::schema_catalog::{attach_dependencies, CatalogObject, DependencyEdge};
 
 const PLAIN_TABLE: &str = "table_name NOT LIKE 'MLOG$\\_%' ESCAPE '\\' AND table_name NOT IN (SELECT table_name FROM all_nested_tables WHERE owner = :owner)";
@@ -29,6 +31,55 @@ fn dependency_type(oracle_type: &str) -> String {
 }
 
 type Objects = Result<Vec<CatalogObject>, String>;
+
+type Line = Vec<String>;
+
+fn s(row: &[String], index: usize) -> String {
+    row.get(index).cloned().unwrap_or_default()
+}
+
+fn i(row: &[String], index: usize) -> i64 {
+    s(row, index).trim().parse().unwrap_or(0)
+}
+
+fn fetch_lines(
+    conn: &Connection,
+    sql: &str,
+    binds: &[(String, String)],
+) -> Result<Vec<Line>, String> {
+    crate::db::sql_log::logged(
+        "query",
+        sql,
+        |rows: &Vec<Line>| Some(rows.len() as u64),
+        || {
+            let mut stmt = conn
+                .statement(sql)
+                .fetch_array_size(META_FETCH_ROWS)
+                .prefetch_rows(META_FETCH_ROWS + 1)
+                .build()
+                .map_err(map_err)?;
+            let params: Vec<(&str, &dyn oracle::sql_type::ToSql)> = binds
+                .iter()
+                .map(|(name, value)| (name.as_str(), value as &dyn oracle::sql_type::ToSql))
+                .collect();
+            let mut out = Vec::new();
+            for row in stmt.query_named(&params).map_err(map_err)? {
+                let row = row.map_err(map_err)?;
+                out.push(
+                    (0..row.sql_values().len())
+                        .map(|index| {
+                            row.get::<usize, Option<String>>(index)
+                                .ok()
+                                .flatten()
+                                .unwrap_or_default()
+                        })
+                        .collect(),
+                );
+            }
+            Ok(out)
+        },
+    )
+}
 
 async fn when(enabled: bool, load: impl Future<Output = Objects>) -> Objects {
     if enabled {
@@ -157,7 +208,7 @@ fn scope(schema: &str, table: Option<&str>) -> Vec<(String, String)> {
     binds(&values)
 }
 
-pub(super) fn table_ddl(schema: &str, meta: &Row, lines: &[String]) -> String {
+pub(super) fn table_ddl(schema: &str, meta: &[String], lines: &[String]) -> String {
     let temporary = s(meta, 1) == "Y";
     let mut ddl = format!(
         "CREATE {}TABLE {}.{}\n(\n  {}\n)",
@@ -189,7 +240,7 @@ fn columns_list(columns: &[String]) -> String {
 
 fn table_objects(
     schema: &str,
-    meta: &[Row],
+    meta: &[Line],
     columns: &[CatalogObject],
     primary_keys: &HashMap<String, String>,
 ) -> Vec<CatalogObject> {
@@ -226,6 +277,14 @@ fn table_objects(
 }
 
 impl OracleAdapter {
+    async fn lines(&self, sql: String, binds: Vec<(String, String)>) -> Result<Vec<Line>, String> {
+        self.run_meta(move |c| fetch_lines(c, &sql, &binds)).await
+    }
+
+    async fn plain_lines(&self, sql: String) -> Result<Vec<Line>, String> {
+        self.lines(sql, Vec::new()).await
+    }
+
     pub(super) async fn schema_catalog_impl(&self, schema: &str, types: &[String]) -> Objects {
         let want = |kind: &str| types.iter().any(|item| item == kind);
         let code: Vec<(&str, &str)> = [
@@ -273,7 +332,7 @@ impl OracleAdapter {
             return Ok(Vec::new());
         }
         let rows = self
-            .rows_bound(
+            .lines(
                 "SELECT type, name, referenced_type, referenced_name FROM all_dependencies \
                  WHERE owner = :owner AND referenced_owner = :owner"
                     .to_string(),
@@ -320,7 +379,7 @@ impl OracleAdapter {
                 let rows = c
                     .execute(&setup, &[])
                     .map_err(|e| e.to_string())
-                    .and_then(|_| fetch(c, &sql));
+                    .and_then(|_| fetch_lines(c, &sql, &[]));
                 let reset = format!("BEGIN {} END;", set("DEFAULT", "TRUE"));
                 c.execute(&reset, &[]).map_err(|e| e.to_string())?;
                 Ok(rows?
@@ -356,7 +415,7 @@ impl OracleAdapter {
                 if !tables_wanted {
                     return Ok(Vec::new());
                 }
-                self.rows_bound(
+                self.lines(
                     "SELECT parent_table_name, parent_table_column, table_name FROM all_nested_tables \
                      WHERE owner = :owner ORDER BY parent_table_name, table_name"
                         .to_string(),
@@ -410,12 +469,12 @@ impl OracleAdapter {
         &self,
         schema: &str,
         table: Option<&str>,
-    ) -> Result<Vec<Row>, String> {
+    ) -> Result<Vec<Line>, String> {
         let owner = ":owner";
         let tables = only_table("table_name", table);
         let containers = only_table("container_name", table);
         let rows = self
-            .rows_bound(format!(
+            .lines(format!(
                 "SELECT table_name, temporary, duration, partitioned, iot_type, 'T', tablespace_name FROM all_tables \
                  WHERE owner = {owner}{tables} AND nested = 'NO' AND secondary = 'N' AND dropped = 'NO' \
                  AND (iot_type IS NULL OR iot_type = 'IOT') \
@@ -438,7 +497,7 @@ impl OracleAdapter {
 
     pub(super) async fn catalog_columns(&self, schema: &str, table: Option<&str>) -> Objects {
         let rows = self
-            .rows_bound(
+            .lines(
                 format!(
                     "SELECT c.table_name, c.column_name, c.data_type, c.data_type_owner, c.data_length, c.data_precision, \
                         c.data_scale, c.char_length, c.char_used, c.nullable, c.data_default, c.virtual_column, \
@@ -521,11 +580,11 @@ impl OracleAdapter {
         let owner = ":owner";
         let only = only_table("table_name", table);
         let (mut columns, rows) = tokio::try_join!(
-            self.rows_bound(format!(
+            self.lines(format!(
                 "SELECT owner, constraint_name, table_name, column_name FROM all_cons_columns \
                  WHERE owner = {owner}{only} ORDER BY constraint_name, position"
             ), scope(schema, table)),
-            self.rows_bound(format!(
+            self.lines(format!(
                 "SELECT table_name, constraint_name, constraint_type, search_condition_vc, r_owner, r_constraint_name, \
                         delete_rule, status, deferrable, deferred, generated, validated, index_owner, index_name, LENGTHB(search_condition_vc) \
                  FROM all_constraints \
@@ -543,7 +602,7 @@ impl OracleAdapter {
             .into_iter()
             .collect();
         for chunk in try_join_all(foreign.chunks(500).map(|chunk| {
-            self.rows(format!(
+            self.plain_lines(format!(
                 "SELECT owner, constraint_name, table_name, column_name FROM all_cons_columns \
                  WHERE (owner, constraint_name) IN ({}) ORDER BY constraint_name, position",
                 chunk.join(", ")
@@ -553,10 +612,7 @@ impl OracleAdapter {
         {
             columns.extend(chunk);
         }
-        let checks = if rows
-            .iter()
-            .any(|r| super::i(r, 14) >= super::CHECK_VC_TRUNCATED)
-        {
+        let checks = if rows.iter().any(|r| i(r, 14) >= super::CHECK_VC_TRUNCATED) {
             self.check_conditions(schema, table).await?
         } else {
             HashMap::new()
@@ -672,14 +728,14 @@ impl OracleAdapter {
         let owner = ":owner";
         let only = only_table("table_name", table);
         let (expressions, columns, rows) = tokio::try_join!(
-            self.rows_bound(format!(
+            self.lines(format!(
                 "SELECT index_name, column_position, column_expression FROM all_ind_expressions WHERE index_owner = {owner}{only}"
             ), scope(schema, table)),
-            self.rows_bound(format!(
+            self.lines(format!(
                 "SELECT index_name, column_name, descend, column_position FROM all_ind_columns \
                  WHERE index_owner = {owner}{only} ORDER BY index_name, column_position"
             ), scope(schema, table)),
-            self.rows_bound(format!(
+            self.lines(format!(
                 "SELECT index_name, table_name, index_type, uniqueness, generated, ityp_owner, ityp_name, \
                         parameters, partitioned, tablespace_name, visibility \
                  FROM all_indexes \
@@ -758,12 +814,12 @@ impl OracleAdapter {
     async fn catalog_views(&self, schema: &str) -> Objects {
         let owner = lit(schema);
         let (columns, rows) = tokio::try_join!(
-            self.rows(format!(
+            self.plain_lines(format!(
                 "SELECT c.table_name, c.column_name FROM all_tab_columns c \
                  WHERE c.owner = {owner} AND c.table_name IN (SELECT view_name FROM all_views WHERE owner = {owner}) \
                  ORDER BY c.table_name, c.column_id"
             )),
-            self.rows(format!(
+            self.plain_lines(format!(
                 "SELECT view_name, text FROM all_views WHERE owner = {owner} AND view_name NOT LIKE 'BIN$%' ORDER BY view_name"
             )),
         )?;
@@ -785,7 +841,7 @@ impl OracleAdapter {
     async fn catalog_mviews(&self, schema: &str) -> Objects {
         let mut out = Vec::new();
         let rows = self
-            .rows(format!(
+            .plain_lines(format!(
                 "SELECT mview_name, query, refresh_mode, refresh_method, build_mode, rewrite_enabled \
                  FROM all_mviews WHERE owner = {} ORDER BY mview_name",
                 lit(schema)
@@ -828,8 +884,8 @@ impl OracleAdapter {
         if names.is_some_and(<[String]>::is_empty) {
             return Ok(out);
         }
-        let rows: Vec<Row> = self
-            .rows_bound(
+        let rows: Vec<Line> = self
+            .lines(
                 "SELECT sequence_name, TO_CHAR(min_value), TO_CHAR(max_value), TO_CHAR(increment_by), cycle_flag, \
                         order_flag, TO_CHAR(cache_size), TO_CHAR(last_number) \
                  FROM all_sequences WHERE sequence_owner = :owner AND sequence_name NOT LIKE 'ISEQ$$\\_%' ESCAPE '\\' \
@@ -884,7 +940,7 @@ impl OracleAdapter {
             .join(", ");
         let triggers: HashMap<String, (String, String)> =
             if kinds.iter().any(|(_, k)| *k == "trigger") {
-                self.rows(format!(
+                self.plain_lines(format!(
                 "SELECT trigger_name, table_name, status FROM all_triggers WHERE owner = {owner}"
             ))
                 .await?
@@ -895,7 +951,7 @@ impl OracleAdapter {
                 HashMap::new()
             };
         let rows = self
-            .rows(format!(
+            .plain_lines(format!(
                 "SELECT name, type, text FROM all_source WHERE owner = {owner} AND type IN ({list}) \
                  AND name NOT LIKE 'BIN$%' AND name NOT LIKE 'SYS\\_PLSQL\\_%' ESCAPE '\\' AND name NOT LIKE 'SYSTP%' \
                  ORDER BY type, name, line"
@@ -940,7 +996,7 @@ impl OracleAdapter {
     async fn catalog_synonyms(&self, schema: &str) -> Objects {
         let mut out = Vec::new();
         let rows = self
-            .rows(format!(
+            .plain_lines(format!(
                 "SELECT synonym_name, table_owner, table_name, db_link FROM all_synonyms WHERE owner = {} ORDER BY synonym_name",
                 lit(schema)
             ))
@@ -974,7 +1030,7 @@ impl OracleAdapter {
         let only = only_table("table_name", table);
         let mviews = only_table("mview_name", table);
         let tables = self
-            .rows_bound(format!(
+            .lines(format!(
                 "SELECT table_name, comments, 'TABLE' FROM all_tab_comments \
                  WHERE owner = {owner}{only} AND comments IS NOT NULL AND table_name NOT LIKE 'BIN$%' AND {PLAIN_TABLE} \
                  AND table_name NOT IN (SELECT mview_name FROM all_mviews WHERE owner = {owner}) \
@@ -999,7 +1055,7 @@ impl OracleAdapter {
             ));
         }
         let columns = self
-            .rows_bound(format!(
+            .lines(format!(
                 "SELECT table_name, column_name, comments FROM all_col_comments \
                  WHERE owner = {owner}{only} AND comments IS NOT NULL AND table_name NOT LIKE 'BIN$%' AND {PLAIN_TABLE} ORDER BY table_name, column_name"
             ), scope(schema, table))
@@ -1034,10 +1090,11 @@ impl OracleAdapter {
                  ORDER BY table_name, grantee, privilege"
             )
         };
-        let rows = match self.rows(query("dba_tab_privs", "owner")).await {
+        let rows = match self.plain_lines(query("dba_tab_privs", "owner")).await {
             Ok(rows) => rows,
             Err(e) if e.contains("ORA-00942") || e.contains("ORA-01031") => {
-                self.rows(query("all_tab_privs", "table_schema")).await?
+                self.plain_lines(query("all_tab_privs", "table_schema"))
+                    .await?
             }
             Err(e) => return Err(e),
         };

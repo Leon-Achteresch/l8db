@@ -168,7 +168,7 @@ impl OracleAdapter {
             }
         }
         let mut create = table_ddl(source_schema, meta, &lines);
-        if s(meta, 3) == "YES" {
+        if meta.get(3).is_some_and(|value| value == "YES") {
             let unreadable = |detail: String| {
                 format!("Partitionierung von {source_schema}.{name} konnte nicht gelesen werden{detail}")
             };
