@@ -749,6 +749,33 @@ impl DatabaseAdapter for MongoAdapter {
         .await
     }
 
+    async fn count_rows_capped(
+        &self,
+        schema: &str,
+        table: &str,
+        filter: Option<&str>,
+        allow_raw_filter: bool,
+        cap: i64,
+    ) -> Result<super::RowCount, String> {
+        let query = parse_document(filter.unwrap_or(""), "Der Filter")?;
+        if query.is_empty() {
+            return self
+                .count_rows(schema, table, filter, allow_raw_filter)
+                .await
+                .map(super::RowCount::exact);
+        }
+        let client = self.client().await?;
+        let coll = client.database(schema).collection::<Document>(table);
+        timed(async {
+            coll.count_documents(query)
+                .limit(cap.saturating_add(1) as u64)
+                .await
+                .map(|n| super::postgres::capped_count(n as i64, None, cap, true))
+                .map_err(map_err)
+        })
+        .await
+    }
+
     async fn execute_query(&self, sql: &str) -> Result<QueryResult, String> {
         let client = self.client().await?;
         let start = std::time::Instant::now();
