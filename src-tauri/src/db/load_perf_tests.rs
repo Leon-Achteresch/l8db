@@ -1302,3 +1302,102 @@ async fn perf_oracle_objects() {
         "members {members}, columns {columns}, tables {tables}"
     );
 }
+
+async fn redis_calls(probe: &mut redis::aio::MultiplexedConnection) -> Vec<(String, i64)> {
+    let text: String = redis::cmd("INFO")
+        .arg("commandstats")
+        .query_async(probe)
+        .await
+        .unwrap();
+    redis::cmd("CONFIG")
+        .arg("RESETSTAT")
+        .query_async::<()>(probe)
+        .await
+        .unwrap();
+    text.lines()
+        .filter_map(|line| {
+            let (name, rest) = line.strip_prefix("cmdstat_")?.split_once(':')?;
+            let calls = rest
+                .strip_prefix("calls=")?
+                .split(',')
+                .next()?
+                .parse()
+                .ok()?;
+            Some((name.to_string(), calls))
+        })
+        .filter(|(name, _)| name != "info" && name != "config|resetstat")
+        .collect()
+}
+
+#[tokio::test]
+#[ignore]
+async fn perf_redis_keys() {
+    let url = std::env::var("L8DB_PERF_REDIS_URL")
+        .unwrap_or_else(|_| "redis://127.0.0.1:15379/0".to_string());
+    let adapter = create_adapter_from_string(DatabaseKind::Redis, &url, None, create_pool_state())
+        .expect("adapter");
+    let adapter = adapter.as_ref();
+    let mut probe = redis::Client::open(url.as_str())
+        .unwrap()
+        .get_multiplexed_async_connection()
+        .await
+        .unwrap();
+    let total: i64 = redis::cmd("DBSIZE").query_async(&mut probe).await.unwrap();
+    println!("perf_redis_keys {total} keys");
+    let page = |filter: Option<&'static str>, offset: i64| {
+        adapter.fetch_rows(
+            "keys", "keys", filter, 100, offset, None, false, false, false,
+        )
+    };
+    let count = |filter: &'static str| {
+        adapter.count_rows_capped("keys", "keys", Some(filter), false, 100_000)
+    };
+    let mut budget = Vec::new();
+    macro_rules! measure {
+        ($name:expr, $limit:expr, $run:expr) => {{
+            redis_calls(&mut probe).await;
+            let result = format!("{:?}", $run.await.expect($name));
+            let calls = redis_calls(&mut probe).await;
+            let scans: i64 = calls
+                .iter()
+                .filter(|(name, _)| name == "scan")
+                .map(|(_, n)| n)
+                .sum();
+            let sum: i64 = calls.iter().map(|(_, n)| n).sum();
+            let digest = result
+                .bytes()
+                .fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64));
+            println!(
+                "{:<44} {scans} scans, {sum} commands, result {digest:x}",
+                $name
+            );
+            report($name, || $run).await;
+            budget.push(($name, scans, $limit));
+        }};
+    }
+    measure!("first page", 1, page(None, 0));
+    measure!("page 51", 4, page(None, 5_000));
+    measure!("prefix first page", 2, page(Some("key LIKE 'hash:%'"), 0));
+    measure!(
+        "rare pattern first page",
+        20,
+        page(Some("key LIKE 'stream:%'"), 0)
+    );
+    measure!("count prefix capped", 60, count("key LIKE 'hash:%'"));
+    measure!(
+        "count rare pattern capped",
+        160,
+        count("key LIKE 'stream:%'")
+    );
+    report("get 300k field hash", || {
+        adapter.execute_query("HGETALL big:hash")
+    })
+    .await;
+    report("get first 1000 hash fields", || {
+        adapter.execute_query("HSCAN big:hash 0 COUNT 1000")
+    })
+    .await;
+    for (name, sum, limit) in budget {
+        assert!(sum <= limit, "{name}: {sum} SCAN calls > {limit}");
+    }
+}
