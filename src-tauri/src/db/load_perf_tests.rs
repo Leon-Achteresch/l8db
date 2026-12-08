@@ -762,7 +762,66 @@ async fn oracle_round_trips_stay_bounded() {
             fixture.id
         ))
     );
-    assert!(page <= 2 && wide <= 2, "page {page}, wide {wide}");
+    assert!(page <= 1 && wide <= 1, "page {page}, wide {wide}");
+    let scratch = "L8DB_PAGE_CACHE";
+    let _ = adapter
+        .execute_query(&format!("DROP TABLE {schema}.{scratch} PURGE"))
+        .await;
+    adapter
+        .execute_query(&format!(
+            "CREATE TABLE {schema}.{scratch} (ID NUMBER PRIMARY KEY, A NUMBER)"
+        ))
+        .await
+        .unwrap();
+    adapter
+        .execute_query(&format!("INSERT INTO {schema}.{scratch} VALUES (1, 2)"))
+        .await
+        .unwrap();
+    let columns_of = || async {
+        adapter
+            .fetch_rows(schema, scratch, None, 100, 0, None, false, false, false)
+            .await
+            .unwrap()
+            .columns
+    };
+    assert_eq!(columns_of().await, ["ID", "A"]);
+    adapter
+        .execute_query(&format!("ALTER TABLE {schema}.{scratch} ADD (B NUMBER)"))
+        .await
+        .unwrap();
+    assert_eq!(columns_of().await, ["ID", "A", "B"]);
+    adapter
+        .execute_query(&format!("ALTER TABLE {schema}.{scratch} DROP COLUMN A"))
+        .await
+        .unwrap();
+    assert_eq!(columns_of().await, ["ID", "B"]);
+    adapter
+        .execute_query(&format!(
+            "ALTER TABLE {schema}.{scratch} RENAME COLUMN B TO C"
+        ))
+        .await
+        .unwrap();
+    let sorted = adapter
+        .fetch_rows(
+            schema,
+            scratch,
+            None,
+            100,
+            0,
+            Some("C"),
+            false,
+            false,
+            false,
+        )
+        .await
+        .unwrap();
+    assert_eq!(sorted.columns, ["ID", "C"]);
+    assert_eq!(sorted.rows.len(), 1);
+    assert_eq!(columns_of().await, ["ID", "C"]);
+    adapter
+        .execute_query(&format!("DROP TABLE {schema}.{scratch} PURGE"))
+        .await
+        .unwrap();
     assert!(
         count <= 1 && keys <= 1 && single <= 1,
         "{count} {keys} {single}"
