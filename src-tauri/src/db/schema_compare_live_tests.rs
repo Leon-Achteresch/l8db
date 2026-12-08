@@ -323,3 +323,71 @@ async fn perf_schema_catalog() {
         assert!(p95 <= limit.parse::<f64>().unwrap(), "{p95}");
     }
 }
+
+#[test]
+#[ignore = "Katalog-Datei: L8DB_CATALOG_FILE, L8DB_PERF_KIND, L8DB_PERF_SCHEMA"]
+fn perf_native_structure() {
+    use rquickjs::{Context, Function, Runtime};
+    let objects: Value = serde_json::from_slice(
+        &std::fs::read(std::env::var("L8DB_CATALOG_FILE").unwrap()).unwrap(),
+    )
+    .unwrap();
+    let schema = std::env::var("L8DB_PERF_SCHEMA").unwrap();
+    let input = json!({
+        "kind": std::env::var("L8DB_PERF_KIND").unwrap(),
+        "sourceSchema": schema,
+        "targetSchema": format!("{schema}_CMP"),
+        "objects": objects,
+        "tables": null,
+        "picked": [],
+    })
+    .to_string();
+    let runs: usize = std::env::var("L8DB_PERF_RUNS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(3);
+    let rss_before = peak_rss_mb();
+    let mut samples = Vec::new();
+    let mut output = String::new();
+    for _ in 0..runs {
+        let input = input.clone();
+        let start = std::time::Instant::now();
+        output = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(move || {
+                let runtime = Runtime::new().unwrap();
+                runtime.set_memory_limit(512 * 1024 * 1024);
+                runtime.set_max_stack_size(4 * 1024 * 1024);
+                let context = Context::full(&runtime).unwrap();
+                context.with(|ctx| {
+                    ctx.eval::<(), _>(include_str!("transfer_native.js"))
+                        .unwrap();
+                    ctx.globals()
+                        .get::<_, Function>("nativeStructure")
+                        .unwrap()
+                        .call::<_, String>((input,))
+                        .unwrap()
+                })
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        samples.push(start.elapsed().as_secs_f64() * 1000.0);
+    }
+    samples.sort_by(f64::total_cmp);
+    let script: Value = serde_json::from_str(&output).unwrap();
+    println!(
+        "native structure: median {:.0} ms, max {:.0} ms ({runs} runs), pre {} post {} statements, peak rss +{:.0} MB",
+        samples[runs / 2],
+        samples[runs - 1],
+        script["preData"].as_array().map_or(0, Vec::len),
+        script["postData"].as_array().map_or(0, Vec::len),
+        peak_rss_mb() - rss_before
+    );
+    if let Ok(path) = std::env::var("L8DB_NATIVE_DUMP") {
+        std::fs::write(path, output).unwrap();
+    }
+    if let Ok(limit) = std::env::var("L8DB_PERF_MAX_MS") {
+        assert!(samples[runs / 2] <= limit.parse::<f64>().unwrap());
+    }
+}
