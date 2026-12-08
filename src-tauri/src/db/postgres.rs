@@ -3328,7 +3328,13 @@ impl DatabaseAdapter for PostgresAdapter {
                          ns_to.nspname, \
                          cl_to.relname, \
                          att_to.attname \
-                     FROM pg_constraint con \
+                     FROM ( \
+                         SELECT c.oid FROM pg_class c \
+                         JOIN pg_namespace n ON n.oid = c.relnamespace \
+                         WHERE n.nspname = $1 AND c.relname = $2 \
+                     ) target \
+                     JOIN pg_constraint con \
+                         ON con.conrelid = target.oid OR con.confrelid = target.oid \
                      JOIN pg_class cl_from ON con.conrelid = cl_from.oid \
                      JOIN pg_namespace ns_from ON cl_from.relnamespace = ns_from.oid \
                      JOIN pg_class cl_to ON con.confrelid = cl_to.oid \
@@ -3340,10 +3346,6 @@ impl DatabaseAdapter for PostgresAdapter {
                      JOIN pg_attribute att_to \
                          ON att_to.attrelid = con.confrelid AND att_to.attnum = u.to_attnum \
                      WHERE con.contype = 'f' \
-                       AND ( \
-                           (ns_from.nspname = $1 AND cl_from.relname = $2) \
-                           OR (ns_to.nspname = $1 AND cl_to.relname = $2) \
-                       ) \
                      ORDER BY con.conname, u.ord",
                     &[&schema, &table],
                 )
