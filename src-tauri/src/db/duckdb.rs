@@ -999,33 +999,54 @@ impl DatabaseAdapter for DuckdbAdapter {
         schema: &str,
         table: &str,
     ) -> Result<Vec<ForeignKeyInfo>, String> {
-        let sql = format!("SELECT constraint_name, constraint_column_names, referenced_table, referenced_column_names FROM duckdb_constraints() WHERE schema_name = {} AND table_name = {} AND constraint_type = 'FOREIGN KEY' ORDER BY constraint_index", lit(schema), lit(table));
-        let names = |value: &serde_json::Value| -> Vec<String> {
-            value
-                .as_array()
-                .map(|a| a.iter().map(text).collect())
-                .unwrap_or_default()
-        };
-        Ok(self
-            .rows(sql)
-            .await?
-            .iter()
-            .flat_map(|r| {
-                names(&r[1])
-                    .into_iter()
-                    .zip(names(&r[3]))
-                    .map(|(from_column, to_column)| ForeignKeyInfo {
-                        constraint_name: text(&r[0]),
-                        from_schema: schema.to_string(),
-                        from_table: table.to_string(),
-                        from_column,
-                        to_schema: schema.to_string(),
-                        to_table: text(&r[2]),
-                        to_column,
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .collect())
+        let sql = format!("SELECT table_name, constraint_name, constraint_column_names, referenced_table, referenced_column_names FROM duckdb_constraints() WHERE schema_name = {} AND table_name = {} AND constraint_type = 'FOREIGN KEY' ORDER BY constraint_index", lit(schema), lit(table));
+        Ok(foreign_keys(schema, &self.rows(sql).await?))
+    }
+
+    async fn get_er_schema(&self, schema: Option<&str>) -> Result<super::ERSchema, String> {
+        let schema = schema.unwrap_or("main");
+        let tables_sql = format!(
+            "SELECT table_name FROM duckdb_tables() WHERE NOT internal AND schema_name = {}",
+            lit(schema)
+        );
+        let columns = self
+            .rows(format!(
+                "SELECT c.table_name, c.column_name, c.data_type, c.is_nullable, \
+                 EXISTS (SELECT 1 FROM duckdb_constraints() k WHERE k.schema_name = c.schema_name AND k.table_name = c.table_name AND k.constraint_type = 'PRIMARY KEY' AND list_contains(k.constraint_column_names, c.column_name)) \
+                 FROM duckdb_columns() c WHERE c.schema_name = {} AND c.table_name IN ({tables_sql}) ORDER BY c.table_name, c.column_index",
+                lit(schema)
+            ))
+            .await?;
+        let keys = self
+            .rows(format!(
+                "SELECT table_name, constraint_name, constraint_column_names, referenced_table, referenced_column_names FROM duckdb_constraints() \
+                 WHERE schema_name = {} AND table_name IN ({tables_sql}) AND constraint_type = 'FOREIGN KEY' ORDER BY table_name, constraint_index",
+                lit(schema)
+            ))
+            .await?;
+        let mut tables: Vec<super::ERTable> = Vec::new();
+        for r in &columns {
+            let name = text(&r[0]);
+            if tables.last().is_none_or(|table| table.name != name) {
+                tables.push(super::ERTable {
+                    schema: schema.to_string(),
+                    name,
+                    columns: Vec::new(),
+                });
+            }
+            if let Some(table) = tables.last_mut() {
+                table.columns.push(super::ERColumn {
+                    name: text(&r[1]),
+                    data_type: text(&r[2]),
+                    is_nullable: truthy(&r[3]),
+                    is_primary_key: truthy(&r[4]),
+                });
+            }
+        }
+        Ok(super::ERSchema {
+            tables,
+            foreign_keys: foreign_keys(schema, &keys),
+        })
     }
 
     async fn preview_create_table_ddl(&self, req: &CreateTableRequest) -> Result<String, String> {
@@ -1098,6 +1119,32 @@ impl DatabaseAdapter for DuckdbAdapter {
                 .collect(),
         })
     }
+}
+
+fn foreign_keys(schema: &str, rows: &[Vec<serde_json::Value>]) -> Vec<ForeignKeyInfo> {
+    let names = |value: &serde_json::Value| -> Vec<String> {
+        value
+            .as_array()
+            .map(|a| a.iter().map(text).collect())
+            .unwrap_or_default()
+    };
+    rows.iter()
+        .flat_map(|r| {
+            names(&r[2])
+                .into_iter()
+                .zip(names(&r[4]))
+                .map(|(from_column, to_column)| ForeignKeyInfo {
+                    constraint_name: text(&r[1]),
+                    from_schema: schema.to_string(),
+                    from_table: text(&r[0]),
+                    from_column,
+                    to_schema: schema.to_string(),
+                    to_table: text(&r[3]),
+                    to_column,
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -1220,6 +1267,99 @@ mod tests {
             .map(|s| (s.schema.as_str(), s.table_count))
             .collect();
         assert_eq!(counts, [("extra", 0), ("main", 1)]);
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn er_schema_many_tables_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("many.duckdb");
+        let db = DuckdbAdapter::new(
+            &format!("duckdb:{}?mode=rwc", path.display()),
+            create_pool_state(),
+            "many".into(),
+        )
+        .unwrap();
+        let tables = 1000;
+        let ddl = (1..=tables)
+            .map(|i| {
+                let keys = if i > 1 {
+                    format!(", t1_id INTEGER REFERENCES t_{}(id), parent INTEGER REFERENCES t_1(id)", i - 1)
+                } else {
+                    String::new()
+                };
+                format!("CREATE TABLE t_{i} (id INTEGER PRIMARY KEY, name VARCHAR NOT NULL, amount DOUBLE, note VARCHAR{keys});")
+            })
+            .collect::<String>();
+        db.exec(ddl).await.unwrap();
+        db.exec("CREATE VIEW v AS SELECT id FROM t_1".into())
+            .await
+            .unwrap();
+        let per_table = || async {
+            let mut drawn = Vec::new();
+            let mut keys = Vec::new();
+            for table in db.list_tables(Some("main")).await? {
+                let columns = db
+                    .list_table_columns_detailed(&table.schema, &table.name)
+                    .await?
+                    .into_iter()
+                    .map(|c| (c.name, c.data_type, c.is_primary_key, c.is_nullable))
+                    .collect::<Vec<_>>();
+                keys.extend(db.list_foreign_keys(&table.schema, &table.name).await?);
+                drawn.push((table.schema, table.name, columns));
+            }
+            Ok::<_, String>((drawn, keys))
+        };
+        let (expected, expected_keys) = per_table().await.unwrap();
+        let diagram = db.get_er_schema(Some("main")).await.unwrap();
+        assert_eq!(expected.len(), tables);
+        assert_eq!(expected_keys.len(), 2 * (tables - 1));
+        assert_eq!(
+            diagram
+                .tables
+                .iter()
+                .map(|t| (
+                    t.schema.clone(),
+                    t.name.clone(),
+                    t.columns
+                        .iter()
+                        .map(|c| (
+                            c.name.clone(),
+                            c.data_type.clone(),
+                            c.is_primary_key,
+                            c.is_nullable
+                        ))
+                        .collect::<Vec<_>>()
+                ))
+                .collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(
+            serde_json::to_value(&diagram.foreign_keys).unwrap(),
+            serde_json::to_value(&expected_keys).unwrap()
+        );
+        let percentiles = |mut samples: Vec<std::time::Duration>| {
+            samples.sort();
+            (
+                samples[samples.len() / 2],
+                samples[samples.len() * 95 / 100],
+            )
+        };
+        let (mut old, mut new) = (Vec::new(), Vec::new());
+        for _ in 0..11 {
+            let start = std::time::Instant::now();
+            per_table().await.unwrap();
+            old.push(start.elapsed());
+            let start = std::time::Instant::now();
+            db.get_er_schema(Some("main")).await.unwrap();
+            new.push(start.elapsed());
+        }
+        let (old, new) = (percentiles(old), percentiles(new));
+        println!(
+            "duckdb er schema {tables} tables: {} queries median/p95 {old:?}, 2 queries median/p95 {new:?}",
+            2 * tables + 1
+        );
+        assert!(new.0 < old.0, "{new:?} {old:?}");
     }
 
     #[tokio::test]
