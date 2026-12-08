@@ -12,6 +12,8 @@ use super::{
 
 const MAX_BATCH_BYTES: usize = 2 * 1024 * 1024;
 const ORACLE_LITERAL_CHUNK: usize = 1000;
+const BULK_ROWS: usize = 2000;
+const BULK_TEXT_BYTES: usize = 4000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dialect {
@@ -275,6 +277,20 @@ pub fn parse_moment(value: &str) -> Option<Moment> {
         .map(|date| (date.and_time(chrono::NaiveTime::MIN), None))
 }
 
+fn oracle_number(value: &str) -> Option<&str> {
+    let trimmed = value.trim();
+    let (mantissa, exponent) = match trimmed.find(['e', 'E']) {
+        Some(at) => (&trimmed[..at], Some(&trimmed[at + 1..])),
+        None => (trimmed, None),
+    };
+    let unsigned = mantissa.strip_prefix('-').unwrap_or(mantissa);
+    let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, "1"));
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    let exponent_ok = exponent.is_none_or(|e| digits(e.strip_prefix(['+', '-']).unwrap_or(e)));
+    (digits(whole) && digits(fraction) && exponent_ok && whole.len() + fraction.len() <= 38)
+        .then_some(trimmed)
+}
+
 fn hex_body(value: &str) -> Option<String> {
     let trimmed = value.trim();
     let body = trimmed
@@ -385,6 +401,93 @@ impl ImportPlan {
         } else {
             ""
         }
+    }
+
+    pub fn bulk_classes(&self) -> Option<Vec<TypeClass>> {
+        if self.dialect != Dialect::Oracle || self.conflict.is_some() {
+            return None;
+        }
+        self.columns
+            .iter()
+            .map(|column| classify(&column.data_type))
+            .map(|class| {
+                matches!(
+                    class,
+                    TypeClass::Text
+                        | TypeClass::Integer
+                        | TypeClass::Decimal
+                        | TypeClass::Date
+                        | TypeClass::Timestamp
+                        | TypeClass::TimestampTz
+                )
+                .then_some(class)
+            })
+            .collect()
+    }
+
+    pub fn bulk_sql(&self, classes: &[TypeClass]) -> String {
+        let values = classes
+            .iter()
+            .enumerate()
+            .map(|(index, class)| match class {
+                TypeClass::Date | TypeClass::Timestamp => {
+                    format!("TO_TIMESTAMP(:{}, 'YYYY-MM-DD HH24:MI:SS.FF6')", index + 1)
+                }
+                TypeClass::TimestampTz => format!(
+                    "TO_TIMESTAMP_TZ(:{}, 'YYYY-MM-DD HH24:MI:SS.FF6 TZH:TZM')",
+                    index + 1
+                ),
+                _ => format!(":{}", index + 1),
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "INSERT INTO {} ({}) VALUES ({values})",
+            self.target,
+            self.column_list()
+        )
+    }
+
+    pub fn bulk_row(
+        &self,
+        classes: &[TypeClass],
+        row: &[Option<String>],
+    ) -> Option<Vec<Option<String>>> {
+        classes
+            .iter()
+            .zip(row)
+            .map(|(class, value)| {
+                let Some(value) = value else {
+                    return Some(None);
+                };
+                match class {
+                    TypeClass::Integer | TypeClass::Decimal => {
+                        let decimal = (*class == TypeClass::Decimal)
+                            .then(|| decimal_comma(value))
+                            .flatten();
+                        let value = decimal.as_deref().unwrap_or(value);
+                        if is_number(value) {
+                            return oracle_number(value).map(|number| Some(number.to_string()));
+                        }
+                        match value.trim().to_ascii_lowercase().as_str() {
+                            "true" => Some(Some("1".into())),
+                            "false" => Some(Some("0".into())),
+                            _ => None,
+                        }
+                    }
+                    TypeClass::Date | TypeClass::Timestamp | TypeClass::TimestampTz => {
+                        let (moment, offset) = parse_moment(value)?;
+                        let text = moment.format("%Y-%m-%d %H:%M:%S%.6f").to_string();
+                        if *class == TypeClass::TimestampTz {
+                            Some(Some(format!("{text} {}", offset?)))
+                        } else {
+                            Some(Some(text))
+                        }
+                    }
+                    _ => (value.len() <= BULK_TEXT_BYTES).then(|| Some(value.clone())),
+                }
+            })
+            .collect()
     }
 
     fn column_list(&self) -> String {
@@ -915,6 +1018,42 @@ impl TxSession for OracleTx {
     async fn server_output(&mut self) -> Result<Vec<String>, String> {
         self.run(|c| super::oracle::read_output(c)).await
     }
+    fn bulk_binds(&self) -> bool {
+        true
+    }
+    async fn execute_many(
+        &mut self,
+        sql: &str,
+        numeric: &[bool],
+        rows: Vec<Vec<Option<String>>>,
+    ) -> Result<(), String> {
+        let sql = sql.to_string();
+        let numeric = numeric.to_vec();
+        self.run(move |c| {
+            use oracle::sql_type::{OracleType, ToSql};
+            let map = super::oracle::map_err;
+            let mut batch = c.batch(&sql, rows.len().max(1)).build().map_err(map)?;
+            for (index, numeric) in numeric.iter().enumerate() {
+                let oratype = if *numeric {
+                    OracleType::Number(0, 0)
+                } else {
+                    let width = rows
+                        .iter()
+                        .filter_map(|row| row[index].as_ref().map(String::len))
+                        .max()
+                        .unwrap_or(1);
+                    OracleType::Varchar2(width.max(1) as u32)
+                };
+                batch.set_type(index + 1, &oratype).map_err(map)?;
+            }
+            for row in &rows {
+                let params: Vec<&dyn ToSql> = row.iter().map(|value| value as &dyn ToSql).collect();
+                batch.append_row(&params).map_err(map)?;
+            }
+            batch.execute().map_err(map)
+        })
+        .await
+    }
 }
 
 struct AutoCommit {
@@ -989,9 +1128,17 @@ pub struct Failure {
     pub message: String,
 }
 
+struct Bulk {
+    sql: String,
+    classes: Vec<TypeClass>,
+    numeric: Vec<bool>,
+}
+
 pub struct BatchWriter {
     plan: ImportPlan,
     session: Box<dyn TxSession>,
+    bulk: Option<Bulk>,
+    pending: Vec<Vec<Option<String>>>,
     batch: Vec<Vec<String>>,
     batch_keys: HashSet<String>,
     batch_bytes: usize,
@@ -1003,9 +1150,23 @@ pub struct BatchWriter {
 
 impl BatchWriter {
     pub fn new(plan: ImportPlan, session: Box<dyn TxSession>) -> Self {
+        let bulk = session
+            .bulk_binds()
+            .then(|| plan.bulk_classes())
+            .flatten()
+            .map(|classes| Bulk {
+                sql: plan.bulk_sql(&classes),
+                numeric: classes
+                    .iter()
+                    .map(|class| matches!(class, TypeClass::Integer | TypeClass::Decimal))
+                    .collect(),
+                classes,
+            });
         Self {
             plan,
             session,
+            bulk,
+            pending: Vec::new(),
             batch: Vec::new(),
             batch_keys: HashSet::new(),
             batch_bytes: 0,
@@ -1049,6 +1210,22 @@ impl BatchWriter {
                     self.plan.columns.len()
                 ),
             });
+        }
+        if self.bulk.is_some() {
+            if self.pending.is_empty() {
+                self.batch_start = self.processed;
+            }
+            self.batch_bytes += row
+                .iter()
+                .map(|value| value.as_ref().map_or(4, |value| value.len() + 2))
+                .sum::<usize>()
+                + 8;
+            self.pending.push(row);
+            self.processed += 1;
+            if self.pending.len() >= BULK_ROWS || self.batch_bytes >= MAX_BATCH_BYTES {
+                self.flush().await?;
+            }
+            return Ok(());
         }
         let literals = self.plan.row_literals(&row);
         let positions = self.plan.key_positions();
@@ -1125,6 +1302,45 @@ impl BatchWriter {
         )
     }
 
+    async fn run_bulk(&mut self, rows: &[Vec<Option<String>>]) -> Result<Counts, String> {
+        let Some(bulk) = &self.bulk else {
+            return Err("Array-DML nicht verfügbar.".into());
+        };
+        let mut index = 0;
+        while index < rows.len() {
+            let mut binds = Vec::new();
+            while let Some(row) = rows
+                .get(index)
+                .and_then(|row| self.plan.bulk_row(&bulk.classes, row))
+            {
+                binds.push(row);
+                index += 1;
+            }
+            if !binds.is_empty() {
+                self.session
+                    .execute_many(&bulk.sql, &bulk.numeric, binds)
+                    .await?;
+                continue;
+            }
+            let mut literals = Vec::new();
+            while literals.len() < self.plan.dialect.batch_rows()
+                && rows
+                    .get(index)
+                    .is_some_and(|row| self.plan.bulk_row(&bulk.classes, row).is_none())
+            {
+                literals.push(self.plan.row_literals(&rows[index]));
+                index += 1;
+            }
+            self.session
+                .execute(&self.plan.insert_sql(&literals))
+                .await?;
+        }
+        Ok(Counts {
+            inserted: rows.len() as u64,
+            ..Counts::default()
+        })
+    }
+
     async fn locate(&mut self, rows: &[Vec<String>]) -> Option<usize> {
         let (_, rollback) = self.plan.dialect.savepoint()?;
         if self.session.execute(rollback).await.is_err() {
@@ -1146,7 +1362,7 @@ impl BatchWriter {
     }
 
     pub async fn flush(&mut self) -> Result<(), Failure> {
-        if self.batch.is_empty() {
+        if self.batch.is_empty() && self.pending.is_empty() {
             return Ok(());
         }
         self.start().await?;
@@ -1157,6 +1373,7 @@ impl BatchWriter {
             });
         }
         let rows = std::mem::take(&mut self.batch);
+        let pending = std::mem::take(&mut self.pending);
         self.batch_keys.clear();
         self.batch_bytes = 0;
         let savepoint = self.plan.dialect.savepoint();
@@ -1169,7 +1386,12 @@ impl BatchWriter {
                     message,
                 })?;
         }
-        match self.run_batch(&rows).await {
+        let result = if pending.is_empty() {
+            self.run_batch(&rows).await
+        } else {
+            self.run_bulk(&pending).await
+        };
+        match result {
             Ok(counts) => {
                 self.counts.inserted += counts.inserted;
                 self.counts.updated += counts.updated;
@@ -1178,6 +1400,14 @@ impl BatchWriter {
                 Ok(())
             }
             Err(message) => {
+                let rows = if pending.is_empty() {
+                    rows
+                } else {
+                    pending
+                        .iter()
+                        .map(|row| self.plan.row_literals(row))
+                        .collect()
+                };
                 let offset = if rows.len() > 1 && savepoint.is_some() {
                     self.locate(&rows).await.unwrap_or(0)
                 } else {
@@ -1569,6 +1799,65 @@ mod tests {
         assert!(pg
             .insert_sql(&rows(&pg))
             .ends_with("VALUES ('1', 'a''b'), ('2', NULL) RETURNING (xmax = 0)"));
+    }
+
+    #[test]
+    fn oracle_bulk_binds_match_literals_or_fall_back() {
+        let mut oracle = plan(Dialect::Oracle, None);
+        oracle.columns = vec![
+            column("N", "NUMBER"),
+            column("T", "VARCHAR2"),
+            column("D", "DATE"),
+            column("Z", "TIMESTAMP(6) WITH TIME ZONE"),
+        ];
+        let classes = oracle.bulk_classes().unwrap();
+        assert_eq!(
+            oracle.bulk_sql(&classes),
+            "INSERT INTO \"s\".\"t\" (\"N\", \"T\", \"D\", \"Z\") VALUES (:1, :2, TO_TIMESTAMP(:3, 'YYYY-MM-DD HH24:MI:SS.FF6'), TO_TIMESTAMP_TZ(:4, 'YYYY-MM-DD HH24:MI:SS.FF6 TZH:TZM'))"
+        );
+        let bind = |row: [Option<&str>; 4]| {
+            oracle.bulk_row(&classes, &row.map(|value| value.map(String::from)))
+        };
+        assert_eq!(
+            bind([Some(" 1.234,5 "), Some("ä'\n"), Some("2024-01-02"), None]),
+            Some(vec![
+                Some("1234.5".into()),
+                Some("ä'\n".into()),
+                Some("2024-01-02 00:00:00.000000".into()),
+                None
+            ])
+        );
+        assert_eq!(
+            bind([Some("true"), None, None, Some("2024-01-02T03:04:05+02:00")]),
+            Some(vec![
+                Some("1".into()),
+                None,
+                None,
+                Some("2024-01-02 03:04:05.000000 +02:00".into())
+            ])
+        );
+        assert_eq!(
+            bind([Some("-2.5E-3"), None, None, None]).unwrap()[0],
+            Some("-2.5E-3".into())
+        );
+        for row in [
+            [Some("+1"), None, None, None],
+            [Some(".5"), None, None, None],
+            [Some("1".repeat(39).as_str()), None, None, None],
+            [Some("abc"), None, None, None],
+            [None, None, Some("02.01.2024"), None],
+            [None, None, None, Some("2024-01-02 03:04:05")],
+        ] {
+            assert_eq!(bind(row), None, "{row:?}");
+        }
+        assert_eq!(
+            bind([None, Some("x".repeat(4001).as_str()), None, None]),
+            None
+        );
+        oracle.columns.push(column("B", "RAW"));
+        assert!(oracle.bulk_classes().is_none());
+        assert!(plan(Dialect::Oracle, upsert()).bulk_classes().is_none());
+        assert!(plan(Dialect::Mysql, None).bulk_classes().is_none());
     }
 
     #[test]
