@@ -31,6 +31,8 @@ export function initProblemReports() {
     .then((ready) => {
       available = ready;
       apply();
+      if (ready)
+        void import("./step-recorder").then(({ startProblemSteps }) => startProblemSteps());
     })
     .catch(() => undefined);
 }

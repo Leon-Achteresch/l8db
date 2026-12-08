@@ -1,6 +1,6 @@
 import { createProblemDetector, type ProblemSignal, REACTION_MS } from "./detector";
 
-const INTERACTIVE =
+export const INTERACTIVE =
   'button, a[href], summary, input[type="button"], input[type="submit"], [role="button"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="switch"], [role="checkbox"], [role="tab"], [role="treeitem"]';
 
 const IPC_MS = 400;
