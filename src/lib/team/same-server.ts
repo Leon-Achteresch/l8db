@@ -1,4 +1,7 @@
-export function sameTeamServer(a: string | null | undefined, b: string | null | undefined): boolean {
+export function sameTeamServer(
+  a: string | null | undefined,
+  b: string | null | undefined,
+): boolean {
   const key = (url: string | null | undefined) => {
     const text = (url ?? "").trim();
     try {
