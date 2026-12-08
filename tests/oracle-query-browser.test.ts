@@ -59,6 +59,9 @@ beforeAll(async () => {
   browser = await chromium.launch();
   await cleanup();
   await oracle("CREATE TABLE uia_t (id NUMBER PRIMARY KEY, name VARCHAR2(20))");
+  await oracle(
+    "CREATE TABLE uia_long (id NUMBER PRIMARY KEY, a VARCHAR2(400), b VARCHAR2(400), c VARCHAR2(400), d VARCHAR2(400), e VARCHAR2(400), f VARCHAR2(400), g VARCHAR2(400), h VARCHAR2(400))",
+  );
   await oracle("CREATE TABLE ui_big (id NUMBER PRIMARY KEY, txt VARCHAR2(40))");
   await oracle(
     "INSERT INTO ui_big SELECT level, 'Zeile ' || level FROM dual CONNECT BY level <= 120000",
@@ -268,7 +271,7 @@ test.skipIf(!enabled)(
       const panel = page.getByRole("region", { name: "Transaktionen" });
       await panel.getByText("SQL-Transaktion", { exact: true }).waitFor();
       await panel.getByText("UIA_T", { exact: true }).waitFor();
-      await panel.getByText("eins", { exact: true }).waitFor();
+      await panel.getByText("eins", { exact: true }).first().waitFor();
       await page.getByRole("button", { name: "SQL-Transaktion zurückrollen" }).click();
       await panel.getByText("SQL-Transaktion", { exact: true }).waitFor({ state: "detached" });
       expect((await oracle("SELECT COUNT(*) AS n FROM uia_t")).rows[0].N).toBe(0);
@@ -277,6 +280,50 @@ test.skipIf(!enabled)(
       await page.getByRole("button", { name: "SQL-Transaktion committen" }).click();
       await page.getByText("Transaktion committed.").waitFor();
       expect((await oracle("SELECT name FROM uia_t")).rows).toEqual([{ NAME: "zwei" }]);
+    });
+  },
+  60_000,
+);
+
+test.skipIf(!enabled)(
+  "Oracle transactions: long values stay readable and the panel opens full screen",
+  async () => {
+    await withPage("transaction-long", async (page) => {
+      const long = (tag: string) => `${tag}-${"x".repeat(180)}-ende`;
+      const columns = ["a", "b", "c", "d", "e", "f", "g", "h"];
+      await run(
+        page,
+        `INSERT INTO uia_long (id, ${columns.join(", ")}) VALUES (1, ${columns.map((c) => `'${long(c)}'`).join(", ")})`,
+      );
+      const panel = page.getByRole("region", { name: "Transaktionen" });
+      await panel.getByText(long("h"), { exact: true }).first().waitFor();
+      await setSql(page, `UPDATE uia_long SET a = '${long("neu")}' WHERE id = 1`);
+      await page.keyboard.press("ControlOrMeta+Enter");
+      const updated = panel.getByText(long("neu"), { exact: true }).first();
+      await updated.waitFor();
+      const clipped = await panel.evaluate((section) => {
+        const right = section.getBoundingClientRect().right;
+        return [...section.querySelectorAll("[data-tx-id], [data-tx-id] span")]
+          .filter((node) => node.getBoundingClientRect().right > right + 1)
+          .map((node) => node.textContent?.slice(0, 40));
+      });
+      expect(clipped).toEqual([]);
+      await page.screenshot({ path: "test-artifacts/oracle-ui/transaction-long-sidebar.png" });
+
+      const narrow = (await panel.boundingBox())?.width ?? 0;
+      await page.getByRole("button", { name: "Transaktionen im Vollbild" }).click();
+      await page.waitForFunction(
+        (width) =>
+          (document.querySelector('[data-tour="tx-panel"]')?.getBoundingClientRect().width ?? 0) >
+          width * 2,
+        narrow,
+      );
+      expect(await updated.evaluate((span) => getComputedStyle(span).webkitLineClamp)).toBe("none");
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: "test-artifacts/oracle-ui/transaction-long-fullscreen.png" });
+      await page.getByRole("button", { name: "Transaktionen verkleinern" }).click();
+      await page.getByRole("button", { name: "SQL-Transaktion zurückrollen" }).click();
+      await panel.getByText("SQL-Transaktion", { exact: true }).waitFor({ state: "detached" });
     });
   },
   60_000,

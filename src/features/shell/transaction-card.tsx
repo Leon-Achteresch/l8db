@@ -69,7 +69,9 @@ export function TransactionCard({ tx }: { tx: ActiveTransaction }) {
       <div className="flex items-center gap-2 border-b border-border/50 px-3 py-2">
         <div className="size-2 rounded-full bg-amber-500 animate-pulse" />
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-semibold text-foreground truncate">{title}</p>
+          <p title={title} className="text-xs font-semibold text-foreground truncate">
+            {title}
+          </p>
           <p className="text-[10px] text-muted-foreground truncate">
             {[tx.connectionName, tx.database].filter(Boolean).join(" · ")}
           </p>

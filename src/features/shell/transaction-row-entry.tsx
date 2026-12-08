@@ -3,12 +3,7 @@ import { NewBadge } from "@/components/new-badge";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import type { TransactionChange } from "@/lib/transactions";
 import { cn } from "@/lib/utils";
-
-function formatValue(raw: unknown): string {
-  if (raw === null || raw === undefined) return "NULL";
-  if (typeof raw === "object") return JSON.stringify(raw);
-  return String(raw);
-}
+import { DiffValue, formatDiffValue } from "./transaction-diff-value";
 
 export function DiffRowEntry({ change }: { change: TransactionChange }) {
   const { ref, isNew } = useNewFeatureVisibility<HTMLDivElement>(
@@ -29,7 +24,7 @@ export function DiffRowEntry({ change }: { change: TransactionChange }) {
         ) : (
           <Trash2Icon className="size-3 text-red-500" />
         )}
-        <span className="font-mono text-[11px] font-semibold text-foreground/80">
+        <span className="min-w-0 truncate font-mono text-[11px] font-semibold text-foreground/80">
           {[change.schema, change.table].filter(Boolean).join(".")}
         </span>
         {isNew && <NewBadge />}
@@ -57,8 +52,10 @@ export function DiffRowEntry({ change }: { change: TransactionChange }) {
             >
               {isInsert ? "+" : "-"}
             </span>
-            <span className={isInsert ? "text-emerald-500/70" : "text-red-500/70"}>{key}: </span>
-            <span className="ml-1 truncate">{formatValue(values[key])}</span>
+            <span className={cn("shrink-0", isInsert ? "text-emerald-500/70" : "text-red-500/70")}>
+              {key}:{" "}
+            </span>
+            <DiffValue value={formatDiffValue(values[key])} />
           </div>
         ))}
         {keys.length === 0 && (
