@@ -209,7 +209,20 @@ export async function seedApp(
               })),
             };
           case "get_er_schema": {
-            const erNames = names.slice(0, 150);
+            const erCount = Number(localStorage.getItem("l8db.perf.erTables") ?? 150);
+            const erNames = Array.from(
+              { length: erCount },
+              (_, i) => names[i] ?? `table_${String(i).padStart(4, "0")}`,
+            );
+            const foreignKey = (name: string, column: string, target: string) => ({
+              constraint_name: `${name}_${column}_fk`,
+              from_schema: "public",
+              from_table: name,
+              from_column: column,
+              to_schema: "public",
+              to_table: target,
+              to_column: "id",
+            });
             return {
               tables: erNames.map((name) => ({
                 schema: "public",
@@ -217,7 +230,8 @@ export async function seedApp(
                 columns: [
                   "id",
                   "parent_id",
-                  ...Array.from({ length: 6 }, (_, i) => `col_${i}`),
+                  "ref_id",
+                  ...Array.from({ length: 5 }, (_, i) => `col_${i}`),
                 ].map((column) => ({
                   name: column,
                   data_type: column.endsWith("id") ? "integer" : "text",
@@ -225,15 +239,14 @@ export async function seedApp(
                   is_nullable: column !== "id",
                 })),
               })),
-              foreign_keys: erNames.slice(1).map((name, i) => ({
-                constraint_name: `${name}_parent_fk`,
-                from_schema: "public",
-                from_table: name,
-                from_column: "parent_id",
-                to_schema: "public",
-                to_table: erNames[Math.floor(i / 3)],
-                to_column: "id",
-              })),
+              foreign_keys: erNames
+                .slice(1)
+                .flatMap((name, i) => [
+                  foreignKey(name, "parent_id", erNames[Math.floor(i / 3)]),
+                  ...(erCount > 150 && i % 2 === 1
+                    ? [foreignKey(name, "ref_id", erNames[(i * 7919) % (i + 1)])]
+                    : []),
+                ]),
             };
           }
           case "load_secret":
