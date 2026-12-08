@@ -1504,6 +1504,60 @@ impl DatabaseAdapter for MysqlAdapter {
         .await
     }
 
+    async fn get_er_schema(&self, schema: Option<&str>) -> Result<super::ERSchema, String> {
+        let owner = schema.map(lit).unwrap_or_else(|| "DATABASE()".to_string());
+        let columns = self
+            .rows(&format!(
+                "SELECT c.table_schema, c.table_name, c.column_name, c.column_type, c.is_nullable, c.column_key FROM information_schema.columns c \
+                 JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name \
+                 WHERE t.table_type IN {TABLE_TYPES} AND c.table_schema = {owner} ORDER BY c.table_schema, c.table_name, c.ordinal_position"
+            ))
+            .await?;
+        let keys = self
+            .rows(&format!(
+                "SELECT constraint_name, table_schema, table_name, column_name, referenced_table_schema, referenced_table_name, referenced_column_name FROM information_schema.key_column_usage \
+                 WHERE referenced_table_name IS NOT NULL AND table_schema = {owner} ORDER BY table_schema, table_name, constraint_name, ordinal_position"
+            ))
+            .await?;
+        let mut tables: Vec<super::ERTable> = Vec::new();
+        for r in &columns {
+            let (owner, name) = (cell(r, 0), cell(r, 1));
+            if tables
+                .last()
+                .is_none_or(|table| table.schema != owner || table.name != name)
+            {
+                tables.push(super::ERTable {
+                    schema: owner,
+                    name,
+                    columns: Vec::new(),
+                });
+            }
+            if let Some(table) = tables.last_mut() {
+                table.columns.push(super::ERColumn {
+                    name: cell(r, 2),
+                    data_type: catalog::normalize_type(&cell(r, 3)),
+                    is_nullable: cell(r, 4) == "YES",
+                    is_primary_key: cell(r, 5) == "PRI",
+                });
+            }
+        }
+        Ok(super::ERSchema {
+            tables,
+            foreign_keys: keys
+                .iter()
+                .map(|r| ForeignKeyInfo {
+                    constraint_name: cell(r, 0),
+                    from_schema: cell(r, 1),
+                    from_table: cell(r, 2),
+                    from_column: cell(r, 3),
+                    to_schema: cell(r, 4),
+                    to_table: cell(r, 5),
+                    to_column: cell(r, 6),
+                })
+                .collect(),
+        })
+    }
+
     async fn list_foreign_keys(
         &self,
         schema: &str,
