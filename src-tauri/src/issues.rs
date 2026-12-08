@@ -175,6 +175,11 @@ pub fn prompt(auto: bool) -> &'static str {
     }
 }
 
+fn scrub_text(text: &str) -> String {
+    let quoted = QUOTED.replace_all(text, "$1'…'");
+    scrub_names(&HOST_PORT.replace_all(&quoted, "<host>"))
+}
+
 pub fn compose(args: &Value, diagnostics: &str) -> Result<(String, String), String> {
     compose_with(args, diagnostics, false)
 }
@@ -183,10 +188,8 @@ fn compose_with(args: &Value, diagnostics: &str, auto: bool) -> Result<(String, 
     let mut title = crate::desktop::redact(args["title"].as_str().unwrap_or("").trim());
     let mut body = crate::desktop::redact(args["body"].as_str().unwrap_or("").trim());
     if auto {
-        for text in [&mut title, &mut body] {
-            let quoted = QUOTED.replace_all(text, "$1'…'");
-            *text = scrub_names(&HOST_PORT.replace_all(&quoted, "<host>"));
-        }
+        title = scrub_text(&title);
+        body = scrub_text(&body);
     }
     if title.is_empty() || body.is_empty() {
         return Err("title und body sind erforderlich.".into());
@@ -294,7 +297,7 @@ pub async fn issue_report_manual(
     context: String,
 ) -> Result<String, String> {
     let (title, body) = compose(
-        &json!({"title": title, "body": body}),
+        &json!({"title": scrub_text(&title), "body": scrub_text(&body)}),
         &format!("Manuell gemeldet\n{context}"),
     )?;
     submit(&title, &body, None).await
