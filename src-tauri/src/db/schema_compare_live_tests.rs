@@ -208,3 +208,112 @@ async fn schema_compare_bridge() {
         });
     }
 }
+
+fn peak_rss_mb() -> f64 {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
+    unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) };
+    let peak = unsafe { usage.assume_init() }.ru_maxrss as f64;
+    if cfg!(target_os = "macos") {
+        peak / 1_048_576.0
+    } else {
+        peak / 1024.0
+    }
+}
+
+async fn oracle_round_trips(adapter: &dyn crate::db::DatabaseAdapter) -> Option<i64> {
+    let result = adapter
+        .execute_query(&format!("SELECT SUM(s.value) AS V FROM v$sesstat s JOIN v$statname n ON n.statistic# = s.statistic# JOIN v$session x ON x.sid = s.sid WHERE n.name = 'SQL*Net roundtrips to/from client' AND x.username = USER AND x.process = '{}'", std::process::id()))
+        .await
+        .ok()?;
+    let value = result.rows.first()?.as_object()?.values().next()?.clone();
+    value.as_i64().or_else(|| value.as_str()?.parse().ok())
+}
+
+#[tokio::test]
+#[ignore = "Katalog-Lab: L8DB_PERF_KIND/_URL/_SCHEMA"]
+async fn perf_schema_catalog() {
+    let kind: DatabaseKind =
+        serde_json::from_value(json!(std::env::var("L8DB_PERF_KIND").unwrap())).unwrap();
+    let url = std::env::var("L8DB_PERF_URL").unwrap();
+    let schema = std::env::var("L8DB_PERF_SCHEMA").unwrap();
+    let runs: usize = std::env::var("L8DB_PERF_RUNS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(7);
+    let types: Vec<String> = [
+        "table",
+        "column",
+        "constraint",
+        "index",
+        "trigger",
+        "view",
+        "materialized_view",
+        "sequence",
+        "type",
+        "type_body",
+        "function",
+        "procedure",
+        "package",
+        "package_body",
+        "synonym",
+        "policy",
+        "comment",
+        "grant",
+    ]
+    .iter()
+    .map(|item| item.to_string())
+    .filter(|item| {
+        std::env::var("L8DB_PERF_TYPES")
+            .map_or(true, |only| only.split(',').any(|kind| kind == item))
+    })
+    .collect();
+    let adapter = create_adapter_from_string(kind, &url, None, create_pool_state()).unwrap();
+    let adapter = adapter.as_ref();
+    let rss_before = peak_rss_mb();
+    let first = adapter.schema_catalog(&schema, &types).await.unwrap();
+    let rss_after = peak_rss_mb();
+    let mut counts = std::collections::BTreeMap::<String, usize>::new();
+    for object in &first {
+        *counts.entry(object.object_type.clone()).or_default() += 1;
+    }
+    if let Ok(path) = std::env::var("L8DB_CATALOG_DUMP") {
+        std::fs::write(path, serde_json::to_vec(&first).unwrap()).unwrap();
+    }
+    drop(first);
+    let mut trips = None;
+    if kind == DatabaseKind::Oracle {
+        let base = oracle_round_trips(adapter).await.unwrap_or(0);
+        let probe = oracle_round_trips(adapter).await.unwrap_or(0) - base;
+        let before = oracle_round_trips(adapter).await.unwrap_or(0);
+        adapter.schema_catalog(&schema, &types).await.unwrap();
+        trips = oracle_round_trips(adapter)
+            .await
+            .map(|after| after - before - probe);
+    }
+    let mut samples = Vec::with_capacity(runs);
+    for _ in 0..runs {
+        let start = std::time::Instant::now();
+        adapter.schema_catalog(&schema, &types).await.unwrap();
+        samples.push(start.elapsed().as_secs_f64() * 1000.0);
+    }
+    samples.sort_by(f64::total_cmp);
+    let p95 = samples[(runs * 95).div_ceil(100) - 1];
+    println!(
+        "schema_catalog {kind:?} {schema}: median {:.0} ms, p95 {p95:.0} ms ({runs} runs), roundtrips {trips:?}, peak rss +{:.0} MB, objects {counts:?}",
+        samples[runs / 2],
+        rss_after - rss_before
+    );
+    if let Ok(limit) = std::env::var("L8DB_PERF_MAX_TRIPS") {
+        assert!(trips.unwrap() <= limit.parse::<i64>().unwrap(), "{trips:?}");
+    }
+    if let Ok(limit) = std::env::var("L8DB_PERF_MAX_RSS_MB") {
+        assert!(
+            rss_after - rss_before <= limit.parse::<f64>().unwrap(),
+            "{}",
+            rss_after - rss_before
+        );
+    }
+    if let Ok(limit) = std::env::var("L8DB_PERF_MAX_MS") {
+        assert!(p95 <= limit.parse::<f64>().unwrap(), "{p95}");
+    }
+}
