@@ -3788,11 +3788,7 @@ impl DatabaseAdapter for OracleAdapter {
         table: &str,
     ) -> Result<Vec<ForeignKeyInfo>, String> {
         let sql = String::from(
-            "SELECT c.constraint_name, c.owner, c.table_name, cc.column_name, r.owner, r.table_name, rc.column_name FROM all_constraints c \
-             JOIN all_cons_columns cc ON cc.owner = c.owner AND cc.constraint_name = c.constraint_name \
-             JOIN all_constraints r ON r.owner = c.r_owner AND r.constraint_name = c.r_constraint_name \
-             JOIN all_cons_columns rc ON rc.owner = r.owner AND rc.constraint_name = r.constraint_name AND rc.position = cc.position \
-             WHERE c.constraint_type = 'R' AND ((c.owner = :owner AND c.table_name = :tbl) OR (r.owner = :owner AND r.table_name = :tbl)) ORDER BY c.owner, c.table_name, c.constraint_name, cc.position",
+            "SELECT constraint_name, owner, table_name, column_name, r_owner, r_table_name, r_column_name FROM (SELECT c.constraint_name, c.owner, c.table_name, cc.column_name, rc.owner AS r_owner, rc.table_name AS r_table_name, rc.column_name AS r_column_name, cc.position FROM all_constraints c JOIN all_cons_columns cc ON cc.owner = c.owner AND cc.constraint_name = c.constraint_name AND cc.table_name = c.table_name JOIN all_cons_columns rc ON rc.owner = c.r_owner AND rc.constraint_name = c.r_constraint_name AND rc.position = cc.position WHERE c.constraint_type = 'R' AND c.owner = :owner AND c.table_name = :tbl UNION SELECT c.constraint_name, c.owner, c.table_name, cc.column_name, rc.owner, rc.table_name, rc.column_name, cc.position FROM all_constraints r JOIN all_constraints c ON c.r_owner = r.owner AND c.r_constraint_name = r.constraint_name AND c.constraint_type = 'R' JOIN all_cons_columns cc ON cc.owner = c.owner AND cc.constraint_name = c.constraint_name AND cc.table_name = c.table_name JOIN all_cons_columns rc ON rc.owner = r.owner AND rc.constraint_name = r.constraint_name AND rc.table_name = r.table_name AND rc.position = cc.position WHERE r.constraint_type IN ('P', 'U') AND r.owner = :owner AND r.table_name = :tbl) ORDER BY owner, table_name, constraint_name, position",
         );
         Ok(self
             .rows_bound(sql, binds(&[("owner", schema), ("tbl", table)]))
