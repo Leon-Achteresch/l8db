@@ -6,7 +6,7 @@ export function DashboardCrossFilterBar({ dashboardId }: { dashboardId: string }
   if (!filters.length) return null;
   const store = useCrossFilterStore.getState();
   return (
-    <div className="dashboard-selection flex shrink-0 flex-wrap items-center gap-1.5 border-b px-4 py-1.5 text-xs">
+    <div className="dashboard-selection flex shrink-0 flex-wrap items-center gap-1.5 px-4 py-1.5 text-xs">
       <FilterIcon className="size-3.5 text-muted-foreground" />
       <span className="text-muted-foreground">Auswahl:</span>
       {filters.map((filter) => (
