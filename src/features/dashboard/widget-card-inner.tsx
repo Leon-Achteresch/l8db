@@ -138,7 +138,7 @@ export function WidgetCardInner({
     <div
       ref={rootRef}
       data-cross-scope={interact.scopeId}
-      className="dashboard-widget relative flex h-full flex-col overflow-hidden rounded-lg border bg-card p-4 shadow-xs"
+      className="dashboard-widget relative flex h-full flex-col overflow-hidden rounded-2xl border border-border/50 bg-card p-4 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.08)]"
       style={
         options.transparent
           ? {

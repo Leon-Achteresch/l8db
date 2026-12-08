@@ -4,6 +4,7 @@ import {
   ChevronDownIcon,
   EllipsisIcon,
   FolderOpenIcon,
+  LayoutDashboardIcon,
   LibraryIcon,
   PaletteIcon,
   PencilIcon,
@@ -123,8 +124,17 @@ export function DashboardToolbar({
   }, [fetching]);
 
   return (
-    <div className="dashboard-toolbar @container/toolbar flex h-11 min-w-0 shrink-0 items-center gap-2 overflow-hidden border-b px-3">
+    <div className="dashboard-toolbar @container/toolbar flex h-11 min-w-0 shrink-0 items-center gap-2 overflow-hidden px-3">
       <div className="flex min-w-0 items-center gap-0.5">
+        {database && !compact && (
+          <span className="mr-1 hidden max-w-40 shrink-0 items-center gap-2 truncate text-sm text-muted-foreground @2xl/toolbar:flex">
+            <span className="truncate">{database}</span>
+            <span className="text-muted-foreground/50">/</span>
+          </span>
+        )}
+        <span className="mr-1 grid size-6 shrink-0 place-items-center rounded-md bg-primary/10 text-primary">
+          <LayoutDashboardIcon className="size-3.5" />
+        </span>
         {editing && !compact && (
           <Input
             className="h-7 w-48 border-transparent bg-transparent px-1.5 text-sm font-semibold shadow-none hover:border-border dark:bg-transparent"
@@ -161,10 +171,16 @@ export function DashboardToolbar({
             </DropdownMenuRadioGroup>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={onCreate}>
-              <PlusIcon /> Neues Dashboard
+              <span className="grid size-5 place-items-center rounded-md bg-primary/10 text-primary">
+                <PlusIcon className="size-3" />
+              </span>
+              Neues Dashboard
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => onDrawer("dashboards")}>
-              <FolderOpenIcon /> Dashboards verwalten…
+              <span className="grid size-5 place-items-center rounded-md bg-muted text-muted-foreground">
+                <FolderOpenIcon className="size-3" />
+              </span>
+              Dashboards verwalten…
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

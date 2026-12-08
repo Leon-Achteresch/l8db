@@ -51,7 +51,8 @@ export const BlockCard = memo(function BlockCard({
       data-block-type={block.type}
       className={cn(
         "dashboard-block group/block relative h-full",
-        card && "dashboard-widget rounded-lg border bg-card p-4 shadow-xs",
+        card &&
+          "dashboard-widget rounded-2xl border border-border/50 bg-card p-4 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.08)]",
         accent &&
           "rounded-lg bg-[color-mix(in_oklab,var(--dash-accent)_12%,transparent)] p-4 [&_h1]:text-[var(--dash-accent)] [&_h2]:text-[var(--dash-accent)]",
         !locked &&

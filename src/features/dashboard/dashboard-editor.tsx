@@ -385,7 +385,7 @@ export function DashboardEditor({
               {!activeTab && !sidebarNav && pageNav}
               {!activeTab &&
                 (editing || variables.length > 0 || Boolean(dashboard.compare?.length)) && (
-                  <div className="dashboard-filters flex shrink-0 flex-wrap items-center gap-x-5 gap-y-2 border-b px-3 py-2">
+                  <div className="dashboard-filters flex shrink-0 flex-wrap items-center gap-x-5 gap-y-2 px-3 py-2">
                     <DashboardSourcesBar
                       dashboard={dashboard}
                       editing={editing}
