@@ -1369,6 +1369,42 @@ impl DatabaseAdapter for MssqlAdapter {
             .unwrap_or(0))
     }
 
+    async fn count_rows_capped(
+        &self,
+        schema: &str,
+        table: &str,
+        filter: Option<&str>,
+        allow_raw_filter: bool,
+        cap: i64,
+    ) -> Result<super::RowCount, String> {
+        let kind = super::DatabaseKind::Mssql;
+        let where_sql = where_clause(filter, allow_raw_filter)?;
+        let target = Self::object(schema, table);
+        let sql = super::capped_count_query(kind, &target, &where_sql, cap).unwrap_or_default();
+        let count = self
+            .rows(&sql)
+            .await?
+            .first()
+            .map(|r| int(r, 0))
+            .unwrap_or(0);
+        let mut estimate = None;
+        if count > cap && where_sql.is_empty() {
+            if let Some(sql) = super::row_estimate_query(kind, schema, table, &target) {
+                estimate = self
+                    .rows(&sql)
+                    .await
+                    .ok()
+                    .and_then(|rows| rows.first().map(|r| int(r, 0)));
+            }
+        }
+        Ok(super::postgres::capped_count(
+            count,
+            estimate,
+            cap,
+            !where_sql.is_empty(),
+        ))
+    }
+
     async fn begin_transaction(&self) -> Result<Box<dyn TxSession>, String> {
         let mut client = self.dedicated().await?;
         run_query(&mut client, "BEGIN TRANSACTION").await?;

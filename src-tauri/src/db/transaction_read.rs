@@ -193,6 +193,20 @@ impl TransactionManager {
         }
     }
 
+    async fn entry_rows(
+        &self,
+        entry: &TransactionEntry,
+        sql: String,
+    ) -> Result<Vec<serde_json::Value>, String> {
+        match entry {
+            TransactionEntry::Oracle(c) => Ok(ora(c.clone(), move |c| oracle::tx_execute(c, &sql))
+                .await?
+                .rows),
+            TransactionEntry::Generic(g) => Ok(g.execute(&sql).await?.rows),
+            _ => Err("Zeilenanzahl konnte nicht gelesen werden".to_string()),
+        }
+    }
+
     pub async fn count_rows_capped(
         &self,
         tx_id: &str,
@@ -220,6 +234,31 @@ impl TransactionManager {
                     let count = count_value(&g.execute(&sql).await?.rows)?;
                     return Ok(crate::db::sqlite::filtered_count(count, cap));
                 }
+            }
+        }
+        let capped = match &*entry {
+            TransactionEntry::Oracle(_) => Some((
+                DatabaseKind::Oracle,
+                format!("{}.{}", oracle::quote(schema), oracle::quote(table)),
+            )),
+            TransactionEntry::Generic(g) => Some((g.kind, g.target(schema, table))),
+            _ => None,
+        };
+        if let Some((kind, target)) = capped {
+            let where_sql = where_clause(filter, allow_raw)?;
+            if let Some(sql) = crate::db::capped_count_query(kind, &target, &where_sql, cap) {
+                let count = count_value(&self.entry_rows(&entry, sql).await?)?;
+                let mut estimate = None;
+                if count > cap && where_sql.is_empty() {
+                    if let Some(sql) = crate::db::row_estimate_query(kind, schema, table, &target) {
+                        estimate = self
+                            .entry_rows(&entry, sql)
+                            .await
+                            .ok()
+                            .and_then(|rows| count_value(&rows).ok());
+                    }
+                }
+                return Ok(capped_count(count, estimate, cap, !where_sql.is_empty()));
             }
         }
         let TransactionEntry::Pg(c, ssl) = &*entry else {
