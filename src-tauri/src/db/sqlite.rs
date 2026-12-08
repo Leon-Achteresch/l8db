@@ -328,6 +328,64 @@ impl SqliteAdapter {
         )
     }
 
+    fn foreign_keys(
+        c: &Connection,
+        schema: &str,
+        table: &str,
+    ) -> Result<Vec<ForeignKeyInfo>, String> {
+        let (_, rows) = query_all(
+            c,
+            &format!(
+                "PRAGMA {}.foreign_key_list({})",
+                quote(schema),
+                quote(table)
+            ),
+        )?;
+        let mut primary_keys: std::collections::HashMap<String, Vec<String>> =
+            std::collections::HashMap::new();
+        let mut out = Vec::with_capacity(rows.len());
+        for r in &rows {
+            let to_table = text(&r[2]);
+            let to_column = if r[4].is_null() {
+                if !primary_keys.contains_key(&to_table) {
+                    let mut pk: Vec<(i64, String)> = query_all(
+                        c,
+                        &format!("PRAGMA {}.table_info({})", quote(schema), quote(&to_table)),
+                    )
+                    .map(|(_, columns)| columns)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(|col| {
+                        let position = col[5].as_i64().unwrap_or(0);
+                        (position > 0).then(|| (position, text(&col[1])))
+                    })
+                    .collect();
+                    pk.sort();
+                    primary_keys.insert(
+                        to_table.clone(),
+                        pk.into_iter().map(|(_, name)| name).collect(),
+                    );
+                }
+                primary_keys[&to_table]
+                    .get(r[1].as_i64().unwrap_or(0) as usize)
+                    .cloned()
+                    .unwrap_or_else(|| "rowid".to_string())
+            } else {
+                text(&r[4])
+            };
+            out.push(ForeignKeyInfo {
+                constraint_name: format!("fk_{}_{}", table, text(&r[0])),
+                from_schema: schema.to_string(),
+                from_table: table.to_string(),
+                from_column: text(&r[3]),
+                to_schema: schema.to_string(),
+                to_table,
+                to_column,
+            });
+        }
+        Ok(out)
+    }
+
     fn table_info(
         conn: &Connection,
         schema: &str,
@@ -895,66 +953,46 @@ impl DatabaseAdapter for SqliteAdapter {
             .await
     }
 
+    async fn get_er_schema(&self, schema: Option<&str>) -> Result<super::ERSchema, String> {
+        let schema = schema.unwrap_or("main").to_string();
+        self.run(move |c| {
+            let mut tables = Vec::new();
+            let mut foreign_keys = Vec::new();
+            for name in strings(c, &Self::tables_sql(&schema))? {
+                let columns = Self::table_info(c, &schema, &name)?
+                    .into_iter()
+                    .map(|c| super::ERColumn {
+                        name: c.name,
+                        data_type: c.data_type,
+                        is_primary_key: c.is_primary_key,
+                        is_nullable: c.is_nullable,
+                    })
+                    .collect();
+                if let Ok(keys) = Self::foreign_keys(c, &schema, &name) {
+                    foreign_keys.extend(keys);
+                }
+                tables.push(super::ERTable {
+                    schema: schema.clone(),
+                    name,
+                    columns,
+                });
+            }
+            Ok(super::ERSchema {
+                tables,
+                foreign_keys,
+            })
+        })
+        .await
+    }
+
     async fn list_foreign_keys(
         &self,
         schema: &str,
         table: &str,
     ) -> Result<Vec<ForeignKeyInfo>, String> {
         let (schema, table) = (schema.to_string(), table.to_string());
-        self.run(move |c| {
-            let (_, rows) = query_all(
-                c,
-                &format!(
-                    "PRAGMA {}.foreign_key_list({})",
-                    quote(&schema),
-                    quote(&table)
-                ),
-            )?;
-            let mut primary_keys: std::collections::HashMap<String, Vec<String>> =
-                std::collections::HashMap::new();
-            let mut out = Vec::with_capacity(rows.len());
-            for r in &rows {
-                let to_table = text(&r[2]);
-                let to_column = if r[4].is_null() {
-                    if !primary_keys.contains_key(&to_table) {
-                        let mut pk: Vec<(i64, String)> = query_all(
-                            c,
-                            &format!("PRAGMA {}.table_info({})", quote(&schema), quote(&to_table)),
-                        )
-                        .map(|(_, columns)| columns)
-                        .unwrap_or_default()
-                        .iter()
-                        .filter_map(|col| {
-                            let position = col[5].as_i64().unwrap_or(0);
-                            (position > 0).then(|| (position, text(&col[1])))
-                        })
-                        .collect();
-                        pk.sort();
-                        primary_keys.insert(
-                            to_table.clone(),
-                            pk.into_iter().map(|(_, name)| name).collect(),
-                        );
-                    }
-                    primary_keys[&to_table]
-                        .get(r[1].as_i64().unwrap_or(0) as usize)
-                        .cloned()
-                        .unwrap_or_else(|| "rowid".to_string())
-                } else {
-                    text(&r[4])
-                };
-                out.push(ForeignKeyInfo {
-                    constraint_name: format!("fk_{}_{}", table, text(&r[0])),
-                    from_schema: schema.clone(),
-                    from_table: table.clone(),
-                    from_column: text(&r[3]),
-                    to_schema: schema.clone(),
-                    to_table,
-                    to_column,
-                });
-            }
-            Ok(out)
-        })
-        .await
+        self.run(move |c| Self::foreign_keys(c, &schema, &table))
+            .await
     }
 
     async fn list_triggers(&self, schema: &str, table: &str) -> Result<Vec<TriggerInfo>, String> {
@@ -1290,6 +1328,99 @@ mod tests {
 
     fn adapter() -> SqliteAdapter {
         SqliteAdapter::new(":memory:", create_pool_state(), "test".to_string()).unwrap()
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn er_schema_many_tables_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("many.sqlite");
+        std::fs::write(&path, b"").unwrap();
+        let db = SqliteAdapter::new(
+            &format!("sqlite://{}", path.display()),
+            create_pool_state(),
+            "many".into(),
+        )
+        .unwrap();
+        let tables = 1000;
+        let ddl = (1..=tables)
+            .map(|i| {
+                let keys = if i > 1 {
+                    format!(", t1_id INTEGER REFERENCES t_{}(id), parent INTEGER REFERENCES t_1", i - 1)
+                } else {
+                    String::new()
+                };
+                format!("CREATE TABLE t_{i} (id INTEGER PRIMARY KEY, name TEXT NOT NULL, amount REAL, note TEXT{keys});")
+            })
+            .collect::<String>();
+        db.run(move |c| c.execute_batch(&ddl).map_err(map_err))
+            .await
+            .unwrap();
+        let per_table = || async {
+            let mut drawn = Vec::new();
+            let mut keys = Vec::new();
+            for table in db.list_tables(Some("main")).await? {
+                let columns = db
+                    .list_table_columns_detailed(&table.schema, &table.name)
+                    .await?
+                    .into_iter()
+                    .map(|c| (c.name, c.data_type, c.is_primary_key, c.is_nullable))
+                    .collect::<Vec<_>>();
+                keys.extend(db.list_foreign_keys(&table.schema, &table.name).await?);
+                drawn.push((table.schema, table.name, columns));
+            }
+            Ok::<_, String>((drawn, keys))
+        };
+        let (expected, expected_keys) = per_table().await.unwrap();
+        let diagram = db.get_er_schema(Some("main")).await.unwrap();
+        assert_eq!(expected.len(), tables);
+        assert_eq!(expected_keys.len(), 2 * (tables - 1));
+        assert_eq!(
+            diagram
+                .tables
+                .iter()
+                .map(|t| (
+                    t.schema.clone(),
+                    t.name.clone(),
+                    t.columns
+                        .iter()
+                        .map(|c| (
+                            c.name.clone(),
+                            c.data_type.clone(),
+                            c.is_primary_key,
+                            c.is_nullable
+                        ))
+                        .collect::<Vec<_>>()
+                ))
+                .collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(
+            serde_json::to_value(&diagram.foreign_keys).unwrap(),
+            serde_json::to_value(&expected_keys).unwrap()
+        );
+        let percentiles = |mut samples: Vec<std::time::Duration>| {
+            samples.sort();
+            (
+                samples[samples.len() / 2],
+                samples[samples.len() * 95 / 100],
+            )
+        };
+        let (mut old, mut new) = (Vec::new(), Vec::new());
+        for _ in 0..21 {
+            let start = std::time::Instant::now();
+            per_table().await.unwrap();
+            old.push(start.elapsed());
+            let start = std::time::Instant::now();
+            db.get_er_schema(Some("main")).await.unwrap();
+            new.push(start.elapsed());
+        }
+        let (old, new) = (percentiles(old), percentiles(new));
+        println!(
+            "sqlite er schema {tables} tables: {} blocking calls median/p95 {old:?}, one call median/p95 {new:?}",
+            2 * tables + 1
+        );
+        assert!(new.0 < old.0, "{new:?} {old:?}");
     }
 
     #[tokio::test]
