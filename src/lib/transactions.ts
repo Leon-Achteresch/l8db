@@ -50,8 +50,10 @@ interface TransactionStoreState {
   busyTransactions: Record<string, number>;
   finalizingTransactions: string[];
   panelOpen: boolean;
+  panelExpanded: boolean;
   togglePanel: () => void;
   setPanelOpen: (open: boolean) => void;
+  setPanelExpanded: (expanded: boolean) => void;
   addTransaction: (tx: ActiveTransaction) => void;
   removeTransaction: (txId: string) => void;
   addChange: (txId: string, change: TransactionChange) => void;
@@ -67,9 +69,11 @@ export const useTransactionStore = create<TransactionStoreState>()(
       busyTransactions: {},
       finalizingTransactions: [],
       panelOpen: false,
+      panelExpanded: false,
 
       togglePanel: () => set((s) => ({ panelOpen: !s.panelOpen })),
       setPanelOpen: (open) => set({ panelOpen: open }),
+      setPanelExpanded: (expanded) => set({ panelExpanded: expanded }),
 
       addTransaction: (tx) => set((s) => ({ transactions: [...s.transactions, tx] })),
 

@@ -1,12 +1,15 @@
-import { CheckIcon, XIcon } from "lucide-react";
+import { CheckIcon, Maximize2Icon, Minimize2Icon, XIcon } from "lucide-react";
 import { motion, useIsPresent, useReducedMotion } from "motion/react";
 import { type KeyboardEvent, useEffect, useRef } from "react";
+import { NewBadge } from "@/components/new-badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useActiveConnection } from "@/lib/connections";
 import { EASE_OUT } from "@/lib/ease";
+import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { useCapabilities } from "@/lib/providers";
 import { useSettingsStore } from "@/lib/settings";
 import { useTransactionStore } from "@/lib/transactions";
+import { cn } from "@/lib/utils";
 import { TransactionCard } from "./transaction-card";
 
 function commitFrom(target: HTMLElement | null, panel: HTMLElement) {
@@ -28,6 +31,9 @@ export function TransactionPanel() {
   const perTable = useSettingsStore((state) => state.transactionsPerTable);
   const transactions = useTransactionStore((s) => s.transactions);
   const setPanelOpen = useTransactionStore((s) => s.setPanelOpen);
+  const expanded = useTransactionStore((s) => s.panelExpanded);
+  const setExpanded = useTransactionStore((s) => s.setPanelExpanded);
+  const fullscreen = useNewFeatureVisibility<HTMLButtonElement>("query.transaction.fullscreen");
   const prevCount = useRef(transactions.length);
   const sectionRef = useRef<HTMLElement>(null);
 
@@ -87,7 +93,10 @@ export function TransactionPanel() {
       ref={sectionRef}
       tabIndex={-1}
       onKeyDown={handleKeyDown}
-      className="absolute inset-y-0 right-0 z-30 flex w-[380px] max-w-full min-h-0 origin-right bg-card shadow-2xl shadow-black/20 outline-none"
+      className={cn(
+        "absolute inset-y-0 right-0 z-30 flex max-w-full min-h-0 origin-right bg-card shadow-2xl shadow-black/20 outline-none",
+        expanded ? "w-full" : "w-[380px]",
+      )}
     >
       <div className="flex h-full w-full min-w-0 flex-col border-l border-border bg-card">
         <div className="flex h-10 shrink-0 items-center gap-2 border-b px-3">
@@ -98,17 +107,33 @@ export function TransactionPanel() {
             </span>
           )}
           <button
+            ref={fullscreen.ref}
+            type="button"
+            onClick={() => setExpanded(!expanded)}
+            aria-label={expanded ? "Transaktionen verkleinern" : "Transaktionen im Vollbild"}
+            aria-pressed={expanded}
+            title={expanded ? "Verkleinern" : "Vollbild"}
+            className="relative ml-auto inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+          >
+            {expanded ? (
+              <Minimize2Icon className="size-3.5" />
+            ) : (
+              <Maximize2Icon className="size-3.5" />
+            )}
+            {fullscreen.isNew && <NewBadge className="absolute -right-1 -top-2 px-1 text-[8px]" />}
+          </button>
+          <button
             type="button"
             onClick={() => setPanelOpen(false)}
             aria-label="Transaktionen schließen"
-            className="ml-auto inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+            className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
           >
             <XIcon className="size-3.5" />
           </button>
         </div>
 
-        <ScrollArea className="min-h-0 flex-1">
-          <div className="space-y-3 p-3">
+        <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:!block">
+          <div className={cn("space-y-3 p-3", expanded && "mx-auto max-w-5xl")}>
             <p className="text-[11px] leading-relaxed text-muted-foreground">
               {perTable && capabilities.table_transactions
                 ? "Vorgemerkt, noch nicht in der Datenbank. Commit übernimmt je Tabelle."
