@@ -26,9 +26,10 @@ export function LiveActivityAreaChart({
     () => rows.map((row) => ({ ...row, time: new Date(row.at).toLocaleTimeString("de-DE") })),
     [rows],
   );
+  const positions = useMemo(() => rows.map((row) => row.at), [rows]);
   return (
     <div className="h-56 w-full">
-      <AreaStacked rows={data} shape={shape} options={options} />
+      <AreaStacked rows={data} shape={shape} options={options} positions={positions} />
     </div>
   );
 }
