@@ -1252,6 +1252,27 @@ const HIDDEN_ATTRIBUTE_FILTER: &str =
     "AND NOT COALESCE((to_jsonb(a) ->> 'attishidden')::boolean, false) ";
 const HIDDEN_COLUMN_FILTER: &str = "AND COALESCE(to_jsonb(c) ->> 'is_hidden', 'NO') <> 'YES' ";
 
+const NATIVE_TABLE_COLUMNS_SQL: &str = "SELECT n.nspname, c.relname, a.attname, \
+     CASE WHEN t.typtype = 'd' THEN CASE WHEN bt.typelem <> 0 AND bt.typlen = -1 THEN 'ARRAY' \
+       WHEN nbt.nspname = 'pg_catalog' THEN pg_catalog.format_type(t.typbasetype, NULL) \
+       ELSE 'USER-DEFINED' END \
+     WHEN t.typelem <> 0 AND t.typlen = -1 THEN 'ARRAY' \
+     WHEN nt.nspname = 'pg_catalog' THEN pg_catalog.format_type(a.atttypid, NULL) \
+     ELSE 'USER-DEFINED' END \
+     FROM pg_catalog.pg_attribute a \
+     JOIN pg_catalog.pg_class c ON c.oid = a.attrelid \
+     JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace \
+     JOIN pg_catalog.pg_type t ON t.oid = a.atttypid \
+     JOIN pg_catalog.pg_namespace nt ON nt.oid = t.typnamespace \
+     LEFT JOIN (pg_catalog.pg_type bt JOIN pg_catalog.pg_namespace nbt ON nbt.oid = bt.typnamespace) \
+       ON t.typtype = 'd' AND t.typbasetype = bt.oid \
+     WHERE c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped \
+       AND n.nspname NOT IN ('pg_catalog', 'information_schema') \
+       AND n.oid <> pg_catalog.pg_my_temp_schema() AND NOT pg_catalog.pg_is_other_temp_schema(n.oid) \
+       AND (pg_catalog.pg_has_role(c.relowner, 'USAGE') \
+         OR pg_catalog.has_column_privilege(c.oid, a.attnum, 'SELECT, INSERT, UPDATE, REFERENCES')) \
+     ORDER BY n.nspname, c.relname, a.attnum";
+
 pub(crate) fn visible_columns(sql: &str, cockroach: bool) -> std::borrow::Cow<'_, str> {
     if cockroach {
         sql.into()
@@ -1549,6 +1570,11 @@ impl DatabaseAdapter for PostgresAdapter {
                         &[&type_filter, &s],
                     )
                     .await
+                }
+                _ if type_filter == "BASE TABLE"
+                    && self.server(&conn).await == PgServer::Native =>
+                {
+                    conn.query(NATIVE_TABLE_COLUMNS_SQL, &[]).await
                 }
                 _ => {
                     conn.query(

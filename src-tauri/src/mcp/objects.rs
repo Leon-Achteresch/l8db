@@ -2877,6 +2877,35 @@ mod tests {
             );
             assert!(queries <= 10, "{label}: {queries} catalog queries");
         }
+        let expected = runtime
+            .block_on(probe.execute_query(
+                "SELECT count(*) FROM information_schema.columns c \
+                 JOIN information_schema.tables t \
+                   ON c.table_schema = t.table_schema AND c.table_name = t.table_name \
+                 WHERE t.table_type = 'BASE TABLE' \
+                   AND c.table_schema NOT IN ('pg_catalog', 'information_schema')",
+            ))
+            .unwrap();
+        let expected = text_cell(&expected.rows[0], &expected.columns[0], 0);
+        let mut loads = Vec::new();
+        let mut rows = 0;
+        for _ in 0..7 {
+            let start = std::time::Instant::now();
+            rows = runtime
+                .block_on(probe.list_columns(None, None, None))
+                .unwrap()
+                .len();
+            loads.push(start.elapsed());
+        }
+        let (load_median, load_p95) = median(loads);
+        println!(
+            "mcp column catalog: median {load_median:.1} ms p95 {load_p95:.1} ms, {rows} columns"
+        );
+        assert_eq!(rows.to_string(), expected);
+        assert!(
+            load_median < 60.0,
+            "column catalog median {load_median:.1} ms"
+        );
         runtime
             .block_on(probe.execute_query("SELECT 'l8db-mark end'"))
             .unwrap();
