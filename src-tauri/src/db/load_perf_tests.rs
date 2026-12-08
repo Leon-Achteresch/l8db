@@ -16,7 +16,14 @@ where
     Fut: Future<Output = Result<T, String>>,
 {
     const RUNS: usize = 21;
-    run().await.expect("warmup failed");
+    if let Err(error) = run().await {
+        assert!(
+            std::env::var_os("L8DB_PERF_KIND").is_some(),
+            "warmup failed: {error}"
+        );
+        println!("{name:<44} skipped: {}", error.lines().next().unwrap_or(""));
+        return;
+    }
     let mut samples = Vec::with_capacity(RUNS);
     for _ in 0..RUNS {
         let start = Instant::now();
@@ -31,13 +38,47 @@ where
     );
 }
 
-async fn table_open(adapter: &dyn DatabaseAdapter, table: &str) -> Result<(), String> {
+struct Fixture {
+    kind: DatabaseKind,
+    url: String,
+    schema: String,
+    big: String,
+    small: String,
+    id: String,
+    name: String,
+    filter: String,
+}
+
+fn fixture() -> Fixture {
+    let text = |key: &str, fallback: &str| std::env::var(key).unwrap_or_else(|_| fallback.into());
+    let kind = serde_json::from_value(serde_json::Value::String(text(
+        "L8DB_PERF_KIND",
+        "postgres",
+    )))
+    .expect("L8DB_PERF_KIND");
+    Fixture {
+        kind,
+        url: std::env::var("L8DB_PERF_URL").unwrap_or_else(|_| perf_url()),
+        schema: text("L8DB_PERF_SCHEMA", "public"),
+        big: text("L8DB_PERF_BIG", "big"),
+        small: text("L8DB_PERF_SMALL", "t_1"),
+        id: text("L8DB_PERF_ID", "id"),
+        name: text("L8DB_PERF_NAME", "name"),
+        filter: text("L8DB_PERF_FILTER", "amount > 500"),
+    }
+}
+
+async fn table_open(
+    adapter: &dyn DatabaseAdapter,
+    schema: &str,
+    table: &str,
+) -> Result<(), String> {
     let (rows, count, columns, keys, views) = tokio::join!(
-        adapter.fetch_rows("public", table, None, 100, 0, None, false, false, false),
-        adapter.count_rows_capped("public", table, None, true, 100_000),
-        adapter.list_table_columns_detailed("public", table),
-        adapter.list_foreign_keys("public", table),
-        adapter.list_views(Some("public")),
+        adapter.fetch_rows(schema, table, None, 100, 0, None, false, false, false),
+        adapter.count_rows_capped(schema, table, None, true, 100_000),
+        adapter.list_table_columns_detailed(schema, table),
+        adapter.list_foreign_keys(schema, table),
+        adapter.list_views(Some(schema)),
     );
     rows?;
     count?;
@@ -50,13 +91,20 @@ async fn table_open(adapter: &dyn DatabaseAdapter, table: &str) -> Result<(), St
 #[tokio::test]
 #[ignore]
 async fn perf_table_loading() {
-    let adapter = create_adapter_from_string(
-        DatabaseKind::Postgres,
-        &perf_url(),
-        None,
-        create_pool_state(),
-    )
-    .expect("adapter");
+    let fixture = fixture();
+    let (schema, big, small) = (
+        fixture.schema.as_str(),
+        fixture.big.as_str(),
+        fixture.small.as_str(),
+    );
+    let (id, name, filter) = (
+        fixture.id.as_str(),
+        fixture.name.as_str(),
+        fixture.filter.as_str(),
+    );
+    println!("perf_table_loading {:?} {schema}.{big}", fixture.kind);
+    let adapter = create_adapter_from_string(fixture.kind, &fixture.url, None, create_pool_state())
+        .expect("adapter");
     let adapter = adapter.as_ref();
     let options = ExecutionOptions {
         query_timeout: Some(300),
@@ -65,95 +113,112 @@ async fn perf_table_loading() {
     execution::run(Some(options), true, async {
         adapter.list_schemas().await?;
         report("open big (parallel like frontend)", || {
-            table_open(adapter, "big")
+            table_open(adapter, schema, big)
         })
         .await;
-        report("open t_1 (parallel like frontend)", || {
-            table_open(adapter, "t_1")
+        report("open small (parallel like frontend)", || {
+            table_open(adapter, schema, small)
         })
         .await;
         report("rows big page 1 unsorted", || {
-            adapter.fetch_rows("public", "big", None, 100, 0, None, false, false, false)
+            adapter.fetch_rows(schema, big, None, 100, 0, None, false, false, false)
         })
         .await;
         report("rows big page 1 sorted by id (indexed)", || {
-            adapter.fetch_rows(
-                "public",
-                "big",
-                None,
-                100,
-                0,
-                Some("id"),
-                false,
-                false,
-                false,
-            )
+            adapter.fetch_rows(schema, big, None, 100, 0, Some(id), false, false, false)
         })
         .await;
         report("rows big page 1 sorted by name", || {
-            adapter.fetch_rows(
-                "public",
-                "big",
-                None,
-                100,
-                0,
-                Some("name"),
-                false,
-                false,
-                false,
-            )
+            adapter.fetch_rows(schema, big, None, 100, 0, Some(name), false, false, false)
         })
         .await;
         report("rows big offset 1M unsorted", || {
-            adapter.fetch_rows(
-                "public", "big", None, 100, 1_000_000, None, false, false, false,
-            )
+            adapter.fetch_rows(schema, big, None, 100, 1_000_000, None, false, false, false)
         })
         .await;
         report("rows big offset 1M sorted by name", || {
             adapter.fetch_rows(
-                "public",
-                "big",
+                schema,
+                big,
                 None,
                 100,
                 1_000_000,
-                Some("name"),
+                Some(name),
                 false,
                 false,
                 false,
             )
         })
         .await;
-        report("rows t_1 page 1 unsorted", || {
-            adapter.fetch_rows("public", "t_1", None, 100, 0, None, false, false, false)
+        report("rows small page 1 unsorted", || {
+            adapter.fetch_rows(schema, small, None, 100, 0, None, false, false, false)
         })
         .await;
         report("count big exact", || {
-            adapter.count_rows("public", "big", None, false)
+            adapter.count_rows(schema, big, None, false)
         })
         .await;
         report("count big filtered exact", || {
-            adapter.count_rows("public", "big", Some("amount > 500"), false)
+            adapter.count_rows(schema, big, Some(filter), false)
         })
         .await;
         report("count big capped 100k", || {
-            adapter.count_rows_capped("public", "big", None, false, 100_000)
+            adapter.count_rows_capped(schema, big, None, false, 100_000)
         })
         .await;
         report("count big filtered capped 100k", || {
-            adapter.count_rows_capped("public", "big", Some("amount > 500"), false, 100_000)
+            adapter.count_rows_capped(schema, big, Some(filter), false, 100_000)
         })
         .await;
+        let capped = adapter
+            .count_rows_capped(schema, big, None, false, 100_000)
+            .await?;
+        let all = adapter.count_rows(schema, big, None, false).await?;
+        println!("capped count big: {capped:?}, exact {all}");
+        assert!(
+            capped.exact && capped.count == all || !capped.exact && capped.count == 100_001,
+            "{capped:?}"
+        );
+        let small_count = adapter
+            .count_rows_capped(schema, small, None, false, 100_000)
+            .await?;
+        assert!(small_count.exact, "{small_count:?}");
+        assert_eq!(
+            small_count.count,
+            adapter.count_rows(schema, small, None, false).await?
+        );
+        let filtered = adapter
+            .count_rows_capped(schema, big, Some(filter), false, 100_000)
+            .await?;
+        assert_eq!(filtered.estimate, None, "{filtered:?}");
+        if matches!(
+            fixture.kind,
+            DatabaseKind::Postgres
+                | DatabaseKind::Mysql
+                | DatabaseKind::Mssql
+                | DatabaseKind::Oracle
+        ) {
+            let pool = create_pool_state();
+            let transactions = super::transaction::create_transaction_state();
+            let tx = transactions
+                .begin(fixture.kind, &fixture.url, None, &pool)
+                .await?;
+            let in_transaction = transactions
+                .count_rows_capped(&tx, schema, big, None, false, 100_000)
+                .await?;
+            transactions.rollback(&tx).await?;
+            assert_eq!(in_transaction, capped);
+        }
         report("columns detailed big", || {
-            adapter.list_table_columns_detailed("public", "big")
+            adapter.list_table_columns_detailed(schema, big)
         })
         .await;
         report("foreign keys big", || {
-            adapter.list_foreign_keys("public", "big")
+            adapter.list_foreign_keys(schema, big)
         })
         .await;
-        report("list tables public", || adapter.list_tables(Some("public"))).await;
-        report("list views public", || adapter.list_views(Some("public"))).await;
+        report("list tables", || adapter.list_tables(Some(schema))).await;
+        report("list views", || adapter.list_views(Some(schema))).await;
         Ok::<_, String>(())
     })
     .await

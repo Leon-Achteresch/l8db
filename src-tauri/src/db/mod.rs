@@ -161,6 +161,57 @@ impl RowCount {
 
 pub const MAX_ROW_COUNT_CAP: i64 = 10_000_000;
 
+pub(crate) fn capped_count_query(
+    kind: DatabaseKind,
+    target: &str,
+    where_sql: &str,
+    cap: i64,
+) -> Option<String> {
+    let limit = cap.saturating_add(1);
+    Some(match kind {
+        DatabaseKind::Mysql => format!(
+            "SELECT COUNT(*) AS N FROM (SELECT 1 AS X FROM {target}{where_sql} LIMIT {limit}) l8db_capped"
+        ),
+        DatabaseKind::Mssql => format!(
+            "SELECT COUNT_BIG(*) AS N FROM (SELECT TOP ({limit}) 1 AS X FROM {target}{where_sql}) l8db_capped"
+        ),
+        DatabaseKind::Oracle => format!(
+            "SELECT COUNT(*) AS N FROM (SELECT 1 AS X FROM {target}{where_sql}) WHERE ROWNUM <= {limit}"
+        ),
+        _ => return None,
+    })
+}
+
+pub(crate) fn row_estimate_query(
+    kind: DatabaseKind,
+    schema: &str,
+    table: &str,
+    target: &str,
+) -> Option<String> {
+    let text = |value: &str| value.replace('\'', "''");
+    Some(match kind {
+        DatabaseKind::Mysql => format!(
+            "SELECT TABLE_ROWS AS N FROM information_schema.TABLES WHERE TABLE_SCHEMA = {} AND TABLE_NAME = {}",
+            if schema.is_empty() {
+                "DATABASE()".to_string()
+            } else {
+                mysql::value_lit(schema)
+            },
+            mysql::value_lit(table)
+        ),
+        DatabaseKind::Mssql => format!(
+            "SELECT SUM(p.rows) AS N FROM sys.partitions p WHERE p.object_id = OBJECT_ID(N'{}') AND p.index_id IN (0, 1)",
+            text(target)
+        ),
+        DatabaseKind::Oracle => format!(
+            "SELECT NUM_ROWS AS N FROM ALL_TABLES WHERE OWNER = '{}' AND TABLE_NAME = '{}'",
+            text(schema),
+            text(table)
+        ),
+        _ => return None,
+    })
+}
+
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum DuckdbFilePathContext {
@@ -2500,6 +2551,45 @@ pub fn build_object_ddl(req: &ObjectDdlRequest) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn capped_count_queries_stop_after_the_cap_and_estimates_quote_names() {
+        use super::{capped_count_query, row_estimate_query, DatabaseKind};
+        let mysql = capped_count_query(DatabaseKind::Mysql, "`shop`.`orders`", "", 100).unwrap();
+        assert!(mysql.contains("FROM `shop`.`orders` LIMIT 101)"), "{mysql}");
+        let mssql =
+            capped_count_query(DatabaseKind::Mssql, "[dbo].[big]", " WHERE a > 1", 100).unwrap();
+        assert!(
+            mssql.contains("SELECT TOP (101) 1 AS X FROM [dbo].[big] WHERE a > 1"),
+            "{mssql}"
+        );
+        let oracle =
+            capped_count_query(DatabaseKind::Oracle, "\"L8DB\".\"BIG\"", "", i64::MAX).unwrap();
+        assert!(
+            oracle.ends_with(&format!("WHERE ROWNUM <= {}", i64::MAX)),
+            "{oracle}"
+        );
+        assert_eq!(capped_count_query(DatabaseKind::Sqlite, "t", "", 1), None);
+
+        let estimate =
+            |kind, schema, table, target| row_estimate_query(kind, schema, table, target);
+        let mysql = estimate(DatabaseKind::Mysql, "", "o'r\\ders", "`o'r\\ders`").unwrap();
+        assert!(mysql.contains("TABLE_SCHEMA = DATABASE()"), "{mysql}");
+        assert!(mysql.contains("TABLE_NAME = _utf8mb4 X'"), "{mysql}");
+        let mysql = estimate(DatabaseKind::Mysql, "shop", "o'rders", "").unwrap();
+        assert!(
+            mysql.contains("TABLE_SCHEMA = 'shop' AND TABLE_NAME = 'o''rders'"),
+            "{mysql}"
+        );
+        let mssql = estimate(DatabaseKind::Mssql, "dbo", "o'x", "[dbo].[o'x]").unwrap();
+        assert!(mssql.contains("OBJECT_ID(N'[dbo].[o''x]')"), "{mssql}");
+        let oracle = estimate(DatabaseKind::Oracle, "L8DB", "BIG", "").unwrap();
+        assert!(
+            oracle.contains("OWNER = 'L8DB' AND TABLE_NAME = 'BIG'"),
+            "{oracle}"
+        );
+        assert_eq!(estimate(DatabaseKind::Sqlite, "", "t", "t"), None);
+    }
+
     #[test]
     fn parse_proc_stat_cpu_counts_idle_and_iowait_as_free() {
         let text = "cpu  100 5 50 800 20 3 2 0 0 0\ncpu0 50 2 25 400 10 1 1 0 0 0\n";
