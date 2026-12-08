@@ -964,6 +964,13 @@ async fn server_policy_costs_one_request_per_refresh_and_applies_from_the_cache_
     assert!(policy::apply_from(pinned.clone(), &cache).policy.allow_ai);
     *lab.mock.policy.lock().unwrap() = json!({"allowMcp": false});
     policy::refresh(Some(&lab.base), &cache).await;
+    let tampered = std::fs::read_to_string(&cache)
+        .unwrap()
+        .replace(r#""allowMcp":false"#, r#""allowMcp":true"#);
+    std::fs::write(&cache, tampered).unwrap();
+    assert!(policy::apply_from(pinned.clone(), &cache).policy.allow_mcp);
+    policy::refresh(Some(&lab.base), &cache).await;
+    assert!(!policy::apply_from(pinned.clone(), &cache).policy.allow_mcp);
     lab.task.abort();
     tokio::time::sleep(Duration::from_millis(100)).await;
     let before = count();
