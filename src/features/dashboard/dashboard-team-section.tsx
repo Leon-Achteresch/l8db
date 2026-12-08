@@ -90,7 +90,8 @@ export function DashboardTeamSection({
                       (item) =>
                         item.connectionId === connectionId &&
                         item.teamId === entry.id &&
-                        item.teamServer === teamServerAddress(),
+                        item.teamServer === teamServerAddress() &&
+                        item.database === database,
                     );
                   if (
                     local &&

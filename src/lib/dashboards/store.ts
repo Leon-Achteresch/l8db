@@ -177,7 +177,8 @@ export const useDashboardsStore = create<DashboardsState>()(
               ((dashboard.filePath && d.filePath === dashboard.filePath) ||
                 (dashboard.teamId &&
                   d.teamId === dashboard.teamId &&
-                  d.teamServer === dashboard.teamServer) ||
+                  d.teamServer === dashboard.teamServer &&
+                  d.database === database) ||
                 (dashboard.sharedId &&
                   d.sharedId === dashboard.sharedId &&
                   d.database === database)),
