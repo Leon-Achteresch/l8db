@@ -31,12 +31,15 @@ fn detailed_columns_sql(schema: &str, table: &str, engine_column: &str) -> Strin
     )
 }
 
+fn is_nullable_type(data_type: &str) -> bool {
+    data_type.starts_with("Nullable(") || data_type.starts_with("LowCardinality(Nullable(")
+}
+
 fn detailed_column(row: &[serde_json::Value]) -> DetailedColumnInfo {
     let data_type = text(&row[1]);
     DetailedColumnInfo {
         name: text(&row[0]),
-        is_nullable: data_type.starts_with("Nullable(")
-            || data_type.starts_with("LowCardinality(Nullable("),
+        is_nullable: is_nullable_type(&data_type),
         data_type,
         column_default: text_opt(&row[2]),
         is_primary_key: int(&row[3]) == 1,
@@ -1195,6 +1198,38 @@ impl DatabaseAdapter for ClickhouseAdapter {
         .await
     }
 
+    async fn get_er_schema(&self, schema: Option<&str>) -> Result<super::ERSchema, String> {
+        let db = schema.unwrap_or(&self.database);
+        let sql = format!("SELECT c.database, c.table, c.name, c.type, c.is_in_primary_key FROM system.columns c JOIN system.tables t ON t.database = c.database AND t.name = c.table WHERE t.database = {} AND NOT t.is_temporary AND t.name NOT LIKE '.inner%' AND t.engine NOT IN ('View', 'MaterializedView', 'LiveView') ORDER BY t.name, c.position", lit(db));
+        let mut tables: Vec<super::ERTable> = Vec::new();
+        for r in self.rows(&sql).await? {
+            let (owner, name) = (text(&r[0]), text(&r[1]));
+            if tables
+                .last()
+                .is_none_or(|table| table.schema != owner || table.name != name)
+            {
+                tables.push(super::ERTable {
+                    schema: owner,
+                    name,
+                    columns: Vec::new(),
+                });
+            }
+            let data_type = text(&r[3]);
+            if let Some(table) = tables.last_mut() {
+                table.columns.push(super::ERColumn {
+                    name: text(&r[2]),
+                    is_nullable: is_nullable_type(&data_type),
+                    data_type,
+                    is_primary_key: int(&r[4]) == 1,
+                });
+            }
+        }
+        Ok(super::ERSchema {
+            tables,
+            foreign_keys: Vec::new(),
+        })
+    }
+
     async fn list_table_columns_detailed(
         &self,
         schema: &str,
@@ -1450,6 +1485,72 @@ mod merge_context_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    #[ignore]
+    async fn perf_er_schema_one_query() {
+        let url = std::env::var("L8DB_PERF_CLICKHOUSE_URL").unwrap_or_else(|_| {
+            "clickhouse://default:testpw@127.0.0.1:15123/l8db_perf_many".into()
+        });
+        let db = ClickhouseAdapter::new(&url, None).unwrap();
+        let schema = db.database.clone();
+        let per_table = || async {
+            let mut tables = Vec::new();
+            for table in db.list_tables(Some(&schema)).await? {
+                let columns = db
+                    .list_table_columns_detailed(&table.schema, &table.name)
+                    .await?;
+                tables.push((table, columns));
+            }
+            Ok::<_, String>(tables)
+        };
+        let expected = per_table().await.unwrap();
+        let diagram = db.get_er_schema(Some(&schema)).await.unwrap();
+        assert!(expected.len() >= 100, "{}", expected.len());
+        assert!(diagram.foreign_keys.is_empty());
+        assert_eq!(diagram.tables.len(), expected.len());
+        for (drawn, (table, columns)) in diagram.tables.iter().zip(&expected) {
+            assert_eq!((&drawn.schema, &drawn.name), (&table.schema, &table.name));
+            assert_eq!(
+                drawn
+                    .columns
+                    .iter()
+                    .map(|c| (&c.name, &c.data_type, c.is_nullable, c.is_primary_key))
+                    .collect::<Vec<_>>(),
+                columns
+                    .iter()
+                    .map(|c| (&c.name, &c.data_type, c.is_nullable, c.is_primary_key))
+                    .collect::<Vec<_>>(),
+                "{}",
+                table.name
+            );
+        }
+        let median = |mut samples: Vec<std::time::Duration>| {
+            samples.sort();
+            (
+                samples[samples.len() / 2],
+                samples[samples.len() * 95 / 100],
+            )
+        };
+        let (mut old, mut new) = (Vec::new(), Vec::new());
+        for _ in 0..11 {
+            let start = std::time::Instant::now();
+            per_table().await.unwrap();
+            old.push(start.elapsed());
+            let start = std::time::Instant::now();
+            db.get_er_schema(Some(&schema)).await.unwrap();
+            new.push(start.elapsed());
+        }
+        let (old, new) = (median(old), median(new));
+        println!(
+            "clickhouse er schema {} tables: per table {} requests median/p95 {:?}, one query median/p95 {:?}",
+            expected.len(),
+            expected.len() + 1,
+            old,
+            new
+        );
+        assert!(new.0 < old.0, "{new:?} {old:?}");
+    }
 
     #[test]
     fn nullable_wrapping_respects_composite_types() {
