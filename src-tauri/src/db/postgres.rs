@@ -3472,12 +3472,12 @@ impl DatabaseAdapter for PostgresAdapter {
                  WHERE tc.constraint_type = 'PRIMARY KEY'"
             } else {
                 "SELECT n.nspname AS table_schema, cl.relname AS table_name, a.attname AS column_name \
-                 FROM pg_catalog.pg_index i \
-                 JOIN pg_catalog.pg_class cl ON cl.oid = i.indrelid \
+                 FROM pg_catalog.pg_constraint co \
+                 JOIN pg_catalog.pg_class cl ON cl.oid = co.conrelid \
                  JOIN pg_catalog.pg_namespace n ON n.oid = cl.relnamespace \
                  JOIN pg_catalog.pg_attribute a \
-                   ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) \
-                 WHERE i.indisprimary AND n.nspname = $1"
+                   ON a.attrelid = co.conrelid AND a.attnum = ANY(co.conkey) \
+                 WHERE co.contype = 'p' AND n.nspname = $1"
             };
             let col_rows = conn
                 .query(
