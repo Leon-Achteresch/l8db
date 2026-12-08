@@ -987,23 +987,30 @@ async fn perf_oracle_objects() {
     macro_rules! measure {
         ($name:expr, $call:expr) => {{
             if only.is_empty() || $name.contains(only.as_str()) {
+                $call.await.unwrap();
                 let before = session_round_trips(adapter).await;
                 let size = format!("{:?}", $call.await.unwrap()).len();
                 let trips = session_round_trips(adapter).await - before - base;
                 println!("roundtrips {:<28} {trips:>5}  ({size} bytes debug)", $name);
                 report($name, || $call).await;
+                trips
+            } else {
+                0
             }
         }};
     }
     measure!("list functions", adapter.list_functions(Some(schema)));
     measure!("list procedures", adapter.list_procedures(Some(schema)));
-    measure!(
+    let members = measure!(
         "package members",
         adapter.list_package_members(Some(schema))
     );
     measure!("list views", adapter.list_views(Some(schema)));
     measure!("list synonyms", adapter.list_synonyms(Some(schema)));
     measure!("list sequences", adapter.list_sequences(Some(schema)));
+    let schemas = vec![schema.to_string()];
+    let columns = measure!("catalog columns", adapter.list_catalog_columns(&schemas));
+    let tables = measure!("list tables", adapter.list_tables(Some(schema)));
     measure!(
         "package body source",
         adapter.get_function_definition(&body_oid)
@@ -1020,7 +1027,7 @@ async fn perf_oracle_objects() {
         "view definition",
         adapter.get_view_definition(schema, "V_1")
     );
-    measure!("table ddl", adapter.get_table_ddl(schema, "P_1"));
+    let ddl = measure!("table ddl", adapter.get_table_ddl(schema, "P_1"));
     measure!("triggers", adapter.list_triggers(schema, "P_1"));
     measure!("indexes", adapter.list_indexes(schema, "P_1"));
     measure!("constraints", adapter.list_constraints(schema, "C_1"));
@@ -1045,13 +1052,12 @@ async fn perf_oracle_objects() {
         "used by hot table",
         adapter.list_used_by(schema, &fixture.small)
     );
-    let start = Instant::now();
-    adapter.list_used_by(schema, &fixture.small).await.unwrap();
-    assert!(
-        start.elapsed() < Duration::from_secs(2),
-        "{:?}",
-        start.elapsed()
-    );
+    if only.is_empty() || "used by hot table".contains(only.as_str()) {
+        let start = Instant::now();
+        adapter.list_used_by(schema, &fixture.small).await.unwrap();
+        let elapsed = start.elapsed();
+        assert!(elapsed < Duration::from_secs(2), "{elapsed:?}");
+    }
     measure!("object grants", adapter.list_object_grants(schema, "P_1"));
     measure!(
         "explain",
@@ -1068,4 +1074,9 @@ async fn perf_oracle_objects() {
         adapter.execute_query(output).await?;
         adapter.take_server_output().await
     });
+    assert!(ddl <= 4, "table ddl {ddl}");
+    assert!(
+        members <= 12 && columns <= 7 && tables <= 3,
+        "members {members}, columns {columns}, tables {tables}"
+    );
 }

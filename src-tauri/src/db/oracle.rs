@@ -935,44 +935,50 @@ fn order_column<'a>(columns: &'a [String], wanted: &str) -> Option<&'a str> {
     }
 }
 
+const TABLE_SCRIPT: &str = "DECLARE \
+  not_found EXCEPTION; PRAGMA EXCEPTION_INIT(not_found, -31608); \
+  o VARCHAR2(128) := :owner; n VARCHAR2(128) := :name; r CLOB; \
+  ws CONSTANT VARCHAR2(4) := ' ' || CHR(9) || CHR(10) || CHR(13); \
+  PROCEDURE add(piece CLOB) IS BEGIN r := r || CHR(10) || LTRIM(RTRIM(piece, ws), ws) || CHR(10); END; \
+  PROCEDURE dependent(kind VARCHAR2) IS BEGIN add(DBMS_METADATA.GET_DEPENDENT_DDL(kind, n, o)); EXCEPTION WHEN not_found THEN NULL; END; \
+BEGIN \
+  DBMS_METADATA.SET_TRANSFORM_PARAM(DBMS_METADATA.SESSION_TRANSFORM, 'SQLTERMINATOR', TRUE); \
+  BEGIN \
+    SELECT LTRIM(RTRIM(DBMS_METADATA.GET_DDL(CASE WHEN EXISTS (SELECT 1 FROM all_mviews WHERE owner = o AND mview_name = n) THEN 'MATERIALIZED_VIEW' ELSE 'TABLE' END, n, o), ws), ws) || CHR(10) INTO r FROM dual; \
+    FOR i IN (SELECT DBMS_METADATA.GET_DDL('INDEX', i.index_name, i.owner) ddl FROM all_indexes i \
+              WHERE i.table_owner = o AND i.table_name = n AND i.index_type <> 'LOB' \
+              AND NOT EXISTS (SELECT 1 FROM all_constraints c WHERE c.owner = i.table_owner AND c.table_name = i.table_name AND c.index_name = i.index_name) \
+              ORDER BY i.index_name) LOOP add(i.ddl); END LOOP; \
+    dependent('COMMENT'); dependent('TRIGGER'); dependent('OBJECT_GRANT'); \
+  EXCEPTION WHEN OTHERS THEN \
+    DBMS_METADATA.SET_TRANSFORM_PARAM(DBMS_METADATA.SESSION_TRANSFORM, 'DEFAULT', TRUE); RAISE; \
+  END; \
+  DBMS_METADATA.SET_TRANSFORM_PARAM(DBMS_METADATA.SESSION_TRANSFORM, 'DEFAULT', TRUE); \
+  IF DBMS_LOB.GETLENGTH(r) <= 8000 THEN :text := r; ELSE :ddl := r; END IF; \
+END;";
+
 fn table_script(c: &Connection, owner: &str, name: &str) -> Result<String, String> {
-    let mut ddl = fetch(
-        c,
-        &format!(
-            "SELECT DBMS_METADATA.GET_DDL(CASE WHEN EXISTS (SELECT 1 FROM all_mviews WHERE owner = {owner} AND mview_name = {name}) THEN 'MATERIALIZED_VIEW' ELSE 'TABLE' END, {name}, {owner}) FROM dual"
-        ),
-    )?
-    .first()
-    .map(|r| format!("{}\n", s(r, 0).trim()))
-    .ok_or_else(|| "Tabelle nicht gefunden".to_string())?;
-    let indexes = fetch(
-        c,
-        &format!(
-            "SELECT DBMS_METADATA.GET_DDL('INDEX', i.index_name, i.owner) FROM all_indexes i \
-             WHERE i.table_owner = {owner} AND i.table_name = {name} AND i.index_type <> 'LOB' \
-             AND NOT EXISTS (SELECT 1 FROM all_constraints c WHERE c.owner = i.table_owner AND c.table_name = i.table_name AND c.index_name = i.index_name) \
-             ORDER BY i.index_name"
-        ),
-    )?;
-    for r in &indexes {
-        ddl.push_str(&format!("\n{}\n", s(r, 0).trim()));
-    }
-    for kind in ["COMMENT", "TRIGGER", "OBJECT_GRANT"] {
-        let dependent = fetch(
-            c,
-            &format!("SELECT DBMS_METADATA.GET_DEPENDENT_DDL('{kind}', {name}, {owner}) FROM dual"),
-        );
-        match dependent {
-            Ok(rows) => {
-                for r in &rows {
-                    ddl.push_str(&format!("\n{}\n", s(r, 0).trim()));
-                }
-            }
-            Err(e) if e.contains("ORA-31608") => {}
-            Err(e) => return Err(e),
-        }
-    }
-    Ok(ddl)
+    super::sql_log::logged(
+        "execute",
+        TABLE_SCRIPT,
+        |_| None,
+        || {
+            let mut stmt = c.statement(TABLE_SCRIPT).build().map_err(map_err)?;
+            stmt.execute_named(&[
+                ("owner", &owner),
+                ("name", &name),
+                ("text", &OracleType::Varchar2(32767)),
+                ("ddl", &OracleType::CLOB),
+            ])
+            .map_err(map_err)?;
+            let text: Option<String> = stmt.bind_value("text").map_err(map_err)?;
+            let ddl = match text {
+                Some(text) => Some(text),
+                None => stmt.bind_value("ddl").map_err(map_err)?,
+            };
+            ddl.ok_or_else(|| "Tabelle nicht gefunden".to_string())
+        },
+    )
 }
 
 fn caller_label(owner: &str, name: &str, kind: &str) -> String {
@@ -1311,7 +1317,20 @@ fn fetch_bound(
         "query",
         sql,
         |rows: &Vec<Row>| Some(rows.len() as u64),
-        || fetch_bound_rows(conn, sql, binds),
+        || fetch_bound_rows(conn, sql, binds, META_FETCH_ROWS),
+    )
+}
+
+const META_FETCH_ROWS: u32 = 1000;
+
+const LIST_FETCH_ROWS: u32 = 5000;
+
+fn fetch_list(conn: &Connection, sql: &str) -> Result<Vec<Row>, String> {
+    super::sql_log::logged(
+        "query",
+        sql,
+        |rows: &Vec<Row>| Some(rows.len() as u64),
+        || fetch_bound_rows(conn, sql, &[], LIST_FETCH_ROWS),
     )
 }
 
@@ -1319,11 +1338,12 @@ fn fetch_bound_rows(
     conn: &Connection,
     sql: &str,
     binds: &[(String, String)],
+    array: u32,
 ) -> Result<Vec<Row>, String> {
     let mut stmt = conn
         .statement(sql)
-        .fetch_array_size(1000)
-        .prefetch_rows(1000 + 1)
+        .fetch_array_size(array)
+        .prefetch_rows(array + 1)
         .build()
         .map_err(map_err)?;
     let params: Vec<(&str, &dyn oracle::sql_type::ToSql)> = binds
@@ -2042,6 +2062,10 @@ impl OracleAdapter {
         self.run_meta(move |c| fetch(c, &sql)).await
     }
 
+    async fn list_rows(&self, sql: String) -> Result<Vec<Row>, String> {
+        self.run_meta(move |c| fetch_list(c, &sql)).await
+    }
+
     async fn rows_bound(
         &self,
         sql: String,
@@ -2300,9 +2324,11 @@ impl OracleAdapter {
             sql.push_str(&format!(" AND c.table_name = {}", lit(t)));
         }
         sql.push_str(" ORDER BY c.owner, c.table_name, c.column_id");
-        Ok(self
-            .rows(sql)
-            .await?
+        let rows = match table {
+            Some(_) => self.rows(sql).await?,
+            None => self.list_rows(sql).await?,
+        };
+        Ok(rows
             .iter()
             .map(|r| ColumnInfo {
                 schema: s(r, 0),
@@ -2741,7 +2767,7 @@ impl DatabaseAdapter for OracleAdapter {
             Self::owner_filter(schema, "owner")
         );
         Ok(self
-            .rows(sql)
+            .list_rows(sql)
             .await?
             .iter()
             .map(|r| TableInfo {
@@ -3133,16 +3159,8 @@ impl DatabaseAdapter for OracleAdapter {
     }
 
     async fn get_table_ddl(&self, schema: &str, table: &str) -> Result<String, String> {
-        let (owner, name) = (lit(schema), lit(table));
-        self.run_meta(move |c| {
-            let terminator = "BEGIN DBMS_METADATA.SET_TRANSFORM_PARAM(DBMS_METADATA.SESSION_TRANSFORM, 'SQLTERMINATOR', TRUE); END;";
-            c.execute(terminator, &[]).map_err(map_err)?;
-            let ddl = table_script(c, &owner, &name);
-            let reset = "BEGIN DBMS_METADATA.SET_TRANSFORM_PARAM(DBMS_METADATA.SESSION_TRANSFORM, 'DEFAULT', TRUE); END;";
-            c.execute(reset, &[]).map_err(map_err)?;
-            ddl
-        })
-        .await
+        let (owner, name) = (schema.to_string(), table.to_string());
+        self.run_meta(move |c| table_script(c, &owner, &name)).await
     }
 
     async fn update_view_definition(
@@ -3177,7 +3195,7 @@ impl DatabaseAdapter for OracleAdapter {
     async fn list_functions(&self, schema: Option<&str>) -> Result<Vec<FunctionInfo>, String> {
         let sql = format!("SELECT owner, object_name, object_type, status FROM {} WHERE object_type IN ('FUNCTION', 'PACKAGE') ORDER BY object_name", self.objects_source(schema));
         Ok(self
-            .rows(sql)
+            .list_rows(sql)
             .await?
             .iter()
             .map(|r| FunctionInfo {
@@ -3203,7 +3221,7 @@ impl DatabaseAdapter for OracleAdapter {
             }
         );
         Ok(self
-            .rows(sql)
+            .list_rows(sql)
             .await?
             .iter()
             .map(|r| PackageMemberInfo {
@@ -3225,7 +3243,7 @@ impl DatabaseAdapter for OracleAdapter {
     async fn list_procedures(&self, schema: Option<&str>) -> Result<Vec<FunctionInfo>, String> {
         let sql = format!("SELECT owner, object_name, object_type, status FROM {} WHERE object_type = 'PROCEDURE' ORDER BY object_name", self.objects_source(schema));
         Ok(self
-            .rows(sql)
+            .list_rows(sql)
             .await?
             .iter()
             .map(|r| FunctionInfo {
