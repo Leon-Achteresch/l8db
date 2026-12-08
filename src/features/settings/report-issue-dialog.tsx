@@ -108,6 +108,8 @@ export function ReportIssueDialog({ open, onOpenChange }: Props) {
 
   async function send() {
     if (phase !== "review" || !context.current || !title.trim() || !body.trim()) return;
+    const abort = new AbortController();
+    run.current = abort;
     setPhase("sending");
     try {
       const answer = await reportManualIssue(title, body, buildManualAttachment(context.current));
@@ -123,11 +125,12 @@ export function ReportIssueDialog({ open, onOpenChange }: Props) {
             }
           : undefined,
       );
+      if (abort.signal.aborted) return;
       setSentence("");
       onOpenChange(false);
     } catch (error) {
       toast.error(String(error instanceof Error ? error.message : error).slice(0, 300));
-      setPhase("review");
+      if (!abort.signal.aborted) setPhase("review");
     }
   }
 
