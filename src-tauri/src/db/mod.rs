@@ -599,6 +599,18 @@ pub trait TxSession: Send {
     async fn server_output(&mut self) -> Result<Vec<String>, String> {
         Ok(Vec::new())
     }
+    fn bulk_binds(&self) -> bool {
+        false
+    }
+    async fn execute_many(
+        &mut self,
+        sql: &str,
+        numeric: &[bool],
+        rows: Vec<Vec<Option<String>>>,
+    ) -> Result<(), String> {
+        let _ = (sql, numeric, rows);
+        Err(unsupported("Array-DML"))
+    }
 }
 
 #[async_trait]

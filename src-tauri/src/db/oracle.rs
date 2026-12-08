@@ -225,7 +225,7 @@ fn error_text(e: &oracle::Error) -> String {
     }
 }
 
-fn map_err(e: oracle::Error) -> String {
+pub(super) fn map_err(e: oracle::Error) -> String {
     if let Some(kind) = unsupported_type(&e) {
         return format!("Oracle: Der Spaltentyp {kind} wird nicht unterstützt.");
     }
