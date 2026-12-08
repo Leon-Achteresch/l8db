@@ -1196,9 +1196,17 @@ impl PgServer {
         if version.starts_with("CockroachDB") {
             Self::Cockroach
         } else if version.starts_with("PostgreSQL ")
-            && !["Redshift", "Greenplum", "Yugabyte", "YB-"]
-                .iter()
-                .any(|product| version.contains(product))
+            && ![
+                "Redshift",
+                "Greenplum",
+                "Yugabyte",
+                "YB-",
+                "Materialize",
+                "QuestDB",
+                "RisingWave",
+            ]
+            .iter()
+            .any(|product| version.contains(product))
         {
             Self::Native
         } else {
@@ -6635,6 +6643,9 @@ mod tests {
             "PostgreSQL 12.12 (Greenplum Database 7.0.0)",
             "PostgreSQL 15.12-YB-2025.1.0",
             "PostgreSQL 11.2-Yugabyte",
+            "PostgreSQL 9.5.0 on x86_64-pc-linux-gnu (Materialize v0.130.1)",
+            "PostgreSQL 12.3, compiled by Visual C++ build 1914, 64-bit, QuestDB",
+            "PostgreSQL 13.14.0-RisingWave-2.1.0",
             "CockroachDB CCL v25.1",
             "",
         ] {
