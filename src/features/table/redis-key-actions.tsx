@@ -27,8 +27,8 @@ import {
   type RedisAction,
   redisActionCommand,
   redisOverwriteNotice,
-  redisReadableValue,
   redisReadCommand,
+  redisReadResult,
 } from "@/lib/redis-commands";
 import { effectiveConnectionString } from "@/lib/ssh";
 
@@ -89,9 +89,9 @@ export function RedisKeyActions() {
             ? {
                 type: response.rows[0]?.result,
                 ttl: response.rows[1]?.result === -1 ? null : response.rows[1]?.result,
-                value: redisReadableValue(
+                ...redisReadResult(
                   String(response.rows[0]?.result),
-                  response.rows[2]?.result ?? null,
+                  response.rows.slice(2).map((row) => row.result),
                 ),
               }
             : { result: last },
