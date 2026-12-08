@@ -24,7 +24,7 @@ use super::{
     IndexInfo, QueryResult, RowCount, SslMode, TableData, TableInfo,
 };
 
-const PAGE_SIZE: i32 = 1000;
+const PAGE_SIZE: i32 = 5000;
 const CQLSH_ONLY: &[&str] = &[
     "CONSISTENCY",
     "SERIAL",
@@ -640,14 +640,16 @@ impl CassandraAdapter {
     async fn scan(
         &self,
         cql: &str,
+        mut skip: usize,
         mut on_row: impl FnMut(Row) -> bool + Send,
-    ) -> Result<(Vec<String>, bool), String> {
+    ) -> Result<(Vec<String>, bool, usize), String> {
         let session = self.session().await?;
         let mut statement = Statement::new(cql);
         statement.set_page_size(PAGE_SIZE);
         timed(async {
             let mut paging = PagingState::start();
             let mut columns = Vec::new();
+            let mut skipped = 0;
             loop {
                 let (result, response) = session
                     .query_single_page(statement.clone(), &[], paging)
@@ -663,7 +665,7 @@ impl CassandraAdapter {
                 let rows_result = match result.into_rows_result() {
                     Ok(r) => r,
                     Err(scylla::response::query_result::IntoRowsResultError::ResultNotRows(_)) => {
-                        return Ok((columns, false))
+                        return Ok((columns, false, skipped))
                     }
                     Err(e) => return Err(map_err(e)),
                 };
@@ -676,14 +678,20 @@ impl CassandraAdapter {
                             .collect(),
                     );
                 }
-                for row in rows_result.rows::<Row>().map_err(map_err)? {
-                    if !on_row(row.map_err(map_err)?) {
-                        return Ok((columns, true));
+                let available = rows_result.rows_num();
+                let skip_here = skip.min(available);
+                skip -= skip_here;
+                skipped += skip_here;
+                if skip_here < available {
+                    for row in rows_result.rows::<Row>().map_err(map_err)?.skip(skip_here) {
+                        if !on_row(row.map_err(map_err)?) {
+                            return Ok((columns, true, skipped));
+                        }
                     }
                 }
                 match response {
                     PagingStateResponse::HasMorePages { state } => paging = state,
-                    PagingStateResponse::NoMorePages => return Ok((columns, false)),
+                    PagingStateResponse::NoMorePages => return Ok((columns, false, skipped)),
                 }
             }
         })
@@ -697,13 +705,8 @@ impl CassandraAdapter {
         take: usize,
     ) -> Result<(Vec<String>, Vec<Vec<serde_json::Value>>, bool), String> {
         let mut rows = Vec::new();
-        let mut seen = 0usize;
-        let (columns, more) = self
-            .scan(cql, |row| {
-                seen += 1;
-                if seen <= skip {
-                    return true;
-                }
+        let (columns, more, _) = self
+            .scan(cql, skip, |row| {
                 if rows.len() >= take {
                     return false;
                 }
@@ -1020,12 +1023,6 @@ impl DatabaseAdapter for CassandraAdapter {
                 )
             })
             .unwrap_or_default();
-        let columns: Vec<String> = self
-            .columns_of(schema, table)
-            .await?
-            .into_iter()
-            .map(|c| c.name)
-            .collect();
         let (limit, offset) = (limit.max(0) as usize, offset.max(0) as usize);
         let cql = format!(
             "SELECT * FROM {}.{}{}{} LIMIT {}",
@@ -1035,10 +1032,14 @@ impl DatabaseAdapter for CassandraAdapter {
             order_sql,
             (limit + offset).max(1)
         );
-        let (cols, page, _) = filtered(cql, !where_sql.is_empty(), |cql| async move {
-            self.query_window(&cql, offset, limit).await
-        })
-        .await?;
+        let (columns, page) = tokio::join!(
+            self.columns_of(schema, table),
+            filtered(cql, !where_sql.is_empty(), |cql| async move {
+                self.query_window(&cql, offset, limit).await
+            })
+        );
+        let columns: Vec<String> = columns?.into_iter().map(|c| c.name).collect();
+        let (cols, page, _) = page?;
         Ok(TableData {
             columns: if columns.is_empty() {
                 cols.clone()
@@ -1092,18 +1093,11 @@ impl DatabaseAdapter for CassandraAdapter {
             quote(table),
             where_sql
         );
-        let seen = std::sync::atomic::AtomicI64::new(0);
-        let (_, more) = filtered(cql, !where_sql.is_empty(), |cql| {
-            let seen = &seen;
-            async move {
-                self.scan(&cql, |_| {
-                    seen.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < cap
-                })
-                .await
-            }
+        let skip = usize::try_from(cap.max(0)).unwrap_or(usize::MAX);
+        let (_, more, count) = filtered(cql, !where_sql.is_empty(), |cql| async move {
+            self.scan(&cql, skip, |_| false).await
         })
         .await?;
-        let count = seen.into_inner();
         Ok(if more {
             RowCount {
                 count: cap.saturating_add(1),
@@ -1111,7 +1105,7 @@ impl DatabaseAdapter for CassandraAdapter {
                 estimate: None,
             }
         } else {
-            RowCount::exact(count)
+            RowCount::exact(count as i64)
         })
     }
 
@@ -1465,6 +1459,91 @@ mod tests {
             .unwrap();
         assert_eq!((exact.count, exact.exact), (2501, true));
         db.exec("DROP KEYSPACE l8db_live").await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn perf_deep_offset_and_capped_count() {
+        let url = std::env::var("L8DB_PERF_CASSANDRA_URL")
+            .unwrap_or_else(|_| "cassandra://127.0.0.1:15942/l8db_perf".into());
+        let db = CassandraAdapter::new(
+            &url,
+            None,
+            crate::db::pool::create_pool_state(),
+            "perf".into(),
+        )
+        .unwrap();
+        let (_, all) = db.query("SELECT id FROM l8db_perf.big").await.unwrap();
+        let total = all.len();
+        assert!(total > 200_000, "{total}");
+        let ids = |rows: Vec<serde_json::Value>| -> Vec<serde_json::Value> {
+            rows.into_iter().map(|row| row["id"].clone()).collect()
+        };
+        for offset in [4_990, PAGE_SIZE as usize * 3 - 50, total - 100] {
+            let page = db
+                .fetch_rows(
+                    "l8db_perf",
+                    "big",
+                    None,
+                    100,
+                    offset as i64,
+                    None,
+                    false,
+                    false,
+                    false,
+                )
+                .await
+                .unwrap();
+            let expected: Vec<_> = all[offset..offset + 100]
+                .iter()
+                .map(|row| row[0].clone())
+                .collect();
+            assert_eq!(ids(page.rows), expected, "offset {offset}");
+        }
+        for (cap, expected) in [
+            (100_000, (100_001, false)),
+            (total as i64, (total as i64, true)),
+            (total as i64 - 1, (total as i64, false)),
+            (i64::MAX, (total as i64, true)),
+        ] {
+            let count = db
+                .count_rows_capped("l8db_perf", "big", None, false, cap)
+                .await
+                .unwrap();
+            assert_eq!((count.count, count.exact), expected, "cap {cap}");
+        }
+        let median = |mut samples: Vec<u128>| {
+            samples.sort();
+            (samples[samples.len() / 2], samples[samples.len() - 1])
+        };
+        let (mut deep, mut capped) = (Vec::new(), Vec::new());
+        for _ in 0..7 {
+            let start = std::time::Instant::now();
+            db.fetch_rows(
+                "l8db_perf",
+                "big",
+                None,
+                100,
+                total as i64 - 100,
+                None,
+                false,
+                false,
+                false,
+            )
+            .await
+            .unwrap();
+            deep.push(start.elapsed().as_millis());
+            let start = std::time::Instant::now();
+            db.count_rows_capped("l8db_perf", "big", None, false, 100_000)
+                .await
+                .unwrap();
+            capped.push(start.elapsed().as_millis());
+        }
+        println!(
+            "cassandra {total} rows: last page median/max {:?} ms, capped count 100k median/max {:?} ms",
+            median(deep),
+            median(capped)
+        );
     }
 
     #[test]
