@@ -1210,6 +1210,7 @@ fn query_named_grid(
     let mut stmt = conn
         .statement(sql)
         .fetch_array_size(limit.clamp(1, MAX_FETCH_ARRAY) as u32)
+        .prefetch_rows(limit.clamp(1, MAX_FETCH_ARRAY) as u32 + 1)
         .build()
         .map_err(|e| map_sql_err(e, sql))?;
     let error = match stmt.query_named(params) {
@@ -1225,6 +1226,7 @@ fn query_named_grid(
     let mut stmt = conn
         .statement(&wrapped)
         .fetch_array_size(limit.clamp(1, MAX_FETCH_ARRAY) as u32)
+        .prefetch_rows(limit.clamp(1, MAX_FETCH_ARRAY) as u32 + 1)
         .build()
         .map_err(|_| map_sql_err(error, sql))?;
     let rows = stmt.query_named(params).map_err(|e| map_sql_err(e, sql))?;
@@ -1321,6 +1323,7 @@ fn fetch_bound_rows(
     let mut stmt = conn
         .statement(sql)
         .fetch_array_size(1000)
+        .prefetch_rows(1000 + 1)
         .build()
         .map_err(map_err)?;
     let params: Vec<(&str, &dyn oracle::sql_type::ToSql)> = binds
@@ -4064,6 +4067,7 @@ impl DatabaseAdapter for OracleAdapter {
             let mut stmt = c
                 .statement(&sql)
                 .fetch_array_size(MAX_FETCH_ARRAY as u32)
+                .prefetch_rows(MAX_FETCH_ARRAY as u32 + 1)
                 .lob_locator()
                 .build()
                 .map_err(|e| map_sql_err(e, &sql))?;
@@ -6804,6 +6808,7 @@ pub fn execute_binds(
     let mut stmt = c
         .statement(&statement)
         .fetch_array_size(limit.clamp(1, MAX_FETCH_ARRAY) as u32)
+        .prefetch_rows(limit.clamp(1, MAX_FETCH_ARRAY) as u32 + 1)
         .build()
         .map_err(|e| map_sql_err(e, &statement))?;
     let mut used: Vec<(String, OracleType)> = Vec::new();

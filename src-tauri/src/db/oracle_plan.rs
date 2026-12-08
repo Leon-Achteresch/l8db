@@ -211,6 +211,7 @@ fn run_measured(c: &Connection, statement: &str) -> Result<Value, String> {
         let mut stmt = c
             .statement(statement)
             .fetch_array_size(1000)
+            .prefetch_rows(1000 + 1)
             .build()
             .map_err(map_err)?;
         for row in stmt.query(&[]).map_err(|e| map_sql_err(e, statement))? {
