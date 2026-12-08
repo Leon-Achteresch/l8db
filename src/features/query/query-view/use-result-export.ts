@@ -1,6 +1,6 @@
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeTextFile } from "@tauri-apps/plugin-fs";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import type { QueryResult } from "@/lib/db";
@@ -9,6 +9,8 @@ import { useActiveMasks } from "@/lib/masking-display";
 import { resultJsonRows } from "../query-result-masking";
 import { MAX_RESULT_ROWS } from "./constants";
 import { type FullResultLoader, loadFullResult } from "./load-full-result";
+
+const NO_ROWS: Record<string, unknown>[] = [];
 
 export function useResultExport(result: QueryResult | null, loadAll?: FullResultLoader) {
   const [exporting, setExporting] = useState(false);
@@ -27,14 +29,7 @@ export function useResultExport(result: QueryResult | null, loadAll?: FullResult
     setExportSource(exportOpen ? source : null);
   }
 
-  const exportRows = useMemo(() => {
-    if (!exportSource) return [] as Record<string, unknown>[];
-    return exportSource.rows.map((row) => {
-      const obj: Record<string, unknown> = {};
-      for (const c of exportSource.columns) obj[c] = row[c] ?? null;
-      return obj;
-    });
-  }, [exportSource]);
+  const exportRows = exportSource?.rows ?? NO_ROWS;
 
   const needsFull = Boolean(result?.autoLimit) && source === result;
   const partial =
