@@ -733,46 +733,7 @@ impl CassandraAdapter {
         table: &str,
     ) -> Result<Vec<DetailedColumnInfo>, String> {
         let (_, rows) = self.query(&format!("SELECT column_name, type, kind, position, clustering_order FROM system_schema.columns WHERE keyspace_name = {} AND table_name = {}", lit(schema), lit(table))).await?;
-        let mut columns: Vec<(i64, DetailedColumnInfo)> = rows
-            .iter()
-            .map(|r| {
-                let kind = text(&r[2]);
-                let rank = match kind.as_str() {
-                    "partition_key" => 0,
-                    "clustering" => 1,
-                    _ => 2,
-                };
-                (
-                    rank * 1000 + r[3].as_i64().unwrap_or(0),
-                    DetailedColumnInfo {
-                        name: text(&r[0]),
-                        data_type: text(&r[1]),
-                        is_nullable: rank == 2,
-                        column_default: None,
-                        is_primary_key: rank < 2,
-                        ordinal_position: 0,
-                        character_maximum_length: None,
-                        comment: match kind.as_str() {
-                            "partition_key" => Some("Partitionsschlüssel".to_string()),
-                            "clustering" => {
-                                Some(format!("Clustering {}", text(&r[4]).to_uppercase()))
-                            }
-                            "static" => Some("static".to_string()),
-                            _ => None,
-                        },
-                    },
-                )
-            })
-            .collect();
-        columns.sort_by_key(|(rank, c)| (*rank, c.name.clone()));
-        Ok(columns
-            .into_iter()
-            .enumerate()
-            .map(|(i, (_, mut c))| {
-                c.ordinal_position = i as i32 + 1;
-                c
-            })
-            .collect())
+        Ok(detailed_columns(&rows))
     }
 
     fn keyspace_filter(&self, schema: Option<&str>) -> Result<String, String> {
@@ -783,6 +744,47 @@ impl CassandraAdapter {
                 "Kein Keyspace gewählt. In der URL nach dem Port angeben (…:9042/keyspace) oder mit -d.".to_string()
             })
     }
+}
+
+fn detailed_columns(rows: &[Vec<serde_json::Value>]) -> Vec<DetailedColumnInfo> {
+    let mut columns: Vec<(i64, DetailedColumnInfo)> = rows
+        .iter()
+        .map(|r| {
+            let kind = text(&r[2]);
+            let rank = match kind.as_str() {
+                "partition_key" => 0,
+                "clustering" => 1,
+                _ => 2,
+            };
+            (
+                rank * 1000 + r[3].as_i64().unwrap_or(0),
+                DetailedColumnInfo {
+                    name: text(&r[0]),
+                    data_type: text(&r[1]),
+                    is_nullable: rank == 2,
+                    column_default: None,
+                    is_primary_key: rank < 2,
+                    ordinal_position: 0,
+                    character_maximum_length: None,
+                    comment: match kind.as_str() {
+                        "partition_key" => Some("Partitionsschlüssel".to_string()),
+                        "clustering" => Some(format!("Clustering {}", text(&r[4]).to_uppercase())),
+                        "static" => Some("static".to_string()),
+                        _ => None,
+                    },
+                },
+            )
+        })
+        .collect();
+    columns.sort_by_key(|(rank, c)| (*rank, c.name.clone()));
+    columns
+        .into_iter()
+        .enumerate()
+        .map(|(i, (_, mut c))| {
+            c.ordinal_position = i as i32 + 1;
+            c
+        })
+        .collect()
 }
 
 pub fn split_script(sql: &str) -> Vec<String> {
@@ -976,6 +978,36 @@ impl DatabaseAdapter for CassandraAdapter {
             .collect();
         out.sort_by(|a, b| (&a.table, &a.name).cmp(&(&b.table, &b.name)));
         Ok(out)
+    }
+
+    async fn get_er_schema(&self, schema: Option<&str>) -> Result<super::ERSchema, String> {
+        let ks = self.keyspace_filter(schema)?;
+        let sql = format!("SELECT column_name, type, kind, position, clustering_order, table_name FROM system_schema.columns WHERE keyspace_name = {}", lit(&ks));
+        let (tables, (_, rows)) = tokio::try_join!(self.list_tables(Some(&ks)), self.query(&sql))?;
+        let mut by_table: std::collections::HashMap<String, Vec<Vec<serde_json::Value>>> =
+            std::collections::HashMap::new();
+        for row in rows {
+            by_table.entry(text(&row[5])).or_default().push(row);
+        }
+        Ok(super::ERSchema {
+            tables: tables
+                .into_iter()
+                .map(|table| super::ERTable {
+                    columns: detailed_columns(by_table.get(&table.name).map_or(&[], Vec::as_slice))
+                        .into_iter()
+                        .map(|c| super::ERColumn {
+                            name: c.name,
+                            data_type: c.data_type,
+                            is_primary_key: c.is_primary_key,
+                            is_nullable: c.is_nullable,
+                        })
+                        .collect(),
+                    schema: table.schema,
+                    name: table.name,
+                })
+                .collect(),
+            foreign_keys: Vec::new(),
+        })
     }
 
     async fn list_table_columns_detailed(
@@ -1544,6 +1576,89 @@ mod tests {
             median(deep),
             median(capped)
         );
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn perf_er_schema_one_columns_query() {
+        let url = std::env::var("L8DB_PERF_CASSANDRA_URL")
+            .unwrap_or_else(|_| "cassandra://127.0.0.1:15942/l8db_perf".into());
+        let db = CassandraAdapter::new(
+            &url,
+            None,
+            crate::db::pool::create_pool_state(),
+            "perf".into(),
+        )
+        .unwrap();
+        let tables = 200;
+        db.exec("CREATE KEYSPACE IF NOT EXISTS l8db_er WITH replication = {'class': 'SimpleStrategy', 'replication_factor': 1}").await.unwrap();
+        for i in 1..=tables {
+            db.exec(&format!("CREATE TABLE IF NOT EXISTS l8db_er.t_{i} (p int, c int, s text static, name text, amount int, PRIMARY KEY (p, c)) WITH CLUSTERING ORDER BY (c DESC)"))
+                .await
+                .unwrap();
+        }
+        db.exec("CREATE INDEX IF NOT EXISTS t_1_name ON l8db_er.t_1 (name)")
+            .await
+            .unwrap();
+        let per_table = || async {
+            let mut drawn = Vec::new();
+            for table in db.list_tables(Some("l8db_er")).await? {
+                let columns = db
+                    .list_table_columns_detailed(&table.schema, &table.name)
+                    .await?
+                    .into_iter()
+                    .map(|c| (c.name, c.data_type, c.is_primary_key, c.is_nullable))
+                    .collect::<Vec<_>>();
+                drawn.push((table.schema, table.name, columns));
+            }
+            Ok::<_, String>(drawn)
+        };
+        let expected = per_table().await.unwrap();
+        let diagram = db.get_er_schema(Some("l8db_er")).await.unwrap();
+        assert_eq!(expected.len(), tables);
+        assert!(diagram.foreign_keys.is_empty());
+        assert_eq!(
+            diagram
+                .tables
+                .iter()
+                .map(|t| (
+                    t.schema.clone(),
+                    t.name.clone(),
+                    t.columns
+                        .iter()
+                        .map(|c| (
+                            c.name.clone(),
+                            c.data_type.clone(),
+                            c.is_primary_key,
+                            c.is_nullable
+                        ))
+                        .collect::<Vec<_>>()
+                ))
+                .collect::<Vec<_>>(),
+            expected
+        );
+        let percentiles = |mut samples: Vec<std::time::Duration>| {
+            samples.sort();
+            (
+                samples[samples.len() / 2],
+                samples[samples.len() * 95 / 100],
+            )
+        };
+        let (mut old, mut new) = (Vec::new(), Vec::new());
+        for _ in 0..11 {
+            let start = std::time::Instant::now();
+            per_table().await.unwrap();
+            old.push(start.elapsed());
+            let start = std::time::Instant::now();
+            db.get_er_schema(Some("l8db_er")).await.unwrap();
+            new.push(start.elapsed());
+        }
+        let (old, new) = (percentiles(old), percentiles(new));
+        println!(
+            "cassandra er schema {tables} tables: {} queries median/p95 {old:?}, 2 queries median/p95 {new:?}",
+            2 * tables + 1
+        );
+        assert!(new.0 < old.0, "{new:?} {old:?}");
     }
 
     #[test]
