@@ -1558,6 +1558,17 @@ impl BatchWriter {
     }
 }
 
+fn mentions(message: &str, column: &str) -> bool {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    message.match_indices(column).any(|(start, found)| {
+        !message[..start].chars().next_back().is_some_and(word)
+            && !message[start + found.len()..]
+                .chars()
+                .next()
+                .is_some_and(word)
+    })
+}
+
 pub fn failure_outcome(
     failure: Failure,
     columns: &[String],
@@ -1567,7 +1578,7 @@ pub fn failure_outcome(
 ) -> CsvImportOutcome {
     let failed_column = columns
         .iter()
-        .find(|column| failure.message.contains(column.as_str()))
+        .find(|column| mentions(&failure.message, column))
         .cloned();
     let suffix = match (transactional, rollback) {
         (true, Ok(())) => "Import vollständig zurückgerollt.".to_string(),
@@ -1897,6 +1908,15 @@ mod tests {
         assert!(pg
             .insert_sql(&rows(&pg))
             .ends_with("VALUES ('1', 'a''b'), ('2', NULL) RETURNING (xmax = 0)"));
+    }
+
+    #[test]
+    fn failed_column_matches_whole_names_only() {
+        let message = "invalid input syntax for type numeric: \"x\" (column amount)";
+        assert!(!mentions(message, "id"));
+        assert!(mentions(message, "amount"));
+        assert!(mentions("null value in column \"id\"", "id"));
+        assert!(!mentions("column order_id is null", "id"));
     }
 
     #[test]
