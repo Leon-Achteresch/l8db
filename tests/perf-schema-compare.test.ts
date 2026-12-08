@@ -305,3 +305,86 @@ test("12 open schema-compare tabs persist, restore and release 5k-object results
     IDBObjectStore.prototype.put = put;
   }
 });
+
+test("6k-table Oracle schemas with 26 MB of package bodies and 1% drift compare within budget", async () => {
+  const body = (schema: string, index: number) =>
+    `CREATE OR REPLACE PACKAGE BODY "${schema}"."PKG_${index}" AS\n${Array.from(
+      { length: 600 },
+      (_, line) =>
+        `  PROCEDURE P_${line} IS BEGIN UPDATE "${schema}"."T_${line}" SET NAME = 'x' WHERE ID = ${line}; END;`,
+    ).join("\n")}\nEND;`;
+  const side = (schema: string, drift: boolean): CatalogObject[] => {
+    const objects: CatalogObject[] = [];
+    for (let index = 0; index < 6_000; index++) {
+      const name = `T_${index}`;
+      const type = drift && index % 100 === 3 ? "VARCHAR2(99 BYTE)" : "VARCHAR2(80 BYTE)";
+      objects.push(
+        {
+          object_type: "table",
+          name,
+          parent: null,
+          ddl: `CREATE TABLE "${schema}"."${name}"\n(\n  "ID" NUMBER,\n  "NAME" ${type}\n)`,
+          attributes: { tablespace: "USERS" },
+        },
+        {
+          object_type: "column",
+          name: "ID",
+          parent: name,
+          ddl: '"ID" NUMBER',
+          attributes: { type: "NUMBER", nullable: "NO" },
+        },
+        {
+          object_type: "column",
+          name: "NAME",
+          parent: name,
+          ddl: `"NAME" ${type}`,
+          attributes: { type, nullable: "YES" },
+        },
+        {
+          object_type: "constraint",
+          name: `SYS_C${index}`,
+          parent: name,
+          ddl: `ALTER TABLE "${schema}"."${name}" ADD PRIMARY KEY ("ID")`,
+          attributes: { kind: "P", definition: 'PRIMARY KEY ("ID")', generated: "YES" },
+        },
+      );
+    }
+    for (let index = 0; index < 500; index++)
+      objects.push({
+        object_type: "package_body",
+        name: `PKG_${index}`,
+        parent: null,
+        ddl: drift && index % 100 === 5 ? `${body(schema, index)}\n-- drift` : body(schema, index),
+        attributes: {},
+      });
+    return objects;
+  };
+  const source = side("DEV", false);
+  const target = side("PROD", true);
+  const bodyBytes = source
+    .filter((object) => object.object_type === "package_body")
+    .reduce((sum, object) => sum + object.ddl.length, 0);
+  const context = {
+    kind: "oracle" as const,
+    sourceSchema: "DEV",
+    targetSchema: "PROD",
+    options: DEFAULT_COMPARE_OPTIONS,
+  };
+  const items = compareCatalogs(source, target, context);
+  const compare = await measureScenario(() => {
+    compareCatalogs(source, target, context);
+  }, 5);
+  const differing = items.filter((item) => item.status !== "identical");
+  await reportScenario("schema-compare-oracle-6k", {
+    objectsPerSide: source.length,
+    packageBodyBytes: bodyBytes,
+    differences: differing.length,
+    compare,
+  });
+  expect(bodyBytes).toBeGreaterThan(25_000_000);
+  expect(differing.map((item) => item.type).sort()).toEqual([
+    ...Array(60).fill("column"),
+    ...Array(5).fill("package_body"),
+  ]);
+  expect(compare.p95Ms).toBeLessThan(600);
+});

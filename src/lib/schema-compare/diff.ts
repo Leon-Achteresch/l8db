@@ -244,20 +244,26 @@ export function attributeValue(object: CatalogObject, key: string, context: Comp
   return canonical(value, context.targetSchema, context.kind, options);
 }
 
-function comparableAttributes(object: CatalogObject, context: CompareContext) {
-  const values: Record<string, string> = {};
-  for (const key of Object.keys(object.attributes))
-    values[key] = attributeValue(object, key, context);
-  return values;
+const ATTRIBUTE_ORDER = Object.keys(ATTRIBUTE_LABELS);
+
+function attributeRank(key: string): number {
+  const rank = ATTRIBUTE_ORDER.indexOf(key);
+  return rank < 0 ? ATTRIBUTE_ORDER.length : rank;
 }
 
-function differingAttributes(a: Record<string, string>, b: Record<string, string>): string[] {
-  const order = Object.keys(ATTRIBUTE_LABELS);
-  const rank = (key: string) => (order.includes(key) ? order.indexOf(key) : order.length);
-  const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].sort(
-    (x, y) => rank(x) - rank(y) || x.localeCompare(y),
-  );
-  return keys.filter((key) => (a[key] ?? "") !== (b[key] ?? ""));
+function differingAttributes(
+  source: CatalogObject,
+  target: CatalogObject,
+  context: CompareContext,
+): string[] {
+  const keys = new Set([...Object.keys(source.attributes), ...Object.keys(target.attributes)]);
+  return [...keys]
+    .filter(
+      (key) =>
+        source.attributes[key] !== target.attributes[key] &&
+        attributeValue(source, key, context) !== attributeValue(target, key, context),
+    )
+    .sort((x, y) => attributeRank(x) - attributeRank(y) || x.localeCompare(y));
 }
 
 function definitionOf(object: CatalogObject): string {
@@ -272,14 +278,12 @@ export function differences(
   context: CompareContext,
 ): string[] {
   if (ATTRIBUTE_TYPES.has(source.object_type))
-    return differingAttributes(
-      comparableAttributes(source, context),
-      comparableAttributes(target, context),
-    ).map((key) => ATTRIBUTE_LABELS[key] ?? key);
+    return differingAttributes(source, target, context).map((key) => ATTRIBUTE_LABELS[key] ?? key);
   const out: string[] = [];
   const text = (object: CatalogObject) =>
     canonical(definitionOf(object), context.targetSchema, context.kind, context.options);
-  if (text(source) !== text(target)) out.push("Definition");
+  if (definitionOf(source) !== definitionOf(target) && text(source) !== text(target))
+    out.push("Definition");
   for (const key of STATUS_ATTRIBUTES)
     if ((source.attributes[key] ?? "") !== (target.attributes[key] ?? ""))
       out.push(ATTRIBUTE_LABELS[key] ?? key);
