@@ -12,7 +12,6 @@ use super::{
 
 const MAX_BATCH_BYTES: usize = 2 * 1024 * 1024;
 const ORACLE_LITERAL_CHUNK: usize = 1000;
-const BULK_ROWS: usize = 2000;
 const BULK_TEXT_BYTES: usize = 4000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,6 +70,13 @@ impl Dialect {
                 "ROLLBACK TRANSACTION l8db_import",
             )),
             _ => None,
+        }
+    }
+
+    pub fn bulk_rows(self) -> usize {
+        match self {
+            Dialect::Postgres => 10_000,
+            _ => 2000,
         }
     }
 
@@ -404,7 +410,19 @@ impl ImportPlan {
     }
 
     pub fn bulk_classes(&self) -> Option<Vec<TypeClass>> {
-        if self.dialect != Dialect::Oracle || self.conflict.is_some() {
+        if self.conflict.is_some() {
+            return None;
+        }
+        if self.dialect == Dialect::Postgres {
+            let identity = self.columns.iter().any(|column| column.is_identity);
+            return (self.xmax && (self.overriding || !identity)).then(|| {
+                self.columns
+                    .iter()
+                    .map(|column| classify(&column.data_type))
+                    .collect()
+            });
+        }
+        if self.dialect != Dialect::Oracle {
             return None;
         }
         self.columns
@@ -426,6 +444,9 @@ impl ImportPlan {
     }
 
     pub fn bulk_sql(&self, classes: &[TypeClass]) -> String {
+        if self.dialect == Dialect::Postgres {
+            return format!("COPY {} ({}) FROM STDIN", self.target, self.column_list());
+        }
         let values = classes
             .iter()
             .enumerate()
@@ -460,6 +481,16 @@ impl ImportPlan {
                 let Some(value) = value else {
                     return Some(None);
                 };
+                if self.dialect == Dialect::Postgres {
+                    let decimal = (*class == TypeClass::Decimal)
+                        .then(|| decimal_comma(value))
+                        .flatten();
+                    let value = decimal.unwrap_or_else(|| value.clone());
+                    return Some(Some(match (class, parse_bool(&value)) {
+                        (TypeClass::Bool, Some(flag)) => flag.to_string(),
+                        _ => value,
+                    }));
+                }
                 match class {
                     TypeClass::Integer | TypeClass::Decimal => {
                         let decimal = (*class == TypeClass::Decimal)
@@ -977,6 +1008,55 @@ impl TxSession for PgTx {
         .map(|_| ())
         .map_err(super::map_pg_err)
     }
+
+    fn bulk_binds(&self) -> bool {
+        true
+    }
+
+    async fn execute_many(
+        &mut self,
+        sql: &str,
+        _numeric: &[bool],
+        rows: Vec<Vec<Option<String>>>,
+    ) -> Result<(), String> {
+        use futures_util::SinkExt;
+        let mut data = String::with_capacity(rows.len() * 128);
+        for row in &rows {
+            for (index, value) in row.iter().enumerate() {
+                if index > 0 {
+                    data.push('\t');
+                }
+                match value {
+                    None => data.push_str("\\N"),
+                    Some(value) => {
+                        for character in value.chars() {
+                            match character {
+                                '\\' => data.push_str("\\\\"),
+                                '\t' => data.push_str("\\t"),
+                                '\n' => data.push_str("\\n"),
+                                '\r' => data.push_str("\\r"),
+                                other => data.push(other),
+                            }
+                        }
+                    }
+                }
+            }
+            data.push('\n');
+        }
+        let client = &self.client;
+        super::execution::postgres(client, &self.ssl, None, async {
+            let sink = client
+                .copy_in::<_, bytes::Bytes>(sql)
+                .await
+                .map_err(super::map_pg_err)?;
+            futures_util::pin_mut!(sink);
+            sink.send(bytes::Bytes::from(data))
+                .await
+                .map_err(super::map_pg_err)?;
+            sink.finish().await.map_err(super::map_pg_err).map(|_| ())
+        })
+        .await
+    }
 }
 
 type OracleConn = Arc<std::sync::Mutex<oracle::Connection>>;
@@ -1190,6 +1270,20 @@ impl BatchWriter {
             return Ok(());
         }
         self.started = true;
+        if self.bulk.is_some() && self.plan.dialect == Dialect::Postgres {
+            let sql = format!(
+                "SELECT c.relkind IN ('r', 'p') AND NOT c.relrowsecurity AND NOT EXISTS (SELECT 1 FROM pg_rewrite r WHERE r.ev_class = c.oid AND r.ev_type = '3') FROM pg_class c WHERE c.oid = to_regclass({})",
+                super::quote_literal(&self.plan.target)
+            );
+            let table = self
+                .session
+                .execute(&sql)
+                .await
+                .is_ok_and(|result| cell_flag(&result, 0, 0));
+            if !table {
+                self.bulk = None;
+            }
+        }
         if self.plan.identity_insert {
             let sql = format!("SET IDENTITY_INSERT {} ON", self.plan.target);
             self.session
@@ -1212,6 +1306,9 @@ impl BatchWriter {
             });
         }
         if self.bulk.is_some() {
+            self.start().await?;
+        }
+        if self.bulk.is_some() {
             if self.pending.is_empty() {
                 self.batch_start = self.processed;
             }
@@ -1222,7 +1319,9 @@ impl BatchWriter {
                 + 8;
             self.pending.push(row);
             self.processed += 1;
-            if self.pending.len() >= BULK_ROWS || self.batch_bytes >= MAX_BATCH_BYTES {
+            if self.pending.len() >= self.plan.dialect.bulk_rows()
+                || self.batch_bytes >= MAX_BATCH_BYTES
+            {
                 self.flush().await?;
             }
             return Ok(());
@@ -1342,8 +1441,13 @@ impl BatchWriter {
     }
 
     async fn locate(&mut self, rows: &[Vec<String>]) -> Option<usize> {
-        let (_, rollback) = self.plan.dialect.savepoint()?;
-        if self.session.execute(rollback).await.is_err() {
+        let (create, rollback) = self.plan.dialect.savepoint()?;
+        let reset = if self.plan.dialect == Dialect::Sqlite {
+            create
+        } else {
+            rollback
+        };
+        if self.session.execute(reset).await.is_err() {
             let probe = (self.plan.dialect == Dialect::Mssql)
                 .then_some("IF @@TRANCOUNT = 0 BEGIN TRANSACTION")?;
             self.session.execute(probe).await.ok()?;
@@ -1377,7 +1481,7 @@ impl BatchWriter {
         self.batch_keys.clear();
         self.batch_bytes = 0;
         let savepoint = self.plan.dialect.savepoint();
-        if let Some((create, _)) = savepoint {
+        if let Some((create, _)) = savepoint.filter(|_| self.plan.dialect != Dialect::Sqlite) {
             self.session
                 .execute(create)
                 .await
@@ -1858,6 +1962,34 @@ mod tests {
         assert!(oracle.bulk_classes().is_none());
         assert!(plan(Dialect::Oracle, upsert()).bulk_classes().is_none());
         assert!(plan(Dialect::Mysql, None).bulk_classes().is_none());
+        let mut pg = plan(Dialect::Postgres, None);
+        pg.columns = vec![
+            column("n", "numeric"),
+            column("b", "boolean"),
+            column("t", "text"),
+        ];
+        let classes = pg.bulk_classes().unwrap();
+        assert_eq!(
+            pg.bulk_sql(&classes),
+            "COPY \"s\".\"t\" (\"n\", \"b\", \"t\") FROM STDIN"
+        );
+        assert_eq!(
+            pg.bulk_row(
+                &classes,
+                &[Some("1,5".into()), Some("ja".into()), Some(" a\tb ".into())]
+            ),
+            Some(vec![
+                Some("1.5".into()),
+                Some("true".into()),
+                Some(" a\tb ".into())
+            ])
+        );
+        pg.columns[0].is_identity = true;
+        assert!(pg.bulk_classes().is_none());
+        pg.overriding = true;
+        assert!(pg.bulk_classes().is_some());
+        pg.xmax = false;
+        assert!(pg.bulk_classes().is_none());
     }
 
     #[test]

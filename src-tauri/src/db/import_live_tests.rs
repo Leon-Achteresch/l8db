@@ -593,8 +593,8 @@ fn io_csv(rows: usize, bad_at: Option<usize>) -> std::path::PathBuf {
     let directory = std::env::var("L8DB_IO_DIR")
         .unwrap_or_else(|_| "/private/tmp/claude-501/l8db-io-perf".into());
     std::fs::create_dir_all(&directory).unwrap();
-    let path =
-        std::path::Path::new(&directory).join(format!("import-{rows}-{}.csv", bad_at.unwrap_or(0)));
+    let path = std::path::Path::new(&directory)
+        .join(format!("import-{rows}-dup{}.csv", bad_at.unwrap_or(0)));
     if path.exists() {
         return path;
     }
@@ -607,14 +607,11 @@ fn io_csv(rows: usize, bad_at: Option<usize>) -> std::path::PathBuf {
         } else {
             format!("\"Zeile {n}\nzweite; Zeile äöüß 'x' \"\"z\"\"\"")
         };
-        let amount = if Some(n) == bad_at {
-            "kaputt".to_string()
-        } else {
-            format!("{}.{:02}", n % 100_000, n % 100)
-        };
+        let amount = format!("{}.{:02}", n % 100_000, n % 100);
+        let id = if Some(n) == bad_at { 1 } else { n };
         writeln!(
             file,
-            "{n};\"Müller \"\"Q\"\" Ä{n}\";{note};{amount};{};{};2024-03-04 05:06:{:02}.{:06};{};{};O'B-{n:08}",
+            "{id};\"Müller \"\"Q\"\" Ä{n}\";{note};{amount};{};{};2024-03-04 05:06:{:02}.{:06};{};{};O'B-{n:08}",
             n % 1000,
             chrono::NaiveDate::from_ymd_opt(2020, 1, 1).unwrap()
                 + chrono::Duration::days((n % 3000) as i64),
@@ -641,6 +638,8 @@ async fn perf_file_import_large() {
         .unwrap_or(1_000_000);
     let (default_rate, default_statements) = match target.kind {
         DatabaseKind::Oracle => (20_000.0, rows / 1000 + 10),
+        DatabaseKind::Postgres => (0.0, rows / 5000 + 10),
+        DatabaseKind::Sqlite => (0.0, rows / 1000 + 10),
         _ => (0.0, usize::MAX),
     };
     let min_rate: f64 = std::env::var("L8DB_IO_MIN_RPS")
@@ -709,6 +708,23 @@ async fn perf_file_import_large() {
     assert!(io_peak_rss_mb() < 256.0, "{:.0} MB", io_peak_rss_mb());
 }
 
+fn io_file_hash(path: &std::path::Path) -> (usize, u64) {
+    use std::hash::Hasher;
+    use std::io::Read;
+    let mut file = std::fs::File::open(path).unwrap();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let mut buffer = vec![0u8; 1 << 16];
+    let mut size = 0;
+    loop {
+        let read = file.read(&mut buffer).unwrap();
+        if read == 0 {
+            return (size, hasher.finish());
+        }
+        size += read;
+        hasher.write(&buffer[..read]);
+    }
+}
+
 fn io_peak_rss_mb() -> f64 {
     let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
     unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) };
@@ -718,4 +734,67 @@ fn io_peak_rss_mb() -> f64 {
     } else {
         peak / 1024.0
     }
+}
+
+#[tokio::test]
+#[ignore]
+async fn perf_table_export_large() {
+    let Some(target) = PerfTarget::from_env() else {
+        return;
+    };
+    let rows: usize = std::env::var("L8DB_IO_ROWS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(1_000_000);
+    let formats =
+        std::env::var("L8DB_IO_FORMATS").unwrap_or_else(|_| "csv,xml,html,parquet".into());
+    let min_rate: f64 = std::env::var("L8DB_IO_MIN_RPS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0.0);
+    let path = io_csv(rows, None);
+    target
+        .exec(&format!("DROP TABLE {}", target.target()))
+        .await;
+    target.exec(&target.ddl()).await;
+    let (outcome, _, _) = target.run(path.to_str().unwrap()).await;
+    assert_eq!(outcome.error, None);
+    let adapter =
+        create_adapter_from_string(target.kind, &target.url, None, create_pool_state()).unwrap();
+    let directory = path.parent().unwrap().to_path_buf();
+    for format in formats.split(',') {
+        let file = directory.join(format!("export.{format}"));
+        let request: super::export::TableExportRequest = serde_json::from_value(serde_json::json!({
+            "jobId": format!("io-{format}"),
+            "schema": target.schema,
+            "table": target.table,
+            "filter": null,
+            "allowRawFilter": false,
+            "orderBy": target.columns[0],
+            "orderDesc": false,
+            "path": file.to_str().unwrap(),
+            "options": {"delimiter": ";", "quote": "\"", "header": true, "nullText": "", "lineEnding": "\n", "bom": false},
+            "masks": [],
+            "maxRows": null,
+            "format": format,
+        }))
+        .unwrap();
+        let start = std::time::Instant::now();
+        let exported = adapter.export_table_csv(&request, &|_| {}).await.unwrap();
+        let seconds = start.elapsed().as_secs_f64();
+        assert_eq!(exported.rows, rows as i64);
+        let (size, hash) = io_file_hash(&file);
+        let rate = rows as f64 / seconds;
+        println!(
+            "io-export kind={:?} format={format} rows={rows} seconds={seconds:.2} rows_per_s={rate:.0} bytes={size} peak_rss_mb={:.0} hash={hash:x}",
+            target.kind,
+            io_peak_rss_mb()
+        );
+        let _ = std::fs::remove_file(&file);
+        assert!(rate >= min_rate, "{format}: {rate:.0} rows/s < {min_rate}");
+    }
+    target
+        .exec(&format!("DROP TABLE {}", target.target()))
+        .await;
+    assert!(io_peak_rss_mb() < 512.0, "{:.0} MB", io_peak_rss_mb());
 }
