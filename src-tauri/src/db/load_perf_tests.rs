@@ -1159,6 +1159,22 @@ async fn perf_oracle_objects() {
         );
         assert!(view_long <= 3, "{view_long}");
     }
+    let umlauts = format!("SELECT '{0}' AS A, '{0}' AS B FROM DUAL", "ä".repeat(1_750));
+    adapter
+        .execute_query(&format!(
+            "CREATE OR REPLACE VIEW {schema}.L8DB_LONG_V3 AS {umlauts}"
+        ))
+        .await
+        .unwrap();
+    let definition = adapter
+        .get_view_definition(schema, "L8DB_LONG_V3")
+        .await
+        .unwrap();
+    assert!(definition.contains(&umlauts), "{}", definition.len());
+    for _ in 0..2 {
+        assert!(adapter.get_table_ddl(schema, "L8DB_MISSING").await.is_err());
+    }
+    assert!(adapter.get_table_ddl(schema, "P_1").await.is_ok());
     let triggers = adapter.list_triggers(schema, long_table).await.unwrap();
     assert_eq!(triggers.len(), 2);
     for (trigger, size) in triggers.iter().zip([5_000, 40_000]) {

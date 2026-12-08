@@ -951,7 +951,7 @@ BEGIN \
               ORDER BY i.index_name) LOOP add(i.ddl); END LOOP; \
     dependent('COMMENT'); dependent('TRIGGER'); dependent('OBJECT_GRANT'); \
   EXCEPTION WHEN OTHERS THEN \
-    DBMS_METADATA.SET_TRANSFORM_PARAM(DBMS_METADATA.SESSION_TRANSFORM, 'DEFAULT', TRUE); RAISE; \
+    DBMS_METADATA.SET_TRANSFORM_PARAM(DBMS_METADATA.SESSION_TRANSFORM, 'DEFAULT', TRUE); :text := NULL; :ddl := NULL; RAISE; \
   END; \
   DBMS_METADATA.SET_TRANSFORM_PARAM(DBMS_METADATA.SESSION_TRANSFORM, 'DEFAULT', TRUE); \
   IF DBMS_LOB.GETLENGTH(r) <= 8000 THEN :text := r; :ddl := NULL; ELSE :text := NULL; :ddl := r; END IF; \
@@ -3168,7 +3168,7 @@ impl DatabaseAdapter for OracleAdapter {
         );
         let fast = self
             .rows(format!(
-                "SELECT 0, text_vc, bequeath, CASE WHEN NVL(LENGTHB(text_vc), 0) >= NVL(text_length, 0) THEN 1 ELSE 0 END FROM all_views WHERE {filter} \
+                "SELECT 0, text_vc, bequeath, CASE WHEN NVL(LENGTHB(text_vc), 0) >= NVL(text_length, 0) AND NVL(LENGTHB(text_vc), 0) < 3997 THEN 1 ELSE 0 END FROM all_views WHERE {filter} \
                  UNION ALL SELECT column_id, column_name, NULL, NULL FROM all_tab_columns WHERE owner = {} AND table_name = {} ORDER BY 1",
                 lit(schema),
                 lit(view)
