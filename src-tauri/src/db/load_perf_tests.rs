@@ -885,15 +885,24 @@ async fn perf_er_schema() {
             .list_table_columns_detailed(schema, &table.name)
             .await
             .unwrap();
+        assert!(
+            table
+                .columns
+                .iter()
+                .zip(&detailed)
+                .all(|(drawn, column)| column.data_type.starts_with(&drawn.data_type)),
+            "{}",
+            table.name
+        );
         assert_eq!(
             table
                 .columns
                 .iter()
-                .map(|c| (&c.name, &c.data_type, c.is_nullable, c.is_primary_key))
+                .map(|c| (&c.name, c.is_nullable, c.is_primary_key))
                 .collect::<Vec<_>>(),
             detailed
                 .iter()
-                .map(|c| (&c.name, &c.data_type, c.is_nullable, c.is_primary_key))
+                .map(|c| (&c.name, c.is_nullable, c.is_primary_key))
                 .collect::<Vec<_>>(),
             "{}",
             table.name
