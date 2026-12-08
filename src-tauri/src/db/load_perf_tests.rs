@@ -1389,14 +1389,42 @@ async fn perf_redis_keys() {
         160,
         count("key LIKE 'stream:%'")
     );
-    report("get 300k field hash", || {
-        adapter.execute_query("HGETALL big:hash")
-    })
-    .await;
-    report("get first 1000 hash fields", || {
-        adapter.execute_query("HSCAN big:hash 0 COUNT 1000")
-    })
-    .await;
+    for (name, query) in [
+        ("get hash before HGETALL", "HGETALL big:hash"),
+        (
+            "get hash after HLEN+HSCAN 1000",
+            "HLEN big:hash\nHSCAN big:hash 0 COUNT 1000",
+        ),
+        ("get list before LRANGE 0 -1", "LRANGE big:list 0 -1"),
+        (
+            "get list after LLEN+LRANGE 0 999",
+            "LLEN big:list\nLRANGE big:list 0 999",
+        ),
+        ("get set before SMEMBERS", "SMEMBERS big:set"),
+        (
+            "get set after SCARD+SSCAN 1000",
+            "SCARD big:set\nSSCAN big:set 0 COUNT 1000",
+        ),
+        (
+            "get zset before ZRANGE 0 -1",
+            "ZRANGE big:zset 0 -1 WITHSCORES",
+        ),
+        (
+            "get zset after ZCARD+ZRANGE 0 999",
+            "ZCARD big:zset\nZRANGE big:zset 0 999 WITHSCORES",
+        ),
+        ("get stream before XRANGE - +", "XRANGE big:stream - +"),
+        (
+            "get stream after XLEN+XRANGE COUNT 1000",
+            "XLEN big:stream\nXRANGE big:stream - + COUNT 1000",
+        ),
+    ] {
+        if let Ok(result) = adapter.execute_query(query).await {
+            let bytes = serde_json::to_vec(&result.rows).unwrap().len();
+            println!("{name:<44} result {bytes} bytes JSON");
+        }
+        report(name, || adapter.execute_query(query)).await;
+    }
     for (name, sum, limit) in budget {
         assert!(sum <= limit, "{name}: {sum} SCAN calls > {limit}");
     }

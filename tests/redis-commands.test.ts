@@ -10,6 +10,7 @@ import {
   redisOverwriteNotice,
   redisReadableValue,
   redisReadCommand,
+  redisReadResult,
 } from "../src/lib/redis-commands";
 import { splitSqlStatements, statementAtOffset } from "../src/lib/sql-statements";
 
@@ -23,7 +24,12 @@ test("Redis arguments preserve quotes, unicode and control characters without co
   expect(() => redisActionCommand("expire", "key", "0", "")).toThrow();
   expect(() => redisActionCommand("zset", "key", "member", "Infinity")).toThrow();
   expect(redisActionCommand("hash", "key", "value", "field")).toBe('HSET "key" "field" "value"');
-  expect(redisReadCommand("key", "stream")).toBe('XRANGE "key" - +');
+  expect(redisReadCommand("key", "string")).toBe('GET "key"');
+  expect(redisReadCommand("key", "hash")).toBe('HLEN "key"\nHSCAN "key" 0 COUNT 1000');
+  expect(redisReadCommand("key", "list")).toBe('LLEN "key"\nLRANGE "key" 0 999');
+  expect(redisReadCommand("key", "set")).toBe('SCARD "key"\nSSCAN "key" 0 COUNT 1000');
+  expect(redisReadCommand("key", "zset")).toBe('ZCARD "key"\nZRANGE "key" 0 999 WITHSCORES');
+  expect(redisReadCommand("key", "stream")).toBe('XLEN "key"\nXRANGE "key" - + COUNT 1000');
 });
 
 test("Redis statements use lines, preserve semicolons and do not interpret SQL comments", () => {
@@ -89,6 +95,26 @@ test("Redis read results show hashes as objects and sorted sets as member/score 
   ]);
   expect(redisReadableValue("zset", [["ada", 10]])).toEqual([{ member: "ada", score: 10 }]);
   expect(redisReadableValue("list", ["a", "b"])).toEqual(["a", "b"]);
+});
+
+test("Redis read results unwrap scan pages and flag keys larger than the first page", () => {
+  expect(redisReadResult("string", ["Ada"])).toEqual({ value: "Ada" });
+  expect(redisReadResult("hash", [300000, ["123", ["name", "Ada", "role", "admin"]]])).toEqual({
+    value: { name: "Ada", role: "admin" },
+    size: 300000,
+    truncated: true,
+  });
+  expect(redisReadResult("set", [2, ["0", ["a", "b"]]])).toEqual({
+    value: ["a", "b"],
+    size: 2,
+    truncated: false,
+  });
+  expect(redisReadResult("zset", [1, ["ada", "10"]])).toEqual({
+    value: [{ member: "ada", score: 10 }],
+    size: 1,
+    truncated: false,
+  });
+  expect(redisReadResult("list", [5, ["a", "b"]])).toMatchObject({ truncated: true });
 });
 
 test("Redis editor suggests command names only for the first word", () => {
