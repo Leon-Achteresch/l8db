@@ -25,12 +25,11 @@ export function sqlTokens(
   sql: string,
   dialect?: string,
   comments?: [number, number][],
-  dynamicSql?: string[],
+  literals?: string[],
 ): Token[] {
   const result: Token[] = [];
   const nestedComments = !FLAT_COMMENT_DIALECTS.includes(dialect ?? "");
   const backslashStrings = BACKSLASH_DIALECTS.includes(dialect ?? "");
-  let dynamic = false;
   let depth = 0;
   let i = 0;
   while (i < sql.length) {
@@ -54,17 +53,24 @@ export function sqlTokens(
         } else i++;
       }
       comments?.push([tokenStart, i]);
-    } else if ((c === "q" || c === "Q") && sql[i + 1] === "'" && dialect === "oracle") {
-      const opening = sql[i + 2];
+    } else if (dialect === "oracle" && /^[nN]?[qQ]'/.test(sql.slice(i, i + 3))) {
+      const body = sql.indexOf("'", i) + 1;
+      const opening = sql[body];
       const closing =
         ({ "[": "]", "(": ")", "{": "}", "<": ">" } as Record<string, string>)[opening] ?? opening;
-      const end = sql.indexOf(`${closing}'`, i + 3);
-      if (dynamic) dynamicSql?.push(sql.slice(i + 3, end < 0 ? sql.length : end));
+      const end = sql.indexOf(`${closing}'`, body + 1);
+      literals?.push(sql.slice(body + 1, end < 0 ? sql.length : end));
       i = end < 0 ? sql.length : end + 2;
+      result.push({ word: "identifier", depth, start: tokenStart });
+    } else if (dialect === "bigquery" && (c === "'" || c === '"') && sql.startsWith(c + c + c, i)) {
+      const end = sql.indexOf(c + c + c, i + 3);
+      literals?.push(sql.slice(i + 3, end < 0 ? sql.length : end));
+      i = end < 0 ? sql.length : end + 3;
+      result.push({ word: "identifier", depth, start: tokenStart });
     } else if (c === "$" && /^\$(?:[A-Za-z_][\w]*)?\$/.test(sql.slice(i))) {
       const tag = sql.slice(i).match(/^\$(?:[A-Za-z_][\w]*)?\$/)![0];
       const end = sql.indexOf(tag, i + tag.length);
-      if (dynamic) dynamicSql?.push(sql.slice(i + tag.length, end < 0 ? sql.length : end));
+      literals?.push(sql.slice(i + tag.length, end < 0 ? sql.length : end));
       i = end < 0 ? sql.length : end + tag.length;
     } else if (c === "'" || c === '"' || c === "`" || c === "[") {
       const close = c === "[" ? "]" : c;
@@ -82,8 +88,17 @@ export function sqlTokens(
         } else if (sql[i] === "\\" && backslashEscapes) i += 2;
         else i++;
       }
-      if (dynamic && (c === "'" || (c === '"' && dialect === "mysql")))
-        dynamicSql?.push(sql.slice(tokenStart + 1, i - 1).replaceAll(c + c, c));
+      if (
+        literals &&
+        (c === "'" || (c === '"' && (dialect === "mysql" || dialect === "bigquery")))
+      ) {
+        const body = sql.slice(tokenStart + 1, i - 1);
+        literals.push(
+          backslashEscapes
+            ? body.replace(c === "'" ? /\\([\s\S])|''/g : /\\([\s\S])|""/g, (_, char) => char ?? c)
+            : body.replaceAll(c + c, c),
+        );
+      }
       result.push({ word: "identifier", depth, start: tokenStart });
     } else if (c === "(") {
       depth++;
@@ -95,14 +110,9 @@ export function sqlTokens(
     } else if (isWordStart(code)) {
       const start = i++;
       while (i < sql.length && isWordPart(sql.charCodeAt(i))) i++;
-      const word = sql.slice(start, i).toUpperCase();
-      if (DYNAMIC_SQL_WORDS.has(word) || (word === "DO" && !result.length)) dynamic = true;
-      result.push({ word, depth, start });
+      result.push({ word: sql.slice(start, i).toUpperCase(), depth, start });
     } else {
-      if (c === ";") {
-        dynamic = false;
-        result.push({ word: ";", depth, start: tokenStart });
-      }
+      if (c === ";") result.push({ word: ";", depth, start: tokenStart });
       i++;
     }
   }
@@ -125,6 +135,16 @@ const MSSQL_STATEMENT_END = new Set([
   "EXEC",
   "EXECUTE",
   "DECLARE",
+  "CREATE",
+  "ALTER",
+  "DROP",
+  "TRUNCATE",
+  "IF",
+  "WHILE",
+  "BEGIN",
+  "PRINT",
+  "RETURN",
+  "GRANT",
 ]);
 
 function withoutWhere(words: Token[], index: number, dialect?: string): boolean {
@@ -522,15 +542,25 @@ export function destructiveStatements(
         return reason ? [{ sql: `${request.method} ${request.path}`, reason }] : [];
       });
   }
-  return splitSqlStatements(sql, dialect).statements.flatMap((statement) => {
-    const dynamicSql: string[] = [];
-    const words = sqlTokens(statement.text, dialect, undefined, dynamicSql);
+  const statements = splitSqlStatements(sql, dialect).statements.map((statement) => {
+    const words = sqlTokens(statement.text, dialect);
+    const skipped = ["GRANT", "REVOKE"].includes(words[0]?.word);
+    return { statement, words, skipped, routine: !skipped && definesRoutine(words) };
+  });
+  const dynamic = statements.some(
+    ({ words, skipped, routine }) =>
+      !skipped &&
+      !routine &&
+      (words[0]?.word === "DO" || words.some((token) => DYNAMIC_SQL_WORDS.has(token.word))),
+  );
+  return statements.flatMap(({ statement, words, skipped, routine }) => {
     let reason: string | null = null;
-    if (["GRANT", "REVOKE"].includes(words[0]?.word)) return [];
-    const routine = definesRoutine(words);
-    if (!routine)
-      for (const text of dynamicSql)
-        reason = destructiveStatements(text, dialect, options)[0]?.reason ?? reason;
+    if (skipped) return [];
+    if (dynamic && !routine) {
+      const literals: string[] = [];
+      sqlTokens(statement.text, dialect, undefined, literals);
+      for (const text of literals) reason = nestedReason(text, dialect, options) ?? reason;
+    }
     for (let i = 0; i < words.length; i++) {
       const token = words[i];
       const dropped = token.word === "DROP" ? DROP_REASONS[words[i + 1]?.word] : undefined;
@@ -557,6 +587,37 @@ export function destructiveStatements(
     }
     return reason ? [{ sql: statement.text, reason }] : [];
   });
+}
+
+const NESTED_COMMANDS = new Set([
+  "SELECT",
+  "INSERT",
+  "UPDATE",
+  "DELETE",
+  "MERGE",
+  "UPSERT",
+  "REPLACE",
+  "DROP",
+  "TRUNCATE",
+  "ALTER",
+  "CREATE",
+  "WITH",
+  "BEGIN",
+  "DECLARE",
+  "EXEC",
+  "EXECUTE",
+  "DO",
+  "CALL",
+  "SET",
+  "IF",
+]);
+
+function nestedReason(text: string, dialect?: string, options?: SafetyOptions): string | null {
+  return (
+    destructiveStatements(text, dialect, options).find((entry) =>
+      NESTED_COMMANDS.has(sqlTokens(entry.sql, dialect)[0]?.word),
+    )?.reason ?? null
+  );
 }
 
 const READ_WORDS = new Set(["SELECT", "SHOW", "EXPLAIN", "DESCRIBE", "DESC", "VALUES", "TABLE"]);

@@ -251,6 +251,46 @@ describe("Produktionsschutz erkennt verdeckte Zerstörung", () => {
     ).toEqual([]);
   });
 
+  test("dynamisches SQL aus Variablen, Backslash-Literalen und Triple-Quotes", () => {
+    const cases: [string, string, string][] = [
+      [
+        "mssql",
+        "DECLARE @s nvarchar(100) = N'DROP TABLE orders'\nEXEC sp_executesql @s",
+        "Tabelle löschen",
+      ],
+      [
+        "oracle",
+        "DECLARE v VARCHAR2(99) := 'TRUNCATE TABLE orders'; BEGIN EXECUTE IMMEDIATE v; END;",
+        "Tabelle leeren",
+      ],
+      ["mysql", "SET @s = 'DELETE FROM orders'; PREPARE p FROM @s", "DELETE ohne WHERE"],
+      ["mysql", "PREPARE s FROM 'UPDATE orders SET note = \\'x\\''", "UPDATE ohne WHERE"],
+      ["snowflake", "EXECUTE IMMEDIATE 'UPDATE orders SET note = \\'x\\''", "UPDATE ohne WHERE"],
+      ["bigquery", 'EXECUTE IMMEDIATE "DROP TABLE orders"', "Tabelle löschen"],
+      ["bigquery", "EXECUTE IMMEDIATE '''DROP TABLE orders'''", "Tabelle löschen"],
+      ["oracle", "BEGIN EXECUTE IMMEDIATE nq'[DROP TABLE orders]'; END;", "Tabelle löschen"],
+      [
+        "mssql",
+        "DELETE FROM orders\nCREATE INDEX ix ON audit(id) WHERE id > 0",
+        "DELETE ohne WHERE",
+      ],
+    ];
+    for (const [dialect, sql, reason] of cases)
+      expect([sql, destructiveStatements(sql, dialect).map((entry) => entry.reason)]).toEqual([
+        sql,
+        [reason],
+      ]);
+    expect(destructiveStatements("EXEC dbo.notify 'please UPDATE the record'", "mssql")).toEqual(
+      [],
+    );
+    expect(
+      destructiveStatements("UPDATE orders WITH (ROWLOCK) SET paid = 1 WHERE id = 1", "mssql"),
+    ).toEqual([]);
+    expect(
+      destructiveStatements("INSERT INTO log VALUES ('DROP TABLE orders'); SELECT 1", "postgres"),
+    ).toEqual([]);
+  });
+
   test("Kommentare und Backslashes folgen dem Dialekt wie der Splitter", () => {
     for (const dialect of ["mysql", "oracle", "sqlite"])
       expect(
