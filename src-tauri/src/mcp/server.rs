@@ -1245,6 +1245,7 @@ fn dialect(kind: DatabaseKind) -> Option<redact::Dialect> {
         DatabaseKind::Postgres | DatabaseKind::Duckdb => Some(redact::Dialect::Postgres),
         DatabaseKind::Sqlite | DatabaseKind::SqliteHttp => Some(redact::Dialect::Sqlite),
         DatabaseKind::Clickhouse | DatabaseKind::Bigquery => Some(redact::Dialect::Backslash),
+        DatabaseKind::Oracle => Some(redact::Dialect::Oracle),
         _ => None,
     }
 }

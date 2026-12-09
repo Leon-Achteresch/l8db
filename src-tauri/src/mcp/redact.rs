@@ -190,6 +190,7 @@ pub enum Token {
     Comma,
     Open,
     Close,
+    UnicodeIdentifier,
     Other(char),
 }
 
@@ -204,6 +205,7 @@ struct Lexer {
     dollar: bool,
     nested: bool,
     brackets: bool,
+    q_quotes: bool,
 }
 
 const MYSQL: Lexer = Lexer {
@@ -216,6 +218,7 @@ const MYSQL: Lexer = Lexer {
     dollar: true,
     nested: true,
     brackets: true,
+    q_quotes: false,
 };
 
 const STANDARD: Lexer = Lexer {
@@ -230,6 +233,7 @@ pub enum Dialect {
     Postgres,
     Sqlite,
     Backslash,
+    Oracle,
 }
 
 impl Dialect {
@@ -260,6 +264,13 @@ impl Dialect {
                 brackets: false,
                 ..MYSQL
             },
+            Self::Oracle => Lexer {
+                dollar: false,
+                nested: false,
+                brackets: false,
+                q_quotes: true,
+                ..STANDARD
+            },
         }
     }
 }
@@ -279,6 +290,11 @@ pub fn check_dialect(
     row_values: bool,
 ) -> Result<(), String> {
     let tokens = tokenize_as(sql, dialect.lexer());
+    if tokens.contains(&Token::UnicodeIdentifier) {
+        return Err(
+            "U&\"…\"-Bezeichner sind über den MCP gesperrt, den Namen direkt schreiben.".into(),
+        );
+    }
     if statement_count_in(&tokens) > 1 {
         return Err("Nur ein Statement pro Aufruf (Anführungszeichen und Kommentare im Dialekt der Verbindung gelesen).".into());
     }
@@ -318,6 +334,32 @@ fn tokenize_as(sql: &str, lexer: Lexer) -> Vec<Token> {
     };
     while let Some(c) = chars.next() {
         match c {
+            '\'' if lexer.q_quotes
+                && (current.eq_ignore_ascii_case("q") || current.eq_ignore_ascii_case("nq"))
+                && chars.peek().is_some_and(|n| !n.is_whitespace()) =>
+            {
+                current.clear();
+                let close = match chars.next() {
+                    Some('[') => ']',
+                    Some('(') => ')',
+                    Some('{') => '}',
+                    Some('<') => '>',
+                    other => other.unwrap_or('\''),
+                };
+                while let Some(n) = chars.next() {
+                    if n == close && chars.next_if_eq(&'\'').is_some() {
+                        break;
+                    }
+                }
+                tokens.push(Token::Other('\''));
+            }
+            '&' if lexer.e_strings
+                && current.eq_ignore_ascii_case("u")
+                && chars.peek() == Some(&'"') =>
+            {
+                current.clear();
+                tokens.push(Token::UnicodeIdentifier);
+            }
             '\'' => {
                 let escapes =
                     lexer.escapes || (lexer.e_strings && current.eq_ignore_ascii_case("e"));
@@ -1860,6 +1902,41 @@ mod tests {
             );
         }
         assert!(check_references("SELECT $a, password AS p FROM users", &idx, true).is_err());
+        for sql in [
+            "SELECT q'[ ' ]' AS a, password AS p FROM users -- ]'",
+            "SELECT Q'{ ' }' AS a, password AS p FROM users -- }'",
+            "SELECT nq'! ' !' AS a, password AS p FROM users -- !'",
+            "SELECT 1 x$a$, password AS p, 2 y$a$ FROM users",
+            "SELECT 1 /* /* */ , password AS p FROM users -- */",
+        ] {
+            assert!(
+                check_dialect(sql, Dialect::Oracle, &idx, true).is_err(),
+                "{sql}"
+            );
+        }
+        assert!(check_dialect(
+            "SELECT 'it''s' AS a, q'[say 'hi']' AS b, name FROM users -- note",
+            Dialect::Oracle,
+            &idx,
+            true
+        )
+        .is_ok());
+        for sql in [
+            "SELECT U&\"\\0070assword\" FROM users",
+            "SELECT u&\"d!0070assword\" UESCAPE '!' FROM users",
+        ] {
+            assert!(
+                check_dialect(sql, Dialect::Postgres, &idx, true).is_err(),
+                "{sql}"
+            );
+        }
+        assert!(check_dialect(
+            "SELECT id & \"id\", \"name\" FROM users",
+            Dialect::Postgres,
+            &idx,
+            true
+        )
+        .is_ok());
         for (dialect, sql) in [
             (
                 Dialect::Mysql,

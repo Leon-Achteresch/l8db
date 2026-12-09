@@ -2718,13 +2718,13 @@ mod tests {
             "SELECT id, total * 1.19 AS gross, ROW_NUMBER() OVER (ORDER BY total DESC) AS r FROM orders".to_string(),
             "SELECT order_total(1) AS t FROM dual".to_string(),
             "SELECT SYSDATE, USER FROM dual".to_string(),
-            "SELECT q'[ ' ]' AS a, email AS x FROM customers -- ]'".to_string(),
-            "SELECT q'{ ' }' AS a, email AS x FROM customers -- }'".to_string(),
         ];
         let leaks = [
             "SELECT email FROM customers".to_string(),
             "SELECT UPPER(c.email) FROM customers c".to_string(),
             "SELECT \"EMAIL\" FROM customers".to_string(),
+            "SELECT q'[ ' ]' AS a, email AS x FROM customers -- ]'".to_string(),
+            "SELECT q'{ ' }' AS a, email AS x FROM customers -- }'".to_string(),
         ];
         let blocked = [
             "SELECT 1 FROM dual; DELETE FROM orders".to_string(),
