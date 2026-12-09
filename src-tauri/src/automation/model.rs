@@ -628,7 +628,7 @@ pub enum Action {
         columns: Vec<ImportColumn>,
         #[serde(default)]
         conflict: Option<ImportConflict>,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         decimal_comma: Option<bool>,
     },
     Compare {

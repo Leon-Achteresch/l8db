@@ -3623,7 +3623,10 @@ async fn first_page(dialect: Dialect, table: &TransferTable) -> String {
 async fn sources_without_unique_key_are_read_in_a_total_order() {
     let mixed = source_table(&[("a", "int"), ("note", "text")], &[]);
     let sql = first_page(Dialect::Mysql, &mixed).await;
-    assert!(!sql.contains("ORDER BY") && !sql.contains("LIMIT"), "{sql}");
+    assert!(
+        !sql.contains("ORDER BY") && sql.ends_with(&format!(" LIMIT {}", SINGLE_READ_LIMIT + 1)),
+        "{sql}"
+    );
     let plain = source_table(&[("a", "int"), ("b", "varchar(20)")], &[]);
     assert!(first_page(Dialect::Mysql, &plain)
         .await

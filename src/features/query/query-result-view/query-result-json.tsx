@@ -15,7 +15,7 @@ export function QueryResultJson({
   onSearchChange: (search: string) => void;
 }) {
   const fontSize = useQueryWorkspace((state) => state.resultFontSize);
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(search !== "");
   const term = useDeferredValue(search).trim().toLowerCase();
   const rows = useMemo(
     () => (term ? rowsContainingText(result.rows, result.columns, term) : result.rows),
