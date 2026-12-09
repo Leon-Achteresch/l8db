@@ -1004,6 +1004,92 @@ fn validate_rowid(rowid: &str) -> Result<&str, String> {
     }
 }
 
+type RowKey = serde_json::Map<String, serde_json::Value>;
+
+const ROW_CHANGED: &str = "Zeile wurde seit dem Laden geändert oder gelöscht. Tabelle neu laden.";
+
+fn seal_row_ids(cols: &[String], rows: &mut [Vec<serde_json::Value>], keys: &[String]) {
+    let position = |name: &str| cols.iter().position(|col| col == name);
+    let (Some(id), Some(positions)) = (
+        position("__ctid__"),
+        keys.iter()
+            .map(|key| position(key))
+            .collect::<Option<Vec<_>>>(),
+    ) else {
+        return;
+    };
+    if positions.is_empty() {
+        return;
+    }
+    for row in rows {
+        let key: RowKey = keys
+            .iter()
+            .zip(&positions)
+            .map(|(key, at)| (key.clone(), row[*at].clone()))
+            .collect();
+        if let serde_json::Value::String(rowid) = &mut row[id] {
+            rowid.push_str(&serde_json::Value::Object(key).to_string());
+        }
+    }
+}
+
+fn split_row_id(id: &str) -> Result<(&str, Option<RowKey>), String> {
+    let id = id.trim();
+    let Some(at) = id.find('{') else {
+        return Ok((validate_rowid(id)?, None));
+    };
+    let key = serde_json::from_str::<RowKey>(&id[at..])
+        .ok()
+        .filter(|key| !key.is_empty() && key.keys().all(|col| !col.contains('"')))
+        .ok_or_else(|| "Ungültige ROWID".to_string())?;
+    Ok((validate_rowid(&id[..at])?, Some(key)))
+}
+
+fn read_row_key(
+    c: &Connection,
+    schema: &str,
+    table: &str,
+    rowid: &str,
+    columns: &RowKey,
+    lock: bool,
+) -> Result<Option<RowKey>, String> {
+    let sql = format!(
+        "SELECT {} FROM {}.{} WHERE ROWID = CHARTOROWID({}){}",
+        columns
+            .keys()
+            .map(|col| quote(col))
+            .collect::<Vec<_>>()
+            .join(", "),
+        quote(schema),
+        quote(table),
+        lit(rowid),
+        if lock { " FOR UPDATE" } else { "" }
+    );
+    let (cols, rows) = run_query(c, &sql)?;
+    Ok(rows
+        .into_iter()
+        .next()
+        .map(|row| cols.into_iter().zip(row).collect()))
+}
+
+fn check_loaded_row(
+    c: &Connection,
+    schema: &str,
+    table: &str,
+    rowid: &str,
+    key: Option<&RowKey>,
+    lock: bool,
+) -> Result<(), String> {
+    let Some(key) = key else {
+        return Ok(());
+    };
+    if read_row_key(c, schema, table, rowid, key, lock)?.as_ref() == Some(key) {
+        Ok(())
+    } else {
+        Err(ROW_CHANGED.to_string())
+    }
+}
+
 fn is_query(sql: &str) -> bool {
     let first = sql.split_whitespace().next().unwrap_or("").to_uppercase();
     matches!(first.as_str(), "SELECT" | "WITH")
@@ -1798,6 +1884,7 @@ impl OracleAdapter {
                     remember_browse_metadata(cache_key, metadata.clone());
                 }
                 drop_page_column(legacy, &mut cols, &mut rows);
+                seal_row_ids(&cols, &mut rows, &metadata.keys);
                 Ok((metadata.columns.clone(), cols, rows))
             })
             .await?;
@@ -6969,7 +7056,14 @@ pub fn tx_fetch_rows(
     c: &Connection,
     request: &super::transaction::TransactionTableRead,
 ) -> Result<TableData, String> {
-    let columns = table_columns(c, &request.schema, &request.table, false)?;
+    let BrowseMetadata { columns, keys, .. } = browse_metadata(
+        c,
+        &request.schema,
+        &request.table,
+        None,
+        request.is_view,
+        false,
+    )?;
     let legacy = legacy_paging(c);
     let sort = request
         .order_by
@@ -6993,6 +7087,7 @@ pub fn tx_fetch_rows(
     );
     let (mut cols, mut rows) = run_query(c, &sql)?;
     drop_page_column(legacy, &mut cols, &mut rows);
+    seal_row_ids(&cols, &mut rows, &keys);
     Ok(TableData {
         columns: if columns.is_empty() {
             cols.clone()
@@ -7295,7 +7390,7 @@ pub fn tx_change_sql(
     use super::transaction::RowChange;
     Ok(match change {
         RowChange::Update { ctid, updates } => {
-            tx_update_sql(c, schema, table, validate_rowid(ctid)?, updates)?
+            tx_update_sql(c, schema, table, split_row_id(ctid)?.0, updates)?
                 .map(|(sql, long)| (sql, describe_long(&long)))
         }
         RowChange::Insert { values } => {
@@ -7303,7 +7398,7 @@ pub fn tx_change_sql(
             Some((sql, describe_long(&long)))
         }
         RowChange::Delete { ctid } => Some((
-            tx_delete_sql(schema, table, validate_rowid(ctid)?),
+            tx_delete_sql(schema, table, split_row_id(ctid)?.0),
             Vec::new(),
         )),
     })
@@ -7316,10 +7411,12 @@ pub fn tx_update_row(
     rowid: &str,
     updates: &std::collections::HashMap<String, Option<String>>,
 ) -> Result<String, String> {
-    let rowid = validate_rowid(rowid)?;
+    let loaded = rowid;
+    let (rowid, key) = split_row_id(rowid)?;
     let Some((sql, long)) = tx_update_sql(c, schema, table, rowid, updates)? else {
-        return Ok(rowid.to_string());
+        return Ok(loaded.to_string());
     };
+    check_loaded_row(c, schema, table, rowid, key.as_ref(), true)?;
     let names = long_names(&long);
     let boxed = long_params(&names, &long);
     let out = OracleType::Varchar2(4000);
@@ -7332,10 +7429,20 @@ pub fn tx_update_row(
         return Err("Zeile nicht gefunden".to_string());
     }
     let moved: Vec<String> = stmt.returned_values("l8db_rid").map_err(map_err)?;
-    Ok(moved
+    let mut moved = moved
         .into_iter()
         .next()
-        .unwrap_or_else(|| rowid.to_string()))
+        .unwrap_or_else(|| rowid.to_string());
+    let key = match key {
+        Some(key) if key.keys().any(|col| updates.contains_key(col)) => {
+            read_row_key(c, schema, table, &moved, &key, false)?
+        }
+        key => key,
+    };
+    if let Some(key) = key {
+        moved.push_str(&serde_json::Value::Object(key).to_string());
+    }
+    Ok(moved)
 }
 
 pub fn tx_insert_row(
@@ -7368,8 +7475,9 @@ pub fn tx_duplicate_row(
     table: &str,
     rowid: &str,
 ) -> Result<serde_json::Value, String> {
-    let rowid = validate_rowid(rowid)?;
+    let (rowid, key) = split_row_id(rowid)?;
     let insertable = table_columns(c, schema, table, true)?;
+    check_loaded_row(c, schema, table, rowid, key.as_ref(), false)?;
     let source = row_by_rowid(c, schema, table, rowid)?;
     let values = source
         .as_object()
@@ -7391,7 +7499,9 @@ pub fn tx_duplicate_row(
 }
 
 pub fn tx_delete_row(c: &Connection, schema: &str, table: &str, rowid: &str) -> Result<(), String> {
-    let sql = tx_delete_sql(schema, table, validate_rowid(rowid)?);
+    let (rowid, key) = split_row_id(rowid)?;
+    check_loaded_row(c, schema, table, rowid, key.as_ref(), true)?;
+    let sql = tx_delete_sql(schema, table, rowid);
     let affected = c
         .execute(&sql, &[])
         .map_err(map_err)
@@ -7615,6 +7725,61 @@ mod batch_tests {
         let mut rows = vec![vec![serde_json::json!(1), serde_json::json!(21)]];
         drop_page_column(true, &mut cols, &mut rows);
         assert_eq!((cols.len(), rows[0].len()), (1, 1));
+    }
+}
+
+#[cfg(test)]
+mod row_id_tests {
+    use super::*;
+    use serde_json::json;
+
+    const ROWID: &str = "AAAR3sAAEAAAACXAAA";
+
+    #[test]
+    fn row_ids_carry_the_loaded_key_values() {
+        let cols: Vec<String> = ["__ctid__", "ID", "NAME"].map(String::from).to_vec();
+        let page = || vec![vec![json!(ROWID), json!("42"), json!("a{b")]];
+        let mut rows = page();
+        seal_row_ids(&cols, &mut rows, &["ID".to_string()]);
+        let sealed = rows[0][0].as_str().unwrap().to_string();
+        assert_eq!(sealed, format!(r#"{ROWID}{{"ID":"42"}}"#));
+        let (rowid, key) = split_row_id(&sealed).unwrap();
+        assert_eq!(rowid, ROWID);
+        assert_eq!(json!(key), json!({ "ID": "42" }));
+        assert_eq!(split_row_id(&format!(" {ROWID} ")).unwrap(), (ROWID, None));
+        for keys in [vec![], vec!["HIDDEN".to_string()]] {
+            let mut rows = page();
+            seal_row_ids(&cols, &mut rows, &keys);
+            assert_eq!(rows, page());
+        }
+        for broken in [
+            format!("{ROWID}{{"),
+            format!("{ROWID}{{}}"),
+            format!(r#"{ROWID}{{"A\"B":1}}"#),
+            r#"A'A{"ID":1}"#.to_string(),
+        ] {
+            assert!(split_row_id(&broken).is_err(), "{broken}");
+        }
+    }
+
+    #[test]
+    fn sealing_row_ids_stays_within_the_page_budget() {
+        let cols: Vec<String> = ["__ctid__", "ID", "REGION", "NAME"]
+            .map(String::from)
+            .to_vec();
+        let keys = ["ID".to_string(), "REGION".to_string()];
+        let mut rows: Vec<Vec<serde_json::Value>> = (0..100_000)
+            .map(|n| vec![json!(ROWID), json!(n.to_string()), json!("EU"), json!("x")])
+            .collect();
+        let started = Instant::now();
+        seal_row_ids(&cols, &mut rows, &keys);
+        let elapsed = started.elapsed();
+        eprintln!("seal_row_ids: 100000 Zeilen in {elapsed:?}");
+        assert!(rows[99_999][0]
+            .as_str()
+            .unwrap()
+            .ends_with(r#""REGION":"EU"}"#));
+        assert!(elapsed < Duration::from_millis(1500), "{elapsed:?}");
     }
 }
 

@@ -375,6 +375,28 @@ impl Generic {
         self.session.lock().await.execute(sql).await
     }
 
+    async fn single_row(&self, schema: &str, table: &str, key: &Key) -> Result<(), String> {
+        if !key.values().any(serde_json::Value::is_null) {
+            return Ok(());
+        }
+        let sql = format!(
+            "SELECT COUNT(*) AS n FROM {} WHERE {}",
+            self.target(schema, table),
+            self.where_key(schema, table, key).await?
+        );
+        let matches = self.execute(&sql).await?.rows.first().and_then(|row| {
+            let n = row.get("n")?;
+            n.as_i64().or_else(|| n.as_str()?.parse().ok())
+        });
+        if matches.is_some_and(|n| n > 1) {
+            return Err(
+                "Zeile ist nicht eindeutig: Der Primärschlüssel enthält NULL und trifft mehrere Zeilen."
+                    .to_string(),
+            );
+        }
+        Ok(())
+    }
+
     async fn binary_columns(
         &self,
         schema: &str,
@@ -502,6 +524,7 @@ impl Generic {
         if updates.is_empty() {
             return Ok(ctid.to_string());
         }
+        self.single_row(schema, table, &key).await?;
         let sql = self.update_sql(schema, table, &key, updates).await?;
         if self.execute(&sql).await?.rows_affected == Some(0) {
             return Err("Zeile nicht gefunden".to_string());
@@ -596,6 +619,7 @@ impl Generic {
 
     async fn delete_row(&self, schema: &str, table: &str, ctid: &str) -> Result<(), String> {
         let key = parse_key(ctid)?;
+        self.single_row(schema, table, &key).await?;
         let sql = self.delete_sql(schema, table, &key).await?;
         let res = self.execute(&sql).await?;
         if res.rows_affected == Some(0) {
@@ -1404,6 +1428,67 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["id"], "0102");
         assert_eq!(rows[0]["note"], "changed");
+        tx.rollback(&id).await.unwrap();
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[tokio::test]
+    async fn sqlite_null_primary_keys_never_edit_several_rows() {
+        let path =
+            std::env::temp_dir().join(format!("l8db-null-key-{}.sqlite", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let url = format!("sqlite://{}?mode=rwc", path.display());
+        let pool = super::super::pool::create_pool_state();
+        let adapter = super::super::create_adapter_from_string(
+            DatabaseKind::Sqlite,
+            &url,
+            None,
+            pool.clone(),
+        )
+        .unwrap();
+        for sql in [
+            "CREATE TABLE t (id TEXT PRIMARY KEY, note TEXT)",
+            "INSERT INTO t VALUES (NULL, 'a'), (NULL, 'b'), ('k', 'c')",
+        ] {
+            adapter.execute_query(sql).await.unwrap();
+        }
+        let tx = create_transaction_state();
+        let id = tx
+            .begin(DatabaseKind::Sqlite, &url, None, &pool)
+            .await
+            .unwrap();
+        let updates = HashMap::from([("note".to_string(), Some("changed".to_string()))]);
+        let key = r#"{"id":null}"#;
+        let error = tx
+            .update_row(&id, "main", "t", key, &updates)
+            .await
+            .unwrap_err();
+        assert!(error.contains("nicht eindeutig"), "{error}");
+        let error = tx.delete_row(&id, "main", "t", key).await.unwrap_err();
+        assert!(error.contains("nicht eindeutig"), "{error}");
+        let notes = |rows: Vec<serde_json::Value>| -> Vec<String> {
+            rows.iter()
+                .map(|row| row["note"].as_str().unwrap().to_string())
+                .collect()
+        };
+        let rows = tx
+            .execute(&id, "SELECT note FROM t ORDER BY note")
+            .await
+            .unwrap()
+            .rows;
+        assert_eq!(notes(rows), ["a", "b", "c"]);
+        tx.execute(&id, "DELETE FROM t WHERE note = 'b'")
+            .await
+            .unwrap();
+        tx.update_row(&id, "main", "t", key, &updates)
+            .await
+            .unwrap();
+        let rows = tx
+            .execute(&id, "SELECT note FROM t ORDER BY note")
+            .await
+            .unwrap()
+            .rows;
+        assert_eq!(notes(rows), ["c", "changed"]);
         tx.rollback(&id).await.unwrap();
         let _ = std::fs::remove_file(&path);
     }
