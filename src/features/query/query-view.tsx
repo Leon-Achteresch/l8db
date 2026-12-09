@@ -360,8 +360,6 @@ export function QueryView({ tabId }: QueryViewProps) {
               setEditorFocus(focus);
               if (focus) setResultFocus(false);
             }}
-            resultFocus={resultFocus && !editorFocus}
-            onResultFocusChange={toggleResultFocus}
             toolsMenu={
               <QueryToolsMenu
                 key={JSON.stringify([
