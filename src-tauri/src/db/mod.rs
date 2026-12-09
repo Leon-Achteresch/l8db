@@ -592,6 +592,8 @@ pub struct PrivilegeChange {
     pub role_name: String,
 }
 
+pub(crate) const TX_ABORTED: &str = "Die Transaktion ist auf dem Server nicht mehr offen (z. B. nach einem Deadlock); nicht bestätigte Änderungen wurden verworfen. Transaktion zurückrollen und die Änderungen erneut ausführen.";
+
 #[async_trait]
 pub trait TxSession: Send {
     async fn execute(&mut self, sql: &str) -> Result<QueryResult, String>;

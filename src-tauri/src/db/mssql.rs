@@ -1173,14 +1173,28 @@ async fn run_statement(client: &mut MsClient, sql: &str) -> Result<QueryResult, 
 
 struct MssqlTx {
     client: MsClient,
+    aborted: bool,
 }
 
 #[async_trait]
 impl TxSession for MssqlTx {
     async fn execute(&mut self, sql: &str) -> Result<QueryResult, String> {
-        run_query(&mut self.client, sql).await
+        if self.aborted {
+            return Err(super::TX_ABORTED.into());
+        }
+        let result = run_query(&mut self.client, sql).await;
+        if let Err(error) = &result {
+            if open_transactions(&mut self.client).await == 0 {
+                self.aborted = true;
+                return Err(format!("{error}\n\n{}", super::TX_ABORTED));
+            }
+        }
+        result
     }
     async fn commit(&mut self) -> Result<(), String> {
+        if self.aborted {
+            return Err(super::TX_ABORTED.into());
+        }
         run_query(&mut self.client, "COMMIT").await.map(|_| ())
     }
     async fn rollback(&mut self) -> Result<(), String> {
@@ -1408,7 +1422,10 @@ impl DatabaseAdapter for MssqlAdapter {
     async fn begin_transaction(&self) -> Result<Box<dyn TxSession>, String> {
         let mut client = self.dedicated().await?;
         run_query(&mut client, "BEGIN TRANSACTION").await?;
-        Ok(Box::new(MssqlTx { client }))
+        Ok(Box::new(MssqlTx {
+            client,
+            aborted: false,
+        }))
     }
 
     async fn execute_query(&self, sql: &str) -> Result<QueryResult, String> {
@@ -3478,6 +3495,56 @@ mod tests {
             .unwrap();
         server
             .execute_query("DROP DATABASE l8db_leak")
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn live_aborted_transaction_refuses_further_statements() {
+        let adapter = MssqlAdapter::new(
+            &live_url(),
+            None,
+            crate::db::pool::create_pool_state(),
+            "tx-abort".into(),
+        )
+        .unwrap();
+        for sql in [
+            "IF OBJECT_ID('dbo.l8db_abort') IS NOT NULL DROP TABLE dbo.l8db_abort",
+            "CREATE TABLE dbo.l8db_abort (id INT PRIMARY KEY)",
+        ] {
+            adapter.execute_query(sql).await.unwrap();
+        }
+        let mut tx = adapter.begin_transaction().await.unwrap();
+        tx.execute("INSERT INTO dbo.l8db_abort VALUES (1)")
+            .await
+            .unwrap();
+        let kept = tx
+            .execute("INSERT INTO dbo.l8db_abort VALUES (1)")
+            .await
+            .unwrap_err();
+        assert!(!kept.contains(crate::db::TX_ABORTED), "{kept}");
+        tx.execute("SET XACT_ABORT ON").await.unwrap();
+        let lost = tx
+            .execute("INSERT INTO dbo.l8db_abort VALUES (1)")
+            .await
+            .unwrap_err();
+        assert!(lost.ends_with(crate::db::TX_ABORTED), "{lost}");
+        let later = tx
+            .execute("INSERT INTO dbo.l8db_abort VALUES (2)")
+            .await
+            .unwrap_err();
+        assert_eq!(later, crate::db::TX_ABORTED);
+        assert_eq!(tx.commit().await.unwrap_err(), crate::db::TX_ABORTED);
+        tx.rollback().await.unwrap();
+        let rows = adapter
+            .execute_query("SELECT COUNT(*) AS n FROM dbo.l8db_abort")
+            .await
+            .unwrap()
+            .rows;
+        assert_eq!(rows[0]["n"], 0);
+        adapter
+            .execute_query("DROP TABLE dbo.l8db_abort")
             .await
             .unwrap();
     }

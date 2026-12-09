@@ -1143,14 +1143,49 @@ async fn read_snapshot(conn: &mut Conn, sql: &str, max_rows: usize) -> Result<Ta
 
 struct MysqlTx {
     conn: Conn,
+    aborted: bool,
+}
+
+fn error_code(message: &str) -> Option<u16> {
+    let rest = message
+        .strip_prefix("MySQL ")
+        .or_else(|| message.strip_prefix("MariaDB "))?;
+    rest.split_once(':')?.0.parse().ok()
+}
+
+async fn transaction_lost(conn: &mut Conn, message: &str) -> bool {
+    match error_code(message) {
+        Some(1213) => true,
+        Some(1205) => {
+            conn.query_first::<i64, _>("SELECT @@innodb_rollback_on_timeout")
+                .await
+                .ok()
+                .flatten()
+                == Some(1)
+        }
+        _ => false,
+    }
 }
 
 #[async_trait]
 impl TxSession for MysqlTx {
     async fn execute(&mut self, sql: &str) -> Result<QueryResult, String> {
-        run_query(&mut self.conn, sql).await
+        if self.aborted {
+            return Err(super::TX_ABORTED.into());
+        }
+        let result = run_query(&mut self.conn, sql).await;
+        if let Err(error) = &result {
+            if transaction_lost(&mut self.conn, error).await {
+                self.aborted = true;
+                return Err(format!("{error}\n\n{}", super::TX_ABORTED));
+            }
+        }
+        result
     }
     async fn commit(&mut self) -> Result<(), String> {
+        if self.aborted {
+            return Err(super::TX_ABORTED.into());
+        }
         self.conn.query_drop("COMMIT").await.map_err(map_err)
     }
     async fn rollback(&mut self) -> Result<(), String> {
@@ -1347,7 +1382,10 @@ impl DatabaseAdapter for MysqlAdapter {
         conn.query_drop("START TRANSACTION")
             .await
             .map_err(map_err)?;
-        Ok(Box::new(MysqlTx { conn }))
+        Ok(Box::new(MysqlTx {
+            conn,
+            aborted: false,
+        }))
     }
 
     async fn execute_query(&self, sql: &str) -> Result<QueryResult, String> {
@@ -3668,6 +3706,71 @@ mod tests {
                 .unwrap();
             adapter
                 .execute_query("DROP DATABASE l8db_rv2_b")
+                .await
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn server_error_codes_are_read_from_messages() {
+        assert_eq!(error_code("MySQL 1213: Deadlock found"), Some(1213));
+        assert_eq!(error_code("MariaDB 1205: Lock wait timeout"), Some(1205));
+        assert_eq!(error_code("MySQL: Verbindung getrennt"), None);
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn live_deadlock_victim_refuses_further_statements() {
+        for url in live_urls() {
+            let adapter = MysqlAdapter::new(&url, None, create_pool_state(), url.clone()).unwrap();
+            for sql in [
+                "DROP TABLE IF EXISTS l8db_deadlock",
+                "CREATE TABLE l8db_deadlock (id INT PRIMARY KEY, v INT) ENGINE=InnoDB",
+                "INSERT INTO l8db_deadlock VALUES (1, 0), (2, 0)",
+            ] {
+                adapter.execute_query(sql).await.unwrap();
+            }
+            let mut a = adapter.begin_transaction().await.unwrap();
+            let mut b = adapter.begin_transaction().await.unwrap();
+            a.execute("UPDATE l8db_deadlock SET v = 1 WHERE id = 1")
+                .await
+                .unwrap();
+            b.execute("UPDATE l8db_deadlock SET v = 2 WHERE id = 2")
+                .await
+                .unwrap();
+            let (first, second) = tokio::join!(
+                a.execute("UPDATE l8db_deadlock SET v = 1 WHERE id = 2"),
+                async {
+                    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                    b.execute("UPDATE l8db_deadlock SET v = 2 WHERE id = 1")
+                        .await
+                }
+            );
+            let (victim, survivor, error) = match (first, second) {
+                (Err(error), Ok(_)) => (&mut a, &mut b, error),
+                (Ok(_), Err(error)) => (&mut b, &mut a, error),
+                _ => panic!("kein Deadlock ausgelöst"),
+            };
+            assert!(error.contains(" 1213: "), "{error}");
+            assert!(error.ends_with(crate::db::TX_ABORTED), "{error}");
+            let later = victim
+                .execute("INSERT INTO l8db_deadlock VALUES (3, 3)")
+                .await
+                .unwrap_err();
+            assert_eq!(later, crate::db::TX_ABORTED);
+            assert_eq!(victim.commit().await.unwrap_err(), crate::db::TX_ABORTED);
+            victim.rollback().await.unwrap();
+            survivor
+                .execute("INSERT INTO l8db_deadlock VALUES (4, 4)")
+                .await
+                .unwrap();
+            survivor.rollback().await.unwrap();
+            assert_eq!(
+                live_scalar(&adapter, "SELECT COUNT(*) FROM l8db_deadlock WHERE id > 2").await,
+                "0"
+            );
+            adapter
+                .execute_query("DROP TABLE l8db_deadlock")
                 .await
                 .unwrap();
         }
