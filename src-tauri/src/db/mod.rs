@@ -56,6 +56,7 @@ mod postgres;
 pub mod principals;
 pub(crate) use mysql::strip_int_widths as mysql_type_text;
 pub(crate) use postgres::run_simple_query as run_postgres_simple_query;
+pub(crate) mod convex;
 pub mod postgres_health;
 pub mod provider;
 pub(crate) mod redis;
@@ -2417,6 +2418,7 @@ pub fn create_adapter_from_string(
             connection_string,
             database,
         )?),
+        DatabaseKind::Convex => Box::new(convex::ConvexAdapter::new(connection_string)?),
         DatabaseKind::Postgres => Box::new(postgres::PostgresAdapter::from_connection_string(
             connection_string,
             database,

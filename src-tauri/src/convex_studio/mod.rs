@@ -145,6 +145,20 @@ pub(crate) fn convex_error(status: u16, body: &str) -> String {
 }
 
 #[cfg(test)]
+pub(crate) fn seed_access(id: &str, project_id: u64, deployment_name: &str, url: &str) {
+    ACCESS.lock().unwrap().insert(
+        (id.into(), project_id, deployment_name.into()),
+        (
+            Instant::now(),
+            ConvexDeploymentAccess {
+                url: reqwest::Url::parse(url).unwrap(),
+                token: "token".into(),
+            },
+        ),
+    );
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

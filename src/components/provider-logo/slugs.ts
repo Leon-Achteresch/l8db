@@ -86,6 +86,7 @@ export const KIND_SLUG: Record<DatabaseKind, string | null> = {
   jdbc: null,
   workspace: null,
   spacetimedb: null,
+  convex: "convex",
   postgres: "postgresql",
   mysql: "mysql",
   sqlite: "sqlite",

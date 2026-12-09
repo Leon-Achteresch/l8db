@@ -24,22 +24,6 @@ export async function seedConvexStudio(page: Page): Promise<void> {
       { name: "uploads", documents: 412 },
       { name: "presence", documents: 87 },
     ];
-    const field = (type: string, optional = false, tableName?: string) => ({
-      fieldType: tableName ? { type, tableName } : { type },
-      optional,
-    });
-    const SHAPES: Record<string, Record<string, unknown>> = {
-      messages: {
-        body: field("string"),
-        author: field("id", false, "users"),
-        channel: field("id", false, "channels"),
-        edited: field("boolean", true),
-      },
-      channels: { name: field("string"), description: field("string", true) },
-      users: { name: field("string"), email: field("string"), role: field("string") },
-      reactions: { message: field("id", false, "messages"), emoji: field("string") },
-      uploads: { storageId: field("id", false, "_storage"), owner: field("id", false, "users") },
-    };
     const NAMES = ["Anna", "Ben", "Clara", "David", "Elif", "Finn", "Greta", "Hannes"];
     const documents = (table: string, count: number) =>
       Array.from({ length: count }, (_, i) => {
@@ -228,25 +212,6 @@ export async function seedConvexStudio(page: Page): Promise<void> {
           return "sk-mock-value";
         case "convex_studio_data_tables":
           return { tables: TABLES, has_more: false };
-        case "convex_studio_data_documents":
-          return { documents: documents(String(args.table), 50), cursor: null, has_more: false };
-        case "convex_studio_data_schema":
-          return {
-            has_schema: true,
-            schema_validation: true,
-            tables: TABLES.filter((table) => SHAPES[table.name]).map((table) => ({
-              tableName: table.name,
-              indexes:
-                table.name === "messages"
-                  ? [{ indexDescriptor: "by_channel", fields: ["channel"] }]
-                  : [],
-              searchIndexes: [],
-              documentType: { type: "object", value: SHAPES[table.name] },
-            })),
-            indexes: [{ table: "messages", name: "by_channel", fields: ["channel"] }],
-          };
-        case "convex_studio_data_infer_schema":
-          return "defineTable({ value: v.number(), label: v.string() })";
         case "convex_studio_functions_list":
           return {
             components: [],

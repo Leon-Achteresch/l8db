@@ -4,11 +4,10 @@ import type { ReactNode } from "react";
 import { convexDeployments } from "@/lib/db";
 import { convexDataTables } from "@/lib/db/convex-studio-data";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
-import { BaasSidebarPortal } from "../baas-sidebar-portal";
 import { BaasStudioFrame } from "../baas-studio-frame";
 import { CONVEX_STUDIO_SECTIONS, type ConvexStudioDeployment } from "./convex-studio-sections";
-import { ConvexDataTableList } from "./data/convex-data-table-list";
 import { dataKey, tableScope } from "./data/convex-data-utils";
+import { useConvexWorkspace } from "./use-convex-workspace";
 
 const route = getRouteApi("/baas");
 const ENVIRONMENTS: Record<string, { label: string; className: string }> = {
@@ -34,7 +33,7 @@ export function ConvexStudio({
   const queryClient = useQueryClient();
   const feature = useNewFeatureVisibility<HTMLElement>("baas.convex.studio");
   const active =
-    CONVEX_STUDIO_SECTIONS.find((section) => section.id === search.studio) ??
+    CONVEX_STUDIO_SECTIONS.find((section) => section.id === search.studio && section.component) ??
     CONVEX_STUDIO_SECTIONS[0];
   const Section = active.component;
   const deployments = useQuery({
@@ -48,12 +47,7 @@ export function ConvexStudio({
       deployments.data?.find((item) => item.name === deployment.deploymentName)?.deploymentType ??
         ""
     ];
-  const ownSidebar = active.id === "data" || active.id === "functions";
-  const openTable = (table: string) =>
-    navigate({
-      to: "/baas",
-      search: { ...search, studio: "data", table, tableProject: tableScope(deployment) },
-    });
+  const workspace = useConvexWorkspace(deployment);
 
   return (
     <BaasStudioFrame
@@ -83,8 +77,6 @@ export function ConvexStudio({
         featureScope: `baas.convex.studio.${section.id}`,
       }))}
       value={active.id}
-      fullBleed={active.fullBleed}
-      sidebarLabel={ownSidebar ? undefined : "Tabellen"}
       paletteKey={`convex:${tableScope(deployment)}`}
       paletteTables={{
         load: async () =>
@@ -95,25 +87,24 @@ export function ConvexStudio({
               staleTime: 30_000,
             })
           ).tables.map((table) => ({ name: table.name })),
-        open: (table) => openTable(table.name),
+        open: (table) => workspace.open({ name: table.name }),
       }}
       onValueChange={async (id) => {
+        if (id === "data") return workspace.open("home");
         await navigate({ to: "/baas", search: { ...search, studio: id } });
       }}
     >
-      {!ownSidebar && (
-        <BaasSidebarPortal>
-          <ConvexDataTableList
-            deployment={deployment}
-            selected={null}
-            onSelect={(table) => void openTable(table)}
-          />
-        </BaasSidebarPortal>
+      {workspace.error && (
+        <p role="alert" className="shrink-0 px-5 pt-4 text-sm text-destructive">
+          {workspace.error}
+        </p>
       )}
-      <Section
-        key={`${deployment.profileId}:${deployment.deploymentName}:${active.id}`}
-        deployment={deployment}
-      />
+      {Section && (
+        <Section
+          key={`${deployment.profileId}:${deployment.deploymentName}:${active.id}`}
+          deployment={deployment}
+        />
+      )}
     </BaasStudioFrame>
   );
 }

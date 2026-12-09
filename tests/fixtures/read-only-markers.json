@@ -17,6 +17,10 @@
     ["/data/app.db", "/data/app.db?mode=ro"],
     ["sqlite:///data/app.db?cache=shared", "sqlite:///data/app.db?cache=shared&mode=ro"]
   ],
+  "convex": [
+    ["convex://profil/42/happy-otter-123", "convex://profil/42/happy-otter-123?read_only=true"],
+    ["convex://profil/0/local", "convex://profil/0/local?read_only=true"]
+  ],
   "s3": [
     [
       "s3://key:secret@s3.eu-central-1.amazonaws.com/bucket",

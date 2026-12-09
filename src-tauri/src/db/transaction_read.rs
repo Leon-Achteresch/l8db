@@ -44,11 +44,29 @@ impl TransactionManager {
         tx_id: &str,
         request: TransactionTableRead,
     ) -> Result<TableData, String> {
-        let where_sql = where_clause(request.filter.as_deref(), request.allow_raw)?;
         let entry = self.entry(tx_id).await?;
+        let where_sql = match &*entry {
+            TransactionEntry::Convex(_) => String::new(),
+            _ => where_clause(request.filter.as_deref(), request.allow_raw)?,
+        };
         match &*entry {
             TransactionEntry::Oracle(c) => {
                 ora(c.clone(), move |c| oracle::tx_fetch_rows(c, &request)).await
+            }
+            TransactionEntry::Convex(c) => {
+                c.adapter()
+                    .fetch_rows(
+                        &request.schema,
+                        &request.table,
+                        request.filter.as_deref(),
+                        request.limit,
+                        request.offset,
+                        request.order_by.as_deref(),
+                        request.order_desc,
+                        request.is_view,
+                        request.allow_raw,
+                    )
+                    .await
             }
             TransactionEntry::Dynamo(d) => {
                 d.adapter()
@@ -142,8 +160,11 @@ impl TransactionManager {
         filter: Option<&str>,
         allow_raw: bool,
     ) -> Result<i64, String> {
-        let where_sql = where_clause(filter, allow_raw)?;
         let entry = self.entry(tx_id).await?;
+        let where_sql = match &*entry {
+            TransactionEntry::Convex(_) => String::new(),
+            _ => where_clause(filter, allow_raw)?,
+        };
         match &*entry {
             TransactionEntry::Oracle(c) => {
                 let sql = format!(
@@ -157,6 +178,11 @@ impl TransactionManager {
             }
             TransactionEntry::Dynamo(d) => {
                 d.adapter()
+                    .count_rows(schema, table, filter, allow_raw)
+                    .await
+            }
+            TransactionEntry::Convex(c) => {
+                c.adapter()
                     .count_rows(schema, table, filter, allow_raw)
                     .await
             }
@@ -219,6 +245,12 @@ impl TransactionManager {
         let entry = self.entry(tx_id).await?;
         if let TransactionEntry::Dynamo(d) = &*entry {
             return d
+                .adapter()
+                .count_rows_capped(schema, table, filter, allow_raw, cap)
+                .await;
+        }
+        if let TransactionEntry::Convex(c) = &*entry {
+            return c
                 .adapter()
                 .count_rows_capped(schema, table, filter, allow_raw, cap)
                 .await;

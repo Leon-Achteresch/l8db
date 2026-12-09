@@ -215,6 +215,7 @@ enum TransactionEntry {
     Oracle(OracleConn),
     Generic(Generic),
     Dynamo(Box<super::dynamodb::DynamoTx>),
+    Convex(Box<super::convex::ConvexTx>),
 }
 
 struct Generic {
@@ -731,6 +732,11 @@ impl TransactionManager {
                 let tx = Box::new(super::dynamodb::DynamoTx::new(connection_string, key)?);
                 return Ok(TransactionEntry::Dynamo(tx));
             }
+            DatabaseKind::Convex => {
+                return Ok(TransactionEntry::Convex(Box::new(
+                    super::convex::ConvexTx::new(connection_string)?,
+                )));
+            }
             kind => {
                 let adapter = super::create_adapter_from_string(
                     kind,
@@ -877,6 +883,7 @@ impl TransactionManager {
             }
             TransactionEntry::Generic(g) => return g.execute(sql).await,
             TransactionEntry::Dynamo(d) => return d.execute(sql).await,
+            TransactionEntry::Convex(c) => return c.execute(sql).await,
         };
         let conn = session.lock().await?;
         let outcome = super::execution::postgres(
@@ -916,6 +923,9 @@ impl TransactionManager {
                 return g.update_row(schema, table, ctid, updates).await
             }
             TransactionEntry::Dynamo(d) => return d.update_row(table, ctid, updates).await,
+            TransactionEntry::Convex(c) => {
+                return c.wrote(c.adapter().update(table, ctid, updates).await)
+            }
         };
 
         let row_id = PgRowId::parse(ctid)?;
@@ -965,6 +975,9 @@ impl TransactionManager {
             }
             TransactionEntry::Generic(g) => return g.insert_row(schema, table, values).await,
             TransactionEntry::Dynamo(d) => return d.insert_row(table, values).await,
+            TransactionEntry::Convex(c) => {
+                return c.wrote(c.adapter().insert_row(table, values).await)
+            }
         };
         let conn = conn.lock().await?;
         let target = format!("{}.{}", quote_ident(schema), quote_ident(table));
@@ -1021,6 +1034,9 @@ impl TransactionManager {
             TransactionEntry::Generic(g) => return g.duplicate_row(schema, table, ctid).await,
             TransactionEntry::Dynamo(_) => {
                 return Err("DynamoDB-Zeilen lassen sich nur mit neuem Schlüssel duplizieren. Nutze Zeile einfügen.".to_string())
+            }
+            TransactionEntry::Convex(c) => {
+                return c.wrote(c.adapter().duplicate_row(table, ctid).await)
             }
         };
 
@@ -1112,6 +1128,9 @@ impl TransactionManager {
             }
             TransactionEntry::Generic(g) => return g.delete_row(schema, table, ctid).await,
             TransactionEntry::Dynamo(d) => return d.delete_row(table, ctid).await,
+            TransactionEntry::Convex(c) => {
+                return c.wrote(c.adapter().delete_row(table, ctid).await)
+            }
         };
 
         let row_id = PgRowId::parse(ctid)?;
@@ -1211,6 +1230,9 @@ impl TransactionManager {
             TransactionEntry::Dynamo(_) => {
                 Err("Für DynamoDB gibt es keine SQL-Vorschau.".to_string())
             }
+            TransactionEntry::Convex(_) => {
+                Err("Für Convex gibt es keine SQL-Vorschau.".to_string())
+            }
         }
     }
 
@@ -1269,6 +1291,10 @@ impl TransactionManager {
             TransactionEntry::Oracle(c) => ora(c.clone(), |c| oracle::tx_finish(c, true)).await,
             TransactionEntry::Generic(g) => g.session.lock().await.commit().await,
             TransactionEntry::Dynamo(d) => d.commit().await,
+            TransactionEntry::Convex(c) => {
+                c.commit();
+                Ok(())
+            }
         };
         if outcome.is_ok() {
             self.transactions.lock().await.remove(tx_id);
@@ -1288,8 +1314,9 @@ impl TransactionManager {
             TransactionEntry::Oracle(c) => ora(c.clone(), |c| oracle::tx_finish(c, false)).await,
             TransactionEntry::Generic(g) => g.session.lock().await.rollback().await,
             TransactionEntry::Dynamo(d) => d.rollback().await,
+            TransactionEntry::Convex(c) => c.rollback(),
         };
-        if outcome.is_ok() {
+        if outcome.is_ok() || matches!(&*entry, TransactionEntry::Convex(_)) {
             self.transactions.lock().await.remove(tx_id);
         }
         outcome

@@ -10,7 +10,6 @@ import {
   Table2,
 } from "lucide-react";
 import type { ComponentType } from "react";
-import { ConvexDataSection } from "./data/convex-data-section";
 import { ConvexEnvironmentSection } from "./environment/convex-environment-section";
 import { ConvexFilesSection } from "./files/convex-files-section";
 import { ConvexFunctionsSection } from "./functions/convex-functions-section";
@@ -46,8 +45,7 @@ export interface ConvexStudioSection {
   id: ConvexStudioSectionId;
   label: string;
   icon: LucideIcon;
-  component: ComponentType<ConvexStudioSectionProps>;
-  fullBleed?: boolean;
+  component?: ComponentType<ConvexStudioSectionProps>;
 }
 
 export const CONVEX_STUDIO_SECTIONS: ConvexStudioSection[] = [
@@ -59,10 +57,8 @@ export const CONVEX_STUDIO_SECTIONS: ConvexStudioSection[] = [
   },
   {
     id: "data",
-    fullBleed: true,
     label: "Daten",
     icon: Table2,
-    component: ConvexDataSection,
   },
   {
     id: "functions",

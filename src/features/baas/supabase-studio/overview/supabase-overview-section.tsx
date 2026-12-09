@@ -7,12 +7,10 @@ import { Button } from "@/components/ui/button";
 import { supabaseStudioSettingsOverviewStats } from "@/lib/db/supabase-studio-settings";
 import { studioTablesList } from "@/lib/db/supabase-studio-tables";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
-import { activateConnectionWithToast } from "@/lib/ssh";
 import { BaasHomeAtlas } from "../../baas-home-atlas";
 import { BaasHomeHeader } from "../../baas-home-header";
 import { BaasSidebarPortal } from "../../baas-sidebar-portal";
 import { SupabaseDatabaseConnectDialog } from "../../supabase-database-connect-dialog";
-import { useSupabaseDatabase } from "../../use-supabase-database";
 import { statusLabel } from "../supabase-services";
 import type { SupabaseStudioSectionProps } from "../supabase-studio-sections";
 import { SupabaseTablesBrowser } from "../tables/supabase-tables-browser";
@@ -23,6 +21,7 @@ import {
   type StudioTableRef,
 } from "../tables/supabase-tables-utils";
 import { useSupabaseHealth } from "../use-supabase-health";
+import { useSupabaseWorkspace } from "../use-supabase-workspace";
 import { SupabaseOverviewProtection } from "./supabase-overview-protection";
 import { SupabaseSystemMap } from "./supabase-system-map";
 
@@ -35,10 +34,8 @@ export function SupabaseOverviewSection({ project, capabilities }: SupabaseStudi
   const feature = useNewFeatureVisibility<HTMLHeadingElement>("baas.supabase.studio.overview");
   const apiUrl = project.self_hosted ? project.api_url : null;
   const cloudRef = apiUrl?.match(/^https:\/\/([a-z0-9]{20})\.supabase\.co\/?$/)?.[1];
-  const database = useSupabaseDatabase(
-    project.reference,
-    apiUrl ? { url: apiUrl, name: project.name } : undefined,
-  );
+  const workspace = useSupabaseWorkspace(project);
+  const database = workspace.database;
   const [connecting, setConnecting] = useState(false);
   const health = useSupabaseHealth(project.reference);
   const statsEnabled = capabilities.sql || capabilities.management;
@@ -65,10 +62,18 @@ export function SupabaseOverviewSection({ project, capabilities }: SupabaseStudi
     enabled: capabilities.sql,
     staleTime: 30_000,
   });
-  const go = (studio: string) => () =>
-    void navigate({ to: "/baas", search: { ...search, studio } });
+  async function openSection(studio: string) {
+    if (
+      (studio === "tables" || studio === "sql") &&
+      (await workspace.open(studio === "sql" ? "sql" : "home"))
+    )
+      return;
+    await navigate({ to: "/baas", search: { ...search, studio } });
+  }
+  const go = (studio: string) => () => void openSection(studio);
 
-  function openTable(table: StudioTableRef) {
+  async function openTable(table: StudioTableRef) {
+    if (await workspace.open(table)) return;
     if (!capabilities.sql) rememberRecentTable(project.reference, table);
     void navigate({
       to: "/baas",
@@ -82,23 +87,22 @@ export function SupabaseOverviewSection({ project, capabilities }: SupabaseStudi
     });
   }
 
-  async function openDatabase() {
-    if (!database) return;
-    if (await activateConnectionWithToast(database.id)) await navigate({ to: "/" });
-  }
-
   return (
     <div className="space-y-10">
-      {(capabilities.sql || capabilities.data_api) && (
+      {!database && (capabilities.sql || capabilities.data_api) && (
         <BaasSidebarPortal>
           {capabilities.sql ? (
             <SupabaseTablesBrowser
               reference={project.reference}
               selected={null}
-              onSelect={openTable}
+              onSelect={(table) => void openTable(table)}
             />
           ) : (
-            <SupabaseTablesOpener selected={null} recent={recent} onSelect={openTable} />
+            <SupabaseTablesOpener
+              selected={null}
+              recent={recent}
+              onSelect={(table) => void openTable(table)}
+            />
           )}
         </BaasSidebarPortal>
       )}
@@ -173,7 +177,7 @@ export function SupabaseOverviewSection({ project, capabilities }: SupabaseStudi
             </Button>
             <Button
               size="sm"
-              onClick={() => (database ? void openDatabase() : setConnecting(true))}
+              onClick={() => (database ? void workspace.open("home") : setConnecting(true))}
             >
               <Database className="size-3.5" />
               {database ? `${database.name} öffnen` : "Datenbank verbinden"}
@@ -194,7 +198,7 @@ export function SupabaseOverviewSection({ project, capabilities }: SupabaseStudi
           }))}
           pending={tables.isPending}
           error={tables.error}
-          onOpen={(table) => openTable({ schema: table.schema, name: table.name })}
+          onOpen={(table) => void openTable({ schema: table.schema, name: table.name })}
         />
       )}
 
@@ -205,7 +209,7 @@ export function SupabaseOverviewSection({ project, capabilities }: SupabaseStudi
           health={health.data}
           stats={stats.data}
           keyType={keyType}
-          onOpen={(id) => void navigate({ to: "/baas", search: { ...search, studio: id } })}
+          onOpen={(id) => void openSection(id)}
         />
         {!statsEnabled && (
           <p className="mt-4 text-xs text-muted-foreground">
