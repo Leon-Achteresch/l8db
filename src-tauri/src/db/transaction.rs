@@ -923,9 +923,7 @@ impl TransactionManager {
                 return g.update_row(schema, table, ctid, updates).await
             }
             TransactionEntry::Dynamo(d) => return d.update_row(table, ctid, updates).await,
-            TransactionEntry::Convex(c) => {
-                return c.wrote(c.adapter().update(table, ctid, updates).await)
-            }
+            TransactionEntry::Convex(c) => return c.update(table, ctid, updates).await,
         };
 
         let row_id = PgRowId::parse(ctid)?;
@@ -1128,9 +1126,7 @@ impl TransactionManager {
             }
             TransactionEntry::Generic(g) => return g.delete_row(schema, table, ctid).await,
             TransactionEntry::Dynamo(d) => return d.delete_row(table, ctid).await,
-            TransactionEntry::Convex(c) => {
-                return c.wrote(c.adapter().delete_row(table, ctid).await)
-            }
+            TransactionEntry::Convex(c) => return c.delete(table, ctid).await,
         };
 
         let row_id = PgRowId::parse(ctid)?;
@@ -1291,10 +1287,7 @@ impl TransactionManager {
             TransactionEntry::Oracle(c) => ora(c.clone(), |c| oracle::tx_finish(c, true)).await,
             TransactionEntry::Generic(g) => g.session.lock().await.commit().await,
             TransactionEntry::Dynamo(d) => d.commit().await,
-            TransactionEntry::Convex(c) => {
-                c.commit();
-                Ok(())
-            }
+            TransactionEntry::Convex(c) => c.commit().await,
         };
         if outcome.is_ok() {
             self.transactions.lock().await.remove(tx_id);
@@ -1314,7 +1307,7 @@ impl TransactionManager {
             TransactionEntry::Oracle(c) => ora(c.clone(), |c| oracle::tx_finish(c, false)).await,
             TransactionEntry::Generic(g) => g.session.lock().await.rollback().await,
             TransactionEntry::Dynamo(d) => d.rollback().await,
-            TransactionEntry::Convex(c) => c.rollback(),
+            TransactionEntry::Convex(c) => c.rollback().await,
         };
         if outcome.is_ok() || matches!(&*entry, TransactionEntry::Convex(_)) {
             self.transactions.lock().await.remove(tx_id);
