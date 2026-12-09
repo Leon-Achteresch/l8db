@@ -5,7 +5,8 @@
   "windows": [
     "main",
     "conn-*",
-    "win-*"
+    "win-*",
+    "tab-*"
   ],
   "permissions": [
     "core:default",

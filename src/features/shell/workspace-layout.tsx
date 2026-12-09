@@ -14,6 +14,7 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 import { DeferredOutlet } from "@/features/shell/deferred-outlet";
 import { EnvironmentBanner } from "@/features/shell/environment-banner";
 import { MasterSelectionScope } from "@/features/shell/master-selection-scope";
+import { PoppedOutTabView } from "@/features/shell/popped-out-tab-view";
 import { NewPaneDropZone } from "@/features/shell/split-workspace/new-pane-drop-zone";
 import { TableTabs } from "@/features/shell/table-tabs";
 import { WorkspacePendingView } from "@/features/shell/workspace-pending-view";
@@ -42,10 +43,12 @@ import {
   tabDragData,
 } from "@/lib/tab-drop";
 import { navigateToTab, tabLabel } from "@/lib/tab-navigation";
+import { useTabPoppedOut } from "@/lib/tab-windows";
 import { tabKey, useTableTabs } from "@/lib/table-tabs";
 import { toolIdForPath } from "@/lib/tool-tabs";
 import { useActiveWorkspaceTab } from "@/lib/use-active-workspace-tab";
 import { useTabContentFocus } from "@/lib/use-tab-content-focus";
+import { popoutTabKey } from "@/lib/window-role";
 
 const SplitWorkspace = lazy(() =>
   import("./split-workspace").then(({ SplitWorkspace }) => ({ default: SplitWorkspace })),
@@ -134,7 +137,8 @@ export function WorkspaceLayout() {
   const split = useSplitView((state) => state.panes.length > 1);
   const routeKey = activeTab ? tabKey(activeTab) : "";
   const shown = useSplitShown(routeKey || null);
-  const splitActive = !easyMode && shown;
+  const splitActive = !easyMode && shown && popoutTabKey === null;
+  const poppedOut = useTabPoppedOut(routeKey || null);
   const workspaceConnection = splitActive ? null : activeConnection;
   const environment = useConnectionEnvironment(workspaceConnection);
   const productionColor = environment?.value === "production" ? environment.color : null;
@@ -150,7 +154,8 @@ export function WorkspaceLayout() {
   useTabContentFocus(routeKey, !switchingTab);
 
   useEffect(() => {
-    if (!easyMode && routeKey && previousKey.current !== routeKey) reveal(routeKey);
+    if (!easyMode && popoutTabKey === null && routeKey && previousKey.current !== routeKey)
+      reveal(routeKey);
     previousKey.current = routeKey;
   }, [routeKey, reveal, easyMode]);
 
@@ -243,13 +248,15 @@ export function WorkspaceLayout() {
         style={productionColor ? { boxShadow: `inset 0 0 0 2px ${productionColor}` } : undefined}
       >
         <EnvironmentBanner connection={workspaceConnection} />
-        <header
-          data-focus-region="tabs"
-          className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border/70 bg-primary/[0.035] px-1.5"
-        >
-          <SidebarTrigger className="size-7 rounded-full" />
-          <TableTabs />
-        </header>
+        {popoutTabKey === null && (
+          <header
+            data-focus-region="tabs"
+            className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border/70 bg-primary/[0.035] px-1.5"
+          >
+            <SidebarTrigger className="size-7 rounded-full" />
+            <TableTabs />
+          </header>
+        )}
         <div
           ref={motionRef}
           className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
@@ -263,6 +270,8 @@ export function WorkspaceLayout() {
               <Suspense fallback={<WorkspacePendingView label="Geteilte Ansicht" />}>
                 <SplitWorkspace />
               </Suspense>
+            ) : poppedOut && activeTab ? (
+              <PoppedOutTabView tab={activeTab} />
             ) : (
               <>
                 <DeferredOutlet>
@@ -277,7 +286,7 @@ export function WorkspaceLayout() {
                     </ChangeSurface>
                   )}
                 </DeferredOutlet>
-                {!easyMode && activeTab && !split && <NewPaneDropZone />}
+                {!easyMode && activeTab && !split && popoutTabKey === null && <NewPaneDropZone />}
               </>
             )}
           </div>

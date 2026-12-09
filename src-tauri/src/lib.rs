@@ -224,6 +224,7 @@ pub fn run() {
         .manage(community_extensions::ExtensionStoreLock::default())
         .manage(file_open::PendingOpenFiles::new(initial_files))
         .manage(windows::WindowConnections::default())
+        .manage(windows::TabWindows::default())
         .manage(std::sync::Arc::new(ai::AiState::default()))
         .manage(db::pool::create_pool_state())
         .manage(db::transaction::create_transaction_state())
@@ -590,6 +591,9 @@ pub fn run() {
             updates::list_update_releases,
             updates::cancel_update_release_request,
             windows::open_app_window,
+            windows::open_tab_window,
+            windows::close_tab_window,
+            windows::tab_windows,
             windows::set_dock_recents,
             windows::set_window_connection,
             windows::claim_window_connection,

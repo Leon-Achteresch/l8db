@@ -1,6 +1,8 @@
 import { lazy } from "react";
+import { PoppedOutTabView } from "@/features/shell/popped-out-tab-view";
 import { WorkbenchView } from "@/features/shell/workbench-view";
-import type { Tab } from "@/lib/table-tabs";
+import { useTabPoppedOut } from "@/lib/tab-windows";
+import { type Tab, tabKey } from "@/lib/table-tabs";
 import { TOOL_TABS } from "@/lib/tool-tabs";
 
 const CompareView = lazy(() =>
@@ -61,6 +63,8 @@ const ViewEditorView = lazy(() =>
 );
 
 export function TabPaneContent({ tab }: { tab: Tab }) {
+  const poppedOut = useTabPoppedOut(tabKey(tab));
+  if (poppedOut) return <PoppedOutTabView tab={tab} />;
   switch (tab.kind) {
     case "table":
       return (

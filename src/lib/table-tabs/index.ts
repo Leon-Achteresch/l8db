@@ -11,7 +11,7 @@ export {
   sameTabBarTabs,
 } from "./query-tabs";
 export * from "./store";
-export { remoteTab, remoteTableTab, tabKey } from "./tab-keys";
+export { keyForConnection, remoteTab, remoteTableTab, tabKey } from "./tab-keys";
 export type {
   AlterTableTab,
   ClosedTab,

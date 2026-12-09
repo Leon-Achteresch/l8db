@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::{
     AppHandle, Emitter, Manager, Runtime, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
@@ -23,6 +23,9 @@ const QUICK_ACTIONS: [(&str, &str); 3] = [
 const RECENTS_TITLE: &str = "Verbindung öffnen";
 const CASCADE_OFFSET: f64 = 28.0;
 pub const MAIN_LABEL: &str = "main";
+const TAB_PREFIX: &str = "tab-";
+const TAB_WINDOWS_EVENT: &str = "tab-windows";
+const TAB_WINDOW_SIZE: (f64, f64) = (1040.0, 720.0);
 
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
@@ -62,6 +65,15 @@ impl WindowConnections {
         }
     }
 
+    fn shown_in(&self, id: &str) -> Option<String> {
+        let map = self.0.lock().ok()?;
+        map.iter()
+            .find(|(label, ids)| {
+                !label.starts_with(TAB_PREFIX) && ids.iter().any(|used| used == id)
+            })
+            .map(|(label, _)| label.clone())
+    }
+
     pub fn used_elsewhere(&self, id: &str, label: &str) -> bool {
         self.window_with(id, Some(label)).is_some()
     }
@@ -88,7 +100,82 @@ impl WindowConnections {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TabWindow {
+    label: String,
+    connection: Option<String>,
+    key: String,
+}
+
+#[derive(Default)]
+pub struct TabWindows(Mutex<Vec<TabWindow>>);
+
+impl TabWindows {
+    fn list(&self) -> Vec<TabWindow> {
+        self.0.lock().map(|list| list.clone()).unwrap_or_default()
+    }
+
+    fn label_of(&self, connection: Option<&str>, key: &str) -> Option<String> {
+        self.0.lock().ok()?.iter().find_map(|entry| {
+            (entry.key == key && entry.connection.as_deref() == connection)
+                .then(|| entry.label.clone())
+        })
+    }
+
+    fn reserve(
+        &self,
+        connection: Option<String>,
+        key: String,
+        open: &[String],
+    ) -> Result<String, String> {
+        let mut list = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(entry) = list
+            .iter()
+            .find(|entry| entry.key == key && entry.connection == connection)
+        {
+            return Err(entry.label.clone());
+        }
+        let label = (1u32..)
+            .map(|index| format!("{TAB_PREFIX}{index}"))
+            .find(|label| !open.contains(label) && !list.iter().any(|entry| &entry.label == label))
+            .unwrap_or_else(|| format!("{TAB_PREFIX}0"));
+        list.push(TabWindow {
+            label: label.clone(),
+            connection,
+            key,
+        });
+        Ok(label)
+    }
+
+    fn remove(&self, label: &str) -> bool {
+        let Ok(mut list) = self.0.lock() else {
+            return false;
+        };
+        let before = list.len();
+        list.retain(|entry| entry.label != label);
+        list.len() != before
+    }
+}
+
+fn announce_tab_windows<R: Runtime>(app: &AppHandle<R>) {
+    let _ = app.emit(TAB_WINDOWS_EVENT, app.state::<TabWindows>().list());
+}
+
+fn app_path(path: &str) -> bool {
+    path.starts_with('/')
+        && !path.starts_with("//")
+        && !path.contains('\\')
+        && !path.chars().any(char::is_control)
+}
+
 pub fn forget<R: Runtime>(window: &tauri::Window<R>) {
+    if window.state::<TabWindows>().remove(window.label()) {
+        announce_tab_windows(window.app_handle());
+    }
     let state = window.state::<WindowConnections>();
     let unused = state.release(window.label());
     state.publish(None);
@@ -134,10 +221,20 @@ fn focused_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
         .find(|window| window.is_focused().unwrap_or(false))
 }
 
+fn is_tab_window<R: Runtime>(window: &WebviewWindow<R>) -> bool {
+    window.label().starts_with(TAB_PREFIX)
+}
+
 pub fn target_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
     focused_window(app)
-        .or_else(|| app.get_webview_window("main"))
-        .or_else(|| app.webview_windows().into_values().next())
+        .filter(|window| !is_tab_window(window))
+        .or_else(|| app.get_webview_window(MAIN_LABEL))
+        .or_else(|| {
+            app.webview_windows()
+                .into_values()
+                .find(|window| !is_tab_window(window))
+        })
+        .or_else(|| main_window(app))
 }
 
 fn recreate_main(main_exists: bool, open_windows: usize) -> bool {
@@ -174,7 +271,7 @@ pub fn open<R: Runtime>(app: &AppHandle<R>, connection: Option<&str>) -> tauri::
             let label = connection_label(id);
             let existing = app
                 .state::<WindowConnections>()
-                .window_with(id, None)
+                .shown_in(id)
                 .and_then(|label| app.get_webview_window(&label))
                 .or_else(|| app.get_webview_window(&label));
             if let Some(existing) = existing {
@@ -215,7 +312,7 @@ pub fn open<R: Runtime>(app: &AppHandle<R>, connection: Option<&str>) -> tauri::
 fn switch_connection<R: Runtime>(app: &AppHandle<R>, id: &str) {
     let showing = app
         .state::<WindowConnections>()
-        .window_with(id, None)
+        .shown_in(id)
         .and_then(|label| app.get_webview_window(&label));
     if let Some(window) = showing {
         focus(&window);
@@ -284,6 +381,89 @@ pub fn handle_args<R: Runtime>(app: &AppHandle<R>, args: &[String], running: boo
         }
     }
     !actions.is_empty()
+}
+
+fn open_tab<R: Runtime>(
+    app: &AppHandle<R>,
+    connection: Option<String>,
+    key: String,
+    path: &str,
+    title: &str,
+) -> tauri::Result<()> {
+    let state = app.state::<TabWindows>();
+    let open: Vec<String> = app.webview_windows().into_keys().collect();
+    let label = match state.reserve(connection, key, &open) {
+        Ok(label) => label,
+        Err(existing) => {
+            if let Some(window) = app.get_webview_window(&existing) {
+                focus(&window);
+            }
+            return Ok(());
+        }
+    };
+    let mut config = app
+        .config()
+        .app
+        .windows
+        .first()
+        .cloned()
+        .unwrap_or_default();
+    config.label = label.clone();
+    config.url = WebviewUrl::App(path.into());
+    config.title = title.to_string();
+    (config.width, config.height) = TAB_WINDOW_SIZE;
+    if let Some(origin) = focused_window(app) {
+        if let (Ok(position), Ok(scale)) = (origin.outer_position(), origin.scale_factor()) {
+            let position = position.to_logical::<f64>(scale);
+            config.x = Some(position.x + CASCADE_OFFSET * 2.0);
+            config.y = Some(position.y + CASCADE_OFFSET * 2.0);
+        }
+    }
+    match WebviewWindowBuilder::from_config(app, &config).and_then(|builder| builder.build()) {
+        Ok(window) => {
+            announce_tab_windows(app);
+            focus(&window);
+            Ok(())
+        }
+        Err(error) => {
+            state.remove(&label);
+            Err(error)
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn open_tab_window(
+    app: AppHandle,
+    connection: Option<String>,
+    key: String,
+    path: String,
+    title: String,
+) -> Result<(), String> {
+    if !app_path(&path) {
+        return Err("Ungültiger Fensterpfad".to_string());
+    }
+    open_tab(&app, connection, key, &path, &title).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn close_tab_window(
+    app: AppHandle,
+    state: State<'_, TabWindows>,
+    connection: Option<String>,
+    key: String,
+) {
+    if let Some(window) = state
+        .label_of(connection.as_deref(), &key)
+        .and_then(|label| app.get_webview_window(&label))
+    {
+        let _ = window.close();
+    }
+}
+
+#[tauri::command]
+pub fn tab_windows(state: State<'_, TabWindows>) -> Vec<TabWindow> {
+    state.list()
 }
 
 #[tauri::command]
@@ -603,6 +783,49 @@ mod tests {
         assert!(!state.used_elsewhere("a", "win-1"));
         state.claim("main", "c".into());
         assert_eq!(state.release("main"), ["b", "c"]);
+    }
+
+    #[test]
+    fn tab_windows_are_found_per_connection_and_never_focused_as_connection_windows() {
+        let tabs = TabWindows::default();
+        let open = vec!["main".to_string(), "tab-1".to_string()];
+        assert_eq!(
+            tabs.reserve(Some("a".into()), "query:1".into(), &open),
+            Ok("tab-2".to_string())
+        );
+        assert_eq!(
+            tabs.reserve(Some("a".into()), "query:1".into(), &open),
+            Err("tab-2".to_string())
+        );
+        assert_eq!(
+            tabs.reserve(Some("b".into()), "query:1".into(), &open),
+            Ok("tab-3".to_string())
+        );
+        assert!(tabs.remove("tab-3"));
+        assert_eq!(
+            tabs.label_of(Some("a"), "query:1").as_deref(),
+            Some("tab-2")
+        );
+        assert_eq!(tabs.label_of(None, "query:1"), None);
+        assert!(tabs.remove("tab-2"));
+        assert!(!tabs.remove("tab-2"));
+        assert!(tabs.list().is_empty());
+
+        let state = WindowConnections::default();
+        state.set("tab-1", Some("a".into()));
+        assert_eq!(state.shown_in("a"), None);
+        assert!(state.used_elsewhere("a", "main"));
+        state.set("main", Some("a".into()));
+        assert_eq!(state.shown_in("a").as_deref(), Some("main"));
+    }
+
+    #[test]
+    fn tab_windows_only_load_app_paths() {
+        assert!(app_path("/query/1?popout=query%3A1&connection=a"));
+        assert!(!app_path("//example.com/x"));
+        assert!(!app_path("https://example.com"));
+        assert!(!app_path("/\\example.com"));
+        assert!(!app_path("/\t/example.com"));
     }
 
     #[test]

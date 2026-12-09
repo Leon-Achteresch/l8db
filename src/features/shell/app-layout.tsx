@@ -12,6 +12,7 @@ import { useSettingsStore } from "@/lib/settings";
 import { useSidebarPanel } from "@/lib/sidebar-panel";
 import { useTransactionStore } from "@/lib/transactions";
 import { cn } from "@/lib/utils";
+import { popoutTabKey } from "@/lib/window-role";
 import { ShortcutHint } from "./shortcut-hint";
 
 const TransactionPanel = lazy(() =>
@@ -43,13 +44,15 @@ export function AppLayout() {
     >
       <ConnectionAuthGuard />
       <ShortcutHint />
-      <PanelErrorBoundary
-        label="Die Seitenleiste"
-        source="sidebar"
-        className="w-(--sidebar-width) shrink-0"
-      >
-        <AppSidebar />
-      </PanelErrorBoundary>
+      {popoutTabKey === null && (
+        <PanelErrorBoundary
+          label="Die Seitenleiste"
+          source="sidebar"
+          className="w-(--sidebar-width) shrink-0"
+        >
+          <AppSidebar />
+        </PanelErrorBoundary>
+      )}
       <SidebarInset
         className={cn(
           "overflow-hidden rounded-tl-xl border-t border-l shadow-lg shadow-black/10 dark:shadow-black/40",
@@ -77,7 +80,7 @@ export function AppLayout() {
               </PanelErrorBoundary>
             )}
           </AnimatePresence>
-          {!easyMode && (
+          {!easyMode && popoutTabKey === null && (
             <PanelErrorBoundary
               label="Das Versionierungs-Panel"
               source="versioning-panel"
