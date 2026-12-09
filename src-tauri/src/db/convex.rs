@@ -176,6 +176,21 @@ pub(crate) fn parse_function_call(text: &str) -> Result<FunctionCall, String> {
     })
 }
 
+pub(crate) fn is_schema_change(text: &str) -> bool {
+    const DOCUMENT_WRITES: [&str; 4] = [
+        "addDocument",
+        "patchDocumentsFields",
+        "deleteDocuments",
+        "replaceDocument",
+    ];
+    parse_function_call(text).is_ok_and(|call| {
+        let path = call.path.split(':').next().unwrap_or_default();
+        call.kind != "query"
+            && path.starts_with("_system/")
+            && !DOCUMENT_WRITES.contains(&path.rsplit('/').next().unwrap_or_default())
+    })
+}
+
 fn push_column(columns: &mut Vec<String>, name: &str) {
     if !columns.iter().any(|column| column == name) {
         columns.push(name.to_string());
@@ -956,6 +971,17 @@ impl DatabaseAdapter for ConvexAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn system_schema_mutations_count_as_ddl() {
+        assert!(is_schema_change(
+            "mutation _system/frontend/createTable {\"table\":\"x\"}"
+        ));
+        assert!(is_schema_change("mutation _system/frontend/clearTablePage"));
+        assert!(!is_schema_change("mutation _system/frontend/addDocument"));
+        assert!(!is_schema_change("_system/frontend/createTable"));
+        assert!(!is_schema_change("mutation messages:send"));
+    }
 
     #[test]
     fn connection_urls_resolve_profile_project_and_deployment() {

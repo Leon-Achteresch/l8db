@@ -1080,7 +1080,8 @@ pub(super) fn check_write_sql(
     }
     let index_ddl =
         connection.kind == DatabaseKind::Elasticsearch && db::elasticsearch::is_index_ddl(sql);
-    if !connection.allow_ddl && (index_ddl || redact::is_ddl(sql)) {
+    let convex_ddl = connection.kind == DatabaseKind::Convex && db::convex::is_schema_change(sql);
+    if !connection.allow_ddl && (index_ddl || convex_ddl || redact::is_ddl(sql)) {
         return Err(format!(
             "DDL ist für '{}' nicht freigegeben.",
             connection.name
