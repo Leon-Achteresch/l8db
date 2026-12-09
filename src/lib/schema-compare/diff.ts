@@ -163,19 +163,26 @@ function requalifyObject(
   };
 }
 
+const TRIGGER_HEADER = /^CREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:NON)?EDITIONABLE\s+)?TRIGGER\b/i;
+const TRIGGER_OWN_TABLE = /(\bON\s+)(?:"§"|§)\s*\.\s*/i;
+
 export function canonical(
   text: string,
   schema: string,
   kind: DatabaseKind,
   options: SchemaCompareOptions,
 ): string {
-  const out = requalify(text, schema, "§", kind)
+  const cleaned = requalify(text, schema, "§", kind)
     .replace(/\r\n?/g, "\n")
     .split("\n")
     .map((line) => line.trimEnd())
     .join("\n")
     .trim()
     .replace(/[;\s/]+$/, "");
+  const out =
+    kind === "oracle" && TRIGGER_HEADER.test(cleaned)
+      ? cleaned.replace(TRIGGER_OWN_TABLE, "$1")
+      : cleaned;
   if (
     !options.ignoreWhitespace &&
     !options.ignoreCase &&

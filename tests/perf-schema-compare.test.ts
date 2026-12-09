@@ -17,6 +17,7 @@ import {
   serializeSnapshot,
 } from "../src/lib/schema-snapshot";
 import { useTableTabs } from "../src/lib/table-tabs";
+import { nativeScript } from "../src/lib/transfer/native-script";
 
 const TABLES = 1_000;
 const VIEWS = 1_000;
@@ -387,4 +388,73 @@ test("6k-table Oracle schemas with 26 MB of package bodies and 1% drift compare 
     ...Array(5).fill("package_body"),
   ]);
   expect(compare.p95Ms).toBeLessThan(600);
+});
+
+test("6k-table Oracle transfer script with function indexes, views and materialized views builds within budget", async () => {
+  const objects: CatalogObject[] = [];
+  const add = (
+    object_type: CatalogObject["object_type"],
+    name: string,
+    ddl: string,
+    parent: string | null = null,
+  ) => objects.push({ object_type, name, parent, ddl, attributes: {} });
+  for (let index = 0; index < 6_000; index++) {
+    const name = `T_${index}`;
+    add(
+      "table",
+      name,
+      `CREATE TABLE "APP"."${name}"\n(\n  "ID" NUMBER,\n  "NAME" VARCHAR2(80 BYTE)\n)`,
+    );
+    add(
+      "index",
+      `${name}_IX`,
+      index % 10 === 0
+        ? `CREATE INDEX "APP"."${name}_IX" ON "APP"."${name}" ("APP"."F_${index % 300}"("ID"))`
+        : `CREATE INDEX "APP"."${name}_IX" ON "APP"."${name}" ("NAME")`,
+      name,
+    );
+    if (index % 10 === 0)
+      add(
+        "trigger",
+        `${name}_BI`,
+        `CREATE OR REPLACE TRIGGER "APP"."${name}_BI" BEFORE INSERT ON ${name} FOR EACH ROW\nBEGIN\n  :NEW.NAME := UPPER(:NEW.NAME);\nEND;`,
+        name,
+      );
+  }
+  const columns = Array.from({ length: 40 }, (_, column) => `T.COLUMN_${column}`).join(", ");
+  for (let index = 0; index < 1_000; index++)
+    add(
+      "view",
+      `V_${index}`,
+      `CREATE OR REPLACE FORCE VIEW "APP"."V_${index}" AS\nSELECT ${columns}, ${index % 10 === 0 ? `F_${index % 300}(T.ID)` : "T.ID"} AS X FROM T_${index} T`,
+    );
+  for (let index = 0; index < 200; index++)
+    add(
+      "materialized_view",
+      `MV_${index}`,
+      `CREATE MATERIALIZED VIEW "APP"."MV_${index}" AS\nSELECT ${columns} FROM ${index % 2 === 0 ? `V_${index * 5}` : `T_${index}`} T`,
+    );
+  for (let index = 0; index < 300; index++)
+    add(
+      "function",
+      `F_${index}`,
+      `CREATE OR REPLACE FUNCTION "APP"."F_${index}"(P NUMBER) RETURN NUMBER DETERMINISTIC IS\nBEGIN\n  RETURN P + ${index};\nEND;`,
+    );
+  const script = nativeScript("oracle", "APP", "ZIEL", objects);
+  const build = await measureScenario(() => {
+    nativeScript("oracle", "APP", "ZIEL", objects);
+  }, 5);
+  const post = script.postData.map((statement) => statement.sql);
+  const first = (text: string) => post.findIndex((sql) => sql.includes(text));
+  await reportScenario("transfer-oracle-script-6k", {
+    objects: objects.length,
+    statements: script.preData.length + post.length,
+    build,
+  });
+  expect(first('INDEX "ZIEL"."T_0_IX"')).toBeGreaterThan(first('FUNCTION "ZIEL"."F_0"'));
+  expect(first('INDEX "ZIEL"."T_1_IX"')).toBeLessThan(first('FUNCTION "ZIEL"."F_0"'));
+  expect(first('VIEW "ZIEL"."MV_0"')).toBeGreaterThan(first('FUNCTION "ZIEL"."F_0"'));
+  expect(first('VIEW "ZIEL"."MV_1"')).toBeLessThan(first('FUNCTION "ZIEL"."F_0"'));
+  expect(first('ON "ZIEL".T_0 FOR EACH ROW')).toBeGreaterThanOrEqual(0);
+  expect(build.p95Ms).toBeLessThan(300);
 });

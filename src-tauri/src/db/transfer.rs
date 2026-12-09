@@ -2123,8 +2123,11 @@ async fn plan_with(
             }
             let (disable, enable) =
                 oracle_copy::trigger_switches(target_adapter.as_ref(), &plan.tables).await?;
-            plan.before_load.splice(0..0, disable);
-            plan.finalize.extend(enable);
+            let (unlink, relink) =
+                oracle_copy::foreign_key_switches(target_adapter.as_ref(), &plan.tables).await?;
+            plan.before_load
+                .splice(0..0, disable.into_iter().chain(unlink));
+            plan.finalize.extend(relink.into_iter().chain(enable));
         } else {
             plan.warnings
                 .push("„Nur Daten“: Aktive Trigger der Zieltabellen feuern beim Laden.".into());
@@ -3135,11 +3138,30 @@ impl Runner<'_> {
             }
         }
         for statement in &plan.finalize {
-            if let Err(error) = self.exec(statement).await {
+            if let Err(error) = self.restore(statement).await {
                 leftovers.push(format!("Nicht wiederhergestellt: {error}"));
             }
         }
         leftovers
+    }
+
+    async fn restore(&mut self, statement: &Statement) -> Result<(), String> {
+        let Err(error) = self.exec(statement).await else {
+            return Ok(());
+        };
+        let relaxed =
+            statement
+                .sql
+                .replacen(" ENABLE CONSTRAINT ", " ENABLE NOVALIDATE CONSTRAINT ", 1);
+        if self.dialect != Dialect::Oracle || relaxed == statement.sql {
+            return Err(error);
+        }
+        match self.exec(&Statement::plain(relaxed)).await {
+            Ok(()) => Err(format!(
+                "{error}\nDer Constraint ist wieder aktiv, prüft aber nur neue Zeilen (NOVALIDATE)."
+            )),
+            Err(_) => Err(error),
+        }
     }
 
     async fn compensate(&mut self) -> Vec<String> {
@@ -3592,7 +3614,7 @@ pub async fn run(
         }
         emit("finalize", None, tables, total, total);
         for statement in &plan.finalize {
-            let result = runner.exec(statement).await;
+            let result = runner.restore(statement).await;
             skip(keep, &mut failed, result)?;
         }
         let synced = runner
