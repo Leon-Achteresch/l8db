@@ -558,6 +558,7 @@ pub async fn import_file(
         ImportFileFormat::Parquet => crate::db::import_source::ImportFormat::Parquet,
     };
     let request = crate::db::CsvImportRequest {
+        decimal_comma: None,
         file: Some(crate::db::csv_stream::CsvFileSource {
             path: spec.file.display().to_string(),
             delimiter: spec

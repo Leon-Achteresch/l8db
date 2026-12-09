@@ -34,6 +34,7 @@ export interface CsvImportDraft {
   hasHeader: boolean | null;
   emptyField: CsvEmptyFieldMode;
   nullText?: string;
+  decimalSeparator?: "auto" | "comma" | "dot";
   targetTable: string | null;
   targetColumns: ImportTargetColumn[];
   mappings: CsvColumnMapping[];

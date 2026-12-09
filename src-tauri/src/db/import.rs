@@ -252,6 +252,74 @@ fn decimal_comma(value: &str) -> Option<String> {
     .then(|| format!("{}.{fraction}", whole.replace('.', "")))
 }
 
+fn ambiguous_comma(value: &str) -> bool {
+    let trimmed = value.trim();
+    let digits = trimmed.strip_prefix(['+', '-']).unwrap_or(trimmed);
+    digits.split_once(',').is_some_and(|(whole, fraction)| {
+        (1..=3).contains(&whole.len())
+            && !whole.starts_with('0')
+            && fraction.len() == 3
+            && whole
+                .bytes()
+                .chain(fraction.bytes())
+                .all(|byte| byte.is_ascii_digit())
+    })
+}
+
+fn grouped(value: &str, separator: char) -> Option<String> {
+    let trimmed = value.trim();
+    let point = if separator == ',' { '.' } else { ',' };
+    let (whole, fraction) = match trimmed.split_once(point) {
+        Some((whole, fraction)) => (whole, Some(fraction)),
+        None => (trimmed, None),
+    };
+    let digits = whole.strip_prefix(['+', '-']).unwrap_or(whole);
+    let mut groups = digits.split(separator);
+    let lead = groups.next().unwrap_or_default();
+    (digits.contains(separator)
+        && (1..=3).contains(&lead.len())
+        && lead.bytes().all(|byte| byte.is_ascii_digit())
+        && groups.all(|group| group.len() == 3 && group.bytes().all(|b| b.is_ascii_digit()))
+        && fraction.is_none_or(|f| !f.is_empty() && f.bytes().all(|b| b.is_ascii_digit())))
+    .then(|| {
+        let whole = whole.replace(separator, "");
+        match fraction {
+            Some(fraction) => format!("{whole}.{fraction}"),
+            None => whole,
+        }
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Decimals {
+    #[default]
+    Database,
+    Auto,
+    Comma,
+    Dot,
+}
+
+impl Decimals {
+    pub fn chosen(decimal_comma: Option<bool>) -> Self {
+        match decimal_comma {
+            None => Decimals::Auto,
+            Some(true) => Decimals::Comma,
+            Some(false) => Decimals::Dot,
+        }
+    }
+
+    fn normalize(self, class: TypeClass, value: &str) -> Option<String> {
+        match (self, class) {
+            (Decimals::Database | Decimals::Auto, TypeClass::Decimal) => decimal_comma(value),
+            (Decimals::Comma, TypeClass::Integer | TypeClass::Decimal) => {
+                decimal_comma(value).or_else(|| grouped(value, '.'))
+            }
+            (Decimals::Dot, TypeClass::Integer | TypeClass::Decimal) => grouped(value, ','),
+            _ => None,
+        }
+    }
+}
+
 pub fn parse_bool(value: &str) -> Option<bool> {
     match value.trim().to_ascii_lowercase().as_str() {
         "true" | "t" | "yes" | "y" | "1" | "ja" | "wahr" | "on" => Some(true),
@@ -302,13 +370,20 @@ fn hex_body(value: &str) -> Option<String> {
 }
 
 pub fn literal(dialect: Dialect, data_type: &str, value: Option<&str>) -> String {
+    literal_with(dialect, data_type, value, Decimals::Database)
+}
+
+fn literal_with(
+    dialect: Dialect,
+    data_type: &str,
+    value: Option<&str>,
+    decimals: Decimals,
+) -> String {
     let Some(value) = value else {
         return "NULL".into();
     };
     let class = classify(data_type);
-    let decimal = (class == TypeClass::Decimal)
-        .then(|| decimal_comma(value))
-        .flatten();
+    let decimal = decimals.normalize(class, value);
     let value = decimal.as_deref().unwrap_or(value);
     if dialect == Dialect::Postgres {
         return match (class, parse_bool(value)) {
@@ -392,6 +467,7 @@ pub struct ImportPlan {
     pub identity_insert: bool,
     pub overriding: bool,
     pub xmax: bool,
+    pub decimals: Decimals,
 }
 
 impl ImportPlan {
@@ -476,9 +552,7 @@ impl ImportPlan {
                     return Some(None);
                 };
                 if self.dialect == Dialect::Postgres {
-                    let decimal = (*class == TypeClass::Decimal)
-                        .then(|| decimal_comma(value))
-                        .flatten();
+                    let decimal = self.decimals.normalize(*class, value);
                     let value = decimal.unwrap_or_else(|| value.clone());
                     return Some(Some(match (class, parse_bool(&value)) {
                         (TypeClass::Bool, Some(flag)) => flag.to_string(),
@@ -487,9 +561,7 @@ impl ImportPlan {
                 }
                 match class {
                     TypeClass::Integer | TypeClass::Decimal => {
-                        let decimal = (*class == TypeClass::Decimal)
-                            .then(|| decimal_comma(value))
-                            .flatten();
+                        let decimal = self.decimals.normalize(*class, value);
                         let value = decimal.as_deref().unwrap_or(value);
                         if is_number(value) {
                             return oracle_number(value).map(|number| Some(number.to_string()));
@@ -527,8 +599,31 @@ impl ImportPlan {
         self.columns
             .iter()
             .zip(row)
-            .map(|(column, value)| literal(self.dialect, &column.data_type, value.as_deref()))
+            .map(|(column, value)| {
+                literal_with(
+                    self.dialect,
+                    &column.data_type,
+                    value.as_deref(),
+                    self.decimals,
+                )
+            })
             .collect()
+    }
+
+    fn ambiguous_decimal(&self, row: &[Option<String>]) -> Option<String> {
+        if self.decimals != Decimals::Auto {
+            return None;
+        }
+        self.columns.iter().zip(row).find_map(|(column, value)| {
+            let value = value.as_deref().filter(|value| ambiguous_comma(value))?;
+            (classify(&column.data_type) == TypeClass::Decimal).then(|| {
+                format!(
+                    "Spalte {}: „{}“ ist mehrdeutig (Dezimalkomma oder Tausendertrenner). Dezimaltrennzeichen für den Import festlegen.",
+                    column.name,
+                    value.trim()
+                )
+            })
+        })
     }
 
     fn key_positions(&self) -> Vec<usize> {
@@ -933,6 +1028,7 @@ pub async fn prepare_plan(
         identity_insert: dialect == Dialect::Mssql && mapped.iter().any(|c| c.is_identity),
         overriding: false,
         xmax: true,
+        decimals: Decimals::Database,
         columns: mapped,
         conflict,
     })
@@ -1300,6 +1396,12 @@ impl BatchWriter {
                 ),
             });
         }
+        if let Some(message) = self.plan.ambiguous_decimal(&row) {
+            return Err(Failure {
+                row: Some(self.processed as u32 + 1),
+                message,
+            });
+        }
         if self.bulk.is_some() {
             self.start().await?;
         }
@@ -1651,11 +1753,12 @@ pub fn validate_request(request: &CsvImportRequest) -> Result<(), String> {
 }
 
 pub async fn run_import(
-    plan: ImportPlan,
+    mut plan: ImportPlan,
     session: Box<dyn TxSession>,
     request: &CsvImportRequest,
 ) -> Result<CsvImportOutcome, String> {
     validate_request(request)?;
+    plan.decimals = Decimals::chosen(request.decimal_comma);
     let rows: super::import_source::RowStream = match &request.file {
         Some(source) => super::import_source::open_rows(source)?,
         None => Box::new(request.rows.clone().into_iter().map(Ok)),
@@ -1787,6 +1890,7 @@ mod tests {
             identity_insert: false,
             overriding: false,
             xmax: true,
+            decimals: Decimals::Database,
         }
     }
 
@@ -2214,5 +2318,136 @@ mod tests {
             .lock()
             .unwrap()
             .contains(&"ROLLBACK TO SAVEPOINT l8db_import".to_string()));
+    }
+
+    fn amounts(dialect: Dialect, decimal_comma: Option<bool>) -> ImportPlan {
+        let mut plan = plan(dialect, None);
+        plan.columns[1].data_type = "decimal(12,3)".into();
+        plan.decimals = Decimals::chosen(decimal_comma);
+        plan
+    }
+
+    fn pair(id: &str, amount: &str) -> Vec<Option<String>> {
+        vec![Some(id.into()), Some(amount.into())]
+    }
+
+    #[test]
+    fn ambiguous_decimal_commas_are_not_guessed() {
+        for value in ["1,234", " -12,500 ", "+999,000"] {
+            assert!(ambiguous_comma(value), "{value}");
+        }
+        for value in [
+            "0,125",
+            "1,5",
+            "1234,567",
+            "1.234,567",
+            "1,2345",
+            "1,234,567",
+            "1.234",
+            "x,abc",
+        ] {
+            assert!(!ambiguous_comma(value), "{value}");
+        }
+        assert_eq!(grouped("1,234", ',').as_deref(), Some("1234"));
+        assert_eq!(grouped(" -12,500 ", ',').as_deref(), Some("-12500"));
+        assert_eq!(grouped("1,234,567.5", ',').as_deref(), Some("1234567.5"));
+        assert_eq!(grouped("12.500", '.').as_deref(), Some("12500"));
+        assert_eq!(grouped("-1.234.567", '.').as_deref(), Some("-1234567"));
+        assert_eq!(grouped("12.5", '.'), None);
+        let comma = Decimals::Comma;
+        assert_eq!(
+            comma.normalize(TypeClass::Decimal, "12.500").as_deref(),
+            Some("12500")
+        );
+        assert_eq!(
+            comma.normalize(TypeClass::Integer, "1.234").as_deref(),
+            Some("1234")
+        );
+        assert_eq!(
+            Decimals::Dot
+                .normalize(TypeClass::Integer, "1,234")
+                .as_deref(),
+            Some("1234")
+        );
+        assert_eq!(
+            Decimals::Database.normalize(TypeClass::Decimal, "12.500"),
+            None
+        );
+        assert_eq!(
+            Decimals::Database.normalize(TypeClass::Integer, "1,234"),
+            None
+        );
+        assert_eq!(comma.normalize(TypeClass::Text, "1.234"), None);
+        for value in ["1,5", "1234", "1,234.", "1,23,456", ",123", "1.234,5"] {
+            assert_eq!(grouped(value, ','), None, "{value}");
+        }
+        let auto = amounts(Dialect::Mysql, None);
+        let message = auto.ambiguous_decimal(&pair("1", "1,234")).unwrap();
+        assert!(message.contains("Spalte name") && message.contains("„1,234“"));
+        assert!(auto.ambiguous_decimal(&pair("1,234", "0,5")).is_none());
+        assert_eq!(auto.row_literals(&pair("1", "0,125")), ["1", "0.125"]);
+        let comma = amounts(Dialect::Mysql, Some(true));
+        assert!(comma.ambiguous_decimal(&pair("1", "1,234")).is_none());
+        assert_eq!(comma.row_literals(&pair("1", "1,234")), ["1", "1.234"]);
+        let dot = amounts(Dialect::Mysql, Some(false));
+        assert!(dot.ambiguous_decimal(&pair("1", "1,234")).is_none());
+        assert_eq!(dot.row_literals(&pair("1", "1,234")), ["1", "1234"]);
+        assert_eq!(dot.row_literals(&pair("1", "1,5")), ["1", "'1,5'"]);
+        let pg = amounts(Dialect::Postgres, Some(false));
+        assert_eq!(
+            pg.bulk_row(
+                &[TypeClass::Integer, TypeClass::Decimal],
+                &pair("1", "12,500.25")
+            ),
+            Some(vec![Some("1".into()), Some("12500.25".into())])
+        );
+    }
+
+    #[tokio::test]
+    async fn writer_rejects_ambiguous_decimals_before_writing() {
+        let log = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let recorder = || {
+            Box::new(Recorder {
+                log: log.clone(),
+                fail_on: None,
+            })
+        };
+        let mut writer = BatchWriter::new(amounts(Dialect::Sqlite, None), recorder());
+        writer.push(pair("1", "0,5")).await.ok().unwrap();
+        let failure = writer.push(pair("2", "1,234")).await.err().unwrap();
+        assert_eq!(failure.row, Some(2));
+        assert!(
+            failure.message.contains("mehrdeutig"),
+            "{}",
+            failure.message
+        );
+        assert!(log.lock().unwrap().iter().all(|sql| !sql.contains("1.234")));
+        log.lock().unwrap().clear();
+        let mut writer = BatchWriter::new(amounts(Dialect::Sqlite, Some(false)), recorder());
+        writer.push(pair("2", "1,234")).await.ok().unwrap();
+        writer.commit().await.ok().unwrap();
+        assert!(log
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|sql| sql.contains("VALUES (2, 1234)")));
+    }
+
+    #[test]
+    fn decimal_handling_stays_within_the_row_budget() {
+        let plan = amounts(Dialect::Mysql, None);
+        let rows: Vec<Vec<Option<String>>> = (0..200_000)
+            .map(|n| pair(&n.to_string(), &format!("{},{}", n % 1000, n % 7)))
+            .collect();
+        let started = std::time::Instant::now();
+        let mut flagged = 0;
+        for row in &rows {
+            flagged += usize::from(plan.ambiguous_decimal(row).is_some());
+            std::hint::black_box(plan.row_literals(row));
+        }
+        let elapsed = started.elapsed();
+        eprintln!("200000 Zeilen Dezimalprüfung + Literale: {elapsed:?}");
+        assert_eq!(flagged, 0);
+        assert!(elapsed < std::time::Duration::from_secs(3), "{elapsed:?}");
     }
 }

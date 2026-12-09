@@ -100,6 +100,7 @@ fn csv_file(rows: usize, bad_at: Option<usize>, suffix: &str) -> tempfile::Named
 
 fn request(target: &Target, path: &str, conflict: Option<CsvConflict>) -> CsvImportRequest {
     CsvImportRequest {
+        decimal_comma: None,
         file: Some(CsvFileSource {
             path: path.into(),
             delimiter: ";".into(),
@@ -219,6 +220,7 @@ async fn file_import_batches_conflicts_and_failures_across_families() {
         )
         .unwrap();
         let json_request = CsvImportRequest {
+            decimal_comma: None,
             file: Some(CsvFileSource {
                 path: json.path().to_str().unwrap().into(),
                 format: ImportFormat::Json,
@@ -534,6 +536,7 @@ impl PerfTarget {
 
     fn request(&self, path: &str) -> CsvImportRequest {
         CsvImportRequest {
+            decimal_comma: None,
             file: Some(CsvFileSource {
                 path: path.into(),
                 delimiter: ";".into(),

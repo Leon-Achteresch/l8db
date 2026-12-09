@@ -240,6 +240,7 @@ async fn import(
         .await?;
     let json_keys = matches!(file.format, ImportFormat::Json | ImportFormat::Ndjson);
     let request = CsvImportRequest {
+        decimal_comma: None,
         file: Some(CsvFileSource {
             path: file.path.clone(),
             delimiter: file.delimiter.clone(),

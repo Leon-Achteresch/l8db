@@ -6889,6 +6889,7 @@ mod tests {
         let adapter = lab_adapter();
         adapter.execute_query("DROP TABLE IF EXISTS csv_conflict_test; CREATE TABLE csv_conflict_test (a int, b int, value text UNIQUE, PRIMARY KEY (a,b)); INSERT INTO csv_conflict_test VALUES (1,1,'old')").await.unwrap();
         let mut request = CsvImportRequest {
+            decimal_comma: None,
             file: None,
             schema: "public".into(),
             table: "csv_conflict_test".into(),
@@ -6951,6 +6952,7 @@ mod tests {
             ..Default::default()
         };
         let request = crate::db::CsvImportRequest {
+            decimal_comma: None,
             file: Some(source),
             conflict: None,
             schema: "public".into(),
@@ -7526,6 +7528,7 @@ mod tests {
         adapter.execute_query("DROP TABLE IF EXISTS public.l8db_qol_csv; CREATE TABLE public.l8db_qol_csv(id int NOT NULL, name text)").await.unwrap();
         let outcome = adapter
             .csv_import(&crate::db::CsvImportRequest {
+                decimal_comma: None,
                 file: None,
                 conflict: None,
                 schema: "public".into(),
@@ -8261,6 +8264,7 @@ mod tests {
         assert!(!kept, "DDL im Skript muss mit zurückgerollt werden");
 
         let request = |rows: Vec<(i64, &str)>, updates: Option<Vec<String>>| CsvImportRequest {
+            decimal_comma: None,
             file: None,
             schema: "public".into(),
             table: "l8db_crdb_probe".into(),

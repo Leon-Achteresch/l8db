@@ -42,6 +42,7 @@ export const NEW_FEATURES = {
   "table.structure.columns.on-update": "0.19.0",
   "table.structure.columns.oracle-text-limit": "0.19.0",
   "table.structure.indexes.mongo-form": "0.19.0",
+  "import.csv.decimal-separator": NEXT_FEATURE_VERSION,
   "import.csv.unmapped-filter": "0.20.0",
   "import.sql.sqlplus": "0.20.0",
   "import.sql.result-issues": "0.20.0",

@@ -261,6 +261,8 @@ pub struct CsvImportRequest {
     pub table: String,
     pub columns: Vec<String>,
     pub rows: Vec<Vec<Option<String>>>,
+    #[serde(default)]
+    pub decimal_comma: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

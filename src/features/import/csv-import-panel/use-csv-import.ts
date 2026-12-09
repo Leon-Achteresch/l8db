@@ -50,6 +50,11 @@ export function useCsvImport() {
   const [emptyField, setEmptyField] = useCsvImportField(scopeKey, "emptyField");
   const [storedNullText, setNullText] = useCsvImportField(scopeKey, "nullText");
   const nullText = storedNullText ?? "";
+  const [storedDecimalSeparator, setDecimalSeparator] = useCsvImportField(
+    scopeKey,
+    "decimalSeparator",
+  );
+  const decimalSeparator = storedDecimalSeparator ?? "auto";
   const [targetTable, setTargetTable] = useCsvImportField(scopeKey, "targetTable");
   const [targetColumns, setTargetColumns] = useCsvImportField(scopeKey, "targetColumns");
   const [mappings, setMappings] = useCsvImportField(scopeKey, "mappings");
@@ -354,6 +359,7 @@ export function useCsvImport() {
           table: targetTable,
           columns: payload.columns,
           rows: filePath ? [] : payload.rows,
+          decimal_comma: decimalSeparator === "auto" ? undefined : decimalSeparator === "comma",
           file: filePath
             ? {
                 path: filePath,
@@ -435,6 +441,8 @@ export function useCsvImport() {
     emptyField,
     nullText,
     setNullText,
+    decimalSeparator,
+    setDecimalSeparator,
     fileError: parsed?.errors.map((error) => error.message).join(" ") || fileError,
     fileName,
     filePath,

@@ -3088,6 +3088,7 @@ impl Runner<'_> {
             conflict: None,
             identity_insert: d == Dialect::Mssql && has_identity,
             overriding: d == Dialect::Postgres && has_identity,
+            decimals: import::Decimals::Database,
         };
         let classes: Vec<(TypeClass, TypeClass)> = table
             .columns
