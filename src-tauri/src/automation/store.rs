@@ -1576,7 +1576,7 @@ mod tests {
     #[tokio::test]
     async fn stale_lease_of_a_living_process_is_kept() {
         let (_dir, store) = open();
-        let mut owner = std::process::Command::new("sleep")
+        let mut owner = crate::process::std_command("sleep")
             .arg("60")
             .spawn()
             .unwrap();
