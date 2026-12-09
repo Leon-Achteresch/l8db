@@ -2265,7 +2265,7 @@ mod tests {
         let pg = insert_statement(DatabaseKind::Postgres, "public", "t", &columns, &rows).unwrap();
         assert_eq!(
             pg,
-            "INSERT INTO \"public\".\"t\" (\"name\", \"active\", \"at\") VALUES ('O''Neil', TRUE, '2020-01-01 10:00:00'), ('a\\b', FALSE, NULL)"
+            "INSERT INTO \"public\".\"t\" (\"name\", \"active\", \"at\") VALUES ('O''Neil', TRUE, '2020-01-01 10:00:00'), (E'a\\\\b', FALSE, NULL)"
         );
         let my = insert_statement(DatabaseKind::Mysql, "app", "t", &columns, &rows).unwrap();
         assert!(my.starts_with("INSERT INTO `app`.`t` (`name`, `active`, `at`) VALUES"));

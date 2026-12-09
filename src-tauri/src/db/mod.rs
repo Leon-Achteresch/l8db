@@ -1865,6 +1865,9 @@ pub fn literal(kind: DatabaseKind, text: &str) -> String {
     match kind {
         DatabaseKind::Mysql => mysql::value_lit(text),
         DatabaseKind::Mssql => mssql::lit(text),
+        DatabaseKind::Postgres if text.contains('\\') => {
+            format!("E'{}'", text.replace('\\', "\\\\").replace('\'', "''"))
+        }
         _ => format!("'{}'", literal_body(kind, text)),
     }
 }

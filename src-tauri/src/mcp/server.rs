@@ -1233,20 +1233,23 @@ pub(super) fn check_read_sql(
             "query ist read-only, '{word}' ist nicht erlaubt. Heißt eine Spalte so, mit Tabellenalias qualifizieren (z. B. t.{word})."
         ));
     }
-    if let Some(dialect) = dialect(connection.kind) {
-        redact::check_dialect(sql, dialect, index, row_values(connection.kind))?;
+    for dialect in dialects(connection.kind) {
+        redact::check_dialect(sql, *dialect, index, row_values(connection.kind))?;
     }
     redact::check_references(sql, index, row_values(connection.kind))
 }
 
-fn dialect(kind: DatabaseKind) -> Option<redact::Dialect> {
+fn dialects(kind: DatabaseKind) -> &'static [redact::Dialect] {
     match kind {
-        DatabaseKind::Mysql => Some(redact::Dialect::Mysql),
-        DatabaseKind::Postgres | DatabaseKind::Duckdb => Some(redact::Dialect::Postgres),
-        DatabaseKind::Sqlite | DatabaseKind::SqliteHttp => Some(redact::Dialect::Sqlite),
-        DatabaseKind::Clickhouse | DatabaseKind::Bigquery => Some(redact::Dialect::Backslash),
-        DatabaseKind::Oracle => Some(redact::Dialect::Oracle),
-        _ => None,
+        DatabaseKind::Mysql => &[redact::Dialect::Mysql],
+        DatabaseKind::Postgres | DatabaseKind::Duckdb => &[redact::Dialect::Postgres],
+        DatabaseKind::Sqlite | DatabaseKind::SqliteHttp => &[redact::Dialect::Sqlite],
+        DatabaseKind::Clickhouse | DatabaseKind::Bigquery => &[redact::Dialect::Backslash],
+        DatabaseKind::Oracle => &[redact::Dialect::Oracle],
+        DatabaseKind::Odbc | DatabaseKind::Jdbc => {
+            &[redact::Dialect::Oracle, redact::Dialect::Postgres]
+        }
+        _ => &[],
     }
 }
 
@@ -2876,6 +2879,39 @@ mod tests {
         assert!(check_read_sql("query messages:list", &convex, &index).is_ok());
         assert!(check_read_sql("mutation messages:send {}", &convex, &index).is_err());
         assert!(check_read_sql("action jobs:run", &convex, &index).is_err());
+        for kind in [DatabaseKind::Oracle, DatabaseKind::Odbc, DatabaseKind::Jdbc] {
+            let generic = McpConnection {
+                kind,
+                ..connection(true)
+            };
+            for sql in [
+                "SELECT q'[ ' ]' AS a, password AS p FROM users -- ]'",
+                "SELECT nq'{ ' }' AS a, password AS p FROM users -- }'",
+            ] {
+                assert!(
+                    check_read_sql(sql, &generic, &index).is_err(),
+                    "{kind:?}: {sql}"
+                );
+            }
+        }
+        for kind in [
+            DatabaseKind::Postgres,
+            DatabaseKind::Odbc,
+            DatabaseKind::Jdbc,
+        ] {
+            let generic = McpConnection {
+                kind,
+                ..connection(true)
+            };
+            assert!(
+                check_read_sql("SELECT U&\"\\0070assword\" FROM users", &generic, &index).is_err(),
+                "{kind:?}"
+            );
+            assert!(
+                check_read_sql("SELECT body FROM notes WHERE body = 'x'", &generic, &index).is_ok(),
+                "{kind:?}"
+            );
+        }
     }
 
     #[test]

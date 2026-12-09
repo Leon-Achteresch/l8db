@@ -356,6 +356,9 @@ impl Server {
                 .collect::<Vec<_>>()
                 .join("\n"),
         );
+        let drill = drill.filter(|(_, segment)| {
+            connection.kind != DatabaseKind::Odbc || !segment.raw.to_string().contains('\\')
+        });
         if let Some((dimension, segment)) = drill {
             let condition = match literal(&segment.raw, connection.kind) {
                 Some(value) => format!("{dimension} = {value}"),
@@ -519,7 +522,7 @@ mod tests {
             (DatabaseKind::Clickhouse, "'\\\\'' OR 1=1 --'"),
             (DatabaseKind::Snowflake, "'\\\\\\' OR 1=1 --'"),
             (DatabaseKind::Bigquery, "'\\\\\\' OR 1=1 --'"),
-            (DatabaseKind::Postgres, "'\\'' OR 1=1 --'"),
+            (DatabaseKind::Postgres, "E'\\\\'' OR 1=1 --'"),
             (DatabaseKind::Mssql, "N'\\'' OR 1=1 --'"),
         ] {
             assert_eq!(
