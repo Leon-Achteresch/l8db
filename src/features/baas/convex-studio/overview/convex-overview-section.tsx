@@ -1,53 +1,141 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ExternalLink } from "lucide-react";
-import { NewBadge } from "@/components/new-badge";
+import { ExternalLink, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { convexDataTables } from "@/lib/db/convex-studio-data";
+import { convexStudioSettingsStats } from "@/lib/db/convex-studio-settings";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
-import type { ConvexStudioSectionProps } from "../convex-studio-sections";
-import { convexDashboardUrl, useConvexSettingsInfo } from "../settings/use-convex-settings-info";
+import { BaasHomeAtlas } from "../../baas-home-atlas";
+import { BaasHomeHeader } from "../../baas-home-header";
+import type { ConvexStudioSectionId, ConvexStudioSectionProps } from "../convex-studio-sections";
+import { dataKey, tableScope } from "../data/convex-data-utils";
+import {
+  convexDashboardUrl,
+  convexSettingsKey,
+  useConvexSettingsInfo,
+} from "../settings/use-convex-settings-info";
 import { ConvexOverviewErrors } from "./convex-overview-errors";
-import { ConvexOverviewStats } from "./convex-overview-stats";
+
+const route = getRouteApi("/baas");
 
 export function ConvexOverviewSection({ deployment }: ConvexStudioSectionProps) {
-  const feature = useNewFeatureVisibility<HTMLDivElement>("baas.convex.studio.overview");
+  const feature = useNewFeatureVisibility<HTMLHeadingElement>("baas.convex.studio.overview");
+  const search = route.useSearch();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const info = useConvexSettingsInfo(deployment);
   const dashboard = convexDashboardUrl(deployment);
+  const stats = useQuery({
+    queryKey: convexSettingsKey(deployment, "stats"),
+    queryFn: () => convexStudioSettingsStats(deployment),
+  });
+  const tables = useQuery({
+    queryKey: [...dataKey(deployment), "tables"],
+    queryFn: () => convexDataTables(deployment),
+    staleTime: 30_000,
+  });
   const state = info.data?.state;
+  const data = stats.data;
+  const go = (studio: ConvexStudioSectionId) => () =>
+    void navigate({ to: "/baas", search: { ...search, studio } });
+  const fetching = info.isFetching || stats.isFetching || tables.isFetching;
+  const errors = [
+    ...(info.isError ? [String(info.error)] : []),
+    ...(stats.isError ? [String(stats.error)] : []),
+    ...(data?.errors ?? []),
+  ];
 
   return (
-    <div className="space-y-8">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div ref={feature.ref} className="flex flex-wrap items-center gap-2">
-            <h2 className="truncate text-xl font-semibold tracking-tight">{deployment.title}</h2>
-            {state && (
-              <span
-                className={`flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${state === "running" ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-amber-500/10 text-amber-600 dark:text-amber-400"}`}
-              >
-                <span className="size-1.5 rounded-full bg-current" />
-                {state === "running" ? "Läuft" : state === "paused" ? "Pausiert" : state}
-              </span>
+    <div>
+      <BaasHomeHeader
+        provider="Convex"
+        host={`${info.data?.url ?? deployment.url ?? deployment.deploymentName}${info.data?.version ? ` · v${info.data.version}` : ""}`}
+        status={
+          info.isError
+            ? { tone: "danger", label: "Verbindung prüfen" }
+            : !state
+              ? { tone: "loading", label: "Lädt" }
+              : state === "running"
+                ? { tone: "success", label: "Läuft" }
+                : { tone: "warning", label: state === "paused" ? "Pausiert" : state }
+        }
+        title={deployment.title}
+        titleRef={feature.ref}
+        isNew={feature.isNew}
+        pending={stats.isPending}
+        counts={[
+          { label: "Tabellen", value: data?.tableCount, onClick: go("data") },
+          { label: "Dokumente", value: data?.documentCount, onClick: go("data") },
+          { label: "Funktionen", value: data?.functionCount, onClick: go("functions") },
+          { label: "HTTP-Routen", value: data?.httpRouteCount, onClick: go("functions") },
+          { label: "Dateien", value: data?.fileCount, onClick: go("files") },
+          {
+            label: "Geplant",
+            value: data?.scheduledPending,
+            more: data?.scheduledHasMore,
+            onClick: go("schedules"),
+          },
+          { label: "Cronjobs", value: data?.cronCount, onClick: go("schedules") },
+        ]}
+        actions={
+          <>
+            {dashboard && (
+              <Button variant="outline" size="sm" onClick={() => void openUrl(dashboard)}>
+                Convex-Dashboard <ExternalLink className="size-3.5" />
+              </Button>
             )}
-            {feature.isNew && <NewBadge />}
-          </div>
-          <p className="mt-1 truncate font-mono text-xs text-muted-foreground">
-            {info.data?.url ?? deployment.url ?? deployment.deploymentName}
-            {info.data?.version && ` · v${info.data.version}`}
-          </p>
-        </div>
-        {dashboard && (
-          <Button variant="outline" size="sm" onClick={() => void openUrl(dashboard)}>
-            Convex-Dashboard <ExternalLink className="size-3.5" />
-          </Button>
-        )}
-      </header>
-      {info.isError && (
-        <p role="alert" className="text-xs text-destructive">
-          {String(info.error)}
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label="Übersicht aktualisieren"
+              disabled={fetching}
+              onClick={() =>
+                void Promise.all([
+                  queryClient.invalidateQueries({
+                    queryKey: convexSettingsKey(deployment, "info"),
+                  }),
+                  stats.refetch(),
+                  tables.refetch(),
+                ])
+              }
+            >
+              <RefreshCw className={`size-3.5 ${fetching ? "animate-spin" : ""}`} />
+            </Button>
+          </>
+        }
+      />
+      {errors.map((error) => (
+        <p key={error} role="alert" className="mb-3 text-xs text-destructive">
+          {error}
         </p>
-      )}
-      <ConvexOverviewStats deployment={deployment} />
-      <ConvexOverviewErrors deployment={deployment} />
+      ))}
+      <BaasHomeAtlas
+        tables={tables.data?.tables.map((table) => ({
+          schema: "",
+          name: table.name,
+          rows: table.documents,
+          bytes: null,
+          comment: null,
+          links: 0,
+        }))}
+        pending={tables.isPending}
+        error={tables.error}
+        onOpen={(table) =>
+          void navigate({
+            to: "/baas",
+            search: {
+              ...search,
+              studio: "data",
+              table: table.name,
+              tableProject: tableScope(deployment),
+            },
+          })
+        }
+      />
+      <div className="mt-10">
+        <ConvexOverviewErrors deployment={deployment} />
+      </div>
     </div>
   );
 }
