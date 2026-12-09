@@ -840,9 +840,9 @@ impl MysqlAdapter {
         };
         let result = run_query(&mut conn, sql).await;
         if result.is_ok()
-            || timed(async { conn.ping().await.map_err(map_err) })
+            || tokio::time::timeout(super::execution::connection_duration(), conn.ping())
                 .await
-                .is_ok()
+                .is_ok_and(|ping| ping.is_ok())
         {
             let mut map = sessions.lock().unwrap_or_else(|e| e.into_inner());
             if map.len() < SESSION_MAX || map.contains_key(session) {
@@ -991,12 +991,32 @@ fn stopped_message(timed_out: bool, duration: std::time::Duration, confirmed: bo
     }
 }
 
-async fn kill_query(id: u32, opts: Opts) -> Result<(), String> {
-    let statement = kill_statement("QUERY", i32::try_from(id).unwrap_or(-1))?;
+const KILL_MATCH_CHARS: usize = 64;
+
+fn runs_statement(info: &str, sql: &str) -> bool {
+    let prefix: String = sql.trim().chars().take(KILL_MATCH_CHARS).collect();
+    !prefix.is_empty() && info.trim_start().starts_with(&prefix)
+}
+
+async fn kill_query(id: u32, opts: Opts, sql: &str) -> Result<(), String> {
     super::execution::connect(async {
         let mut conn = Conn::new(opts).await.map_err(map_err)?;
-        conn.query_drop(statement).await.map_err(map_err)?;
-        conn.disconnect().await.map_err(map_err)
+        let info: Option<Option<String>> = conn
+            .exec_first(
+                "SELECT INFO FROM information_schema.PROCESSLIST WHERE ID = ?",
+                (id,),
+            )
+            .await
+            .map_err(map_err)?;
+        let result = if info.flatten().is_some_and(|info| runs_statement(&info, sql)) {
+            conn.query_drop(format!("KILL QUERY {id}"))
+                .await
+                .map_err(map_err)
+        } else {
+            Err("Die Sitzung führt die Abfrage auf diesem Server nicht mehr aus; KILL wurde nicht gesendet.".into())
+        };
+        let _ = conn.disconnect().await;
+        result
     })
     .await
 }
@@ -1015,21 +1035,21 @@ where
         _ = cancel.cancelled() => false,
         _ = tokio::time::sleep(duration) => true,
     };
-    if let Err(error) = kill.await {
-        return Err(format!(
+    let killed = kill.await;
+    let finished = tokio::time::timeout(super::execution::connection_duration(), &mut future).await;
+    match (finished, killed) {
+        (Ok(Ok(value)), _) => Ok(Ok(value)),
+        (Ok(Err(_)), Ok(())) => Err(stopped_message(timed_out, duration, true)),
+        (_, Err(error)) => Err(format!(
             "{} Abbruch auf dem Server fehlgeschlagen: {error}",
             stopped_message(timed_out, duration, false)
-        ));
-    }
-    match tokio::time::timeout(super::execution::connection_duration(), &mut future).await {
-        Ok(Ok(value)) => Ok(Ok(value)),
-        Ok(Err(_)) => Err(stopped_message(timed_out, duration, true)),
-        Err(_) => Err(stopped_message(timed_out, duration, false)),
+        )),
+        (Err(_), Ok(())) => Err(stopped_message(timed_out, duration, false)),
     }
 }
 
 async fn run_query(conn: &mut Conn, sql: &str) -> Result<QueryResult, String> {
-    let kill = kill_query(conn.id(), conn.opts().clone());
+    let kill = kill_query(conn.id(), conn.opts().clone(), sql);
     let outcome = killable(read_query(conn, sql), kill).await?;
     let failed = match &outcome {
         Ok(_) if conn.get_warnings() > 0 => Some(None),
@@ -1839,7 +1859,7 @@ impl DatabaseAdapter for MysqlAdapter {
                 sql.trim()
             )
         };
-        let kill = kill_query(conn.id(), conn.opts().clone());
+        let kill = kill_query(conn.id(), conn.opts().clone(), &statement);
         let rows: Vec<Row> = match killable(conn.exec(statement.as_str(), ()), kill)
             .await
             .and_then(|rows| rows.map_err(map_err))
@@ -2453,6 +2473,7 @@ mod tests {
         let options = |id: &str| {
             Some(ExecutionOptions {
                 job_id: Some(id.into()),
+                connection_timeout: Some(3),
                 ..Default::default()
             })
         };
@@ -2500,6 +2521,28 @@ mod tests {
             panic!("kein Abbruch nötig")
         });
         assert_eq!(quick.await.unwrap().unwrap(), 7);
+        let finished = run(
+            options("mysql-kill-late"),
+            true,
+            killable(
+                async {
+                    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                    Ok::<_, mysql_async::Error>(9)
+                },
+                async { Err("nicht mehr aktiv".to_string()) },
+            ),
+        );
+        let cancelled = async {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            assert!(cancel("mysql-kill-late").unwrap());
+        };
+        let (result, _) = tokio::join!(finished, cancelled);
+        assert_eq!(result.unwrap().unwrap(), 9);
+        let long = format!("SELECT {} FROM t", "a, ".repeat(40));
+        assert!(runs_statement(&long[..70], &format!("  {long}\n")));
+        assert!(runs_statement("UPDATE t SET n = 1;", "UPDATE t SET n = 1;"));
+        assert!(!runs_statement("SELECT 1", "UPDATE t SET n = 1"));
+        assert!(!runs_statement("SELECT 1", "   "));
     }
 
     #[tokio::test]

@@ -603,8 +603,25 @@ where
         let _ = release_receiver.blocking_recv();
         Ok(())
     });
+    let stopped = |timed_out: bool| {
+        if timed_out {
+            format!(
+                "Query-Timeout nach {} Sekunden: Abfrage abgebrochen.",
+                duration.as_secs()
+            )
+        } else {
+            "Abfrage abgebrochen.".to_string()
+        }
+    };
+    let deadline = tokio::time::sleep(duration);
+    tokio::pin!(deadline);
+    let handle = tokio::select! {
+        handle = handle_receiver => handle.ok(),
+        _ = cancel.cancelled() => return Err(stopped(false)),
+        _ = &mut deadline => return Err(stopped(true)),
+    };
     let running = Running {
-        handle: handle_receiver.await.ok(),
+        handle,
         release: Some(release_sender),
     };
     if running.handle.is_none() {
@@ -620,24 +637,26 @@ where
             return result.map_err(|e| format!("DuckDB-Ergebnis fehlt: {e}"))?;
         }
         _ = cancel.cancelled() => false,
-        _ = tokio::time::sleep(duration) => true,
+        _ = &mut deadline => true,
     };
     running.interrupt();
-    let outcome = result_receiver
-        .await
-        .map_err(|e| format!("DuckDB-Ergebnis fehlt: {e}"))?;
+    let waited = tokio::time::timeout(
+        super::execution::connection_duration(),
+        &mut result_receiver,
+    )
+    .await;
+    let Ok(outcome) = waited else {
+        return Err(format!(
+            "{} Der Abschluss ist nicht bestätigt.",
+            stopped(timed_out)
+        ));
+    };
+    let outcome = outcome.map_err(|e| format!("DuckDB-Ergebnis fehlt: {e}"))?;
     running.finish();
     work.await
         .map_err(|e| format!("DuckDB-Task fehlgeschlagen: {e}"))??;
     match outcome {
-        Err(error) if error.to_lowercase().contains("interrupt") => Err(if timed_out {
-            format!(
-                "Query-Timeout nach {} Sekunden: Abfrage abgebrochen.",
-                duration.as_secs()
-            )
-        } else {
-            "Abfrage abgebrochen.".into()
-        }),
+        Err(error) if error.to_lowercase().contains("interrupt") => Err(stopped(timed_out)),
         other => other,
     }
 }
@@ -1270,6 +1289,42 @@ mod tests {
         assert!(started.elapsed() < std::time::Duration::from_secs(5));
         let next = db.execute_query("SELECT 42 AS answer").await.unwrap();
         assert_eq!(next.rows[0]["answer"], 42);
+    }
+
+    #[tokio::test]
+    async fn a_query_waiting_for_the_file_can_be_cancelled() {
+        let (_dir, db) = shared_file();
+        db.execute_query("SELECT 1").await.unwrap();
+        let job = |id: &str| {
+            Some(crate::db::execution::ExecutionOptions {
+                job_id: Some(id.into()),
+                ..Default::default()
+            })
+        };
+        let long = crate::db::execution::run(job("duckdb-holder"), true, db.execute_query(ENDLESS));
+        let waiting = async {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            let started = std::time::Instant::now();
+            let queued = crate::db::execution::run(
+                job("duckdb-queued"),
+                true,
+                db.execute_query("SELECT 1 AS one"),
+            );
+            let cancel = async {
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                assert!(crate::db::execution::cancel("duckdb-queued").unwrap());
+            };
+            let (result, _) = tokio::join!(queued, cancel);
+            let waited = started.elapsed();
+            assert!(crate::db::execution::cancel("duckdb-holder").unwrap());
+            (result, waited)
+        };
+        let (held, (queued, waited)) = tokio::join!(long, waiting);
+        assert_eq!(held.unwrap_err(), "Abfrage abgebrochen.");
+        assert_eq!(queued.unwrap_err(), "Abfrage abgebrochen.");
+        assert!(waited < std::time::Duration::from_secs(2), "{waited:?}");
+        let next = db.execute_query("SELECT 2 AS two").await.unwrap();
+        assert_eq!(next.rows[0]["two"], 2);
     }
 
     #[tokio::test]

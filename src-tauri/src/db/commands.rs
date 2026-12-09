@@ -2021,6 +2021,8 @@ pub async fn execute_script(
             kind,
             DatabaseKind::Postgres
                 | DatabaseKind::Sqlite
+                | DatabaseKind::Duckdb
+                | DatabaseKind::Mysql
                 | DatabaseKind::Athena
                 | DatabaseKind::Jdbc
                 | DatabaseKind::Workspace

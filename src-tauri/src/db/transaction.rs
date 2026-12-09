@@ -689,7 +689,9 @@ impl TransactionManager {
     pub async fn supports_cancel(&self, tx_id: &str) -> bool {
         match self.entry(tx_id).await.as_deref() {
             Ok(TransactionEntry::Pg(..) | TransactionEntry::Oracle(..)) => true,
-            Ok(TransactionEntry::Generic(g)) => g.kind == DatabaseKind::Sqlite,
+            Ok(TransactionEntry::Generic(g)) => {
+                matches!(g.kind, DatabaseKind::Sqlite | DatabaseKind::Mysql)
+            }
             _ => false,
         }
     }
