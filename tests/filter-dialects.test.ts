@@ -9,6 +9,7 @@ import {
 } from "../src/lib/result-grid";
 import {
   combineFilterConditions,
+  compileFilterConditions,
   compileSingleCondition,
   filterOperatorLabel,
   filterOperatorsForKind,
@@ -281,4 +282,21 @@ test("Oracle date filters use typed literals independent of NLS_DATE_FORMAT", ()
   expect(compileSingleCondition("d", "eq", "01.01.2026", "postgres", "date")).toBe(
     `"d" = '01.01.2026'`,
   );
+});
+
+test("convex filters compile to the JSON the adapter accepts", () => {
+  expect(
+    JSON.parse(
+      compileFilterConditions(
+        [
+          { column: "n", operator: "gt", value: "1" },
+          { column: "n", operator: "lt", value: "5" },
+          { column: "s", operator: "eq", value: "active", dataType: "string" },
+        ],
+        "OR",
+        "convex",
+      ),
+    ),
+  ).toEqual({ n: { $gt: 1, $lt: 5 }, s: { $eq: "active" } });
+  expect(compileSingleCondition("s", "contains", "a", "convex")).toBeNull();
 });

@@ -118,7 +118,21 @@ pub(crate) fn string_hint(field: Option<&Value>) -> Option<bool> {
     let validator = field?.get("fieldType")?;
     match validator.get("type")?.as_str()? {
         "any" => None,
-        _ => Some(accepts(validator, "string")),
+        _ if !accepts(validator, "string") => Some(false),
+        _ if only_strings(validator) => Some(true),
+        _ => None,
+    }
+}
+
+fn only_strings(validator: &Value) -> bool {
+    match validator.get("type").and_then(Value::as_str) {
+        Some("string") => true,
+        Some("literal") => validator.get("value").is_some_and(Value::is_string),
+        Some("union") => validator
+            .get("value")
+            .and_then(Value::as_array)
+            .is_some_and(|members| members.iter().all(only_strings)),
+        _ => false,
     }
 }
 
@@ -309,9 +323,15 @@ const WALK_CAPPED: &str =
 const NO_ROLLBACK: &str =
     "Convex speichert jede Änderung sofort. Bereits ausgeführte Änderungen lassen sich nicht zurückrollen.";
 
+enum Pending {
+    Update(String, String, HashMap<String, Option<String>>),
+    Delete(String, String),
+}
+
 pub struct ConvexTx {
     adapter: ConvexAdapter,
     written: std::sync::atomic::AtomicBool,
+    pending: tokio::sync::Mutex<Vec<Pending>>,
 }
 
 impl ConvexTx {
@@ -319,6 +339,7 @@ impl ConvexTx {
         Ok(Self {
             adapter: ConvexAdapter::new(connection_string)?,
             written: Default::default(),
+            pending: Default::default(),
         })
     }
 
@@ -343,12 +364,51 @@ impl ConvexTx {
         }
     }
 
-    pub fn commit(&self) {
-        self.written
-            .store(false, std::sync::atomic::Ordering::SeqCst);
+    pub async fn update(
+        &self,
+        table: &str,
+        ctid: &str,
+        updates: &HashMap<String, Option<String>>,
+    ) -> Result<String, String> {
+        self.adapter.writable()?;
+        data::validate_table(table)?;
+        self.pending.lock().await.push(Pending::Update(
+            table.to_string(),
+            ctid.to_string(),
+            updates.clone(),
+        ));
+        Ok(ctid.to_string())
     }
 
-    pub fn rollback(&self) -> Result<(), String> {
+    pub async fn delete(&self, table: &str, ctid: &str) -> Result<(), String> {
+        self.adapter.writable()?;
+        data::validate_table(table)?;
+        self.pending
+            .lock()
+            .await
+            .push(Pending::Delete(table.to_string(), ctid.to_string()));
+        Ok(())
+    }
+
+    pub async fn commit(&self) -> Result<(), String> {
+        let pending = std::mem::take(&mut *self.pending.lock().await);
+        for change in pending {
+            match change {
+                Pending::Update(table, ctid, updates) => {
+                    self.wrote(self.adapter.update(&table, &ctid, &updates).await)?;
+                }
+                Pending::Delete(table, ctid) => {
+                    self.wrote(self.adapter.delete_row(&table, &ctid).await)?;
+                }
+            }
+        }
+        self.written
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+
+    pub async fn rollback(&self) -> Result<(), String> {
+        self.pending.lock().await.clear();
         if self
             .written
             .swap(false, std::sync::atomic::Ordering::SeqCst)
@@ -516,7 +576,7 @@ impl ConvexAdapter {
         .await
     }
 
-    fn writable(&self) -> Result<(), String> {
+    pub(crate) fn writable(&self) -> Result<(), String> {
         if self.target.read_only {
             Err(READ_ONLY.into())
         } else {
@@ -1047,7 +1107,10 @@ mod tests {
         );
         let field = |validator: Value, optional: bool| json!({"fieldType": validator, "optional": optional});
         let union = json!({"type": "union", "value": [{"type": "number"}, {"type": "string"}]});
-        assert_eq!(string_hint(Some(&field(union, false))), Some(true));
+        assert_eq!(string_hint(Some(&field(union, false))), None);
+        assert_eq!(parse_edited_value("13", Some(&json!(12)), None), json!(13));
+        let strings = json!({"type": "union", "value": [{"type": "string"}, {"type": "literal", "value": "x"}]});
+        assert_eq!(string_hint(Some(&field(strings, false))), Some(true));
         let literal = json!({"type": "literal", "value": "open"});
         assert_eq!(string_hint(Some(&field(literal, false))), Some(true));
         assert_eq!(
@@ -1326,12 +1389,23 @@ mod tests {
             .await
             .unwrap();
         manager.rollback(&failed).await.unwrap();
+        let cancelled = manager
+            .begin(crate::db::DatabaseKind::Convex, url, None, &pool)
+            .await
+            .unwrap();
+        let sent = server.requests().len();
+        manager
+            .delete_row(&cancelled, SCHEMA_NAME, "items", ID)
+            .await
+            .unwrap();
+        manager.rollback(&cancelled).await.unwrap();
+        assert_eq!(server.requests().len(), sent);
         let written = manager
             .begin(crate::db::DatabaseKind::Convex, url, None, &pool)
             .await
             .unwrap();
         manager
-            .delete_row(&written, SCHEMA_NAME, "items", ID)
+            .insert_row(&written, SCHEMA_NAME, "items", &values)
             .await
             .unwrap();
         assert!(manager.rollback(&written).await.is_err());
