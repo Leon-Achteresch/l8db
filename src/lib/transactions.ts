@@ -3,7 +3,7 @@ import { persist } from "zustand/middleware";
 import { createSafeJsonStorage } from "@/lib/buffered-storage";
 
 import { listTransactions } from "@/lib/db";
-import { syncAcrossWindows } from "@/lib/window-sync";
+import { mergeOwnChanges, syncAcrossWindows } from "@/lib/window-sync";
 
 export interface TransactionChange {
   id: string;
@@ -61,6 +61,17 @@ interface TransactionStoreState {
   clearChanges: (txId: string) => void;
   setDatabaseChanges: (txId: string, databaseChanges: DatabaseChanges) => void;
   syncWithBackend: () => Promise<void>;
+}
+
+let sharedTransactions: ActiveTransaction[] | undefined;
+let flushedTransactions: ActiveTransaction[] = [];
+
+function persistedTransactions(mine: ActiveTransaction[]): ActiveTransaction[] {
+  const before = flushedTransactions;
+  flushedTransactions = mine;
+  if (!sharedTransactions) return mine;
+  sharedTransactions = mergeOwnChanges(sharedTransactions, before, mine, (tx) => tx.txId);
+  return sharedTransactions;
 }
 
 export const useTransactionStore = create<TransactionStoreState>()(
@@ -121,21 +132,19 @@ export const useTransactionStore = create<TransactionStoreState>()(
       name: "l8db.transactions",
       storage: createSafeJsonStorage(),
       partialize: (state) => ({
-        transactions: state.transactions,
+        transactions: persistedTransactions(state.transactions),
         panelOpen: state.panelOpen,
       }),
     },
   ),
 );
 
+flushedTransactions = useTransactionStore.getState().transactions;
+
 syncAcrossWindows("l8db.transactions", (value) => {
   try {
     const transactions = JSON.parse(value ?? "null")?.state?.transactions;
-    if (
-      Array.isArray(transactions) &&
-      JSON.stringify(transactions) !== JSON.stringify(useTransactionStore.getState().transactions)
-    )
-      useTransactionStore.setState({ transactions });
+    if (Array.isArray(transactions)) sharedTransactions = transactions;
   } catch {
     return;
   }

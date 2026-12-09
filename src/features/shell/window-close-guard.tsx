@@ -66,6 +66,7 @@ export function WindowCloseGuard() {
     void getCurrentWindow()
       .onCloseRequested(async (event) => {
         if (allowClose.current || !hasCloseBlockers()) {
+          window.dispatchEvent(new Event("pagehide"));
           await Promise.all([flushAppStorage(), releaseTemporaryConnections()]);
           return;
         }

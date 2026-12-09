@@ -75,7 +75,14 @@ interface TableViewStateStore {
   keepDetailTab: (key: string) => void;
 }
 
+type PersistedViews = Pick<TableViewStateStore, "views" | "lastDetailTab">;
+
 const own = ownKeys<TableViewStateStore>(["views"]);
+
+function persistedViews(): PersistedViews {
+  const { views, lastDetailTab } = useTableViewStateStore.getState();
+  return { views, lastDetailTab };
+}
 
 export const useTableViewStateStore = create<TableViewStateStore>()(
   persist(
@@ -96,7 +103,14 @@ export const useTableViewStateStore = create<TableViewStateStore>()(
     }),
     {
       name: "l8db.table-view-state",
-      storage: createBufferedJsonStorage(() => window.localStorage),
+      storage: createBufferedJsonStorage<PersistedViews>(
+        () => window.localStorage,
+        250,
+        (value) => {
+          own.settle();
+          return { ...value, state: persistedViews() };
+        },
+      ),
       partialize: (state) => ({ views: state.views, lastDetailTab: state.lastDetailTab }),
       merge: own.merge,
     },

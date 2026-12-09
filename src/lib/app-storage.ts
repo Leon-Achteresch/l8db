@@ -15,12 +15,14 @@ const cache = new Map<string, string>();
 const pending = new Map<string, string | null>();
 const versions = new Map<string, number>();
 const missed = new Set<string>();
+const held = new Set<string>();
 let database: IDBDatabase | undefined;
 let native: Storage | undefined;
 let host: Window | undefined;
 let frozen = false;
 let scheduled = false;
 let attempts = 0;
+let closes = 0;
 let reopening: Promise<void> | undefined;
 let writes: Promise<void> = Promise.resolve();
 const MAX_ATTEMPTS = 2;
@@ -100,7 +102,12 @@ function announce(keys: string[], reload = false) {
 
 function connect(opened: IDBDatabase) {
   opened.onclose = () => {
-    if (database === opened) void reconnect().then(flush, () => undefined);
+    if (database !== opened) return;
+    if (++closes > MAX_ATTEMPTS) {
+      reportStorageFailure("IndexedDB", new Error("Verbindung geschlossen"), true);
+      return;
+    }
+    void reconnect().then(flush, () => undefined);
   };
   database = opened;
 }
@@ -117,16 +124,20 @@ function reconnect(): Promise<void> {
 
 function flush() {
   scheduled = false;
-  if (!database || pending.size === 0) return;
+  if (!database || reopening || pending.size === 0) return;
   const batch = new Map(pending);
   pending.clear();
   const failed = (error: unknown) => {
     const keep = () => {
-      for (const [key, value] of batch) if (!pending.has(key)) pending.set(key, value);
+      for (const key of batch.keys())
+        if (!pending.has(key)) pending.set(key, cache.get(key) ?? null);
     };
     if (++attempts > MAX_ATTEMPTS) {
       attempts = 0;
-      if (!isStorageFull(error)) keep();
+      if (!isStorageFull(error)) {
+        keep();
+        for (const key of batch.keys()) held.add(key);
+      }
       reportStorageFailure([...batch.keys()].join(", "), error, true);
       return;
     }
@@ -150,6 +161,8 @@ function flush() {
   }
   const committed = done(transaction).then(() => {
     attempts = 0;
+    closes = 0;
+    for (const key of batch.keys()) held.delete(key);
     announce([...batch.keys()]);
   }, failed);
   writes = writes.then(() => committed);
@@ -171,6 +184,7 @@ function write(key: string, value: string | null) {
     cache.set(key, value);
   }
   versions.set(key, (versions.get(key) ?? 0) + 1);
+  held.delete(key);
   mirror(key, value);
   pending.set(key, value);
   schedule();
@@ -210,14 +224,22 @@ async function readRemote(keys: string[]) {
   const store = database.transaction(STORE, "readonly").objectStore(STORE);
   const values = await Promise.all(keys.map((key) => result(store.get(key))));
   keys.forEach((key, index) => {
-    if (frozen || pending.has(key) || (versions.get(key) ?? 0) !== before[index]) return;
+    if (
+      frozen ||
+      (pending.has(key) && !held.has(key)) ||
+      (versions.get(key) ?? 0) !== before[index]
+    )
+      return;
+    if (held.delete(key)) pending.delete(key);
     adopt(key, typeof values[index] === "string" ? (values[index] as string) : null);
   });
 }
 
 function onStorage(event: StorageEvent) {
   if (event.key && MIRRORED_KEYS.has(event.key)) {
-    if (database && !frozen && !pending.has(event.key)) adopt(event.key, event.newValue);
+    if (!database || frozen || (pending.has(event.key) && !held.has(event.key))) return;
+    if (held.delete(event.key)) pending.delete(event.key);
+    adopt(event.key, event.newValue);
     return;
   }
   if (event.key !== STORAGE_CHANGED_KEY || !event.newValue) return;
@@ -235,7 +257,12 @@ function onStorage(event: StorageEvent) {
   if (!database) for (const key of change.keys) missed.add(key);
   else
     void readRemote(change.keys)
-      .catch(() => reconnect().then(() => readRemote(change.keys)))
+      .catch(() =>
+        reconnect().then(() => {
+          flush();
+          return readRemote(change.keys);
+        }),
+      )
       .catch(() => undefined);
 }
 
@@ -295,8 +322,12 @@ export async function initAppStorage(
 }
 
 export function flushAppStorage(timeoutMs = 2000): Promise<void> {
-  flush();
-  return Promise.race([writes, new Promise<void>((resolve) => setTimeout(resolve, timeoutMs))]);
+  const finished = (async () => {
+    await reopening?.catch(() => undefined);
+    flush();
+    await writes;
+  })();
+  return Promise.race([finished, new Promise<void>((resolve) => setTimeout(resolve, timeoutMs))]);
 }
 
 export async function commitStorageAndReload(changes: Record<string, string | null>) {

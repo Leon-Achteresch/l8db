@@ -13,7 +13,9 @@ Object.defineProperty(globalThis, "localStorage", { value: localStorageMock, con
 Object.defineProperty(globalThis, "window", { value: windowMock, configurable: true });
 
 const { useConnectionsStore } = await import("../src/lib/connections");
-const { useTableTabs, mergeTabChange } = await import("../src/lib/table-tabs/store");
+const { useTableTabs } = await import("../src/lib/table-tabs/store");
+const { tabKey } = await import("../src/lib/table-tabs/tab-keys");
+const { mergeOwnChanges } = await import("../src/lib/window-sync");
 const { useMasterDetail } = await import("../src/lib/master-detail");
 const { useSidebarSearchHistory } = await import("../src/lib/sidebar-search-history");
 const { useTransactionStore } = await import("../src/lib/transactions");
@@ -68,7 +70,6 @@ describe("one connection open in two windows", () => {
       {
         tabsByConnection: { c1: [query("q1", "mine"), query("q2", "theirs, unsaved")] },
         recentlyClosed: [],
-        origin: "c1",
       },
       4,
     );
@@ -89,22 +90,101 @@ describe("one connection open in two windows", () => {
     ]);
   });
 
-  test("a tab closed in the other window stays closed unless it is edited here", () => {
+  test("a tab closed in the other window stays persisted while this window still shows it", () => {
     useConnectionsStore.setState({ activeId: "c1" });
     const kept = query("k1", "untouched");
     const edited = query("k2", "old");
     showTabs([kept, edited]);
     otherWindowWrites(
       "l8db.table-tabs",
-      { tabsByConnection: { c1: [query("k3", "theirs")] }, recentlyClosed: [], origin: "c1" },
+      { tabsByConnection: { c1: [query("k3", "theirs")] }, recentlyClosed: [] },
       4,
     );
     showTabs([kept, { ...edited, sql: "typed after the close" }]);
     expect(persistedTabs()).toEqual([
       ["k3", "theirs"],
+      ["k1", "untouched"],
       ["k2", "typed after the close"],
     ]);
     expect(useTableTabs.getState().tabs).toHaveLength(2);
+  });
+
+  test("tabs written by a window that already left the connection are kept", () => {
+    useConnectionsStore.setState({ activeId: "c1" });
+    const mine = query("x1", "here");
+    showTabs([mine]);
+    otherWindowWrites(
+      "l8db.table-tabs",
+      {
+        tabsByConnection: { c1: [mine, query("t9", "opened before switching")] },
+        recentlyClosed: [],
+      },
+      4,
+    );
+    showTabs([mine, query("x2", "later")]);
+    expect(persistedTabs()).toEqual([
+      ["x1", "here"],
+      ["t9", "opened before switching"],
+      ["x2", "later"],
+    ]);
+  });
+
+  test("leaving a shared connection persists the merged list, not only this window's", () => {
+    useConnectionsStore.setState({ activeId: "c6" });
+    const mine = query("s1", "mine");
+    showTabs([mine], "c6");
+    otherWindowWrites(
+      "l8db.table-tabs",
+      { tabsByConnection: { c6: [mine, query("s2", "theirs")] }, recentlyClosed: [] },
+      4,
+    );
+    useTableTabs.setState((state: { tabsByConnection: Record<string, unknown[]> }) => ({
+      tabs: [mine, query("s3", "unflushed")],
+      tabsByConnection: { ...state.tabsByConnection, c6: [mine, query("s3", "unflushed")] },
+    }));
+    useConnectionsStore.setState({ activeId: "c7" });
+    flushBuffered();
+    expect(persistedTabs("c6")).toEqual([
+      ["s1", "mine"],
+      ["s2", "theirs"],
+      ["s3", "unflushed"],
+    ]);
+  });
+
+  test("recently closed tabs of both windows survive", () => {
+    useConnectionsStore.setState({ activeId: "c1" });
+    const open = query("r0", "open");
+    showTabs([open]);
+    otherWindowWrites(
+      "l8db.table-tabs",
+      {
+        tabsByConnection: { c1: [open] },
+        recentlyClosed: [{ ...query("r1", "closed there"), recoveryId: "rec-1" }],
+      },
+      4,
+    );
+    useTableTabs.setState({
+      recentlyClosed: [{ ...query("r2", "closed here"), recoveryId: "rec-2" }],
+    });
+    flushBuffered();
+    const closed = stored<{ recentlyClosed: { recoveryId: string }[] }>(
+      "l8db.table-tabs",
+    ).recentlyClosed;
+    expect(closed.map((tab) => tab.recoveryId)).toEqual(["rec-2", "rec-1"]);
+  });
+
+  test("a reorder in this window is persisted while the other window adds a tab", () => {
+    useConnectionsStore.setState({ activeId: "c1" });
+    const a = query("o1", "a");
+    const b = query("o2", "b");
+    showTabs([a, b]);
+    otherWindowWrites(
+      "l8db.table-tabs",
+      { tabsByConnection: { c1: [a, b, query("o3", "c")] }, recentlyClosed: [] },
+      4,
+    );
+    showTabs([b, a]);
+    expect(persistedTabs().map(([id]) => id)).toEqual(["o2", "o1", "o3"]);
   });
 
   test("a window on another connection never replaces this window's tabs", () => {
@@ -116,7 +196,6 @@ describe("one connection open in two windows", () => {
       {
         tabsByConnection: { c5: [], c2: [query("o1", "other")] },
         recentlyClosed: [],
-        origin: "c2",
       },
       4,
     );
@@ -136,7 +215,7 @@ describe("one connection open in two windows", () => {
     let merged: Query[] = [];
     for (let run = 0; run < 20; run++) {
       const start = performance.now();
-      merged = mergeTabChange(theirs, before, mine) as Query[];
+      merged = mergeOwnChanges(theirs, before, mine, tabKey, true) as Query[];
       durations.push(performance.now() - start);
     }
     durations.sort((left, right) => left - right);
@@ -189,7 +268,7 @@ describe("stores that used to be overwritten by the other window", () => {
     ).toEqual(["orders", "customers"]);
   });
 
-  test("open transactions reach the other window without moving its panel", () => {
+  test("transactions of both windows are persisted, but never joined by the other window", () => {
     const transaction = (txId: string) => ({
       txId,
       connectionId: "c1",
@@ -203,12 +282,20 @@ describe("stores that used to be overwritten by the other window", () => {
       panelOpen: true,
     });
     expect(useTransactionStore.getState().panelOpen).toBe(false);
+    expect(useTransactionStore.getState().transactions).toEqual([]);
     useTransactionStore.getState().addTransaction(transaction("tx-mine"));
-    expect(
+    const ids = () =>
       stored<{ transactions: { txId: string }[] }>("l8db.transactions").transactions.map(
         (entry) => entry.txId,
-      ),
-    ).toEqual(["tx-other", "tx-mine"]);
+      );
+    expect(ids()).toEqual(["tx-other", "tx-mine"]);
+    otherWindowWrites("l8db.transactions", {
+      transactions: [transaction("tx-mine")],
+      panelOpen: true,
+    });
+    useTransactionStore.getState().setPanelOpen(true);
+    expect(ids()).toEqual(["tx-mine"]);
+    expect(useTransactionStore.getState().transactions.map((tx) => tx.txId)).toEqual(["tx-mine"]);
   });
 
   test("database selection keeps this window's connection and adopts the others", () => {
@@ -253,22 +340,32 @@ describe("stores that used to be overwritten by the other window", () => {
     expect(persisted.sql.other.fileName).toBe("c.sql");
   });
 
-  test("table views used here stay put while views of other tables are adopted", () => {
-    useTableViewStateStore.getState().patch("t1", { page: 3 });
+  test("an unsaved view change survives the other window's write, a later one is adopted", () => {
+    const pages = () =>
+      Object.fromEntries(
+        Object.entries(
+          stored<{ views: Record<string, { page: number }> }>("l8db.table-view-state").views,
+        ).map(([key, view]) => [key, view.page]),
+      );
+    useTableViewStateStore.setState({ views: {} });
     flushBuffered();
+    useTableViewStateStore.getState().patch("t1", { page: 3 });
     otherWindowWrites("l8db.table-view-state", {
       views: { t1: { page: 9 }, t2: { page: 2 } },
       lastDetailTab: "data",
     });
     expect(useTableViewStateStore.getState().views.t1.page).toBe(3);
+    expect(useTableViewStateStore.getState().views.t2.page).toBe(2);
+    flushBuffered();
+    expect(pages()).toEqual({ t1: 3, t2: 2 });
+    otherWindowWrites("l8db.table-view-state", {
+      views: { t1: { page: 7 }, t2: { page: 2 } },
+      lastDetailTab: "data",
+    });
+    expect(useTableViewStateStore.getState().views.t1.page).toBe(7);
     useTableViewStateStore.getState().patch("t3", { page: 1 });
     flushBuffered();
-    const views = stored<{ views: Record<string, { page: number }> }>(
-      "l8db.table-view-state",
-    ).views;
-    expect(
-      Object.fromEntries(Object.entries(views).map(([key, view]) => [key, view.page])),
-    ).toEqual({ t1: 3, t2: 2, t3: 1 });
+    expect(pages()).toEqual({ t1: 7, t2: 2, t3: 1 });
   });
 
   test("tracking own view changes stays cheap with 100 tables", () => {

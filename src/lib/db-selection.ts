@@ -19,9 +19,12 @@ interface DbSelectionState {
   setSchema: (connectionId: string, schema: string) => void;
 }
 
-const own = ownKeys<DbSelectionState>(["databaseByConnection", "schemaByConnection"], () => {
-  const id = useConnectionsStore.getState().activeId;
-  return id ? [id] : [];
+const own = ownKeys<DbSelectionState>(["databaseByConnection", "schemaByConnection"], {
+  track: false,
+  pinned: () => {
+    const id = useConnectionsStore.getState().activeId;
+    return id ? [id] : [];
+  },
 });
 
 export const useDbSelectionStore = create<DbSelectionState>()(
