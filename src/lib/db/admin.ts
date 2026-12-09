@@ -39,6 +39,10 @@ export async function closeSshTunnel(id: string): Promise<void> {
   await invoke("close_ssh_tunnel", { id });
 }
 
+export async function releaseConnectionPools(connectionString: string): Promise<void> {
+  await invoke("release_connection_pools", { connectionString });
+}
+
 export async function listSshTunnels(): Promise<import("@/lib/ssh").SshTunnelInfo[]> {
   return invoke("list_ssh_tunnels");
 }

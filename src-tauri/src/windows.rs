@@ -51,6 +51,16 @@ impl WindowConnections {
         }
     }
 
+    pub fn used_elsewhere(&self, id: &str, label: &str) -> bool {
+        self.window_with(id, Some(label)).is_some()
+    }
+
+    fn release(&self, label: &str) -> Option<String> {
+        let mut map = self.0.lock().ok()?;
+        let id = map.remove(label)?;
+        (!map.values().any(|active| *active == id)).then_some(id)
+    }
+
     fn publish(&self, latest: Option<String>) {
         let id = latest.or_else(|| self.0.lock().ok()?.values().next().cloned());
         crate::cli::store::publish_active(id.as_deref());
@@ -59,8 +69,14 @@ impl WindowConnections {
 
 pub fn forget<R: Runtime>(window: &tauri::Window<R>) {
     let state = window.state::<WindowConnections>();
-    state.set(window.label(), None);
+    let unused = state.release(window.label());
     state.publish(None);
+    if let Some(id) = unused {
+        let tunnels = window.state::<crate::db::ssh::SshState>().inner().clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = tunnels.close(&id).await;
+        });
+    }
 }
 
 pub fn connection_label(id: &str) -> String {
@@ -267,7 +283,7 @@ pub fn connection_in_other_window(
     state: State<'_, WindowConnections>,
     id: String,
 ) -> bool {
-    state.window_with(&id, Some(window.label())).is_some()
+    state.used_elsewhere(&id, window.label())
 }
 
 #[tauri::command]
@@ -526,6 +542,20 @@ mod tests {
         );
         state.set("win-1", None);
         assert_eq!(state.window_with("b", None), None);
+    }
+
+    #[test]
+    fn closing_the_last_window_of_a_connection_releases_it() {
+        let state = WindowConnections::default();
+        state.set("main", Some("a".into()));
+        state.set("win-1", Some("a".into()));
+        state.set("win-2", Some("b".into()));
+        assert!(state.used_elsewhere("a", "main"));
+        assert_eq!(state.release("win-1"), None);
+        assert!(!state.used_elsewhere("a", "main"));
+        assert_eq!(state.release("main").as_deref(), Some("a"));
+        assert_eq!(state.release("main"), None);
+        assert_eq!(state.release("win-2").as_deref(), Some("b"));
     }
 
     #[test]

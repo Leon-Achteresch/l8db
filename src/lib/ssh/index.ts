@@ -16,6 +16,7 @@ export {
   effectiveConnectionString,
   READ_ONLY_OPTION,
   readOnlyConnectionString,
+  releaseTemporaryConnections,
   rewriteHostPort,
   sshSecretAccount,
   tunneledConnectionString,

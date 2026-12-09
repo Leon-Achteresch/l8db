@@ -10,6 +10,7 @@ fn manager() -> SshTunnelManager {
     SshTunnelManager {
         tunnels: Default::default(),
         notifier: Default::default(),
+        pools: Default::default(),
     }
 }
 
@@ -197,6 +198,65 @@ async fn proxy_tunnel_forwards_through_socks5() {
     assert_eq!(manager.list().await.len(), 1);
     manager.close("proxy").await.unwrap();
     assert!(manager.list().await.is_empty());
+}
+
+#[tokio::test]
+async fn concurrent_opens_share_one_healthy_tunnel() {
+    let echo_port = echo_server().await;
+    let proxy_port = fake_socks5_server().await;
+    let manager = manager();
+    let request = || ProxyTunnelRequest {
+        id: "shared".to_string(),
+        proxy: local_proxy(ProxyKind::Socks5, proxy_port),
+        remote_host: "127.0.0.1".to_string(),
+        remote_port: echo_port,
+    };
+    let (first, second, third) = tokio::join!(
+        manager.open_proxy(request()),
+        manager.open_proxy(request()),
+        manager.open_proxy(request()),
+    );
+    let ports = [first, second, third].map(|info| info.expect("proxy tunnel").local_port);
+    assert_eq!(ports, [ports[0]; 3]);
+    assert_eq!(manager.list().await.len(), 1);
+    for port in ports {
+        assert_eq!(echo_roundtrip(port, b"ping").await.unwrap(), b"ping");
+    }
+}
+
+#[tokio::test]
+async fn closing_a_tunnel_releases_its_pooled_sessions() {
+    let echo_port = echo_server().await;
+    let proxy_port = fake_socks5_server().await;
+    let manager = manager();
+    let pools = crate::db::pool::create_pool_state();
+    manager.release_pools_of(pools.clone());
+    let open = || {
+        manager.open_proxy(ProxyTunnelRequest {
+            id: "pooled".to_string(),
+            proxy: local_proxy(ProxyKind::Socks5, proxy_port),
+            remote_host: "127.0.0.1".to_string(),
+            remote_port: echo_port,
+        })
+    };
+    let session = |port: u16| {
+        let pools = pools.clone();
+        async move {
+            let url = format!("mysql://app@127.0.0.1:{port}/shop");
+            let key = crate::db::connection::connection_key(&url, None);
+            pools.track(&url, &key);
+            pools
+                .shared(&key, || async { Ok::<_, String>(url.clone()) })
+                .await
+                .unwrap()
+        }
+    };
+    let info = open().await.expect("proxy tunnel");
+    let pooled = session(info.local_port).await;
+    assert_eq!(std::sync::Arc::strong_count(&pooled), 2);
+    manager.close("pooled").await.unwrap();
+    assert_eq!(std::sync::Arc::strong_count(&pooled), 1);
+    assert!(echo_roundtrip(info.local_port, b"ping").await.is_err());
 }
 
 #[tokio::test]

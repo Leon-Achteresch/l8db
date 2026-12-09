@@ -14,6 +14,7 @@ import {
 import { flushAppStorage } from "@/lib/app-storage";
 import { useConnectionsStore } from "@/lib/connections";
 import { saveQueryTabFile } from "@/lib/hooks/use-query-file";
+import { releaseTemporaryConnections } from "@/lib/ssh";
 import { commitStagedTable, isUserCancel, useStagedEdits } from "@/lib/staged-edits";
 import { type Tab, useTableTabs } from "@/lib/table-tabs";
 import { dirtyQueryFiles } from "@/lib/table-tabs-dirty-files";
@@ -65,7 +66,7 @@ export function WindowCloseGuard() {
     void getCurrentWindow()
       .onCloseRequested(async (event) => {
         if (allowClose.current || !hasCloseBlockers()) {
-          await flushAppStorage();
+          await Promise.all([flushAppStorage(), releaseTemporaryConnections()]);
           return;
         }
         event.preventDefault();

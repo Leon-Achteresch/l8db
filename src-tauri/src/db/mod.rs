@@ -2428,6 +2428,7 @@ pub fn create_adapter_from_string(
 ) -> Result<Box<dyn DatabaseAdapter>, String> {
     let database = database.filter(|db| !db.is_empty());
     let key = cloud_auth::pool_key(connection_string, database);
+    pool_state.track(connection_string, &key);
     Ok(match kind {
         DatabaseKind::Jdbc => Box::new(jdbc::JdbcAdapter::new(connection_string)?),
         DatabaseKind::Workspace => Box::new(crate::workspaces::WorkspaceAdapter::new(

@@ -4,7 +4,12 @@ import { appRouter } from "@/lib/app-router";
 import { withTimeout } from "@/lib/async";
 import { connectionError, isAuthFailure, isProfileConnection } from "@/lib/connection-url";
 import { useConnectionsStore, usesTunnel } from "@/lib/connections";
-import { closeSshTunnel, connectionInOtherWindow, testConnectionString } from "@/lib/db";
+import {
+  closeSshTunnel,
+  connectionInOtherWindow,
+  setWindowConnection,
+  testConnectionString,
+} from "@/lib/db";
 import { ensurePassword, isPasswordless } from "@/lib/password-prompt";
 import { useSettingsStore } from "@/lib/settings";
 import { hasStagedChanges } from "@/lib/staged-edits";
@@ -36,6 +41,7 @@ async function performActivation(
   sshPassword?: string | null,
 ): Promise<TunnelOutcome> {
   useConnectionSwitch.setState({ targetId: id, isSwitching: true, errorId: null });
+  let claimed = false;
   try {
     const store = useConnectionsStore.getState();
     const previous = store.connections.find((entry) => entry.id === store.activeId);
@@ -57,6 +63,8 @@ async function performActivation(
     if (next && isProfileConnection(next.kind) && usesTunnel(next))
       return { ok: false, error: "Netzwerkzugang für diese Verbindung wird im Profil verwaltet." };
     if (usesTunnel(next)) {
+      claimed = true;
+      await setWindowConnection(next.id).catch(() => undefined);
       const outcome = await ensureSshTunnel(next, sshPassword);
       if (!outcome.ok) return outcome;
     }
@@ -114,6 +122,8 @@ async function performActivation(
     if (active) void detectServerProduct(active);
     return { ok: true };
   } finally {
+    const { activeId } = useConnectionsStore.getState();
+    if (claimed && activeId !== id) void setWindowConnection(activeId).catch(() => undefined);
     useConnectionSwitch.setState({ targetId: null, isSwitching: false });
   }
 }

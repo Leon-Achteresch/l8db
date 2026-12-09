@@ -73,6 +73,7 @@ mock.module("@tauri-apps/api/core", () => ({
       throw new Error("password authentication failed");
     if (command === "open_ssh_tunnel") return { local_port: ++sequence };
     if (command === "list_ssh_tunnels") return [];
+    if (command === "release_connection_pools") released.push(String(args.connectionString));
     if (command.endsWith("secret")) {
       if (keychainUnavailable) throw new Error("Keychain unavailable");
       if (command === "store_secret") keychain.set(String(args.account), String(args.secret));
@@ -138,11 +139,13 @@ const {
   effectiveConnectionString,
   activateConnection,
   restoreSshTunnel,
+  releaseTemporaryConnections,
   tunneledConnectionString,
   readOnlyConnectionString,
 } = await import("../src/lib/ssh");
 const { truncateTable, executeQuery } = await import("../src/lib/db");
 
+const released: string[] = [];
 const direct = {
   id: "direct",
   name: "Local",
@@ -176,6 +179,7 @@ beforeEach(() => {
     hostGroupRules: [],
   });
   useTransactionStore.setState({ transactions: [] });
+  released.length = 0;
 });
 
 describe("PostgreSQL URLs", () => {
@@ -615,6 +619,117 @@ describe("Connection lifecycle", () => {
     ).toBeGreaterThan(0);
     expect(storage.get("l8db.connections")).toContain('"tunnelPort":null');
   });
+  test("a window claims a tunneled connection before opening its tunnel", async () => {
+    useConnectionsStore.setState({ activeId: "direct" });
+    expect((await activateConnection("ssh")).ok).toBe(true);
+    expect(calls.indexOf("set_window_connection")).toBeGreaterThanOrEqual(0);
+    expect(calls.indexOf("set_window_connection")).toBeLessThan(calls.indexOf("open_ssh_tunnel"));
+    calls.length = 0;
+    useConnectionsStore.setState({ activeId: "direct" });
+    rejectConnection = true;
+    expect((await activateConnection("ssh")).ok).toBe(false);
+    expect(calls.filter((command) => command === "set_window_connection")).toHaveLength(2);
+    expect(calls.lastIndexOf("set_window_connection")).toBeGreaterThan(
+      calls.indexOf("test_connection_string"),
+    );
+  });
+  test("changed or removed connections release their pooled sessions", async () => {
+    const store = useConnectionsStore.getState();
+    const saved = store.connections.find((entry) => entry.id === "direct")!;
+    const before = effectiveConnectionString(saved);
+    store.updateConnection("direct", { ...saved, name: "Renamed" });
+    expect(released).toEqual([]);
+    const renamed = useConnectionsStore.getState().connections.find((e) => e.id === "direct")!;
+    effectiveConnectionString({ ...renamed, connectionString: "postgresql://draft@localhost/x" });
+    expect(released).toEqual([]);
+    store.updateConnection("direct", {
+      ...renamed,
+      connectionString: "postgresql://user:changed@localhost:5432/app",
+    });
+    expect(released).toEqual([before]);
+    const changed = useConnectionsStore.getState().connections.find((e) => e.id === "direct")!;
+    const after = effectiveConnectionString(changed);
+    store.removeConnection("direct");
+    expect(released).toEqual([before, after]);
+    const unused = useConnectionsStore.getState().connections.find((e) => e.id === "ssh")!;
+    store.removeConnection(unused.id);
+    expect(released).toEqual([before, after]);
+  });
+  test("duplicates keep a shared pool and closing a window releases temporary ones", async () => {
+    const copy = { ...direct, id: "copy" };
+    const temp = {
+      ...direct,
+      id: "temp",
+      connectionString: "duckdb:///tmp/a.duckdb",
+      temporary: true,
+    };
+    useConnectionsStore.setState({ connections: [direct, copy, temp] });
+    const shared = effectiveConnectionString(direct);
+    effectiveConnectionString(copy);
+    const file = effectiveConnectionString(temp);
+    useConnectionsStore.getState().removeConnection("direct");
+    expect(released).toEqual([]);
+    await releaseTemporaryConnections();
+    expect(released).toEqual([file]);
+    useConnectionsStore.getState().removeConnection("copy");
+    expect(released).toEqual([file, shared]);
+  });
+  test("a tunneled connection leaves its sessions to the tunnel close", async () => {
+    expect((await activateConnection("ssh")).ok).toBe(true);
+    const find = () => useConnectionsStore.getState().connections.find((e) => e.id === "ssh")!;
+    const open = find();
+    const before = effectiveConnectionString(open);
+    released.length = 0;
+    useConnectionsStore.getState().updateConnection("ssh", {
+      ...open,
+      connectionString: "postgresql://user:changed@localhost:5432/app?sslmode=disable",
+    });
+    expect(released).toEqual([before]);
+    effectiveConnectionString(find());
+    released.length = 0;
+    useConnectionsStore.setState((state) => ({
+      connections: state.connections.map((entry) =>
+        entry.id === "ssh" ? { ...entry, tunnelPort: null } : entry,
+      ),
+    }));
+    expect(released).toEqual([]);
+  });
+  test("pool release stays bounded with many saved connections", () => {
+    const many = Array.from({ length: 2000 }, (_, index) => ({
+      ...direct,
+      id: `c${index}`,
+      connectionString: `postgresql://user:pw@db${index}.example.com:5432/app?sslmode=disable`,
+    }));
+    useConnectionsStore.setState({ connections: many, activeId: null });
+    for (const entry of many) effectiveConnectionString(entry);
+    released.length = 0;
+    calls.length = 0;
+    const idle: number[] = [];
+    const edits: number[] = [];
+    for (let run = 0; run < 21; run++) {
+      let started = performance.now();
+      useConnectionsStore.setState({ recentIds: [`c${run}`] });
+      useConnectionsStore.getState().toggleFavorite(`c${run}`);
+      idle.push(performance.now() - started);
+      const target = useConnectionsStore.getState().connections[run];
+      effectiveConnectionString(target);
+      started = performance.now();
+      useConnectionsStore.getState().updateConnection(target.id, {
+        ...target,
+        connectionString: `postgresql://user:next@db${run}.example.com:5432/app?sslmode=disable`,
+      });
+      edits.push(performance.now() - started);
+    }
+    idle.sort((a, b) => a - b);
+    edits.sort((a, b) => a - b);
+    console.log(
+      `Pool-Freigabe: 2000 Verbindungen, Änderung ohne Endpunktwechsel Median ${idle[10].toFixed(3)} ms, p95 ${idle[19].toFixed(3)} ms, 0 Aufrufe; Endpunktwechsel Median ${edits[10].toFixed(3)} ms, p95 ${edits[19].toFixed(3)} ms, 1 Aufruf je Änderung`,
+    );
+    expect(released).toHaveLength(21);
+    expect(calls.filter((command) => command === "release_connection_pools")).toHaveLength(21);
+    expect(idle[19]).toBeLessThan(25);
+    expect(edits[19]).toBeLessThan(25);
+  });
   test("restores an SSH tunnel while the database password is still loading", async () => {
     const connection = {
       ...tunneled,
@@ -675,8 +790,7 @@ describe("Connection lifecycle", () => {
 });
 
 describe("Oracle Key-Value", () => {
-  const kv =
-    "User Id=DEV_USER;Password=XXX;Data Source=db01.example.com:1521/smtest.example.com";
+  const kv = "User Id=DEV_USER;Password=XXX;Data Source=db01.example.com:1521/smtest.example.com";
   test("detects ODP.NET strings as Oracle", () => {
     expect(isOracleKeyValue(kv)).toBe(true);
     expect(kindFromUrl(kv)).toBe("oracle");

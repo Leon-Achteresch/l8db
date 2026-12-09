@@ -119,6 +119,7 @@ impl ActiveTunnel {
 pub struct SshTunnelManager {
     tunnels: Mutex<HashMap<String, ActiveTunnel>>,
     notifier: OnceLock<TunnelNotifier>,
+    pools: OnceLock<super::pool::PoolState>,
 }
 
 pub type SshState = Arc<SshTunnelManager>;
@@ -127,6 +128,7 @@ pub fn create_ssh_state() -> SshState {
     Arc::new(SshTunnelManager {
         tunnels: Mutex::new(HashMap::new()),
         notifier: OnceLock::new(),
+        pools: OnceLock::new(),
     })
 }
 
@@ -668,25 +670,47 @@ impl SshTunnelManager {
         let _ = self.notifier.set(notifier);
     }
 
+    pub fn release_pools_of(&self, pools: super::pool::PoolState) {
+        let _ = self.pools.set(pools);
+    }
+
+    async fn retire(&self, tunnel: ActiveTunnel) {
+        tunnel.task.abort();
+        if let Some(pools) = self.pools.get() {
+            pools.remove_port(tunnel.info.local_port).await;
+        }
+    }
+
     async fn register(
         &self,
         info: SshTunnelInfo,
         signature: String,
         task: JoinHandle<()>,
         broken: Option<Arc<OnceLock<String>>>,
-    ) {
-        let replaced = self.tunnels.lock().await.insert(
-            info.id.clone(),
-            ActiveTunnel {
-                info,
-                signature,
-                task,
-                broken,
-            },
-        );
+    ) -> SshTunnelInfo {
+        let replaced = {
+            let mut tunnels = self.tunnels.lock().await;
+            if let Some(existing) = tunnels
+                .get(&info.id)
+                .filter(|existing| existing.signature == signature && !existing.is_broken())
+            {
+                task.abort();
+                return existing.info.clone();
+            }
+            tunnels.insert(
+                info.id.clone(),
+                ActiveTunnel {
+                    info: info.clone(),
+                    signature,
+                    task,
+                    broken,
+                },
+            )
+        };
         if let Some(previous) = replaced {
-            previous.task.abort();
+            self.retire(previous).await;
         }
+        info
     }
 
     pub async fn open(&self, request: SshTunnelRequest) -> Result<SshTunnelInfo, String> {
@@ -720,9 +744,7 @@ impl SshTunnelManager {
         let forward = SshForward::new(request, chain, self.notifier.get().cloned());
         let broken = forward.broken.clone();
         let task = tokio::spawn(run_ssh_forwarder(listener, Arc::new(forward)));
-        self.register(info.clone(), signature, task, Some(broken))
-            .await;
-        Ok(info)
+        Ok(self.register(info, signature, task, Some(broken)).await)
     }
 
     pub async fn open_proxy(&self, request: ProxyTunnelRequest) -> Result<SshTunnelInfo, String> {
@@ -753,8 +775,7 @@ impl SshTunnelManager {
             request.remote_host.clone(),
             request.remote_port,
         ));
-        self.register(info.clone(), signature, task, None).await;
-        Ok(info)
+        Ok(self.register(info, signature, task, None).await)
     }
 
     pub async fn open_command(
@@ -775,15 +796,13 @@ impl SshTunnelManager {
             broken.clone(),
             self.notifier.get().cloned(),
         ));
-        self.register(info.clone(), signature, task, Some(broken))
-            .await;
-        Ok(info)
+        Ok(self.register(info, signature, task, Some(broken)).await)
     }
 
     pub async fn close(&self, id: &str) -> Result<(), String> {
         let removed = self.tunnels.lock().await.remove(id);
         if let Some(tunnel) = removed {
-            tunnel.task.abort();
+            self.retire(tunnel).await;
         }
         Ok(())
     }
@@ -804,8 +823,10 @@ pub async fn open_ssh_tunnel(
     app: tauri::AppHandle,
     request: SshTunnelRequest,
     ssh_state: tauri::State<'_, SshState>,
+    pool_state: tauri::State<'_, super::pool::PoolState>,
     options: Option<super::execution::ExecutionOptions>,
 ) -> Result<SshTunnelInfo, String> {
+    ssh_state.release_pools_of(pool_state.inner().clone());
     ssh_state.notify_with(Arc::new(move |failure| {
         let _ = tauri::Emitter::emit(&app, "ssh-tunnel-failed", failure);
     }));
@@ -821,8 +842,10 @@ pub async fn open_ssh_tunnel(
 pub async fn open_proxy_tunnel(
     request: ProxyTunnelRequest,
     ssh_state: tauri::State<'_, SshState>,
+    pool_state: tauri::State<'_, super::pool::PoolState>,
     options: Option<super::execution::ExecutionOptions>,
 ) -> Result<SshTunnelInfo, String> {
+    ssh_state.release_pools_of(pool_state.inner().clone());
     super::execution::run(
         options,
         false,
@@ -836,8 +859,10 @@ pub async fn open_command_tunnel(
     app: tauri::AppHandle,
     request: command::CommandTunnelRequest,
     ssh_state: tauri::State<'_, SshState>,
+    pool_state: tauri::State<'_, super::pool::PoolState>,
     options: Option<super::execution::ExecutionOptions>,
 ) -> Result<SshTunnelInfo, String> {
+    ssh_state.release_pools_of(pool_state.inner().clone());
     ssh_state.notify_with(Arc::new(move |failure| {
         let _ = tauri::Emitter::emit(&app, "ssh-tunnel-failed", failure);
     }));
@@ -846,10 +871,25 @@ pub async fn open_command_tunnel(
 
 #[tauri::command]
 pub async fn close_ssh_tunnel(
+    window: tauri::WebviewWindow,
     id: String,
     ssh_state: tauri::State<'_, SshState>,
+    windows: tauri::State<'_, crate::windows::WindowConnections>,
 ) -> Result<(), String> {
+    if windows.used_elsewhere(&id, window.label()) {
+        return Ok(());
+    }
     ssh_state.close(&id).await
+}
+
+#[tauri::command]
+pub async fn release_connection_pools(
+    connection_string: String,
+    pool_state: tauri::State<'_, super::pool::PoolState>,
+) -> Result<(), String> {
+    let key = super::cloud_auth::pool_key(&connection_string, None);
+    pool_state.remove_connection(&key).await;
+    Ok(())
 }
 
 #[tauri::command]

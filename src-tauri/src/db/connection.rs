@@ -227,12 +227,22 @@ pub fn endpoint(value: &str) -> Result<super::endpoint::EndpointIdentity, String
     })
 }
 
+const KEY_BASE_LEN: usize = 64;
+
+fn digest(value: &str) -> String {
+    super::hex_blob(Sha256::digest(value.as_bytes()).as_slice())
+}
+
 pub fn connection_key(value: &str, database: Option<&str>) -> String {
-    let mut hash = Sha256::new();
-    hash.update(value.as_bytes());
-    hash.update([0]);
-    hash.update(database.unwrap_or_default().as_bytes());
-    super::hex_blob(hash.finalize().as_slice())
+    let mut key = digest(value);
+    if let Some(database) = database.filter(|database| !database.is_empty()) {
+        key.push_str(&digest(database));
+    }
+    key
+}
+
+pub fn connection_base(key: &str) -> &str {
+    key.get(..KEY_BASE_LEN).unwrap_or(key)
 }
 
 fn read_tls_file(path: &str, label: &str) -> Result<Vec<u8>, String> {

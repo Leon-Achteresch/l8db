@@ -6,7 +6,7 @@ import {
   useConnectionsStore,
   usesTunnel,
 } from "@/lib/connections";
-import { type DatabaseKind, registerReadOnlyResolver } from "@/lib/db";
+import { type DatabaseKind, registerReadOnlyResolver, releaseConnectionPools } from "@/lib/db";
 import { isProductionLocked } from "@/lib/environments";
 import { capabilitiesFor } from "@/lib/providers";
 import { extractUrlPassword, injectUrlPassword, peekSecret } from "@/lib/secrets";
@@ -122,7 +122,57 @@ registerReadOnlyResolver((connectionString) => {
   return isReadOnlyConnection(connections.find((entry) => entry.id === activeId));
 });
 
+const used = new WeakMap<SavedConnection, string>();
+
+function release(value: string): Promise<void> {
+  const { connections } = useConnectionsStore.getState();
+  if (connections.some((entry) => used.get(entry) === value)) return Promise.resolve();
+  return releaseConnectionPools(value).catch(() => undefined);
+}
+
 export function effectiveConnectionString(connection: SavedConnection): string {
+  const value = resolveConnectionString(connection);
+  const previous = used.get(connection);
+  if (previous !== value) {
+    used.set(connection, value);
+    if (previous !== undefined) void release(previous);
+  }
+  return value;
+}
+
+function resolvesTo(connection: SavedConnection, value: string): boolean {
+  try {
+    return effectiveConnectionString(connection) === value;
+  } catch {
+    return false;
+  }
+}
+
+useConnectionsStore.subscribe((state, before) => {
+  if (state.connections === before.connections) return;
+  const current = new Map(state.connections.map((entry) => [entry.id, entry]));
+  for (const old of before.connections) {
+    const value = used.get(old);
+    const next = current.get(old.id);
+    if (value === undefined || next === old) continue;
+    if (usesTunnel(old) && next?.tunnelPort !== old.tunnelPort) continue;
+    if (!next || !resolvesTo(next, value)) void release(value);
+  }
+});
+
+export async function releaseTemporaryConnections(): Promise<void> {
+  const { connections } = useConnectionsStore.getState();
+  const kept = new Set(connections.filter((entry) => !entry.temporary).map((e) => used.get(e)));
+  const values = new Set(
+    connections.flatMap((entry) => {
+      const value = entry.temporary ? used.get(entry) : undefined;
+      return value === undefined || kept.has(value) ? [] : [value];
+    }),
+  );
+  await Promise.all([...values].map((value) => releaseConnectionPools(value).catch(() => {})));
+}
+
+function resolveConnectionString(connection: SavedConnection): string {
   if (isProfileConnection(connection.kind)) {
     const pointer = connection.connectionString.trim();
     parseProfileConnection(pointer, connection.kind);
