@@ -1,5 +1,9 @@
 import { MONGO_WRITING_STAGE, REDIS_READ } from "@/lib/read-only-statement";
-import { splitSqlStatements } from "@/lib/sql-statements";
+import {
+  BACKSLASH_DIALECTS,
+  FLAT_COMMENT_DIALECTS,
+  splitSqlStatements,
+} from "@/lib/sql-statements";
 
 interface Token {
   word: string;
@@ -15,8 +19,18 @@ function isWordPart(code: number): boolean {
   return isWordStart(code) || (code >= 48 && code <= 57) || code === 36;
 }
 
-export function sqlTokens(sql: string, dialect?: string, comments?: [number, number][]): Token[] {
+const DYNAMIC_SQL_WORDS = new Set(["EXEC", "EXECUTE", "SP_EXECUTESQL", "PREPARE"]);
+
+export function sqlTokens(
+  sql: string,
+  dialect?: string,
+  comments?: [number, number][],
+  dynamicSql?: string[],
+): Token[] {
   const result: Token[] = [];
+  const nestedComments = !FLAT_COMMENT_DIALECTS.includes(dialect ?? "");
+  const backslashStrings = BACKSLASH_DIALECTS.includes(dialect ?? "");
+  let dynamic = false;
   let depth = 0;
   let i = 0;
   while (i < sql.length) {
@@ -31,7 +45,7 @@ export function sqlTokens(sql: string, dialect?: string, comments?: [number, num
       let nesting = 1;
       i += 2;
       while (i < sql.length && nesting) {
-        if (sql[i] === "/" && sql[i + 1] === "*") {
+        if (nestedComments && sql[i] === "/" && sql[i + 1] === "*") {
           nesting++;
           i += 2;
         } else if (sql[i] === "*" && sql[i + 1] === "/") {
@@ -45,15 +59,17 @@ export function sqlTokens(sql: string, dialect?: string, comments?: [number, num
       const closing =
         ({ "[": "]", "(": ")", "{": "}", "<": ">" } as Record<string, string>)[opening] ?? opening;
       const end = sql.indexOf(`${closing}'`, i + 3);
+      if (dynamic) dynamicSql?.push(sql.slice(i + 3, end < 0 ? sql.length : end));
       i = end < 0 ? sql.length : end + 2;
     } else if (c === "$" && /^\$(?:[A-Za-z_][\w]*)?\$/.test(sql.slice(i))) {
       const tag = sql.slice(i).match(/^\$(?:[A-Za-z_][\w]*)?\$/)![0];
       const end = sql.indexOf(tag, i + tag.length);
+      if (dynamic) dynamicSql?.push(sql.slice(i + tag.length, end < 0 ? sql.length : end));
       i = end < 0 ? sql.length : end + tag.length;
     } else if (c === "'" || c === '"' || c === "`" || c === "[") {
       const close = c === "[" ? "]" : c;
       const backslashEscapes =
-        dialect === "mysql" ||
+        backslashStrings ||
         (c === "'" && /[eE]/.test(sql[i - 1] ?? "") && !/[\w$]/.test(sql[i - 2] ?? ""));
       i++;
       while (i < sql.length) {
@@ -66,6 +82,8 @@ export function sqlTokens(sql: string, dialect?: string, comments?: [number, num
         } else if (sql[i] === "\\" && backslashEscapes) i += 2;
         else i++;
       }
+      if (dynamic && (c === "'" || (c === '"' && dialect === "mysql")))
+        dynamicSql?.push(sql.slice(tokenStart + 1, i - 1).replaceAll(c + c, c));
       result.push({ word: "identifier", depth, start: tokenStart });
     } else if (c === "(") {
       depth++;
@@ -77,9 +95,14 @@ export function sqlTokens(sql: string, dialect?: string, comments?: [number, num
     } else if (isWordStart(code)) {
       const start = i++;
       while (i < sql.length && isWordPart(sql.charCodeAt(i))) i++;
-      result.push({ word: sql.slice(start, i).toUpperCase(), depth, start });
+      const word = sql.slice(start, i).toUpperCase();
+      if (DYNAMIC_SQL_WORDS.has(word) || (word === "DO" && !result.length)) dynamic = true;
+      result.push({ word, depth, start });
     } else {
-      if (c === ";") result.push({ word: ";", depth, start: tokenStart });
+      if (c === ";") {
+        dynamic = false;
+        result.push({ word: ";", depth, start: tokenStart });
+      }
       i++;
     }
   }
@@ -91,15 +114,25 @@ export interface DestructiveStatement {
   reason: string;
 }
 
-function withoutWhere(words: Token[], index: number): boolean {
+const STATEMENT_END = new Set([";", "RETURNING"]);
+const MSSQL_STATEMENT_END = new Set([
+  ...STATEMENT_END,
+  "SELECT",
+  "INSERT",
+  "UPDATE",
+  "DELETE",
+  "MERGE",
+  "EXEC",
+  "EXECUTE",
+  "DECLARE",
+]);
+
+function withoutWhere(words: Token[], index: number, dialect?: string): boolean {
   const token = words[index];
+  const ends = dialect === "mssql" ? MSSQL_STATEMENT_END : STATEMENT_END;
   for (let j = index + 1; j < words.length; j++) {
     const next = words[j];
-    if (
-      next.depth < token.depth ||
-      (next.depth === token.depth && [";", "RETURNING"].includes(next.word))
-    )
-      break;
+    if (next.depth < token.depth || (next.depth === token.depth && ends.has(next.word))) break;
     if (next.depth === token.depth && next.word === "WHERE") return false;
   }
   return true;
@@ -490,10 +523,14 @@ export function destructiveStatements(
       });
   }
   return splitSqlStatements(sql, dialect).statements.flatMap((statement) => {
-    const words = sqlTokens(statement.text, dialect);
+    const dynamicSql: string[] = [];
+    const words = sqlTokens(statement.text, dialect, undefined, dynamicSql);
     let reason: string | null = null;
     if (["GRANT", "REVOKE"].includes(words[0]?.word)) return [];
     const routine = definesRoutine(words);
+    if (!routine)
+      for (const text of dynamicSql)
+        reason = destructiveStatements(text, dialect, options)[0]?.reason ?? reason;
     for (let i = 0; i < words.length; i++) {
       const token = words[i];
       const dropped = token.word === "DROP" ? DROP_REASONS[words[i + 1]?.word] : undefined;
@@ -509,7 +546,7 @@ export function destructiveStatements(
       if (
         (token.word === "DELETE" || token.word === "UPDATE") &&
         dmlCommand(words, i, routine) &&
-        withoutWhere(words, i)
+        withoutWhere(words, i, dialect)
       )
         reason = `${token.word} ohne WHERE`;
       if (options.strict && token.word === "ALTER" && i === 0) reason = "Struktur ändern";
@@ -522,17 +559,7 @@ export function destructiveStatements(
   });
 }
 
-const READ_WORDS = new Set([
-  "SELECT",
-  "SHOW",
-  "EXPLAIN",
-  "DESCRIBE",
-  "DESC",
-  "VALUES",
-  "TABLE",
-  "USE",
-  "PRAGMA",
-]);
+const READ_WORDS = new Set(["SELECT", "SHOW", "EXPLAIN", "DESCRIBE", "DESC", "VALUES", "TABLE"]);
 const MODIFYING_WORDS = new Set(["INSERT", "UPDATE", "DELETE", "MERGE", "INTO"]);
 const MONGO_READ_COMMANDS = new Set([
   "find",

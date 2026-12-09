@@ -105,9 +105,9 @@ const SLASH_LINE = /^[ \t]*\/[ \t\r]*$/gm;
 const WRAPPED_HEADER =
   /^\s+(?:BODY\s+)?(?:"[^"]+"|[A-Za-z][\w$#]*)(?:\s*\.\s*(?:"[^"]+"|[A-Za-z][\w$#]*))?\s+$/i;
 
-const BACKSLASH_DIALECTS = ["mysql", "clickhouse", "bigquery", "snowflake"];
+export const BACKSLASH_DIALECTS = ["mysql", "clickhouse", "bigquery", "snowflake"];
 const MAX_GO_REPEAT = 10_000;
-const FLAT_COMMENT_DIALECTS = ["mysql", "oracle", "sqlite", "sqlite_http"];
+export const FLAT_COMMENT_DIALECTS = ["mysql", "oracle", "sqlite", "sqlite_http"];
 
 function isSpace(ch: string): boolean {
   return ch === " " || ch === "\t" || ch === "\r" || ch === "\n" || ch === "\f" || ch === "\v";

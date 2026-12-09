@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { stableMarkerKey } from "../src/lib/row-markers";
-import { destructiveStatements, scriptPolicyIssue } from "../src/lib/sql-safety";
+import { destructiveStatements, scriptPolicyIssue, writesData } from "../src/lib/sql-safety";
 
 describe("destructive SQL confirmation", () => {
   test("finds destructive commands throughout scripts", () => {
@@ -204,5 +204,71 @@ describe("UPDATE und DELETE ohne WHERE auf jeder Verbindung", () => {
     expect(reasons("DELETE FROM t USING (SELECT id FROM u WHERE ok) s", "postgres")).toEqual([
       "DELETE ohne WHERE",
     ]);
+  });
+});
+
+describe("Produktionsschutz erkennt verdeckte Zerstörung", () => {
+  test("MSSQL ohne Semikolon leiht sich kein WHERE der Folgeanweisung", () => {
+    expect(
+      destructiveStatements("DELETE FROM orders\nSELECT * FROM audit WHERE id = 1", "mssql").map(
+        (entry) => entry.reason,
+      ),
+    ).toEqual(["DELETE ohne WHERE"]);
+    expect(
+      destructiveStatements("UPDATE orders SET paid = 1\nEXEC report @id = 1", "mssql"),
+    ).toHaveLength(1);
+    expect(
+      destructiveStatements(
+        "DELETE o FROM orders o JOIN (SELECT id FROM audit) a ON a.id = o.id WHERE o.id = 1\nSELECT 1",
+        "mssql",
+      ),
+    ).toEqual([]);
+  });
+
+  test("dynamisches SQL und DO-Rümpfe werden mitgeprüft", () => {
+    const cases: [string, string, string][] = [
+      ["oracle", "BEGIN EXECUTE IMMEDIATE 'TRUNCATE TABLE orders'; END;", "Tabelle leeren"],
+      ["oracle", "BEGIN EXECUTE IMMEDIATE q'[DROP TABLE orders]'; END;", "Tabelle löschen"],
+      ["postgres", "DO $$ BEGIN DELETE FROM customers; END $$;", "DELETE ohne WHERE"],
+      ["postgres", "DO $$ BEGIN EXECUTE 'DROP TABLE customers'; END $$;", "Tabelle löschen"],
+      ["mssql", "EXEC('DROP TABLE orders')", "Tabelle löschen"],
+      ["mssql", "EXEC sp_executesql N'DELETE FROM orders'", "DELETE ohne WHERE"],
+      ["mysql", "PREPARE s FROM 'TRUNCATE TABLE orders'", "Tabelle leeren"],
+    ];
+    for (const [dialect, sql, reason] of cases)
+      expect([sql, destructiveStatements(sql, dialect).map((entry) => entry.reason)]).toEqual([
+        sql,
+        [reason],
+      ]);
+    expect(
+      destructiveStatements("EXEC sp_executesql N'DELETE FROM orders WHERE id = ''a'''", "mssql"),
+    ).toEqual([]);
+    expect(
+      destructiveStatements(
+        "CREATE PROCEDURE purge AS BEGIN EXECUTE IMMEDIATE 'DELETE FROM orders'; END;",
+        "oracle",
+      ),
+    ).toEqual([]);
+  });
+
+  test("Kommentare und Backslashes folgen dem Dialekt wie der Splitter", () => {
+    for (const dialect of ["mysql", "oracle", "sqlite"])
+      expect(
+        destructiveStatements("/* a /* b */ DROP TABLE customers", dialect).map(
+          (entry) => entry.reason,
+        ),
+      ).toEqual(["Tabelle löschen"]);
+    expect(destructiveStatements("/* a /* b */ DROP TABLE customers */", "postgres")).toEqual([]);
+    for (const dialect of ["snowflake", "clickhouse", "bigquery"])
+      expect(destructiveStatements("SELECT '\\'; DROP TABLE customers; --'", dialect)).toEqual([]);
+    expect(
+      destructiveStatements("SELECT '\\'; DROP TABLE customers; --'", "postgres"),
+    ).toHaveLength(1);
+  });
+
+  test("PRAGMA und USE zählen nicht als Lesen", () => {
+    expect(writesData("PRAGMA user_version = 9", "sqlite")).toBe(true);
+    expect(writesData("USE archive", "mysql")).toBe(true);
+    expect(writesData("SELECT 1", "sqlite")).toBe(false);
   });
 });
