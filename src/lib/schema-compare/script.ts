@@ -80,6 +80,35 @@ const POSTGRES_ROUTINE_PHASE = 11.5;
 const POSTGRES_ROUTINE_DROP_PHASE = 6.5;
 const SEQUENCE_OWNER_PHASE = 13.5;
 const SORTED_TYPES = new Set<CatalogObjectType>(["view", "materialized_view", "type"]);
+const ORACLE_DEFERRED_PHASE = 21.5;
+const ORACLE_CALLABLE = new Set<CatalogObjectType>(["function", "package", "synonym"]);
+const IDENTIFIER = /[\p{L}\p{N}_$#]+/gu;
+
+const TRIGGER_TABLE = /\bON\s+("(?:[^"]|"")+"|[\p{L}\p{N}_$#]+)(\s*\.)?/giu;
+
+function commented(sql: string, index: number): boolean {
+  const before = sql.slice(0, index);
+  return (
+    before.lastIndexOf("/*") > before.lastIndexOf("*/") ||
+    before.slice(before.lastIndexOf("\n") + 1).includes("--")
+  );
+}
+
+function qualifyTriggerTable(ddl: string, parent: string, prefix: string): string {
+  for (const match of ddl.matchAll(TRIGGER_TABLE)) {
+    const raw = match[1];
+    const name = raw.startsWith('"') ? raw.slice(1, -1).replace(/""/g, '"') : raw.toUpperCase();
+    if (name !== parent || commented(ddl, match.index)) continue;
+    if (match[2]) return ddl;
+    const start = match.index + match[0].length - raw.length;
+    return `${ddl.slice(0, start)}${prefix}${ddl.slice(start)}`;
+  }
+  return ddl;
+}
+
+function identifiers(sql: string): Set<string> {
+  return new Set(Array.from(sql.matchAll(IDENTIFIER), ([word]) => word.toLowerCase()));
+}
 
 function routineHeader(ddl: string): string {
   return ddl.split(/\n(?:AS |BEGIN ATOMIC|RETURN )/)[0];
@@ -303,6 +332,71 @@ export function buildSyncScript(
       .filter((item) => item.type === "table" && item.target && item.status !== "only_source")
       .map((item) => item.name),
   );
+  const callable = new Set(
+    oracle
+      ? result.items
+          .filter(
+            (item) =>
+              selected[item.key] &&
+              item.source &&
+              item.status !== "identical" &&
+              ORACLE_CALLABLE.has(item.type),
+          )
+          .map((item) => item.name.toLowerCase())
+      : [],
+  );
+  const usesCallable = (sql: string) => {
+    if (callable.size === 0) return false;
+    for (const word of identifiers(sql)) if (callable.has(word)) return true;
+    return false;
+  };
+  const deferredViews = new Set<string>();
+  const virtualWords = new Set<string>();
+  if (callable.size > 0) {
+    for (const item of result.items) {
+      const ddl = item.source?.ddl ?? "";
+      if (
+        selected[item.key] &&
+        item.status !== "identical" &&
+        (item.type === "table" || item.type === "column") &&
+        /\bVIRTUAL\b/i.test(ddl)
+      )
+        for (const line of ddl.split("\n"))
+          if (/\bVIRTUAL\b/i.test(line))
+            for (const word of identifiers(line)) virtualWords.add(word);
+    }
+    const pending = result.items
+      .filter(
+        (item) =>
+          VIEW_TYPES.has(item.type) &&
+          selected[item.key] &&
+          item.source &&
+          item.status !== "identical",
+      )
+      .map((item) => ({
+        name: item.name,
+        lower: item.name.toLowerCase(),
+        deferrable: item.type === "materialized_view",
+        words: identifiers(item.source?.ddl ?? ""),
+      }));
+    const reached = new Set<string>();
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const view of pending) {
+        if (reached.has(view.lower)) continue;
+        let found = false;
+        for (const word of view.words)
+          if (word !== view.lower && (callable.has(word) || reached.has(word))) {
+            found = true;
+            break;
+          }
+        if (!found) continue;
+        reached.add(view.lower);
+        if (view.deferrable) deferredViews.add(view.name);
+        grew = true;
+      }
+    }
+  }
   const targetPrefix = `${q(schema)}.`;
   const referenceExists = (name: string) =>
     !name.startsWith(targetPrefix) ||
@@ -409,6 +503,19 @@ export function buildSyncScript(
           .map((item) => (CREATE_PHASE[item.type] ?? 12) + 0.5),
       );
     }
+    if (type === "materialized_view" && deferredViews.has(object.name))
+      phase = ORACLE_DEFERRED_PHASE;
+    if (
+      (type === "function" || type === "package" || type === "package_body") &&
+      virtualWords.has(object.name.toLowerCase())
+    )
+      phase = (CREATE_PHASE.sequence ?? 11) + (type === "package_body" ? 0.6 : 0.5);
+    if (
+      oracle &&
+      type === "index" &&
+      (deferredViews.has(object.parent ?? "") || usesCallable(object.ddl))
+    )
+      phase = ORACLE_DEFERRED_PHASE + 0.1;
     if (
       type === "index" &&
       ((postgres &&
@@ -443,7 +550,11 @@ export function buildSyncScript(
       object.attributes.tablespace
         ? ` TABLESPACE ${q(object.attributes.tablespace)}`
         : "";
-    emit(phase, `${object.ddl}${tablespace}`, {
+    const ddl =
+      oracle && type === "trigger" && object.parent
+        ? qualifyTriggerTable(object.ddl, object.parent, targetPrefix)
+        : object.ddl;
+    emit(phase, `${ddl}${tablespace}`, {
       plsql,
       node: SORTED_TYPES.has(type) || object.depends_on ? object : undefined,
       checks: keyed

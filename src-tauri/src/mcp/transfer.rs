@@ -416,7 +416,7 @@ async fn planned(
     .any(|statements| !statements.is_empty());
     if !target.allow_ddl && ddl {
         return Err(format!(
-            "DDL ist für '{}' nicht freigegeben; dieser Transfer müsste am Ziel Trigger oder Identity-Spalten umschalten.",
+            "DDL ist für '{}' nicht freigegeben; dieser Transfer müsste am Ziel Trigger, Fremdschlüssel oder Identity-Spalten umschalten.",
             target.name
         ));
     }
