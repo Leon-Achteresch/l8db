@@ -607,7 +607,7 @@ pub trait TxSession: Send {
         sql: &str,
         numeric: &[bool],
         rows: Vec<Vec<Option<String>>>,
-    ) -> Result<(), String> {
+    ) -> Result<u64, String> {
         let _ = (sql, numeric, rows);
         Err(unsupported("Array-DML"))
     }
@@ -3496,7 +3496,7 @@ mod value_viewer_live_tests;
 #[cfg(test)]
 mod backup_live_tests;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod import_live_tests;
 
 #[cfg(test)]
