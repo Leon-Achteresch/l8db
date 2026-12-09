@@ -72,7 +72,11 @@ export function BaasStudioFrame({
           </div>
         </div>
         <nav ref={navRef} aria-label={label} className="shrink-0 px-2 pb-2">
-          <SidebarObjectTabs tabs={tabs} value={value} onValueChange={onValueChange} />
+          <SidebarObjectTabs
+            tabs={tabs.filter((tab) => tab.value !== "overview")}
+            value={value}
+            onValueChange={onValueChange}
+          />
         </nav>
         <p className="flex h-8 shrink-0 items-center gap-2 border-t px-4 pt-1 text-[10px] font-semibold tracking-[0.12em] text-sidebar-foreground/60 uppercase [&:has(+div:empty)]:hidden">
           {sidebarLabel ?? active?.label}
