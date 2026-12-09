@@ -484,14 +484,7 @@ impl DuckdbAdapter {
                 Ok(Mutex::new(conn))
             })
             .await?;
-        tokio::task::spawn_blocking(move || {
-            let guard = conn
-                .lock()
-                .map_err(|_| "DuckDB-Verbindung ist blockiert".to_string())?;
-            f(&guard)
-        })
-        .await
-        .map_err(|e| format!("DuckDB-Task fehlgeschlagen: {e}"))?
+        interruptible(conn, f).await
     }
 
     async fn rows(&self, sql: String) -> Result<Vec<Vec<serde_json::Value>>, String> {
@@ -557,6 +550,96 @@ fn run_sql(c: &Connection, sql: &str, limit: usize) -> Result<QueryResult, Strin
         execution_time_ms: start.elapsed().as_millis() as u64,
         truncated: false,
     })
+}
+
+struct Running {
+    handle: Option<Arc<duckdb::InterruptHandle>>,
+    release: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+impl Running {
+    fn interrupt(&self) {
+        if let Some(handle) = &self.handle {
+            handle.interrupt();
+        }
+    }
+
+    fn finish(mut self) {
+        self.handle = None;
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.interrupt();
+        if let Some(release) = self.release.take() {
+            let _ = release.send(());
+        }
+    }
+}
+
+async fn interruptible<T, F>(conn: Arc<Mutex<Connection>>, f: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce(&Connection) -> Result<T, String> + Send + 'static,
+{
+    let cancel = super::execution::cancellation_token();
+    let pending = cancel.clone();
+    let duration = super::execution::query_duration();
+    let (handle_sender, handle_receiver) = tokio::sync::oneshot::channel();
+    let (result_sender, mut result_receiver) = tokio::sync::oneshot::channel();
+    let (release_sender, release_receiver) = tokio::sync::oneshot::channel::<()>();
+    let work = tokio::task::spawn_blocking(move || {
+        let guard = conn
+            .lock()
+            .map_err(|_| "DuckDB-Verbindung ist blockiert".to_string())?;
+        if pending.is_cancelled() {
+            return Err("Abfrage abgebrochen, bevor sie gestartet wurde.".to_string());
+        }
+        if handle_sender.send(guard.interrupt_handle()).is_err() {
+            return Ok(());
+        }
+        let _ = result_sender.send(f(&guard));
+        let _ = release_receiver.blocking_recv();
+        Ok(())
+    });
+    let running = Running {
+        handle: handle_receiver.await.ok(),
+        release: Some(release_sender),
+    };
+    if running.handle.is_none() {
+        work.await
+            .map_err(|e| format!("DuckDB-Task fehlgeschlagen: {e}"))??;
+        return Err("DuckDB-Abfrage konnte nicht gestartet werden.".into());
+    }
+    let timed_out = tokio::select! {
+        biased;
+        result = &mut result_receiver => {
+            running.finish();
+            work.await.map_err(|e| format!("DuckDB-Task fehlgeschlagen: {e}"))??;
+            return result.map_err(|e| format!("DuckDB-Ergebnis fehlt: {e}"))?;
+        }
+        _ = cancel.cancelled() => false,
+        _ = tokio::time::sleep(duration) => true,
+    };
+    running.interrupt();
+    let outcome = result_receiver
+        .await
+        .map_err(|e| format!("DuckDB-Ergebnis fehlt: {e}"))?;
+    running.finish();
+    work.await
+        .map_err(|e| format!("DuckDB-Task fehlgeschlagen: {e}"))??;
+    match outcome {
+        Err(error) if error.to_lowercase().contains("interrupt") => Err(if timed_out {
+            format!(
+                "Query-Timeout nach {} Sekunden: Abfrage abgebrochen.",
+                duration.as_secs()
+            )
+        } else {
+            "Abfrage abgebrochen.".into()
+        }),
+        other => other,
+    }
 }
 
 struct DuckdbTx {
@@ -1156,6 +1239,82 @@ mod tests {
     use super::*;
     use crate::db::pool::create_pool_state;
     use serde_json::json;
+
+    const ENDLESS: &str = "SELECT count(*) FROM range(1000000000000) a, range(1000000000000) b";
+
+    fn shared_file() -> (tempfile::TempDir, DuckdbAdapter) {
+        let dir = tempfile::tempdir().unwrap();
+        let url = format!(
+            "duckdb://{}?mode=rwc",
+            dir.path().join("long.duckdb").display()
+        );
+        let db = DuckdbAdapter::new(&url, create_pool_state(), "long".into()).unwrap();
+        (dir, db)
+    }
+
+    #[tokio::test]
+    async fn cancellation_interrupts_duckdb_and_frees_the_file() {
+        let (_dir, db) = shared_file();
+        let options = crate::db::execution::ExecutionOptions {
+            job_id: Some("duckdb-cancel-test".into()),
+            ..Default::default()
+        };
+        let query = crate::db::execution::run(Some(options), true, db.execute_query(ENDLESS));
+        let cancellation = async {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            assert!(crate::db::execution::cancel("duckdb-cancel-test").unwrap());
+        };
+        let started = std::time::Instant::now();
+        let (result, _) = tokio::join!(query, cancellation);
+        assert_eq!(result.unwrap_err(), "Abfrage abgebrochen.");
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        let next = db.execute_query("SELECT 42 AS answer").await.unwrap();
+        assert_eq!(next.rows[0]["answer"], 42);
+    }
+
+    #[tokio::test]
+    async fn timeout_interrupts_duckdb_and_dropped_queries_stop() {
+        let (_dir, db) = shared_file();
+        let started = std::time::Instant::now();
+        let options = crate::db::execution::ExecutionOptions {
+            query_timeout: Some(5),
+            ..Default::default()
+        };
+        let result =
+            crate::db::execution::run_query(Some(options), true, db.execute_query(ENDLESS)).await;
+        assert!(result
+            .unwrap_err()
+            .contains("Query-Timeout nach 5 Sekunden"));
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        let abandoned = tokio::time::timeout(
+            std::time::Duration::from_millis(200),
+            db.execute_query(ENDLESS),
+        )
+        .await;
+        assert!(abandoned.is_err());
+        let followup = std::time::Instant::now();
+        let next = db.execute_query("SELECT 1 AS one").await.unwrap();
+        assert_eq!(next.rows[0]["one"], 1);
+        assert!(followup.elapsed() < std::time::Duration::from_secs(5));
+    }
+
+    #[tokio::test]
+    async fn interruptible_queries_stay_fast_when_idle() {
+        let (_dir, db) = shared_file();
+        db.execute_query("SELECT 1").await.unwrap();
+        let mut samples = Vec::new();
+        for _ in 0..200 {
+            let started = std::time::Instant::now();
+            db.execute_query("SELECT 1 AS one").await.unwrap();
+            samples.push(started.elapsed().as_secs_f64() * 1000.0);
+        }
+        samples.sort_by(f64::total_cmp);
+        eprintln!(
+            "duckdb interruptible: 200 serial queries, median {:.3} ms p95 {:.3} ms, one blocking thread per query, no timer left after completion",
+            samples[100], samples[190]
+        );
+        assert!(samples[190] < 20.0, "p95 {} ms", samples[190]);
+    }
 
     #[test]
     fn real_values_use_their_shortest_text() {

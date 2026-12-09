@@ -839,7 +839,11 @@ impl MysqlAdapter {
             None => self.open_conn().await?,
         };
         let result = run_query(&mut conn, sql).await;
-        if result.is_ok() || conn.ping().await.is_ok() {
+        if result.is_ok()
+            || timed(async { conn.ping().await.map_err(map_err) })
+                .await
+                .is_ok()
+        {
             let mut map = sessions.lock().unwrap_or_else(|e| e.into_inner());
             if map.len() < SESSION_MAX || map.contains_key(session) {
                 map.insert(session.to_string(), (conn, std::time::Instant::now()));
@@ -972,8 +976,61 @@ impl MysqlAdapter {
     }
 }
 
+fn stopped_message(timed_out: bool, duration: std::time::Duration, confirmed: bool) -> String {
+    let stopped = if timed_out {
+        format!("Query-Timeout nach {} Sekunden", duration.as_secs())
+    } else {
+        "Abfrage abgebrochen".to_string()
+    };
+    if confirmed {
+        format!(
+            "{stopped}: Abfrage auf dem Server beendet (KILL QUERY). Transaktionszustand prüfen."
+        )
+    } else {
+        format!("{stopped}. Der Serverabschluss ist nicht bestätigt.")
+    }
+}
+
+async fn kill_query(id: u32, opts: Opts) -> Result<(), String> {
+    let statement = kill_statement("QUERY", i32::try_from(id).unwrap_or(-1))?;
+    super::execution::connect(async {
+        let mut conn = Conn::new(opts).await.map_err(map_err)?;
+        conn.query_drop(statement).await.map_err(map_err)?;
+        conn.disconnect().await.map_err(map_err)
+    })
+    .await
+}
+
+async fn killable<T, F, K>(future: F, kill: K) -> Result<Result<T, mysql_async::Error>, String>
+where
+    F: std::future::Future<Output = Result<T, mysql_async::Error>>,
+    K: std::future::Future<Output = Result<(), String>>,
+{
+    let cancel = super::execution::cancellation_token();
+    let duration = super::execution::query_duration();
+    tokio::pin!(future);
+    let timed_out = tokio::select! {
+        biased;
+        result = &mut future => return Ok(result),
+        _ = cancel.cancelled() => false,
+        _ = tokio::time::sleep(duration) => true,
+    };
+    if let Err(error) = kill.await {
+        return Err(format!(
+            "{} Abbruch auf dem Server fehlgeschlagen: {error}",
+            stopped_message(timed_out, duration, false)
+        ));
+    }
+    match tokio::time::timeout(super::execution::connection_duration(), &mut future).await {
+        Ok(Ok(value)) => Ok(Ok(value)),
+        Ok(Err(_)) => Err(stopped_message(timed_out, duration, true)),
+        Err(_) => Err(stopped_message(timed_out, duration, false)),
+    }
+}
+
 async fn run_query(conn: &mut Conn, sql: &str) -> Result<QueryResult, String> {
-    let outcome = timed(async { Ok(read_query(conn, sql).await) }).await?;
+    let kill = kill_query(conn.id(), conn.opts().clone());
+    let outcome = killable(read_query(conn, sql), kill).await?;
     let failed = match &outcome {
         Ok(_) if conn.get_warnings() > 0 => Some(None),
         Err(mysql_async::Error::Server(error)) => Some(Some(error.code)),
@@ -1744,14 +1801,17 @@ impl DatabaseAdapter for MysqlAdapter {
                 sql.trim()
             )
         };
-        let rows: Vec<Row> =
-            match timed(async { conn.exec(statement.as_str(), ()).await.map_err(map_err) }).await {
-                Ok(rows) => rows,
-                Err(e) if super::split_statements(sql).len() > 1 => {
-                    return Err(format!("{MULTI_STATEMENT_EXPLAIN} ({e})"))
-                }
-                Err(e) => return Err(flavored(mariadb, e)),
-            };
+        let kill = kill_query(conn.id(), conn.opts().clone());
+        let rows: Vec<Row> = match killable(conn.exec(statement.as_str(), ()), kill)
+            .await
+            .and_then(|rows| rows.map_err(map_err))
+        {
+            Ok(rows) => rows,
+            Err(e) if super::split_statements(sql).len() > 1 => {
+                return Err(format!("{MULTI_STATEMENT_EXPLAIN} ({e})"))
+            }
+            Err(e) => return Err(flavored(mariadb, e)),
+        };
         let text: Vec<String> = rows.iter().map(|r| cell(r, 0)).collect();
         if analyze {
             return Ok(serde_json::Value::String(plan_text(&rows)));
@@ -2347,6 +2407,145 @@ mod tests {
                 "Verbindung zu 127.0.0.1:{port} abgelehnt. Läuft der Server und stimmt der Port?"
             )
         );
+    }
+
+    #[tokio::test]
+    async fn killable_kills_on_cancel_and_reports_failed_kills() {
+        use crate::db::execution::{cancel, run, ExecutionOptions};
+        let options = |id: &str| {
+            Some(ExecutionOptions {
+                job_id: Some(id.into()),
+                ..Default::default()
+            })
+        };
+        let stop = std::sync::Arc::new(tokio::sync::Notify::new());
+        let query = {
+            let stop = stop.clone();
+            async move {
+                stop.notified().await;
+                Err::<u8, _>(mysql_async::Error::from(std::io::Error::other(
+                    "interrupted",
+                )))
+            }
+        };
+        let kill = async {
+            stop.notify_one();
+            Ok(())
+        };
+        let cancelled = async {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            assert!(cancel("mysql-kill-test").unwrap());
+        };
+        let (result, _) = tokio::join!(
+            run(options("mysql-kill-test"), true, killable(query, kill)),
+            cancelled
+        );
+        let message = result.unwrap_err();
+        assert!(message.contains("KILL QUERY"), "{message}");
+        let refused = run(
+            options("mysql-kill-refused"),
+            true,
+            killable(
+                std::future::pending::<Result<u8, mysql_async::Error>>(),
+                async { Err("Zugriff verweigert".to_string()) },
+            ),
+        );
+        let cancelled = async {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            assert!(cancel("mysql-kill-refused").unwrap());
+        };
+        let (result, _) = tokio::join!(refused, cancelled);
+        let message = result.unwrap_err();
+        assert!(message.contains("nicht bestätigt"), "{message}");
+        assert!(message.contains("Zugriff verweigert"), "{message}");
+        let quick = killable(async { Ok::<_, mysql_async::Error>(7) }, async {
+            panic!("kein Abbruch nötig")
+        });
+        assert_eq!(quick.await.unwrap().unwrap(), 7);
+    }
+
+    #[tokio::test]
+    async fn killable_adds_no_work_to_finished_queries() {
+        let kills = std::sync::atomic::AtomicUsize::new(0);
+        let mut samples = Vec::new();
+        for _ in 0..200 {
+            let started = std::time::Instant::now();
+            for _ in 0..100 {
+                let kill = async {
+                    kills.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    Ok(())
+                };
+                let value = killable(async { Ok::<_, mysql_async::Error>(1) }, kill).await;
+                assert_eq!(value.unwrap().unwrap(), 1);
+            }
+            samples.push(started.elapsed().as_secs_f64() * 10_000.0);
+        }
+        samples.sort_by(f64::total_cmp);
+        eprintln!(
+            "mysql killable: 20000 finished queries, overhead per query median {:.3} µs p95 {:.3} µs, 0 kill connections, no timer left running",
+            samples[100], samples[190]
+        );
+        assert_eq!(kills.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert!(samples[190] < 50.0, "p95 {} µs", samples[190]);
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn live_timeout_kills_the_statement_instead_of_leaving_it_running() {
+        use crate::db::execution::{run_query, ExecutionOptions};
+        if live_urls().is_empty() {
+            eprintln!("übersprungen: L8DB_SMOKE_MYSQL_URL und L8DB_SMOKE_MARIADB_URL fehlen");
+        }
+        for url in live_urls() {
+            let adapter = MysqlAdapter::new(&url, None, create_pool_state(), url.clone()).unwrap();
+            adapter
+                .execute_query("DROP TABLE IF EXISTS l8db_fix_kill")
+                .await
+                .unwrap();
+            adapter
+                .execute_query("CREATE TABLE l8db_fix_kill (id INT PRIMARY KEY, n INT NOT NULL)")
+                .await
+                .unwrap();
+            adapter
+                .execute_query("INSERT INTO l8db_fix_kill VALUES (1, 0)")
+                .await
+                .unwrap();
+            let options = ExecutionOptions {
+                query_timeout: Some(5),
+                ..Default::default()
+            };
+            let started = std::time::Instant::now();
+            let error = run_query(
+                Some(options),
+                true,
+                adapter.execute_query(
+                    "UPDATE l8db_fix_kill SET n = n + 1 WHERE id = 1 AND SLEEP(12) = 0",
+                ),
+            )
+            .await
+            .unwrap_err();
+            let elapsed = started.elapsed();
+            assert!(error.contains("Query-Timeout nach 5 Sekunden"), "{error}");
+            assert!(error.contains("KILL QUERY"), "{error}");
+            assert!(elapsed < std::time::Duration::from_secs(9), "{elapsed:?}");
+            let running = live_scalar(
+                &adapter,
+                "SELECT COUNT(*) FROM information_schema.processlist WHERE info LIKE 'UPDATE l8db_fix_kill%'",
+            )
+            .await;
+            assert_eq!(running, "0");
+            tokio::time::sleep(std::time::Duration::from_secs(8)).await;
+            let value = live_scalar(&adapter, "SELECT n FROM l8db_fix_kill WHERE id = 1").await;
+            assert_eq!(value, "0");
+            eprintln!(
+                "{url_kind}: timeout after {elapsed:?}, statement killed, row unchanged, 1 extra connection for KILL",
+                url_kind = if url.contains("maria") { "mariadb" } else { "mysql" }
+            );
+            adapter
+                .execute_query("DROP TABLE l8db_fix_kill")
+                .await
+                .unwrap();
+        }
     }
 
     #[tokio::test]

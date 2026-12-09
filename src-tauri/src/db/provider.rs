@@ -584,6 +584,7 @@ impl DatabaseKind {
                 ..SQL_COMMON
             },
             DatabaseKind::Mysql => Capabilities {
+                query_cancel: true,
                 server_output: true,
                 read_only_mode: true,
                 live_monitor: true,
@@ -626,6 +627,7 @@ impl DatabaseKind {
                 ..SQL_COMMON
             },
             DatabaseKind::Duckdb => Capabilities {
+                query_cancel: true,
                 test_data: false,
                 sequences: true,
                 transactions: true,
