@@ -1,6 +1,7 @@
 import valid from "semver/functions/valid";
 import { validateArchive } from "../../../packages/extension-api/src/manifest";
 import type { ExtensionArchive } from "./contracts";
+import { readBodyLimited } from "./read-limited";
 
 export const OFFICIAL_MARKET_URL =
   "https://raw.githubusercontent.com/Leon-Achteresch/l8db-extension-market/main/catalog.json";
@@ -73,30 +74,8 @@ export async function readLimited(
   limit: number,
 ): Promise<Uint8Array<ArrayBuffer>> {
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const length = Number(response.headers.get("content-length"));
-  if (Number.isFinite(length) && length > limit) throw new Error("Download ist zu groß.");
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error("Leere Serverantwort.");
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > limit) throw new Error("Download ist zu groß.");
-      parts.push(value);
-    }
-  } finally {
-    await reader.cancel().catch(() => undefined);
-  }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const part of parts) {
-    bytes.set(part, offset);
-    offset += part.byteLength;
-  }
-  return bytes;
+  if (!response.body) throw new Error("Leere Serverantwort.");
+  return readBodyLimited(response, limit, () => new Error("Download ist zu groß."));
 }
 
 function marketBase(catalogUrl: string): URL {

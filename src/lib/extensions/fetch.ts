@@ -1,5 +1,6 @@
 import type { FetchOptions } from "./contracts";
 import { ExtensionError } from "./contracts";
+import { readBodyLimited } from "./read-limited";
 
 const FETCH_BODY_LIMIT = 1024 * 1024;
 
@@ -19,10 +20,12 @@ export async function runFetch(url: string, options: FetchOptions) {
     response.headers.forEach((value, key) => {
       if (!(key in headers)) headers[key] = value;
     });
-    const text = await response.text();
-    if (text.length > FETCH_BODY_LIMIT)
-      throw new ExtensionError("ProtocolError", "Response body exceeds 1 MiB");
-    return { status: response.status, headers, body: text };
+    const bytes = await readBodyLimited(
+      response,
+      FETCH_BODY_LIMIT,
+      () => new ExtensionError("ProtocolError", "Response body exceeds 1 MiB"),
+    );
+    return { status: response.status, headers, body: new TextDecoder().decode(bytes) };
   } catch (error) {
     if (error instanceof ExtensionError) throw error;
     throw new ExtensionError("NetworkError", String(error));
