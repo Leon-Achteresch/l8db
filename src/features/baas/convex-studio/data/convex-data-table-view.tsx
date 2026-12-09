@@ -10,6 +10,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { TableDetailTabBar } from "@/features/table/table-detail-tab-bar";
 import {
   type ConvexDocument,
   convexDataClear,
@@ -18,7 +19,7 @@ import {
   convexDataSchema,
   convexDataTables,
 } from "@/lib/db/convex-studio-data";
-import { BaasTableTabs } from "../../baas-table-tabs";
+import { TABLE_DETAIL_TABS } from "@/lib/table-detail-tabs";
 import type { ConvexStudioDeployment } from "../convex-studio-sections";
 import { ConvexDataConfirmDialog } from "./convex-data-confirm-dialog";
 import { ConvexDataDocuments } from "./convex-data-documents";
@@ -59,14 +60,11 @@ export function ConvexDataTableView({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col gap-0">
-        <div className="flex shrink-0 items-center gap-2 bg-muted/30 px-3">
-          <BaasTableTabs />
-          <h3 className="truncate font-mono text-xs font-medium">{table}</h3>
-          {typeof count === "number" && (
-            <span className="shrink-0 text-xs text-muted-foreground">
-              {count.toLocaleString("de-DE")} Dokumente
-            </span>
-          )}
+        <div className="flex shrink-0 items-center gap-2 border-b bg-muted/30 px-3">
+          <TableDetailTabBar
+            tabs={TABLE_DETAIL_TABS.filter((item) => item.id === "data" || item.id === "columns")}
+            activeTab={tab}
+          />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon-sm" aria-label="Tabellenaktionen">
@@ -126,20 +124,20 @@ export function ConvexDataTableView({
       <ConvexDataConfirmDialog
         open={action === "clear"}
         title={`${table} leeren?`}
-        description="Alle Dokumente der Tabelle werden endgültig gelöscht. Tabelle, Schema und Indizes bleiben erhalten."
+        description="Alle Zeilen der Tabelle werden endgültig gelöscht. Tabelle, Schema und Indizes bleiben erhalten."
         action="Leeren"
         typedName={table}
         onOpenChange={(open) => !open && setAction(null)}
         onConfirm={async () => {
           const deleted = await convexDataClear(deployment, table);
-          setMessage(`${deleted.toLocaleString("de-DE")} Dokumente gelöscht.`);
+          setMessage(`${deleted.toLocaleString("de-DE")} Zeilen gelöscht.`);
           await refresh();
         }}
       />
       <ConvexDataConfirmDialog
         open={action === "drop"}
         title={`${table} löschen?`}
-        description="Die Tabelle wird mit allen Dokumenten und Indizes endgültig gelöscht. Steht sie in schema.ts, legt der nächste Push sie leer neu an."
+        description="Die Tabelle wird mit allen Zeilen und Indizes endgültig gelöscht. Steht sie in schema.ts, legt der nächste Push sie leer neu an."
         action="Tabelle löschen"
         typedName={table}
         onOpenChange={(open) => !open && setAction(null)}

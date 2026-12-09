@@ -46,7 +46,7 @@ export function ConvexDataDocumentSheet({
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => void copyWithToast(JSON.stringify(document, null, 2), "Dokument")}
+                onClick={() => void copyWithToast(JSON.stringify(document, null, 2), "Zeile")}
               >
                 <Copy className="size-3.5" /> JSON
               </Button>

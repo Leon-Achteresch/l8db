@@ -18,21 +18,21 @@ const TEXT: Record<
   { title: string; description: string; action: string }
 > = {
   insert: {
-    title: "Dokumente einfügen",
+    title: "Zeilen einfügen",
     description:
       "Ein JSON-Objekt oder ein Array von Objekten. _id und _creationTime werden von Convex vergeben.",
     action: "Einfügen",
   },
   edit: {
-    title: "Dokument bearbeiten",
+    title: "Zeile bearbeiten",
     description:
-      "Das Dokument wird vollständig ersetzt: Felder, die hier fehlen, werden entfernt. _id und _creationTime bleiben erhalten.",
+      "Die Zeile wird vollständig ersetzt: Felder, die hier fehlen, werden entfernt. _id und _creationTime bleiben erhalten.",
     action: "Speichern",
   },
   patch: {
     title: "Felder setzen",
     description:
-      "Die Felder dieses JSON-Objekts werden in allen ausgewählten Dokumenten gesetzt oder überschrieben. Andere Felder bleiben unverändert.",
+      "Die Felder dieses JSON-Objekts werden in allen ausgewählten Zeilen gesetzt oder überschrieben. Andere Felder bleiben unverändert.",
     action: "Felder setzen",
   },
 };
@@ -82,7 +82,7 @@ export function ConvexDataDocumentDialog({
         <DialogHeader>
           <DialogTitle>
             {copy.title} · <span className="font-mono">{table}</span>
-            {mode === "patch" && count ? ` (${count} Dokumente)` : ""}
+            {mode === "patch" && count ? ` (${count} Zeilen)` : ""}
           </DialogTitle>
           <DialogDescription>{copy.description}</DialogDescription>
         </DialogHeader>

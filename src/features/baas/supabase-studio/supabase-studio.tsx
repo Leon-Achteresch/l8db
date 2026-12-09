@@ -8,6 +8,7 @@ import { BaasStudioFrame } from "../baas-studio-frame";
 import { serviceLabel, statusLabel } from "./supabase-services";
 import { SUPABASE_STUDIO_SECTIONS } from "./supabase-studio-sections";
 import { useSupabaseHealth } from "./use-supabase-health";
+import { useSupabaseWorkspace } from "./use-supabase-workspace";
 
 const route = getRouteApi("/baas");
 const PALETTE_TABLE_PAGES = 5;
@@ -54,6 +55,7 @@ export function SupabaseStudio({
     ) ?? SUPABASE_STUDIO_SECTIONS[0];
   const Section = active.component;
   const health = useSupabaseHealth(project.reference);
+  const workspace = useSupabaseWorkspace(project);
   const status = (id: string) => {
     const service = health.data?.find((item) => SECTION_SERVICE[item.name] === id);
     return (
@@ -99,8 +101,10 @@ export function SupabaseStudio({
                     staleTime: 30_000,
                   })
                 ).map((table) => ({ schema: table.schema, name: table.name })),
-              open: (table) =>
-                navigate({
+              open: async (table) => {
+                if (await workspace.open({ schema: table.schema ?? "public", name: table.name }))
+                  return;
+                await navigate({
                   to: "/baas",
                   search: {
                     ...search,
@@ -109,11 +113,17 @@ export function SupabaseStudio({
                     tableSchema: table.schema,
                     tableProject: project.reference,
                   },
-                }),
+                });
+              },
             }
           : undefined
       }
       onValueChange={async (id) => {
+        if (
+          (id === "tables" || id === "sql") &&
+          (await workspace.open(id === "sql" ? "sql" : "home"))
+        )
+          return;
         await navigate({ to: "/baas", search: { ...search, studio: id } });
       }}
     >
