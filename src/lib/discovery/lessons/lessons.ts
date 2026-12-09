@@ -111,10 +111,10 @@ export const LESSONS: readonly Lesson[] = [
       OPEN_EDITOR,
       {
         id: "explain",
-        anchor: "explain",
+        anchor: "query.tools",
         route: "/query",
         title: "Ausführungsplan anzeigen",
-        body: "Eine Abfrage mit JOIN schreiben und Explain klicken.",
+        body: "Eine Abfrage mit JOIN schreiben und im Menü ⋯ „Analyse“ wählen.",
         check: { feature: "explain" },
       },
     ],

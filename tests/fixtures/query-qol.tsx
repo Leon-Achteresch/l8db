@@ -1,7 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { QueryNotificationToggle } from "../../src/features/query/query-notification-toggle";
 import { QueryResultsContent } from "../../src/features/query/query-view/query-results-content";
 import { useEditorCursorState } from "../../src/features/query/query-view/use-editor-cursor-state";
 import { useQueryExecutionState } from "../../src/features/query/query-view/use-query-execution-state";
@@ -51,7 +50,6 @@ function QueryQolFixture() {
     >
       <div className="flex flex-wrap items-center gap-2 border-b p-3">
         <h1 className="mr-auto text-sm font-semibold">SQL-Ergebnisse</h1>
-        <QueryNotificationToggle />
         <button
           type="button"
           onClick={() => {

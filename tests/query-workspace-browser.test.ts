@@ -205,6 +205,7 @@ test.skipIf(!process.env.L8DB_QUERY_BROWSER_URL)(
         return text.includes("elio") && !text.includes("mara");
       });
       await page.getByRole("textbox", { name: "Ergebnisse durchsuchen" }).fill("");
+      await page.locator("[data-icon-menu]").waitFor({ state: "detached" });
       await page.getByRole("button", { name: "Ergebnisoptionen" }).click();
       await page.getByRole("menuitemradio", { name: "Tabelle", exact: true }).click();
       await page.getByRole("button", { name: "Anpassen", exact: true }).click();

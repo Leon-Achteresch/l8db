@@ -246,7 +246,8 @@ test.skipIf(!enabled)(
         "SELECT b.txt, d.title FROM ui_big b JOIN ui_docs d ON d.id = b.id WHERE b.id < 10",
       );
       await page.getByText("Dok 9", { exact: true }).waitFor();
-      await page.getByRole("button", { name: "Analyse", exact: true }).click();
+      await page.getByRole("button", { name: "Weitere Werkzeuge", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Analyse", exact: true }).click();
       const sheet = page.getByRole("dialog");
       await sheet.getByRole("button", { name: "Plan", exact: true }).click();
       await sheet.getByText("7 Knoten · Gewichtung Kosten").waitFor();

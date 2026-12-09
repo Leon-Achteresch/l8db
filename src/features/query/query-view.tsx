@@ -9,7 +9,7 @@ import { useMultiTargetRun } from "@/features/query/multi-target/use-multi-targe
 import type { QueryEditorApi } from "@/features/query/query-editor-pane";
 import { QuerySchemaBrowser } from "@/features/query/query-schema-browser";
 import { ServerOutputPanel } from "@/features/query/server-output-panel";
-import { SqlStatesButton } from "@/features/query/sql-states-button";
+import { SqlStatesDialog } from "@/features/query/sql-states-dialog";
 import { afterPaint } from "@/lib/after-paint";
 import { useEditorAiAvailable } from "@/lib/ai/editor/use-editor-ai-available";
 import { useActiveConnection } from "@/lib/connections";
@@ -120,6 +120,7 @@ export function QueryView({ tabId }: QueryViewProps) {
 
   const [saveDialogOpen, setSaveDialogOpen] = useState(false);
   const [snippetDialogOpen, setSnippetDialogOpen] = useState(false);
+  const [sqlStatesOpen, setSqlStatesOpen] = useState(false);
   const editorApiRef = useRef<QueryEditorApi | null>(null);
   const extensionEditorId = useExtensionEditorId(tabId);
   const historyRef = useRef<QueryHistoryHandle | null>(null);
@@ -335,7 +336,7 @@ export function QueryView({ tabId }: QueryViewProps) {
             )}
             {isSql && <SelectRowLimit />}
             {connection && isSql && (
-              <SqlStatesButton
+              <SqlStatesDialog
                 key={JSON.stringify([connection.id, database, tabId])}
                 connectionId={connection.id}
                 database={database}
@@ -346,14 +347,14 @@ export function QueryView({ tabId }: QueryViewProps) {
                   editorApiRef.current?.replaceText(text);
                   editorSync.flush();
                 }}
+                open={sqlStatesOpen}
+                onOpenChange={setSqlStatesOpen}
               />
             )}
             <EditorExtensionActions editorId={extensionEditorId} size="sm" />
           </div>
           <ToolbarViewControls
             isSql={isSql}
-            analysisOpen={analysis.open}
-            onOpenAnalysis={() => analysis.openAnalysis(caps.explain ? "plan" : "perf")}
             editorFocus={editorFocus}
             onEditorFocusChange={(focus) => {
               setEditorFocus(focus);
@@ -394,6 +395,12 @@ export function QueryView({ tabId }: QueryViewProps) {
                 fileRequiresUtf8Copy={fileRequiresUtf8Copy}
                 isRunning={exec.isRunning}
                 onOpenHistory={() => afterPaint(() => historyRef.current?.open())}
+                onOpenSqlStates={connection && isSql ? () => setSqlStatesOpen(true) : undefined}
+                onOpenAnalysis={
+                  caps.query_language === "redis"
+                    ? undefined
+                    : () => analysis.openAnalysis(caps.explain ? "plan" : "perf")
+                }
                 onOpenOutput={() => {
                   setEditorFocus(false);
                   output.setOutputOpen(true);
