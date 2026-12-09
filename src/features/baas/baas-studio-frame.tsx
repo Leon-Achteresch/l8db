@@ -1,9 +1,9 @@
 import { type ReactNode, type Ref, useState } from "react";
 import { NewBadge } from "@/components/new-badge";
+import { type SidebarObjectTab, SidebarObjectTabs } from "@/features/sidebar/sidebar-object-tabs";
 import { useSidebarPanel } from "@/lib/sidebar-panel";
 import { type StudioPaletteTables, useStudioPaletteScope } from "@/lib/studio-palette";
 import { BaasSidebarSlot } from "./baas-sidebar-portal";
-import { BaasStudioNav, type BaasStudioTab } from "./baas-studio-nav";
 
 export function BaasStudioFrame({
   label,
@@ -27,7 +27,7 @@ export function BaasStudioFrame({
   header: ReactNode;
   details?: ReactNode;
   footer?: ReactNode;
-  tabs: BaasStudioTab[];
+  tabs: SidebarObjectTab[];
   value: string;
   onValueChange: (value: string) => unknown;
   fullBleed?: boolean;
@@ -72,7 +72,7 @@ export function BaasStudioFrame({
           </div>
         </div>
         <nav ref={navRef} aria-label={label} className="shrink-0 px-2 pb-2">
-          <BaasStudioNav tabs={tabs} value={value} onValueChange={onValueChange} />
+          <SidebarObjectTabs tabs={tabs} value={value} onValueChange={onValueChange} />
         </nav>
         <p className="flex h-8 shrink-0 items-center gap-2 border-t px-4 pt-1 text-[10px] font-semibold tracking-[0.12em] text-sidebar-foreground/60 uppercase [&:has(+div:empty)]:hidden">
           {sidebarLabel ?? active?.label}
