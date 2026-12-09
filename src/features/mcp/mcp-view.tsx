@@ -53,6 +53,7 @@ export function McpView() {
   const sandboxIsNew = useHasNewFeatures("mcp.sandbox");
   const workflowsIsNew = useHasNewFeatures("mcp.workflows");
   const autoIssueReportsIsNew = useHasNewFeatures("mcp.auto-issues");
+  const autoImprovementsIsNew = useHasNewFeatures("mcp.auto-improvements");
   const writesLocked = useOrganizationStore(
     (state) => state.policy?.managed === true && state.policy.allowMcpWrites === false,
   );
@@ -227,7 +228,7 @@ export function McpView() {
       id: "advanced",
       label: "Erweitert",
       icon: Sparkles,
-      isNew: sandboxIsNew || workflowsIsNew || autoIssueReportsIsNew,
+      isNew: sandboxIsNew || workflowsIsNew || autoIssueReportsIsNew || autoImprovementsIsNew,
     },
   ];
 
@@ -296,9 +297,19 @@ export function McpView() {
                       onToggle={(testViews) => update((current) => ({ ...current, testViews }))}
                     />
                     <McpAutoIssuesSection
+                      label="l8db-Fehler automatisch als GitHub-Issue melden"
+                      featureId="mcp.auto-issues"
                       enabled={config.autoIssueReports}
                       onToggle={(autoIssueReports) =>
                         update((current) => ({ ...current, autoIssueReports }))
+                      }
+                    />
+                    <McpAutoIssuesSection
+                      label="Verbesserungen automatisch als GitHub-Issue vorschlagen"
+                      featureId="mcp.auto-improvements"
+                      enabled={config.autoImprovementReports}
+                      onToggle={(autoImprovementReports) =>
+                        update((current) => ({ ...current, autoImprovementReports }))
                       }
                     />
                   </div>

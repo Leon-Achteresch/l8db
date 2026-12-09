@@ -358,10 +358,14 @@ test("unconfirmed AI reports get their own label, no screenshot and two GitHub r
     assert.equal((await post({ ...report, auto: true })).status, 201);
     assert.equal((await post({ title: "Synthetic", body: "No real data" })).status, 201);
     assert.equal((await post({ ...report, auto: "yes" })).status, 400);
+    assert.equal((await post({ title: "Idea", body: "No real data", kind: "improvement" })).status, 201);
+    assert.equal((await post({ ...report, kind: "wish" })).status, 400);
   } finally {
     globalThis.fetch = realFetch;
   }
-  assert.equal(sent.length, 2);
+  assert.equal(sent.length, 3);
+  assert.deepEqual(sent[2].labels, ["enhancement", "ai-auto"]);
+  assert.match(sent[2].body, /als Verbesserung vorgeschlagen/);
   assert.deepEqual(sent[0].labels, ["bug", "ai-auto"]);
   assert.match(sent[0].body, /ohne Bestätigung/);
   assert.deepEqual(sent[1].labels, ["bug", "ai-report"]);

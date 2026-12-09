@@ -307,13 +307,7 @@ fn offered(config: &McpConfig) -> Vec<Value> {
         .filter(|tool| config.workflows || tool["name"] != "workflow")
         .filter(|tool| tool["name"] != "transfer" || super::transfer::offered(config))
         .filter(|tool| tool["name"] != "report_issue" || crate::issues::relay().is_ok())
-        .map(|tool| {
-            if config.auto_issues {
-                crate::issues::automatic(tool)
-            } else {
-                tool
-            }
-        })
+        .map(|tool| crate::issues::adapt(tool, config))
         .filter(|tool| {
             tool["name"] != "code" || exposed(config).any(|connection| sql_family(connection.kind))
         })
@@ -661,6 +655,12 @@ impl Server {
                     audit(connection, name, &args.to_string(), &result, started);
                 }
                 result
+            }
+            "report_issue" if crate::issues::improvement(&args, config) => {
+                match crate::issues::compose_improvement(&args, "Automatisch über MCP vorgeschlagen") {
+                    Ok((title, body)) => crate::issues::submit_improvement(&title, &body).await,
+                    Err(error) => Err(error),
+                }
             }
             "report_issue" if config.auto_issues => {
                 match crate::issues::compose_automatic(&args, "Automatisch über MCP gemeldet") {

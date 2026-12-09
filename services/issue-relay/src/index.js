@@ -4,6 +4,7 @@ const MAX_BODY = 60_000;
 const PNG_PREFIX = "iVBORw0KGgo";
 const LABELS = ["bug", "ai-report"];
 const AUTO_LABELS = ["bug", "ai-auto"];
+const IDEA_LABELS = ["enhancement", "ai-auto"];
 
 export default {
   async fetch(request, env) {
@@ -19,8 +20,14 @@ export default {
     if (problem) return reply({ error: problem }, 400);
     try {
       const token = await installationToken(env, request.signal);
-      const auto = report.auto === true;
-      const body = `${quiet(report.body)}\n\n_${auto ? "Von der KI ohne Bestätigung gemeldet" : "Automatisch aus l8db gemeldet"}._`;
+      const idea = report.kind === "improvement";
+      const auto = report.auto === true || idea;
+      const footer = idea
+        ? "Von der KI als Verbesserung vorgeschlagen"
+        : auto
+          ? "Von der KI ohne Bestätigung gemeldet"
+          : "Automatisch aus l8db gemeldet";
+      const body = `${quiet(report.body)}\n\n_${footer}._`;
       const issue = await github(
         token,
         `/repos/${env.REPOSITORY}/issues`,
@@ -29,7 +36,7 @@ export default {
           body: JSON.stringify({
             title: quiet(report.title.trim()),
             body,
-            labels: auto ? AUTO_LABELS : LABELS,
+            labels: idea ? IDEA_LABELS : auto ? AUTO_LABELS : LABELS,
           }),
         },
         request.signal,
@@ -73,8 +80,9 @@ function decodeScreenshot(base64) {
 
 export function invalid(report) {
   if (!report || typeof report !== "object") return "Ungültiger Bericht.";
-  const { title, body, screenshot, auto } = report;
+  const { title, body, screenshot, auto, kind } = report;
   if (auto != null && typeof auto !== "boolean") return "Ungültiger Bericht.";
+  if (kind != null && kind !== "bug" && kind !== "improvement") return "Ungültiger Bericht.";
   if (typeof title !== "string" || !title.trim() || [...title].length > MAX_TITLE)
     return `Titel fehlt oder ist länger als ${MAX_TITLE} Zeichen.`;
   if (typeof body !== "string" || !body.trim() || [...body].length > MAX_BODY)

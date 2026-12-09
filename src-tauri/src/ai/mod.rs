@@ -420,8 +420,11 @@ pub async fn ai_run(
         &request,
         crate::mcp::config::load(),
     )?);
-    let (instructions, layout) =
-        context::instructions_with_layout(&request, &skill_context(&request)?, config.auto_issues);
+    let (instructions, layout) = context::instructions_with_layout(
+        &request,
+        &skill_context(&request)?,
+        (config.auto_issues, config.auto_improvements),
+    );
     let key = format!("{}:{}", window.label(), request.run_id);
     let (cancel, mut cancelled) = tokio::sync::watch::channel(false);
     {

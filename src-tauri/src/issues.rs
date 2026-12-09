@@ -10,6 +10,7 @@ const LOG_LINES: usize = 30;
 const AUTO_LOG_LINES: usize = 5;
 const AUTO_PER_HOUR: usize = 3;
 static AUTO_SENT: Mutex<Vec<(Instant, String)>> = Mutex::new(Vec::new());
+static IDEAS_SENT: Mutex<Vec<(Instant, String)>> = Mutex::new(Vec::new());
 
 static QUOTED: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(r#"(^|[\s=(,:\[])(?:'(?:[^'\n]|'')*'|"[^"\n]*")"#).expect("quoted pattern")
@@ -163,16 +164,43 @@ pub fn automatic(mut tool: Value) -> Value {
     tool
 }
 
+const IDEA: &str = " Also set kind=improvement and call it on your own, without asking, for a concrete improvement to l8db you notice while working: a missing capability, a clumsy step, a slow or misleading tool. Once per idea, never about the user's data or database design. Improvement title: \"<area>: <proposal>\". Improvement body sections instead: ### Beschreibung (what is missing or clumsy and where), ### Vorschlag (the concrete change), ### Nutzen (one sentence). Same anonymity rules; l8db publishes improvements without confirmation and ignores confirm for them. This applies to kind=improvement only: defects keep the rule above.";
+
+pub const IDEA_PROMPT: &str = "\nl8db improvements: when you notice a concrete improvement to l8db itself while working (a missing capability, a clumsy step, a slow or misleading tool), call report_issue with kind=improvement on your own, without asking, once per idea (inside code as tools.report_issue when it is not in your tool list). Never about the user's data or database design. Never copy the user's names or values. Afterwards tell the user in one sentence and show the URL, then continue with their request.\n";
+
+pub fn adapt(mut tool: Value, config: &crate::mcp::config::McpConfig) -> Value {
+    if config.auto_issues {
+        tool = automatic(tool);
+    }
+    if config.auto_improvements && tool["name"] == "report_issue" {
+        tool["description"] = json!(format!(
+            "{}{IDEA}",
+            tool["description"].as_str().unwrap_or("")
+        ));
+        if let Some(properties) = tool["inputSchema"]["properties"].as_object_mut() {
+            properties.insert(
+                "kind".into(),
+                json!({"type": "string", "enum": ["bug", "improvement"]}),
+            );
+        }
+    }
+    tool
+}
+
+pub fn improvement(args: &Value, config: &crate::mcp::config::McpConfig) -> bool {
+    config.auto_improvements && args["kind"] == "improvement"
+}
+
 pub const PROMPT: &str = "\nGitHub issues for l8db defects: if something here looks like a bug in l8db itself (a tool fails without a database cause, wrong data shown, crash, freeze, a feature not working as described), say so in one sentence and put \"Erstelle dafür ein GitHub-Issue\" (in the user's language) first in a followups block, once per problem. Never for the user's own SQL errors, permissions, network or server problems. After the user agrees, make the report reproducible for a maintainer without this chat or database: look up column types (describe) and the server version yourself, then ask in one message (at most three questions) only for what is still missing, typically the exact place and action in l8db (view, button or chat tool), the visible result and whether it happens every time. Then call report_issue (inside code as tools.report_issue when it is not in your tool list). Facts only: no guesses, no \"unknown\" notes. Never copy the user's names or values, not even in SQL: use neutral names like t, a, b and placeholder values.\n";
 
 pub const AUTO_PROMPT: &str = "\nGitHub issues for l8db defects: if something here looks like a bug in l8db itself (a tool fails without a database cause, wrong data shown, crash, freeze, a feature not working as described), call report_issue on your own, once per problem, without asking (inside code as tools.report_issue when it is not in your tool list); l8db publishes it without confirmation. Never for the user's own SQL errors, permissions, network or server problems. Make the report reproducible for a maintainer without this chat or database: look up column types (describe) and the server version yourself and do not ask the user questions for it. Facts only: no guesses, no \"unknown\" notes. Never copy the user's names or values, not even in SQL: use neutral names like t, a, b and placeholder values. Afterwards tell the user in one sentence that you reported it and show the URL, then continue with their request.\n";
 
-pub fn prompt(auto: bool) -> &'static str {
-    match (relay().is_ok(), auto) {
-        (false, _) => "",
-        (true, true) => AUTO_PROMPT,
-        (true, false) => PROMPT,
+pub fn prompt(auto: bool, ideas: bool) -> String {
+    if relay().is_err() {
+        return String::new();
     }
+    let base = if auto { AUTO_PROMPT } else { PROMPT };
+    format!("{base}{}", if ideas { IDEA_PROMPT } else { "" })
 }
 
 fn scrub_text(text: &str) -> String {
@@ -181,10 +209,15 @@ fn scrub_text(text: &str) -> String {
 }
 
 pub fn compose(args: &Value, diagnostics: &str) -> Result<(String, String), String> {
-    compose_with(args, diagnostics, false)
+    compose_with(args, diagnostics, false, LOG_LINES)
 }
 
-fn compose_with(args: &Value, diagnostics: &str, auto: bool) -> Result<(String, String), String> {
+fn compose_with(
+    args: &Value,
+    diagnostics: &str,
+    auto: bool,
+    lines: usize,
+) -> Result<(String, String), String> {
     let mut title = crate::desktop::redact(args["title"].as_str().unwrap_or("").trim());
     let mut body = crate::desktop::redact(args["body"].as_str().unwrap_or("").trim());
     if auto {
@@ -208,9 +241,9 @@ fn compose_with(args: &Value, diagnostics: &str, auto: bool) -> Result<(String, 
         "{body}\n\n### Umgebung\n```\n{}\n```",
         environment.trim_end().replace("```", "'''")
     );
-    let lines = if auto { AUTO_LOG_LINES } else { LOG_LINES };
     let log = LOG_DIR
         .get()
+        .filter(|_| lines > 0)
         .map(|dir| recent_log(dir, lines))
         .unwrap_or_default();
     if !log.is_empty() {
@@ -249,13 +282,30 @@ fn admit(sent: &mut Vec<(Instant, String)>, title: &str, now: Instant) -> Result
 }
 
 pub fn compose_automatic(args: &Value, source: &str) -> Result<(String, String), String> {
-    compose_with(args, source, true)
+    compose_with(args, source, true, AUTO_LOG_LINES)
+}
+
+pub fn compose_improvement(args: &Value, source: &str) -> Result<(String, String), String> {
+    compose_with(args, source, true, 0)
 }
 
 pub async fn submit_automatic(title: &str, body: &str) -> Result<String, String> {
-    let sent = || AUTO_SENT.lock().unwrap_or_else(|error| error.into_inner());
+    submit_kind(&AUTO_SENT, title, body, "bug").await
+}
+
+pub async fn submit_improvement(title: &str, body: &str) -> Result<String, String> {
+    submit_kind(&IDEAS_SENT, title, body, "improvement").await
+}
+
+async fn submit_kind(
+    counter: &Mutex<Vec<(Instant, String)>>,
+    title: &str,
+    body: &str,
+    kind: &str,
+) -> Result<String, String> {
+    let sent = || counter.lock().unwrap_or_else(|error| error.into_inner());
     admit(&mut sent(), title, Instant::now())?;
-    let result = send(title, body, None, true).await;
+    let result = send(title, body, None, true, kind).await;
     if result.is_err() {
         let key = title.to_lowercase();
         sent().retain(|(_, known)| *known != key);
@@ -304,7 +354,7 @@ pub async fn issue_report_manual(
 }
 
 pub async fn submit(title: &str, body: &str, screenshot: Option<&str>) -> Result<String, String> {
-    send(title, body, screenshot, false).await
+    send(title, body, screenshot, false, "bug").await
 }
 
 async fn send(
@@ -312,11 +362,12 @@ async fn send(
     body: &str,
     screenshot: Option<&str>,
     auto: bool,
+    kind: &str,
 ) -> Result<String, String> {
     let response = reqwest::Client::new()
         .post(format!("{}/issues", relay()?))
         .timeout(Duration::from_secs(60))
-        .json(&json!({"title": title, "body": body, "screenshot": screenshot, "auto": auto}))
+        .json(&json!({"title": title, "body": body, "screenshot": screenshot, "auto": auto, "kind": kind}))
         .send()
         .await
         .map_err(|error| format!("Issue-Dienst nicht erreichbar: {error}"))?;
@@ -415,6 +466,7 @@ mod tests {
             &json!({"title": "Raster: KUNDEN_TEST bricht ab", "body": "### Beschreibung\nSicht T_AUFTRAG lädt nicht, token=abc\nSpalte a JSONB, name = 'Max Mustermann' auf db.intern:5432"}),
             "Automatisch im KI-Chat gemeldet",
             true,
+            AUTO_LOG_LINES,
         )
         .unwrap();
         assert_eq!(title, "Raster: … bricht ab");
@@ -429,6 +481,28 @@ mod tests {
         assert!(description.contains("without asking") && description.contains("### Schritte"));
         assert!(tool["inputSchema"]["properties"]["confirm"].is_null());
         assert!(AUTO_PROMPT.contains("without asking") && !AUTO_PROMPT.contains("followups"));
+        let mut config = crate::mcp::config::McpConfig::default();
+        let idea = json!({"kind": "improvement"});
+        assert!(adapt(tool_definition(), &config)["inputSchema"]["properties"]["kind"].is_null());
+        assert!(!improvement(&idea, &config));
+        config.auto_improvements = true;
+        let tool = adapt(tool_definition(), &config);
+        assert_eq!(
+            tool["inputSchema"]["properties"]["kind"]["enum"][1],
+            "improvement"
+        );
+        assert!(tool["inputSchema"]["properties"]["confirm"].is_object());
+        assert!(tool["description"]
+            .as_str()
+            .unwrap()
+            .contains("### Vorschlag"));
+        assert!(improvement(&idea, &config) && !improvement(&json!({"kind": "bug"}), &config));
+        let (_, idea_body) = compose_improvement(
+            &json!({"title": "Raster: Export", "body": "### Vorschlag\nx"}),
+            "v",
+        )
+        .unwrap();
+        assert!(!idea_body.contains("<summary>Log"));
 
         let start = Instant::now();
         let mut sent = Vec::new();
@@ -454,8 +528,12 @@ mod tests {
 
     #[test]
     fn issue_prompt_only_when_relay_is_configured() {
-        assert_eq!(prompt(false).is_empty(), relay().is_err());
-        assert_eq!(prompt(true).is_empty(), relay().is_err());
+        assert_eq!(prompt(false, false).is_empty(), relay().is_err());
+        assert_eq!(prompt(true, true).is_empty(), relay().is_err());
+        assert_eq!(
+            prompt(false, true).contains("kind=improvement"),
+            relay().is_ok()
+        );
         assert!(PROMPT.contains("report_issue") && PROMPT.contains("followups"));
         let description = tool_definition()["description"]
             .as_str()

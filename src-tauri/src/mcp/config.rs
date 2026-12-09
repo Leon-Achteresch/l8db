@@ -109,6 +109,8 @@ pub struct McpConfig {
     pub test_views: bool,
     #[serde(default, rename = "autoIssueReports")]
     pub auto_issues: bool,
+    #[serde(default, rename = "autoImprovementReports")]
+    pub auto_improvements: bool,
 }
 
 fn yes() -> bool {
@@ -228,6 +230,7 @@ impl Default for McpConfig {
             workflows: false,
             test_views: false,
             auto_issues: false,
+            auto_improvements: false,
         }
     }
 }
@@ -310,6 +313,7 @@ pub fn for_url(kind: DatabaseKind, url: &str, database: Option<String>) -> McpCo
             database,
         }],
         auto_issues: read().auto_issues,
+        auto_improvements: read().auto_improvements,
         ..McpConfig::default()
     }
 }
