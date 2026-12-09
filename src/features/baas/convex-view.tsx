@@ -4,7 +4,6 @@ import { ArrowLeft, Cloud, Plus, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { useConvexFunctionHistory } from "@/features/baas/convex-studio/functions/convex-function-history-store";
 import {
@@ -160,27 +159,23 @@ export function ConvexView({ initialId }: { initialId?: string }) {
         header={
           <BaasStudioHeader
             provider="convex"
-            label="Convex-Verbindung"
-            items={profiles.data.map((item) => ({ id: item.id, label: profileLabel(item) }))}
-            value={selected.id}
-            onSelect={selectProfile}
+            id={selected.id}
+            name={profileLabel(selected)}
             error={error}
-          >
-            {!studio.selfHosted && (
-              <DropdownMenuItem className="text-xs" onSelect={closeStudio}>
-                <ArrowLeft className="size-3.5" /> Projekte
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuItem
-              className="text-xs"
-              onSelect={() => {
-                setError(null);
-                setAdding(true);
-              }}
-            >
-              <Plus className="size-3.5" /> Verbindung hinzufügen
-            </DropdownMenuItem>
-          </BaasStudioHeader>
+            actions={[
+              ...(studio.selfHosted
+                ? []
+                : [{ label: "Projekte", icon: <ArrowLeft />, onSelect: closeStudio }]),
+              {
+                label: "Verbindung hinzufügen",
+                icon: <Plus />,
+                onSelect: () => {
+                  setError(null);
+                  setAdding(true);
+                },
+              },
+            ]}
+          />
         }
         footer={
           <BaasStudioFooter
