@@ -5,6 +5,7 @@ import { useActiveConnection } from "@/lib/connections";
 import { useActiveDatabase } from "@/lib/db-selection";
 import { useObjectDraft } from "@/lib/hooks/use-object-draft";
 import { objectDraftKey } from "@/lib/object-drafts";
+import { resultToast } from "@/lib/result-toast";
 import { effectiveConnectionString } from "@/lib/ssh";
 import { applyRoutine, checkRoutine, type RoutineEdit } from "./sql-object-edit/replace-routine";
 
@@ -76,7 +77,7 @@ export function useSqlObjectEdit(
     try {
       await checkRoutine(edit);
       setState({ status: "checked" });
-      toast.success(`${label} fehlerfrei geprüft — nichts wurde übernommen.`);
+      resultToast(`${label} fehlerfrei geprüft — nichts wurde übernommen.`);
     } catch (e) {
       const message = String(e);
       setState({ status: "error", scope: "check", message });

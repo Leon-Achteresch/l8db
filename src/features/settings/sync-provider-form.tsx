@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { SyncSecretField } from "@/features/settings/sync-secret-field";
 import { SYNC_GITHUB_ACCOUNT, SYNC_WEBDAV_ACCOUNT, syncTest } from "@/lib/db/sync";
+import { resultToast } from "@/lib/result-toast";
 import { errorMessage } from "@/lib/sync/controller";
 import {
   type SyncConfig,
@@ -52,7 +53,7 @@ export function SyncProviderForm() {
     if (!target) return;
     setTesting(true);
     try {
-      toast.success(await syncTest(target, `sync-test-${Date.now()}`));
+      resultToast(await syncTest(target, `sync-test-${Date.now()}`));
     } catch (error) {
       toast.error(errorMessage(error));
     } finally {

@@ -19,6 +19,7 @@ import {
 } from "@/lib/queries";
 import { buildViewDdl } from "@/lib/query-builder";
 import { invalidateConnectionQueries } from "@/lib/query-client";
+import { resultToast } from "@/lib/result-toast";
 import { approximateRowCount, exactRowCount } from "@/lib/row-count";
 import { useSettingsStore } from "@/lib/settings";
 import { effectiveConnectionString } from "@/lib/ssh";
@@ -175,7 +176,7 @@ export function useViewEditor(schema: string, view: string) {
         database ?? undefined,
       );
       setCompileStatus("ok");
-      toast.success("View-Definition ist valide.");
+      resultToast("View-Definition ist valide.");
     } catch (e) {
       setCompileStatus("error");
       setCompileError(String(e));
