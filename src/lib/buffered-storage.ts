@@ -9,23 +9,27 @@ import { appRouter } from "@/lib/app-router";
 
 type KeyValueStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-let storageFullNotified = false;
+let storageFailureNotified = false;
 
-export function reportStorageFailure(key: string, error: unknown) {
+export function isStorageFull(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "QuotaExceededError";
+}
+
+export function reportStorageFailure(key: string, error: unknown, unavailable = false) {
   console.warn(`Speichern von ${key} fehlgeschlagen.`, error);
-  if (
-    storageFullNotified ||
-    !(error instanceof DOMException && error.name === "QuotaExceededError")
-  )
-    return;
-  storageFullNotified = true;
-  toast.error("Lokaler Speicher ist voll", {
+  const full = isStorageFull(error);
+  if (storageFailureNotified || !(full || unavailable)) return;
+  storageFailureNotified = true;
+  toast.error(full ? "Lokaler Speicher ist voll" : "Lokaler Speicher nicht erreichbar", {
     description: "Einige Änderungen werden nicht dauerhaft gespeichert.",
     duration: 15_000,
-    action: {
-      label: "Speicher verwalten",
-      onClick: () => void appRouter()?.navigate({ to: "/settings", search: { tab: "storage" } }),
-    },
+    action: full
+      ? {
+          label: "Speicher verwalten",
+          onClick: () =>
+            void appRouter()?.navigate({ to: "/settings", search: { tab: "storage" } }),
+        }
+      : undefined,
   });
 }
 
@@ -60,7 +64,7 @@ export function createQuotaSafeStorage(listKey: string): StateStorage {
           window.localStorage.setItem(name, payload);
           return;
         } catch (error) {
-          if (error instanceof DOMException && error.name === "QuotaExceededError") {
+          if (isStorageFull(error)) {
             parsed ??= JSON.parse(payload) as StorageValue<Record<string, unknown>>;
             const list = parsed.state[listKey];
             if (Array.isArray(list) && list.length > 0) {

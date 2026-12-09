@@ -1,4 +1,4 @@
-import { reportStorageFailure } from "@/lib/buffered-storage";
+import { isStorageFull, reportStorageFailure } from "@/lib/buffered-storage";
 
 const DATABASE = "l8db.storage";
 const STORE = "entries";
@@ -20,8 +20,10 @@ let native: Storage | undefined;
 let host: Window | undefined;
 let frozen = false;
 let scheduled = false;
-let retrying = false;
+let attempts = 0;
+let reopening: Promise<void> | undefined;
 let writes: Promise<void> = Promise.resolve();
+const MAX_ATTEMPTS = 2;
 
 function done(transaction: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -96,19 +98,43 @@ function announce(keys: string[], reload = false) {
   } catch {}
 }
 
+function connect(opened: IDBDatabase) {
+  opened.onclose = () => {
+    if (database === opened) void reconnect().then(flush, () => undefined);
+  };
+  database = opened;
+}
+
+function reconnect(): Promise<void> {
+  if (!host) return Promise.reject(new Error("IndexedDB nicht initialisiert"));
+  reopening ??= openDatabase(host.indexedDB, 10_000)
+    .then(connect)
+    .finally(() => {
+      reopening = undefined;
+    });
+  return reopening;
+}
+
 function flush() {
   scheduled = false;
   if (!database || pending.size === 0) return;
   const batch = new Map(pending);
   pending.clear();
   const failed = (error: unknown) => {
-    if (retrying) {
-      reportStorageFailure([...batch.keys()].join(", "), error);
+    const keep = () => {
+      for (const [key, value] of batch) if (!pending.has(key)) pending.set(key, value);
+    };
+    if (++attempts > MAX_ATTEMPTS) {
+      attempts = 0;
+      if (!isStorageFull(error)) keep();
+      reportStorageFailure([...batch.keys()].join(", "), error, true);
       return;
     }
-    retrying = true;
-    for (const [key, value] of batch) if (!pending.has(key)) pending.set(key, value);
-    setTimeout(flush, 1000);
+    keep();
+    const retry = () => setTimeout(flush, 1000);
+    if (error instanceof DOMException && error.name === "InvalidStateError")
+      void reconnect().then(flush, retry);
+    else retry();
   };
   let transaction: IDBTransaction;
   try {
@@ -123,7 +149,7 @@ function flush() {
     return;
   }
   const committed = done(transaction).then(() => {
-    retrying = false;
+    attempts = 0;
     announce([...batch.keys()]);
   }, failed);
   writes = writes.then(() => committed);
@@ -207,7 +233,10 @@ function onStorage(event: StorageEvent) {
     return;
   }
   if (!database) for (const key of change.keys) missed.add(key);
-  else void readRemote(change.keys);
+  else
+    void readRemote(change.keys)
+      .catch(() => reconnect().then(() => readRemote(change.keys)))
+      .catch(() => undefined);
 }
 
 export function usesIndexedDb() {
@@ -250,7 +279,7 @@ export async function initAppStorage(
     for (const key of removes) native.removeItem(key);
     for (const key of MIRRORED_KEYS) mirror(key, cache.get(key) ?? null);
     native.setItem(STORAGE_MIGRATED_KEY, "1");
-    database = opened;
+    connect(opened);
     target.addEventListener("pagehide", flush);
     Object.defineProperty(target, "localStorage", { configurable: true, value: appStorage });
     void target.navigator.storage?.persist?.().catch(() => undefined);
