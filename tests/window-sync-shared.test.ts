@@ -13,7 +13,7 @@ Object.defineProperty(globalThis, "localStorage", { value: localStorageMock, con
 Object.defineProperty(globalThis, "window", { value: windowMock, configurable: true });
 
 const { useConnectionsStore } = await import("../src/lib/connections");
-const { useTableTabs } = await import("../src/lib/table-tabs/store");
+const { adoptStoredTab, useTableTabs } = await import("../src/lib/table-tabs/store");
 const { tabKey } = await import("../src/lib/table-tabs/tab-keys");
 const { mergeOwnChanges } = await import("../src/lib/window-sync");
 const { useMasterDetail } = await import("../src/lib/master-detail");
@@ -107,6 +107,28 @@ describe("one connection open in two windows", () => {
       ["k2", "typed after the close"],
     ]);
     expect(useTableTabs.getState().tabs).toHaveLength(2);
+  });
+
+  test("a returned popout tab adopts the popout's final save even when it arrives late", () => {
+    useConnectionsStore.setState({ activeId: "c1" });
+    const other = query("p0", "other");
+    showTabs([other, query("p1", "before popout")]);
+    adoptStoredTab("query:p1");
+    otherWindowWrites(
+      "l8db.table-tabs",
+      { tabsByConnection: { c1: [other, query("p1", "typed in popout")] }, recentlyClosed: [] },
+      5,
+    );
+    const sql = () => (useTableTabs.getState().tabs as Query[]).find((tab) => tab.id === "p1")?.sql;
+    expect(sql()).toBe("typed in popout");
+
+    showTabs([other, query("p1", "typed in main")]);
+    otherWindowWrites(
+      "l8db.table-tabs",
+      { tabsByConnection: { c1: [other, query("p1", "stale popout")] }, recentlyClosed: [] },
+      6,
+    );
+    expect(sql()).toBe("typed in main");
   });
 
   test("tabs written by a window that already left the connection are kept", () => {

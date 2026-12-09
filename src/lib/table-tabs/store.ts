@@ -223,16 +223,33 @@ export function storedTabKeys(connectionId: string | null): Set<string> {
   }
 }
 
-export function adoptStoredTab(own: string) {
+const returning = new Map<string, Tab | undefined>();
+
+function adoptShared(own: string): Tab | undefined {
   const key = keyForConnection(useConnectionsStore.getState().activeId);
   const theirs = shared?.key === key ? shared.tabs.find((tab) => tabKey(tab) === own) : undefined;
-  if (!theirs) return;
   const { tabs, tabsByConnection } = useTableTabs.getState();
+  const mine = tabs.find((tab) => tabKey(tab) === own);
+  if (!theirs || !mine || JSON.stringify(theirs) === JSON.stringify(mine)) return mine;
   const swap = (list: Tab[]) => list.map((tab) => (tabKey(tab) === own ? theirs : tab));
   useTableTabs.setState({
     tabs: swap(tabs),
     tabsByConnection: { ...tabsByConnection, [key]: swap(tabsByConnection[key] ?? tabs) },
   });
+  return theirs;
+}
+
+export function adoptStoredTab(own: string) {
+  returning.set(own, adoptShared(own));
+  setTimeout(() => returning.delete(own), 10_000);
+}
+
+function adoptReturningTabs() {
+  for (const [own, seen] of returning) {
+    const mine = useTableTabs.getState().tabs.find((tab) => tabKey(tab) === own);
+    if (mine !== seen) returning.delete(own);
+    else returning.set(own, adoptShared(own));
+  }
 }
 
 export function mergeWindowTabs(
@@ -260,15 +277,17 @@ syncAcrossWindows("l8db.table-tabs", (value) => {
   else if (popoutTabKey !== null && stored[key])
     next[key] = popoutWindowTabs(stored[key], current[key], popoutTabKey);
   if (Array.isArray(state?.recentlyClosed)) sharedClosed = state.recentlyClosed;
-  if (JSON.stringify(next) === JSON.stringify(current)) return;
-  syncing = true;
-  try {
-    useTableTabs.setState(
-      popoutTabKey !== null && next[key]
-        ? { tabsByConnection: next, tabs: next[key] }
-        : { tabsByConnection: next },
-    );
-  } finally {
-    syncing = false;
+  if (JSON.stringify(next) !== JSON.stringify(current)) {
+    syncing = true;
+    try {
+      useTableTabs.setState(
+        popoutTabKey !== null && next[key]
+          ? { tabsByConnection: next, tabs: next[key] }
+          : { tabsByConnection: next },
+      );
+    } finally {
+      syncing = false;
+    }
   }
+  if (popoutTabKey === null) adoptReturningTabs();
 });

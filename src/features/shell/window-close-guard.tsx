@@ -1,5 +1,5 @@
 import { isTauri } from "@tauri-apps/api/core";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getAllWindows, getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,8 @@ const NO_TABS: Tab[] = [];
 const NO_GROUPS: Record<string, Tab[]> = {};
 const NO_TRANSACTIONS: ReturnType<typeof useTransactionStore.getState>["transactions"] = [];
 
+let lastWindow = popoutTabKey === null;
+
 function hasCloseBlockers() {
   const state = useTableTabs.getState();
   return (
@@ -35,7 +37,7 @@ function hasCloseBlockers() {
         state.tabsByConnection,
         useConnectionsStore.getState().activeId ?? null,
       ).length > 0) ||
-    (popoutTabKey === null && useTransactionStore.getState().transactions.length > 0) ||
+    (lastWindow && useTransactionStore.getState().transactions.length > 0) ||
     Object.keys(useStagedEdits.getState().tables).length > 0 ||
     useTasksStore.getState().tasks.some((task) => isOwnTask(task) && isTaskActive(task))
   );
@@ -55,7 +57,7 @@ export function WindowCloseGuard() {
   const connectionName = (id: string | null) =>
     connections.find((connection) => connection.id === id)?.name ?? "Ohne Verbindung";
   const transactions = useTransactionStore((state) =>
-    popoutTabKey === null ? state.transactions : NO_TRANSACTIONS,
+    lastWindow ? state.transactions : NO_TRANSACTIONS,
   );
   const stagedTables = useStagedEdits((state) => state.tables);
   const stagedCount = Object.values(stagedTables).reduce(
@@ -71,6 +73,11 @@ export function WindowCloseGuard() {
     let unlisten: (() => void) | undefined;
     void getCurrentWindow()
       .onCloseRequested(async (event) => {
+        if (popoutTabKey !== null)
+          lastWindow = await getAllWindows().then(
+            (windows) => windows.length <= 1,
+            () => true,
+          );
         if (allowClose.current || !hasCloseBlockers()) {
           window.dispatchEvent(new Event("pagehide"));
           await Promise.all([flushAppStorage(), releaseTemporaryConnections()]);

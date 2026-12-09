@@ -68,6 +68,7 @@ test("popping out a tab opens one window on its route and tracks it per connecti
     key: "query:q1",
   });
   expect(canPopOut({ kind: "tool", tool: "workbench" } as Tab)).toBe(false);
+  expect(canPopOut({ kind: "alter-table", schema: "SCOTT", table: "ORDERS" } as Tab)).toBe(false);
   expect(canPopOut(query)).toBe(true);
   useConnectionsStore.setState({
     connections: [{ id: "conn-a", name: "orders.db", kind: "sqlite", temporary: true }] as never,

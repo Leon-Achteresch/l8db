@@ -53,6 +53,7 @@ export function canPopOut(tab: Tab): boolean {
   return (
     popoutTabKey === null &&
     !(tab.kind === "tool" && tab.tool === "workbench") &&
+    tab.kind !== "alter-table" &&
     !useConnectionsStore
       .getState()
       .connections.some((entry) => entry.id === connection && entry.temporary)
