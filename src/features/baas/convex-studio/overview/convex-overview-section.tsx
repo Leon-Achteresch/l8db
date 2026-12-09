@@ -9,12 +9,13 @@ import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility"
 import { BaasHomeAtlas } from "../../baas-home-atlas";
 import { BaasHomeHeader } from "../../baas-home-header";
 import type { ConvexStudioSectionId, ConvexStudioSectionProps } from "../convex-studio-sections";
-import { dataKey, tableScope } from "../data/convex-data-utils";
+import { dataKey } from "../data/convex-data-utils";
 import {
   convexDashboardUrl,
   convexSettingsKey,
   useConvexSettingsInfo,
 } from "../settings/use-convex-settings-info";
+import { useConvexWorkspace } from "../use-convex-workspace";
 import { ConvexOverviewErrors } from "./convex-overview-errors";
 
 const route = getRouteApi("/baas");
@@ -25,6 +26,7 @@ export function ConvexOverviewSection({ deployment }: ConvexStudioSectionProps) 
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const info = useConvexSettingsInfo(deployment);
+  const workspace = useConvexWorkspace(deployment);
   const dashboard = convexDashboardUrl(deployment);
   const stats = useQuery({
     queryKey: convexSettingsKey(deployment, "stats"),
@@ -65,8 +67,16 @@ export function ConvexOverviewSection({ deployment }: ConvexStudioSectionProps) 
         isNew={feature.isNew}
         pending={stats.isPending}
         counts={[
-          { label: "Tabellen", value: data?.tableCount, onClick: go("data") },
-          { label: "Dokumente", value: data?.documentCount, onClick: go("data") },
+          {
+            label: "Tabellen",
+            value: data?.tableCount,
+            onClick: () => void workspace.open("home"),
+          },
+          {
+            label: "Dokumente",
+            value: data?.documentCount,
+            onClick: () => void workspace.open("home"),
+          },
           { label: "Funktionen", value: data?.functionCount, onClick: go("functions") },
           { label: "HTTP-Routen", value: data?.httpRouteCount, onClick: go("functions") },
           { label: "Dateien", value: data?.fileCount, onClick: go("files") },
@@ -121,17 +131,7 @@ export function ConvexOverviewSection({ deployment }: ConvexStudioSectionProps) 
         }))}
         pending={tables.isPending}
         error={tables.error}
-        onOpen={(table) =>
-          void navigate({
-            to: "/baas",
-            search: {
-              ...search,
-              studio: "data",
-              table: table.name,
-              tableProject: tableScope(deployment),
-            },
-          })
-        }
+        onOpen={(table) => void workspace.open({ name: table.name })}
       />
       <div className="mt-10">
         <ConvexOverviewErrors deployment={deployment} />

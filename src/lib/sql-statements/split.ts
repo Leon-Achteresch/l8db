@@ -172,7 +172,7 @@ export function splitSqlStatements(
     const requests = splitConsoleRequests(sql);
     if (requests) return { statements: requests, commands: [], unterminated: false };
   }
-  if (dialect === "mongodb") {
+  if (dialect === "mongodb" || dialect === "convex") {
     const text = sql.trim();
     const start = sql.indexOf(text);
     return {

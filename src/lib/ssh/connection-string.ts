@@ -64,6 +64,7 @@ const READ_ONLY_PARAMS: Partial<Record<DatabaseKind, string>> = {
   mysql: "read_only=true",
   sqlite: "mode=ro",
   s3: "read_only=true",
+  convex: "read_only=true",
 };
 
 export function readOnlyConnectionString(value: string, kind: DatabaseKind = "postgres"): string {

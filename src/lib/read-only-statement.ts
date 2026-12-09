@@ -154,8 +154,26 @@ export function perfStatement(language: string, text: string): string {
   return stripSqlNoise(text);
 }
 
+const CONVEX_QUERY =
+  /^(?:query\s+)?(?!(?:query|mutation|action)(?:\s|$))[\w./-]+:[\w./-]+(?:\s+\{[\s\S]*\})?$/;
+
+function isReadOnlyConvex(text: string): boolean {
+  if (!CONVEX_QUERY.test(text)) return false;
+  const args = text.replace(/^(?:query\s+)?\S+/, "").trim();
+  if (!args) return true;
+  try {
+    const parsed: unknown = JSON.parse(args);
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed);
+  } catch {
+    return false;
+  }
+}
+
 export function isReadOnlyFor(language: string, text: string): boolean {
-  if (language === "json") return isReadOnlyMongo(perfStatement(language, text));
+  if (language === "json") {
+    const statement = perfStatement(language, text);
+    return isReadOnlyMongo(statement) || isReadOnlyConvex(statement);
+  }
   if (language === "redis") return isReadOnlyRedis(text);
   return isReadOnlyStatement(text);
 }

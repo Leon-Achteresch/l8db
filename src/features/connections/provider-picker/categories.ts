@@ -76,6 +76,7 @@ const CATEGORY_BY_KIND: Record<DatabaseKind, CategoryId> = {
   jdbc: "other",
   workspace: "other",
   spacetimedb: "sql",
+  convex: "other",
   postgres: "sql",
   mysql: "sql",
   mssql: "sql",

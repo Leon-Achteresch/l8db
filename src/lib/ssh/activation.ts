@@ -5,7 +5,7 @@ import { withTimeout } from "@/lib/async";
 import { connectionError, isAuthFailure, isProfileConnection } from "@/lib/connection-url";
 import { useConnectionsStore, usesTunnel } from "@/lib/connections";
 import { closeSshTunnel, connectionInOtherWindow, testConnectionString } from "@/lib/db";
-import { ensurePassword } from "@/lib/password-prompt";
+import { ensurePassword, isPasswordless } from "@/lib/password-prompt";
 import { useSettingsStore } from "@/lib/settings";
 import { hasStagedChanges } from "@/lib/staged-edits";
 import { getTransactionForConnection } from "@/lib/transactions";
@@ -152,7 +152,12 @@ export async function activateConnectionWithToast(
     : toast.loading(id ? `Verbinde mit „${label}“…` : "Trenne Verbindung…");
   try {
     let outcome = await activateConnection(id, sshPassword);
-    while (id && !outcome.ok && isAuthFailure(outcome.error)) {
+    while (
+      id &&
+      !outcome.ok &&
+      isAuthFailure(outcome.error) &&
+      !(target && isPasswordless(target.kind))
+    ) {
       if (pending !== null) toast.dismiss(pending);
       if (
         !(await ensurePassword(

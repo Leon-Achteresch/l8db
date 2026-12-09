@@ -49,8 +49,12 @@ export function needsUser(connection: SavedConnection): boolean {
   }
 }
 
+export function isPasswordless(kind: SavedConnection["kind"]): boolean {
+  return kind === "jdbc" || kind === "workspace" || kind === "convex";
+}
+
 export function needsPassword(connection: SavedConnection): boolean {
-  if (connection.kind === "jdbc" || connection.kind === "workspace") return false;
+  if (isPasswordless(connection.kind)) return false;
   if (needsUser(connection)) return true;
   if (extractUrlPassword(connection.connectionString) !== null) return false;
   try {

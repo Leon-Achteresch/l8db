@@ -25,6 +25,7 @@ pub enum DatabaseKind {
     Jdbc,
     Workspace,
     Spacetimedb,
+    Convex,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -462,7 +463,7 @@ const SQL_COMMON: Capabilities = Capabilities {
 
 impl DatabaseKind {
     #[cfg(test)]
-    pub const ALL: [DatabaseKind; 22] = [
+    pub const ALL: [DatabaseKind; 23] = [
         DatabaseKind::Postgres,
         DatabaseKind::Mysql,
         DatabaseKind::Sqlite,
@@ -485,6 +486,7 @@ impl DatabaseKind {
         DatabaseKind::Jdbc,
         DatabaseKind::Workspace,
         DatabaseKind::Spacetimedb,
+        DatabaseKind::Convex,
     ];
 
     pub fn capabilities(self) -> Capabilities {
@@ -520,6 +522,22 @@ impl DatabaseKind {
                 ssl: false,
                 ssh: false,
                 dashboard_parallelism: 1,
+                ..NONE
+            },
+            DatabaseKind::Convex => Capabilities {
+                databases: false,
+                schemas: false,
+                row_edit: true,
+                ddl: true,
+                indexes: true,
+                read_only_mode: true,
+                ssl: false,
+                ssh: false,
+                dashboard_parallelism: 2,
+                query_language: "json",
+                query_label: "Convex",
+                sort: "creation_time",
+                filter_hint: "Feldvergleich als JSON, z. B. {\"status\": \"active\"}",
                 ..NONE
             },
             DatabaseKind::Postgres => Capabilities {
@@ -931,6 +949,7 @@ impl DatabaseKind {
             DatabaseKind::Jdbc => &["jdbc"],
             DatabaseKind::Workspace => &["workspace"],
             DatabaseKind::Spacetimedb => &["spacetimedb"],
+            DatabaseKind::Convex => &["convex"],
         }
     }
 
@@ -1058,6 +1077,7 @@ const fn odbc(
 const PROVIDERS: &[Provider] = &[
     Provider { id: "jdbc", name: "JDBC", group: "Weitere Treiber", kind: DatabaseKind::Jdbc, port: None, placeholder: "jdbc:l8db:profil-id", hint: "JDBC-Profil unter Treiber anlegen. Benötigt JDK 17 oder neuer und den JDBC-Treiber des Herstellers.", hosts: &[], driver: Driver::RuntimeLibrary { library: "JDK 17+ und JDBC-JAR" } },
     Provider { id: "workspace", name: "Team-Workspace", group: "Team", kind: DatabaseKind::Workspace, port: None, placeholder: "workspace://profil-id/verbindung-id", hint: "Gemeinsame Verbindung über Workspaces öffnen. Rechte und Zugangsdaten verwaltet der Workspace-Server.", hosts: &[], driver: Driver::Builtin },
+    Provider { id: "convex", name: "Convex", group: "Echtzeit", kind: DatabaseKind::Convex, port: None, placeholder: "convex://profil-id/projekt-id/deployment", hint: "Convex-Deployments über das Convex-Studio öffnen. Zugang verwaltet das Convex-Profil.", hosts: &[], driver: Driver::Builtin },
     Provider { id: "spacetimedb", name: "SpacetimeDB", group: "Echtzeit", kind: DatabaseKind::Spacetimedb, port: None, placeholder: "spacetimedb://token:identity-token@maincloud.spacetimedb.com/datenbank", hint: "Identity-Token im Passwortfeld. Lokal: spacetimedb://token:identity-token@127.0.0.1:3000/db?tls=false. SQL-Abfragen sind schreibgeschützt; Änderungen über bestätigte Reducer.", hosts: &[".spacetimedb.com"], driver: Driver::Builtin },
     pg("postgres", "PostgreSQL", 5432, "postgresql://postgres:password@localhost:5432/postgres", "Lokaler Server oder eigener Host. Alle Funktionen des SQL-Arbeitsplatzes verfügbar.", &["localhost", "127.0.0.1"]),
     pg("supabase", "Supabase", 5432, "postgresql://postgres:password@db.project.supabase.co:5432/postgres", "Direkte URL aus Connect. In IPv4-Netzen eignet sich der Session Pooler auf Port 5432.", &[".supabase.co", ".supabase.com"]),

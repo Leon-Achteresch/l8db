@@ -1253,6 +1253,9 @@ fn http_read_only(kind: DatabaseKind, sql: &str) -> Option<bool> {
         DatabaseKind::Elasticsearch => db::elasticsearch::read_only_request(sql),
         DatabaseKind::Influxdb => db::influxdb::read_only_statement(sql),
         DatabaseKind::S3 => Some(true),
+        DatabaseKind::Convex => {
+            Some(db::convex::parse_function_call(sql).map_or(true, |call| call.kind == "query"))
+        }
         _ => None,
     }
 }
@@ -2863,6 +2866,14 @@ mod tests {
         assert!(check_read_sql("SELECT s._2 FROM s3://b/users.csv s", &s3, &index).is_err());
         assert!(check_read_sql("SELECT s.password FROM s3://b/users.csv s", &s3, &index).is_err());
         assert!(check_read_sql("SELECT * FROM s3://b/users.csv", &s3, &index).is_ok());
+        let convex = McpConnection {
+            kind: DatabaseKind::Convex,
+            ..connection(true)
+        };
+        assert!(check_read_sql("messages:list {\"limit\": 5}", &convex, &index).is_ok());
+        assert!(check_read_sql("query messages:list", &convex, &index).is_ok());
+        assert!(check_read_sql("mutation messages:send {}", &convex, &index).is_err());
+        assert!(check_read_sql("action jobs:run", &convex, &index).is_err());
     }
 
     #[test]
