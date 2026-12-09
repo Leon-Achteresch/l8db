@@ -18,6 +18,7 @@ use super::{Endpoint, Need, SchemaPair, TableMeta, TransferTable, PLAN_CANCELLED
 
 const BATCH_ROWS: usize = 500;
 const BATCH_BYTES: usize = 16 << 20;
+const SIDE_BATCHES: usize = 8;
 const TSTZ_FORMAT: &str = "SYYYY-MM-DD HH24:MI:SS.FF9 TZR TZD";
 
 type Shared = Arc<Mutex<Connection>>;
@@ -362,10 +363,22 @@ fn copy_rows(
     }
     let mut copied = 0u64;
     let mut pending = (0usize, 0usize);
-    let mut side = HashMap::new();
+    let mut side: HashMap<Vec<bool>, (oracle::Batch, String, usize, usize)> = HashMap::new();
     for row in rows {
         if cancel.is_cancelled() {
             return Err("Transfer vom Benutzer abgebrochen.".into());
+        }
+        if side.len() > SIDE_BATCHES
+            || pending.1 + side.values().map(|entry| entry.3).sum::<usize>() >= BATCH_BYTES
+        {
+            batch.execute().map_err(write_error)?;
+            copied += pending.0 as u64;
+            pending = (0, 0);
+            for (_, (mut rest, _, rows, _)) in side.drain() {
+                rest.execute().map_err(write_error)?;
+                copied += rows as u64;
+            }
+            let _ = progress.send(copied);
         }
         let row = row.map_err(read_error)?;
         let cells = kinds

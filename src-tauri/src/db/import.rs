@@ -1012,7 +1012,7 @@ impl TxSession for PgTx {
         sql: &str,
         _numeric: &[bool],
         rows: Vec<Vec<Option<String>>>,
-    ) -> Result<(), String> {
+    ) -> Result<u64, String> {
         use futures_util::SinkExt;
         let mut data = String::with_capacity(rows.len() * 128);
         for row in &rows {
@@ -1047,7 +1047,7 @@ impl TxSession for PgTx {
             sink.send(bytes::Bytes::from(data))
                 .await
                 .map_err(super::map_pg_err)?;
-            sink.finish().await.map_err(super::map_pg_err).map(|_| ())
+            sink.finish().await.map_err(super::map_pg_err)
         })
         .await
     }
@@ -1100,7 +1100,7 @@ impl TxSession for OracleTx {
         sql: &str,
         numeric: &[bool],
         rows: Vec<Vec<Option<String>>>,
-    ) -> Result<(), String> {
+    ) -> Result<u64, String> {
         let sql = sql.to_string();
         let numeric = numeric.to_vec();
         self.run(move |c| {
@@ -1124,7 +1124,8 @@ impl TxSession for OracleTx {
                 let params: Vec<&dyn ToSql> = row.iter().map(|value| value as &dyn ToSql).collect();
                 batch.append_row(&params).map_err(map)?;
             }
-            batch.execute().map_err(map)
+            batch.execute().map_err(map)?;
+            Ok(rows.len() as u64)
         })
         .await
     }
@@ -1400,6 +1401,7 @@ impl BatchWriter {
             return Err("Array-DML nicht verfügbar.".into());
         };
         let mut index = 0;
+        let mut written = 0;
         while index < rows.len() {
             let mut binds = Vec::new();
             while let Some(row) = rows
@@ -1410,7 +1412,8 @@ impl BatchWriter {
                 index += 1;
             }
             if !binds.is_empty() {
-                self.session
+                written += self
+                    .session
                     .execute_many(&bulk.sql, &bulk.numeric, binds)
                     .await?;
                 continue;
@@ -1424,13 +1427,20 @@ impl BatchWriter {
                 literals.push(self.plan.row_literals(&rows[index]));
                 index += 1;
             }
-            self.session
+            let result = self
+                .session
                 .execute(&self.plan.insert_sql(&literals))
                 .await?;
+            written += if self.plan.dialect == Dialect::Postgres && self.plan.xmax {
+                result.rows.len() as u64
+            } else {
+                literals.len() as u64
+            };
         }
         Ok(Counts {
-            inserted: rows.len() as u64,
-            ..Counts::default()
+            inserted: written,
+            updated: 0,
+            skipped: (rows.len() as u64).saturating_sub(written),
         })
     }
 

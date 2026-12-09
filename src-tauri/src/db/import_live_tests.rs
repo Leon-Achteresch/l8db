@@ -400,7 +400,7 @@ impl super::TxSession for Counted {
         sql: &str,
         numeric: &[bool],
         rows: Vec<Vec<Option<String>>>,
-    ) -> Result<(), String> {
+    ) -> Result<u64, String> {
         self.statements
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.inner.execute_many(sql, numeric, rows).await
