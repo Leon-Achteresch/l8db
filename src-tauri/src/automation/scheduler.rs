@@ -70,6 +70,24 @@ async fn set_next_run(
     task_id: &str,
     next: Option<DateTime<Utc>>,
 ) -> Result<(), String> {
+    write_next_run(store, task_id, next, None).await.map(|_| ())
+}
+
+async fn claim_due(
+    store: &Store,
+    task_id: &str,
+    due: &str,
+    next: Option<DateTime<Utc>>,
+) -> Result<bool, String> {
+    write_next_run(store, task_id, next, Some(due.to_string())).await
+}
+
+async fn write_next_run(
+    store: &Store,
+    task_id: &str,
+    next: Option<DateTime<Utc>>,
+    expected: Option<String>,
+) -> Result<bool, String> {
     let path = store.path().to_path_buf();
     let task_id = task_id.to_string();
     let next = next.map(rfc3339);
@@ -77,13 +95,19 @@ async fn set_next_run(
         let conn = rusqlite::Connection::open(&path).map_err(|e| e.to_string())?;
         conn.busy_timeout(std::time::Duration::from_secs(5))
             .map_err(|e| e.to_string())?;
-        conn.execute(
-            "INSERT INTO task_state (task_id, next_run_at) SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM tasks WHERE id = ?1)
+        let changed = match expected {
+            Some(expected) => conn.execute(
+                "UPDATE task_state SET next_run_at = ?2 WHERE task_id = ?1 AND next_run_at = ?3",
+                params![task_id, next, expected],
+            ),
+            None => conn.execute(
+                "INSERT INTO task_state (task_id, next_run_at) SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM tasks WHERE id = ?1)
              ON CONFLICT(task_id) DO UPDATE SET next_run_at = excluded.next_run_at",
-            params![task_id, next],
-        )
+                params![task_id, next],
+            ),
+        }
         .map_err(|e| e.to_string())?;
-        Ok(())
+        Ok(changed == 1)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -205,7 +229,8 @@ async fn run_due(
                 continue;
             }
         };
-        let Some(due) = state.next_run_at.as_deref().and_then(parse) else {
+        let stored = state.next_run_at.as_deref();
+        let Some(due) = stored.and_then(parse) else {
             if let Some(next) = next_run(task, now) {
                 if let Err(error) = set_next_run(&services.store, &task.id, Some(next)).await {
                     report.failed.push(format!("{}: {error}", task.name));
@@ -216,9 +241,19 @@ async fn run_due(
         if due > now {
             continue;
         }
-        if let Err(error) = set_next_run(&services.store, &task.id, next_run(task, now)).await {
-            report.failed.push(format!("{}: {error}", task.name));
-            continue;
+        let claim = claim_due(
+            &services.store,
+            &task.id,
+            stored.unwrap_or_default(),
+            next_run(task, now),
+        );
+        match claim.await {
+            Ok(true) => {}
+            Ok(false) => continue,
+            Err(error) => {
+                report.failed.push(format!("{}: {error}", task.name));
+                continue;
+            }
         }
         let missed = due < now - Duration::seconds(MISSED_SECONDS);
         if missed && task.missed_runs == MissedRunPolicy::Skip {
@@ -542,6 +577,31 @@ mod tests {
         );
         fx.due("2026-10-04T09:01:02Z").await;
         assert_eq!(fx.started().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn concurrent_schedulers_start_a_due_task_once() {
+        let fx = Fixture::new();
+        fx.task(json!({ "schedules": daily() })).await;
+        fx.set_next("t", "2026-10-04T09:00:00Z").await;
+        let stored = fx.next("t").await.unwrap();
+        let next = Some(time("2026-10-05T09:00:00Z"));
+        let store = &fx.services.store;
+        assert!(claim_due(store, "t", &stored, next).await.unwrap());
+        assert!(!claim_due(store, "t", &stored, next).await.unwrap());
+        for _ in 0..20 {
+            fx.set_next("t", "2026-10-04T09:00:00Z").await;
+            fx.requests.lock().unwrap().clear();
+            let starter = fx.starter();
+            let now = time("2026-10-04T09:00:02Z");
+            let (a, b, c) = tokio::join!(
+                run_due(&fx.services, now, false, &starter),
+                run_due(&fx.services, now, true, &starter),
+                run_due(&fx.services, now, false, &starter),
+            );
+            assert_eq!(a.started.len() + b.started.len() + c.started.len(), 1);
+            assert_eq!(fx.started().len(), 1);
+        }
     }
 
     #[tokio::test]

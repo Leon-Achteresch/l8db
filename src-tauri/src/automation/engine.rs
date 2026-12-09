@@ -644,6 +644,16 @@ async fn prepare(services: Services, request: RunRequest) -> Result<Prepared, St
     let timezone = schedule
         .and_then(|s| s.timezone.as_deref())
         .and_then(|tz| tz.parse::<chrono_tz::Tz>().ok());
+    let active = registry().lock().ok().and_then(|runs| {
+        runs.values()
+            .find(|runner| {
+                runner.task.id == task.id && runner.services.store.path() == store.path()
+            })
+            .map(|runner| runner.run_id.clone())
+    });
+    if let Some(running) = active {
+        return Err(StartError::AlreadyRunning(running));
+    }
     let run_id = new_run_id();
     if !store
         .take_lease(&task.id, &run_id)
@@ -1856,6 +1866,15 @@ pub(crate) mod tests {
             .unwrap();
         let second = start(h.services.clone(), h.db.request(&task)).await;
         assert_eq!(second, Err(StartError::AlreadyRunning(first.clone())));
+        rusqlite::Connection::open(h.services.store.path())
+            .unwrap()
+            .execute(
+                "UPDATE leases SET heartbeat_at = '2001-01-01T00:00:00.000Z'",
+                [],
+            )
+            .unwrap();
+        let asleep = start(h.services.clone(), h.db.request(&task)).await;
+        assert_eq!(asleep, Err(StartError::AlreadyRunning(first.clone())));
         cancel(&first);
         h.db.wait_finished(&h.services, &first).await;
         let again = start(h.services.clone(), h.db.request(&task))

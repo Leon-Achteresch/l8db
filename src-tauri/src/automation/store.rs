@@ -6,6 +6,7 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, TransactionBehavior};
 use sha2::{Digest, Sha256};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
 use crate::automation::model::{
     Action, AiActivity, AlertState, AutomationConnection, AutomationSettings, ChannelRef, Flow,
@@ -106,6 +107,7 @@ pub const INTERRUPTED: &str = "Lauf wurde unterbrochen (App oder Prozess beendet
 const REVISION_CONFLICT: &str =
     "Der Task wurde inzwischen geändert (z. B. in einem anderen Fenster). Lade ihn neu.";
 const LEASE_SECONDS: i64 = 90;
+const OWNER_START_SLACK_SECONDS: i64 = 2;
 const MAX_LOG_LINES: i64 = 5_000;
 const MAX_LOG_CHARS: usize = 4_000;
 const TRUNCATED_SEQ: u32 = u32::MAX;
@@ -140,7 +142,60 @@ fn enum_parse<T: serde::de::DeserializeOwned + Default>(text: &str) -> T {
 }
 
 fn lease_threshold() -> String {
-    rfc3339(Utc::now() - chrono::Duration::seconds(LEASE_SECONDS))
+    lease_threshold_at(Utc::now())
+}
+
+fn lease_threshold_at(at: DateTime<Utc>) -> String {
+    rfc3339(at - chrono::Duration::seconds(LEASE_SECONDS))
+}
+
+fn owner_alive(pid: u32, heartbeat_at: &str) -> bool {
+    if pid == std::process::id() {
+        return false;
+    }
+    let Ok(beat) = DateTime::parse_from_rfc3339(heartbeat_at) else {
+        return false;
+    };
+    let Ok(mut system) = System::new() else {
+        return false;
+    };
+    let pid = Pid::from_u32(pid);
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        true,
+        ProcessRefreshKind::nothing(),
+    );
+    system.process(pid).is_some_and(|process| {
+        process.start_time() as i64 <= beat.timestamp() + OWNER_START_SLACK_SECONDS
+    })
+}
+
+fn lease_live(pid: u32, heartbeat_at: &str, threshold: &str) -> bool {
+    heartbeat_at >= threshold || owner_alive(pid, heartbeat_at)
+}
+
+fn sweep_leases(conn: &Connection, threshold: &str) -> Result<(), String> {
+    let stale: Vec<(String, u32, String)> = {
+        let mut statement = conn
+            .prepare("SELECT task_id, pid, heartbeat_at FROM leases WHERE heartbeat_at < ?1")
+            .map_err(sql_error)?;
+        let rows = statement
+            .query_map([threshold], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .map_err(sql_error)?;
+        rows.collect::<Result<_, _>>().map_err(sql_error)?
+    };
+    for (task_id, pid, heartbeat_at) in stale {
+        if !owner_alive(pid, &heartbeat_at) {
+            conn.execute(
+                "DELETE FROM leases WHERE task_id = ?1 AND heartbeat_at = ?2",
+                params![task_id, heartbeat_at],
+            )
+            .map_err(sql_error)?;
+        }
+    }
+    Ok(())
 }
 
 fn read_run(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunSummary> {
@@ -550,14 +605,19 @@ impl Store {
             let mut running: HashMap<String, String> = HashMap::new();
             {
                 let mut statement = conn
-                    .prepare("SELECT task_id, run_id FROM leases WHERE heartbeat_at >= ?1")
+                    .prepare("SELECT task_id, run_id, pid, heartbeat_at FROM leases")
                     .map_err(sql_error)?;
                 let rows = statement
-                    .query_map([&threshold], |row| Ok((row.get(0)?, row.get(1)?)))
+                    .query_map([], |row| {
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                    })
                     .map_err(sql_error)?;
                 for row in rows {
-                    let (task, run): (String, String) = row.map_err(sql_error)?;
-                    running.insert(task, run);
+                    let (task, run, pid, beat): (String, String, u32, String) =
+                        row.map_err(sql_error)?;
+                    if lease_live(pid, &beat, &threshold) {
+                        running.insert(task, run);
+                    }
                 }
             }
             let mut history: HashMap<String, Vec<(RunStatus, Option<i64>)>> = HashMap::new();
@@ -859,14 +919,23 @@ impl Store {
     }
 
     pub async fn take_lease(&self, task_id: &str, run_id: &str) -> Result<bool, String> {
+        self.take_lease_at(task_id, run_id, Utc::now()).await
+    }
+
+    async fn take_lease_at(
+        &self,
+        task_id: &str,
+        run_id: &str,
+        at: DateTime<Utc>,
+    ) -> Result<bool, String> {
         let (task_id, run_id) = (task_id.to_string(), run_id.to_string());
         self.write(move |conn| {
+            sweep_leases(conn, &lease_threshold_at(at))?;
             let changed = conn
                 .execute(
                     "INSERT INTO leases (task_id, run_id, pid, heartbeat_at) VALUES (?1, ?2, ?3, ?4)
-                     ON CONFLICT(task_id) DO UPDATE SET run_id = excluded.run_id, pid = excluded.pid, heartbeat_at = excluded.heartbeat_at
-                     WHERE leases.heartbeat_at < ?5",
-                    params![task_id, run_id, std::process::id(), now(), lease_threshold()],
+                     ON CONFLICT(task_id) DO NOTHING",
+                    params![task_id, run_id, std::process::id(), rfc3339(at)],
                 )
                 .map_err(sql_error)?;
             Ok(changed == 1)
@@ -903,13 +972,17 @@ impl Store {
     pub async fn running_run(&self, task_id: &str) -> Result<Option<String>, String> {
         let task_id = task_id.to_string();
         self.call(move |conn| {
-            conn.query_row(
-                "SELECT run_id FROM leases WHERE task_id = ?1 AND heartbeat_at >= ?2",
-                params![task_id, lease_threshold()],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(sql_error)
+            let lease: Option<(String, u32, String)> = conn
+                .query_row(
+                    "SELECT run_id, pid, heartbeat_at FROM leases WHERE task_id = ?1",
+                    [task_id],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .optional()
+                .map_err(sql_error)?;
+            Ok(lease
+                .filter(|(_, pid, beat)| lease_live(*pid, beat, &lease_threshold()))
+                .map(|(run_id, _, _)| run_id))
         })
         .await
     }
@@ -1219,17 +1292,15 @@ impl Store {
 
     pub async fn mark_interrupted(&self) -> Result<u32, String> {
         self.write(|conn| {
-            let threshold = lease_threshold();
+            sweep_leases(conn, &lease_threshold())?;
             let changed = conn
                 .execute(
-                    "UPDATE runs SET status = 'interrupted', error = ?2, finished_at = COALESCE(finished_at, ?3)
+                    "UPDATE runs SET status = 'interrupted', error = ?1, finished_at = COALESCE(finished_at, ?2)
                      WHERE status = 'running' AND NOT EXISTS (
-                       SELECT 1 FROM leases l WHERE l.run_id = runs.id AND l.heartbeat_at >= ?1
+                       SELECT 1 FROM leases l WHERE l.run_id = runs.id
                      )",
-                    params![threshold, INTERRUPTED, now()],
+                    params![INTERRUPTED, now()],
                 )
-                .map_err(sql_error)?;
-            conn.execute("DELETE FROM leases WHERE heartbeat_at < ?1", [&threshold])
                 .map_err(sql_error)?;
             Ok(changed as u32)
         })
@@ -1497,6 +1568,82 @@ mod tests {
         store.release_lease("t", "run-1").await.unwrap();
         assert_eq!(store.running_run("t").await.unwrap(), None);
         assert!(store.take_lease("t", "run-2").await.unwrap());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn stale_lease_of_a_living_process_is_kept() {
+        let (_dir, store) = open();
+        let mut owner = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let pid = owner.id();
+        assert!(store.take_lease("t", "run-1").await.unwrap());
+        store
+            .call(move |conn| {
+                conn.execute("UPDATE leases SET pid = ?1", [pid])
+                    .map_err(sql_error)
+            })
+            .await
+            .unwrap();
+        let later = Utc::now() + chrono::Duration::seconds(LEASE_SECONDS + 5);
+        let kept = store.take_lease_at("t", "run-2", later).await.unwrap();
+        owner.kill().unwrap();
+        owner.wait().unwrap();
+        assert!(!kept);
+        assert!(store.take_lease_at("t", "run-2", later).await.unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reused_pid_does_not_keep_a_lease_alive() {
+        let parent = std::os::unix::process::parent_id();
+        assert!(owner_alive(parent, &rfc3339(Utc::now())));
+        assert!(!owner_alive(parent, "2001-01-01T00:00:00.000Z"));
+        assert!(!owner_alive(std::process::id(), &rfc3339(Utc::now())));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn lease_liveness_stays_bounded_with_many_stale_leases() {
+        const LEASES: usize = 200;
+        let (_dir, store) = open();
+        let parent = std::os::unix::process::parent_id();
+        for index in 0..LEASES {
+            assert!(store.take_lease(&format!("t{index}"), "run").await.unwrap());
+        }
+        let mut fresh = Vec::new();
+        for _ in 0..20 {
+            let started = std::time::Instant::now();
+            store.list_tasks().await.unwrap();
+            fresh.push(started.elapsed().as_secs_f64() * 1000.0);
+        }
+        let stale = rfc3339(Utc::now() - chrono::Duration::seconds(LEASE_SECONDS + 5));
+        store
+            .call(move |conn| {
+                conn.execute(
+                    "UPDATE leases SET pid = ?1, heartbeat_at = ?2",
+                    params![parent, stale],
+                )
+                .map_err(sql_error)
+            })
+            .await
+            .unwrap();
+        let mut probed = Vec::new();
+        for _ in 0..20 {
+            let started = std::time::Instant::now();
+            store.list_tasks().await.unwrap();
+            probed.push(started.elapsed().as_secs_f64() * 1000.0);
+        }
+        fresh.sort_by(f64::total_cmp);
+        probed.sort_by(f64::total_cmp);
+        eprintln!(
+            "lease liveness: {LEASES} leases, fresh median {:.2} ms p95 {:.2} ms (no process lookups), stale with living owner median {:.2} ms p95 {:.2} ms, one process lookup per stale lease",
+            fresh[10], fresh[18], probed[10], probed[18]
+        );
+        assert!(fresh[18] < 50.0, "fresh p95 {} ms", fresh[18]);
+        assert!(probed[18] < 250.0, "stale p95 {} ms", probed[18]);
     }
 
     #[tokio::test]
