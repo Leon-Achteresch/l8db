@@ -136,3 +136,4 @@ All `invoke()` calls are centralized in `src/lib/db/`. TypeScript type definitio
 ## Rules
 - one Component per file
 - NO Comments in the Code itself
+- The repository is public. Never commit real company or customer data: hostnames, domains, TNS aliases, users, schemas, table or column names, or rows from real databases. Use invented placeholders (`db.example.com`, `ORCL`, `SCOTT`, `ORDERS`) in code, tests, fixtures, docs, commit messages, PR texts and issues, including values seen in error messages, logs or screenshots.
