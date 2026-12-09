@@ -2524,6 +2524,9 @@ fn orderable(data_type: &str) -> bool {
         "map(",
         "tuple(",
         "object",
+        "aggregatefunction",
+        "variant",
+        "dynamic",
     ]
     .iter()
     .any(|t| base.contains(t))
@@ -2542,7 +2545,8 @@ fn page_clause(dialect: Dialect, offset: u64) -> String {
 enum Page {
     Cursor,
     Keyset(usize, Option<String>),
-    Offset(Vec<String>, u64),
+    Groups(usize, Option<(String, bool)>),
+    Offset(String, u64),
     Single,
 }
 
@@ -2551,6 +2555,30 @@ pub struct Reader {
     session: Box<dyn TxSession>,
     page: Page,
     done: bool,
+    isolated: bool,
+}
+
+fn row_id(dialect: Dialect) -> Option<&'static str> {
+    match dialect {
+        Dialect::Oracle => Some("ROWID"),
+        Dialect::Sqlite | Dialect::Duckdb => Some("rowid"),
+        _ => None,
+    }
+}
+
+async fn count_rows(session: &mut dyn TxSession, from: &str) -> Option<u64> {
+    let result = session
+        .execute(&format!("SELECT COUNT(*) AS n FROM {from}"))
+        .await
+        .ok()?;
+    let column = result.columns.first()?.clone();
+    result
+        .rows
+        .first()?
+        .get(&column)
+        .and_then(super::export::value_text)
+        .and_then(|n| n.parse::<f64>().ok())
+        .map(|n| n as u64)
 }
 
 fn select_list(dialect: Dialect, table: &TransferTable) -> String {
@@ -2562,7 +2590,7 @@ fn select_list(dialect: Dialect, table: &TransferTable) -> String {
             format!(
                 "{} AS {}",
                 read_expr(dialect, &c.source, &c.source_type),
-                dialect.quote(&format!("c{i}"))
+                dialect.quote(&format!("l8db_c{i}"))
             )
         })
         .collect::<Vec<_>>()
@@ -2582,6 +2610,7 @@ impl Reader {
     pub async fn open(source: &Endpoint, pool: &PoolState) -> Result<(Self, Vec<String>), String> {
         let d = dialect(source.kind)?;
         let mut warnings = Vec::new();
+        let mut isolated = true;
         let session: Box<dyn TxSession> = if d == Dialect::Postgres {
             let (config, ssl) = super::connection::parse_connection(
                 &source.connection_string,
@@ -2609,11 +2638,13 @@ impl Reader {
                         .execute("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY")
                         .await
                     {
+                        isolated = false;
                         warnings.push(format!("Quelle ohne konsistenten Snapshot: {error}"));
                     }
                 }
                 Dialect::Oracle => {
                     if let Err(error) = session.execute("SET TRANSACTION READ ONLY").await {
+                        isolated = false;
                         warnings.push(format!("Quelle ohne lesekonsistente Transaktion: {error}"));
                     }
                 }
@@ -2629,12 +2660,16 @@ impl Reader {
                             .execute("COMMIT TRANSACTION; SET TRANSACTION ISOLATION LEVEL SNAPSHOT; BEGIN TRANSACTION")
                             .await?;
                     } else {
+                        isolated = false;
                         warnings.push("Die Quelldatenbank erlaubt keine SNAPSHOT-Isolation; gleichzeitige Schreibzugriffe während des Transfers werden nicht isoliert.".into());
                     }
                 }
-                Dialect::Clickhouse => warnings.push(
-                    "ClickHouse hat keine Transaktionen; gleichzeitige Schreibzugriffe während des Transfers werden nicht isoliert.".into(),
-                ),
+                Dialect::Clickhouse => {
+                    isolated = false;
+                    warnings.push(
+                        "ClickHouse hat keine Transaktionen; gleichzeitige Schreibzugriffe während des Transfers werden nicht isoliert.".into(),
+                    );
+                }
                 _ => {}
             }
             session
@@ -2645,6 +2680,7 @@ impl Reader {
                 session,
                 page: Page::Single,
                 done: true,
+                isolated,
             },
             warnings,
         ))
@@ -2668,38 +2704,77 @@ impl Reader {
             return Ok(());
         }
         let position = |name: &str| table.columns.iter().position(|c| c.source == name);
-        let keyset = match table.key.as_slice() {
-            [key] => position(key).filter(|i| {
+        let unique = d != Dialect::Clickhouse && !table.key.is_empty();
+        let seekable = |key: &String| {
+            position(key).filter(|i| {
                 let column = &table.columns[*i];
                 matches!(
                     import::classify(&column.source_type),
                     TypeClass::Integer | TypeClass::Decimal | TypeClass::Text
                 ) && orderable(&column.source_type)
-            }),
+                    && !column.source_type.contains("Nullable(")
+            })
+        };
+        let keyset = match table.key.as_slice() {
+            [key] if unique => seekable(key),
             _ => None,
         };
-        self.page = match keyset {
-            Some(i) => Page::Keyset(i, None),
-            None => {
-                let order: Vec<String> =
-                    if !table.key.is_empty() && table.key.iter().all(|k| position(k).is_some()) {
-                        table.key.clone()
-                    } else {
-                        table
-                            .columns
-                            .iter()
-                            .filter(|c| orderable(&c.source_type))
-                            .map(|c| c.source.clone())
-                            .collect()
-                    };
-                if order.is_empty() {
-                    Page::Single
-                } else {
-                    Page::Offset(order, 0)
+        let groups = table
+            .key
+            .first()
+            .filter(|_| d == Dialect::Clickhouse)
+            .and_then(seekable);
+        self.page = match (keyset, groups, row_id(d)) {
+            (Some(i), _, _) => Page::Keyset(i, None),
+            (None, Some(i), _) => Page::Groups(i, None),
+            (None, None, _) if unique => Page::Offset(columns_sql(d, &table.key), 0),
+            (None, None, Some(id)) => Page::Offset(id.into(), 0),
+            (None, None, None) if table.columns.iter().all(|c| orderable(&c.source_type)) => {
+                let mut order: Vec<&TransferColumn> = table
+                    .key
+                    .iter()
+                    .filter_map(|key| position(key).map(|i| &table.columns[i]))
+                    .collect();
+                for column in &table.columns {
+                    if !order.iter().any(|c| c.source == column.source) {
+                        order.push(column);
+                    }
                 }
+                let terms: Vec<String> = order
+                    .iter()
+                    .map(|c| match (d, import::classify(&c.source_type)) {
+                        (Dialect::Mysql, TypeClass::Text) => {
+                            format!("CAST({} AS BINARY)", d.quote(&c.source))
+                        }
+                        (
+                            Dialect::Mssql,
+                            TypeClass::Integer | TypeClass::Decimal | TypeClass::Bool,
+                        ) => d.quote(&c.source),
+                        (Dialect::Mssql, _) => {
+                            format!("CAST({} AS VARBINARY(MAX))", d.quote(&c.source))
+                        }
+                        _ => d.quote(&c.source),
+                    })
+                    .collect();
+                Page::Offset(terms.join(", "), 0)
             }
+            (None, None, None) => Page::Single,
         };
         Ok(())
+    }
+
+    pub async fn verify(&mut self, table: &TransferTable, read: u64) -> Result<(), String> {
+        if !self.isolated {
+            return Ok(());
+        }
+        let from = source_from(self.dialect, table);
+        match count_rows(self.session.as_mut(), &from).await {
+            Some(counted) if counted != read => Err(format!(
+                "Verifikation fehlgeschlagen für {}.{}: {read} Zeilen gelesen, {counted} in der Quelle gezählt.",
+                table.source_schema, table.source_name
+            )),
+            _ => Ok(()),
+        }
     }
 
     fn page_sql(&self, table: &TransferTable) -> String {
@@ -2725,11 +2800,24 @@ impl Reader {
                     .unwrap_or_default();
                 format!("{base}{filter} ORDER BY {key}{}", page_clause(d, 0))
             }
-            Page::Offset(order, offset) => format!(
-                "{base} ORDER BY {}{}",
-                columns_sql(d, order),
-                page_clause(d, *offset)
-            ),
+            Page::Groups(i, last) => {
+                let column = &table.columns[*i];
+                let key = d.quote(&column.source);
+                let filter = last
+                    .as_ref()
+                    .map(|(value, inclusive)| {
+                        format!(
+                            " WHERE {key} {} {}",
+                            if *inclusive { ">=" } else { ">" },
+                            import::literal(d, &column.source_type, Some(value))
+                        )
+                    })
+                    .unwrap_or_default();
+                format!("{base}{filter} ORDER BY {key}{}", page_clause(d, 0))
+            }
+            Page::Offset(order, offset) => {
+                format!("{base} ORDER BY {order}{}", page_clause(d, *offset))
+            }
             Page::Single => base,
         }
     }
@@ -2741,19 +2829,34 @@ impl Reader {
         if self.done {
             return Ok(Vec::new());
         }
-        let result = self.session.execute(&self.page_sql(table)).await?;
-        let aliases: Vec<String> = (0..table.columns.len()).map(|i| format!("c{i}")).collect();
-        let rows: Vec<Vec<Option<String>>> = result
-            .rows
-            .iter()
-            .map(|row| {
-                aliases
-                    .iter()
-                    .map(|alias| row.get(alias).and_then(super::export::value_text))
-                    .collect()
-            })
-            .collect();
+        let mut rows = self.read(table, &self.page_sql(table)).await?;
         let full = rows.len() >= READ_PAGE;
+        if let (Page::Groups(i, _), true) = (&self.page, full) {
+            let i = *i;
+            let edge = rows.last().and_then(|row| row[i].clone());
+            let Some(value) = edge.clone() else {
+                return Err("Sortierschlüssel der Quelle enthält NULL.".into());
+            };
+            match rows.iter().rposition(|row| row[i] != edge) {
+                Some(cut) => {
+                    rows.truncate(cut + 1);
+                    self.page = Page::Groups(i, Some((value, true)));
+                }
+                None => {
+                    let column = &table.columns[i];
+                    let sql = format!(
+                        "SELECT {} FROM {} WHERE {} = {}",
+                        select_list(self.dialect, table),
+                        source_from(self.dialect, table),
+                        self.dialect.quote(&column.source),
+                        import::literal(self.dialect, &column.source_type, Some(&value))
+                    );
+                    rows = self.read(table, &sql).await?;
+                    self.page = Page::Groups(i, Some((value, false)));
+                }
+            }
+            return Ok(rows);
+        }
         match &mut self.page {
             Page::Keyset(i, last) => *last = rows.last().and_then(|row| row[*i].clone()),
             Page::Offset(_, offset) => *offset += rows.len() as u64,
@@ -2766,6 +2869,33 @@ impl Reader {
             }
         }
         Ok(rows)
+    }
+
+    async fn read(
+        &mut self,
+        table: &TransferTable,
+        sql: &str,
+    ) -> Result<Vec<Vec<Option<String>>>, String> {
+        let result = self.session.execute(sql).await?;
+        if result.truncated {
+            return Err(format!(
+                "Quelle {}.{} liefert mehr Zeilen als in einem Abruf erlaubt; Transfer abgebrochen.",
+                table.source_schema, table.source_name
+            ));
+        }
+        let aliases: Vec<String> = (0..table.columns.len())
+            .map(|i| format!("l8db_c{i}"))
+            .collect();
+        Ok(result
+            .rows
+            .iter()
+            .map(|row| {
+                aliases
+                    .iter()
+                    .map(|alias| row.get(alias).and_then(super::export::value_text))
+                    .collect()
+            })
+            .collect())
     }
 
     pub async fn close(mut self) {
@@ -3019,6 +3149,10 @@ impl Runner<'_> {
             }
             report(read);
         }
+        if let Err(error) = reader.verify(table, read).await {
+            let _ = writer.abort().await;
+            return Err(error);
+        }
         let (counts, mut session) = match writer.finish().await {
             Ok(done) => done,
             Err((failure, mut session)) => {
@@ -3029,22 +3163,11 @@ impl Runner<'_> {
                 ));
             }
         };
-        let counted = session
-            .execute(&format!(
-                "SELECT COUNT(*) AS n FROM {}",
-                d.target(&table.target_schema, &table.target_name)
-            ))
-            .await
-            .ok()
-            .and_then(|r| {
-                let column = r.columns.first()?.clone();
-                r.rows
-                    .first()?
-                    .get(&column)
-                    .and_then(super::export::value_text)
-            })
-            .and_then(|n| n.parse::<f64>().ok())
-            .map(|n| n as u64);
+        let counted = count_rows(
+            session.as_mut(),
+            &d.target(&table.target_schema, &table.target_name),
+        )
+        .await;
         if counts.inserted != read || counted != Some(read) {
             let _ = session.rollback().await;
             return Err(format!(

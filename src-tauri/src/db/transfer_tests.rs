@@ -3540,3 +3540,427 @@ async fn transfer_live_oracle_between_databases() {
         .execute_query("DROP TABLESPACE L8DB_TR_ZIEL INCLUDING CONTENTS AND DATAFILES")
         .await;
 }
+
+struct Scripted {
+    log: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    count: u64,
+}
+
+#[async_trait::async_trait]
+impl TxSession for Scripted {
+    async fn execute(&mut self, sql: &str) -> Result<crate::db::QueryResult, String> {
+        self.log.lock().unwrap().push(sql.to_string());
+        let counting = sql.starts_with("SELECT COUNT(*)");
+        Ok(crate::db::QueryResult {
+            columns: vec!["n".into()],
+            rows: if counting {
+                vec![serde_json::json!({ "n": self.count })]
+            } else {
+                Vec::new()
+            },
+            rows_affected: None,
+            execution_time_ms: 0,
+            truncated: false,
+        })
+    }
+    async fn commit(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+    async fn rollback(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+fn source_table(columns: &[(&str, &str)], key: &[&str]) -> TransferTable {
+    TransferTable {
+        source_schema: "s".into(),
+        source_name: "t".into(),
+        target_schema: "s".into(),
+        target_name: "t".into(),
+        columns: columns
+            .iter()
+            .map(|(name, data_type)| TransferColumn {
+                source: name.to_string(),
+                target: name.to_string(),
+                source_type: data_type.to_string(),
+                target_type: data_type.to_string(),
+                identity: false,
+            })
+            .collect(),
+        key: key.iter().map(|name| name.to_string()).collect(),
+        only: false,
+    }
+}
+
+fn scripted_reader(
+    dialect: Dialect,
+    count: u64,
+    isolated: bool,
+) -> (Reader, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let reader = Reader {
+        dialect,
+        session: Box::new(Scripted {
+            log: log.clone(),
+            count,
+        }),
+        page: Page::Single,
+        done: true,
+        isolated,
+    };
+    (reader, log)
+}
+
+async fn first_page(dialect: Dialect, table: &TransferTable) -> String {
+    let (mut reader, log) = scripted_reader(dialect, 0, true);
+    reader.start(table).await.unwrap();
+    reader.next(table).await.unwrap();
+    let sql = log.lock().unwrap().last().cloned().unwrap();
+    sql
+}
+
+#[tokio::test]
+async fn sources_without_unique_key_are_read_in_a_total_order() {
+    let mixed = source_table(&[("a", "int"), ("note", "text")], &[]);
+    let sql = first_page(Dialect::Mysql, &mixed).await;
+    assert!(!sql.contains("ORDER BY") && !sql.contains("LIMIT"), "{sql}");
+    let plain = source_table(&[("a", "int"), ("b", "varchar(20)")], &[]);
+    assert!(first_page(Dialect::Mysql, &plain)
+        .await
+        .ends_with(" ORDER BY `a`, CAST(`b` AS BINARY) LIMIT 5000 OFFSET 0"));
+    assert!(first_page(Dialect::Oracle, &mixed)
+        .await
+        .ends_with(" ORDER BY ROWID OFFSET 0 ROWS FETCH NEXT 5000 ROWS ONLY"));
+    let sql = first_page(Dialect::Mssql, &mixed).await;
+    assert!(
+        !sql.contains("ORDER BY") && !sql.contains("physloc"),
+        "{sql}"
+    );
+    let typed = source_table(
+        &[("a", "int"), ("b", "nvarchar(20)"), ("c", "datetimeoffset")],
+        &[],
+    );
+    assert!(first_page(Dialect::Mssql, &typed).await.ends_with(
+        " ORDER BY [a], CAST([b] AS VARBINARY(MAX)), CAST([c] AS VARBINARY(MAX)) OFFSET 0 ROWS FETCH NEXT 5000 ROWS ONLY"
+    ));
+    for dialect in [Dialect::Sqlite, Dialect::Duckdb] {
+        assert!(first_page(dialect, &mixed)
+            .await
+            .ends_with(" ORDER BY rowid LIMIT 5000 OFFSET 0"));
+    }
+    let sorted = source_table(&[("b", "String"), ("a", "Int64")], &["a", "b"]);
+    let nested = source_table(&[("a", "Int64"), ("tags", "Array(String)")], &["a"]);
+    for table in [&sorted, &nested] {
+        let sql = first_page(Dialect::Clickhouse, table).await;
+        assert!(sql.ends_with(" ORDER BY `a` LIMIT 5000 OFFSET 0"), "{sql}");
+        assert!(!sql.contains("WHERE"), "{sql}");
+    }
+    let nullable = source_table(&[("a", "Nullable(Int64)"), ("b", "String")], &["a"]);
+    assert!(first_page(Dialect::Clickhouse, &nullable)
+        .await
+        .ends_with(" ORDER BY `a`, `b` LIMIT 5000 OFFSET 0"));
+    let state = source_table(
+        &[("a", "Int64"), ("s", "AggregateFunction(sum, UInt64)")],
+        &[],
+    );
+    let sql = first_page(Dialect::Clickhouse, &state).await;
+    assert!(!sql.contains("ORDER BY"), "{sql}");
+    let composite = source_table(&[("a", "int"), ("note", "text")], &["a", "hidden"]);
+    assert!(first_page(Dialect::Mysql, &composite)
+        .await
+        .ends_with(" ORDER BY `a`, `hidden` LIMIT 5000 OFFSET 0"));
+    let keyed = source_table(&[("a", "int"), ("note", "text")], &["a"]);
+    assert!(first_page(Dialect::Mysql, &keyed)
+        .await
+        .ends_with(" ORDER BY `a` LIMIT 5000 OFFSET 0"));
+}
+
+#[tokio::test]
+async fn read_rows_are_verified_against_the_source_count() {
+    let table = source_table(&[("a", "int")], &[]);
+    let (mut reader, log) = scripted_reader(Dialect::Mysql, 3, true);
+    let error = reader.verify(&table, 2).await.unwrap_err();
+    assert!(
+        error.contains("2 Zeilen gelesen, 3 in der Quelle gezählt"),
+        "{error}"
+    );
+    assert_eq!(
+        log.lock().unwrap().as_slice(),
+        ["SELECT COUNT(*) AS n FROM `s`.`t`"]
+    );
+    reader.verify(&table, 3).await.unwrap();
+    let (mut live, log) = scripted_reader(Dialect::Clickhouse, 3, false);
+    live.verify(&table, 2).await.unwrap();
+    assert!(log.lock().unwrap().is_empty());
+}
+
+async fn read_all(kind: DatabaseKind, url: &str, table: &TransferTable) -> Vec<String> {
+    let (mut reader, _) = Reader::open(&endpoint(kind, url), &create_pool_state())
+        .await
+        .unwrap();
+    reader.start(table).await.unwrap();
+    let mut seen = Vec::new();
+    let mut requests = 0;
+    loop {
+        let rows = reader.next(table).await.unwrap();
+        if rows.is_empty() {
+            break;
+        }
+        requests += 1;
+        seen.extend(rows.into_iter().map(|row| row[2].clone().unwrap()));
+    }
+    assert_eq!(requests, 3);
+    reader.verify(table, seen.len() as u64).await.unwrap();
+    reader.close().await;
+    seen
+}
+
+#[tokio::test]
+async fn keyless_tables_with_equal_sort_values_are_read_once() {
+    let lab = Lab::new("keyless");
+    let table = TransferTable {
+        source_schema: "main".into(),
+        ..source_table(&[("g", "INTEGER"), ("note", "TEXT"), ("n", "INTEGER")], &[])
+    };
+    let expected: BTreeSet<String> = (0..12001).map(|n| n.to_string()).collect();
+    let mut sources = vec![(
+        DatabaseKind::Sqlite,
+        lab.url("sqlite", "keyless.sqlite"),
+        "WITH RECURSIVE s(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM s WHERE n < 12000) INSERT INTO t SELECT 7, 'x', n FROM s",
+    )];
+    if cfg!(feature = "duckdb") {
+        sources.push((
+            DatabaseKind::Duckdb,
+            lab.url("duckdb", "keyless.duckdb"),
+            "INSERT INTO t SELECT 7, 'x', range FROM range(12001)",
+        ));
+    }
+    for (kind, url, fill) in sources {
+        let adapter = create_adapter_from_string(kind, &url, None, create_pool_state()).unwrap();
+        exec_all(
+            adapter.as_ref(),
+            &["CREATE TABLE t (g INTEGER, note TEXT, n INTEGER)", fill],
+        )
+        .await;
+        drop(adapter);
+        let seen = read_all(kind, &url, &table).await;
+        assert_eq!(seen.len(), 12001, "{kind:?}");
+        assert_eq!(
+            seen.into_iter().collect::<BTreeSet<_>>(),
+            expected,
+            "{kind:?}"
+        );
+    }
+}
+
+struct Pages {
+    log: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    pages: std::collections::VecDeque<Vec<i64>>,
+    truncated: bool,
+}
+
+#[async_trait::async_trait]
+impl TxSession for Pages {
+    async fn execute(&mut self, sql: &str) -> Result<crate::db::QueryResult, String> {
+        self.log.lock().unwrap().push(sql.to_string());
+        let keys = self.pages.pop_front().unwrap_or_default();
+        Ok(crate::db::QueryResult {
+            columns: vec!["l8db_c0".into(), "l8db_c1".into()],
+            rows: keys
+                .iter()
+                .enumerate()
+                .map(|(n, key)| serde_json::json!({ "l8db_c0": key, "l8db_c1": n }))
+                .collect(),
+            rows_affected: None,
+            execution_time_ms: 0,
+            truncated: self.truncated,
+        })
+    }
+    async fn commit(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+    async fn rollback(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+fn paged_reader(
+    dialect: Dialect,
+    pages: Vec<Vec<i64>>,
+    truncated: bool,
+) -> (Reader, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let reader = Reader {
+        dialect,
+        session: Box::new(Pages {
+            log: log.clone(),
+            pages: pages.into(),
+            truncated,
+        }),
+        page: Page::Single,
+        done: true,
+        isolated: false,
+    };
+    (reader, log)
+}
+
+#[tokio::test]
+async fn clickhouse_pages_never_split_a_sort_key_group() {
+    let table = source_table(&[("a", "Int64"), ("b", "String")], &["a"]);
+    let mut first: Vec<i64> = (0..4998).collect();
+    first.extend([4998, 4998]);
+    let (mut reader, log) = paged_reader(
+        Dialect::Clickhouse,
+        vec![first, vec![4998, 4998, 4998, 4999]],
+        false,
+    );
+    reader.start(&table).await.unwrap();
+    let mut keys = Vec::new();
+    loop {
+        let rows = reader.next(&table).await.unwrap();
+        if rows.is_empty() {
+            break;
+        }
+        keys.extend(rows.into_iter().map(|row| row[0].clone().unwrap()));
+    }
+    assert_eq!(keys.len(), 4998 + 4);
+    assert_eq!(keys.iter().filter(|key| *key == "4998").count(), 3);
+    let log = log.lock().unwrap();
+    assert_eq!(log.len(), 2);
+    assert!(
+        log[1].contains(" WHERE `a` >= 4998 ORDER BY `a` LIMIT 5000"),
+        "{}",
+        log[1]
+    );
+
+    let (mut reader, log) = paged_reader(
+        Dialect::Clickhouse,
+        vec![vec![7; 5000], vec![7; 6000], vec![8]],
+        false,
+    );
+    reader.start(&table).await.unwrap();
+    assert_eq!(reader.next(&table).await.unwrap().len(), 6000);
+    assert_eq!(reader.next(&table).await.unwrap().len(), 1);
+    assert!(reader.next(&table).await.unwrap().is_empty());
+    let log = log.lock().unwrap();
+    assert!(log[1].ends_with(" WHERE `a` = 7"), "{}", log[1]);
+    assert!(log[2].contains(" WHERE `a` > 7 ORDER BY `a`"), "{}", log[2]);
+}
+
+#[tokio::test]
+async fn truncated_source_reads_fail_instead_of_copying_a_prefix() {
+    let table = source_table(&[("a", "Int64"), ("tags", "Array(String)")], &[]);
+    let (mut reader, _) = paged_reader(Dialect::Clickhouse, vec![vec![1, 2]], true);
+    reader.start(&table).await.unwrap();
+    let error = reader.next(&table).await.unwrap_err();
+    assert!(
+        error.contains("mehr Zeilen als in einem Abruf erlaubt"),
+        "{error}"
+    );
+}
+
+fn live_sources() -> Vec<(DatabaseKind, String, &'static str)> {
+    [
+        (DatabaseKind::Mysql, "L8DB_SMOKE_MYSQL_URL", ""),
+        (DatabaseKind::Mssql, "L8DB_SMOKE_MSSQL_URL", "dbo"),
+        (DatabaseKind::Clickhouse, "L8DB_SMOKE_CLICKHOUSE_URL", ""),
+    ]
+    .into_iter()
+    .filter_map(|(kind, var, schema)| std::env::var(var).ok().map(|url| (kind, url, schema)))
+    .collect()
+}
+
+#[tokio::test]
+#[ignore]
+async fn transfer_live_keyless_sources_are_read_exactly_once() {
+    let sources = live_sources();
+    assert!(
+        !sources.is_empty(),
+        "Lab fehlt: keine L8DB_SMOKE_*_URL gesetzt"
+    );
+    for (kind, url, schema) in sources {
+        let adapter = create_adapter_from_string(kind, &url, None, create_pool_state()).unwrap();
+        let schema = match kind {
+            DatabaseKind::Mysql => scalar(adapter.as_ref(), "SELECT DATABASE() AS n").await,
+            DatabaseKind::Clickhouse => {
+                scalar(adapter.as_ref(), "SELECT currentDatabase() AS n").await
+            }
+            _ => Some(schema.to_string()),
+        }
+        .unwrap_or_default();
+        let (create, text) = match kind {
+            DatabaseKind::Clickhouse => (
+                "CREATE TABLE l8db_keyless (g Int64, s String) ENGINE = MergeTree ORDER BY g",
+                "String",
+            ),
+            DatabaseKind::Mssql => (
+                "CREATE TABLE l8db_keyless (g INT, s NVARCHAR(20))",
+                "nvarchar(20)",
+            ),
+            _ => (
+                "CREATE TABLE l8db_keyless (g INT, s VARCHAR(20))",
+                "varchar(20)",
+            ),
+        };
+        let _ = adapter.execute_query("DROP TABLE l8db_keyless").await;
+        adapter.execute_query(create).await.unwrap();
+        let total = 12001;
+        let label = |n: usize| format!("{}{}", if n % 2 == 0 { "k" } else { "K" }, n / 2);
+        let group = |n: usize| if n < 6000 { 0 } else { n / 2000 };
+        for chunk in (0..total).collect::<Vec<_>>().chunks(1000) {
+            let values = chunk
+                .iter()
+                .map(|n| format!("({}, '{}')", group(*n), label(*n)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            adapter
+                .execute_query(&format!("INSERT INTO l8db_keyless (g, s) VALUES {values}"))
+                .await
+                .unwrap();
+        }
+        let key = if kind == DatabaseKind::Clickhouse {
+            vec!["g"]
+        } else {
+            vec![]
+        };
+        let table = TransferTable {
+            source_schema: schema.clone(),
+            source_name: "l8db_keyless".into(),
+            ..source_table(&[("g", "Int64"), ("s", text)], &key)
+        };
+        let (mut reader, _) = Reader::open(&endpoint(kind, &url), &create_pool_state())
+            .await
+            .unwrap();
+        reader.start(&table).await.unwrap();
+        let started = std::time::Instant::now();
+        let mut seen = std::collections::BTreeMap::<String, usize>::new();
+        let mut requests = 0;
+        loop {
+            let rows = reader.next(&table).await.unwrap();
+            if rows.is_empty() {
+                break;
+            }
+            requests += 1;
+            for row in rows {
+                *seen.entry(row[1].clone().unwrap()).or_default() += 1;
+            }
+        }
+        reader
+            .verify(&table, seen.values().sum::<usize>() as u64)
+            .await
+            .unwrap();
+        reader.close().await;
+        eprintln!(
+            "{kind:?}: {total} Zeilen in {requests} Abrufen, {:?}",
+            started.elapsed()
+        );
+        let expected: std::collections::BTreeMap<String, usize> =
+            (0..total).map(|n| (label(n), 1)).collect();
+        assert_eq!(seen, expected, "{kind:?}");
+        assert!(requests <= 5, "{kind:?}: {requests} Abrufe");
+        adapter
+            .execute_query("DROP TABLE l8db_keyless")
+            .await
+            .unwrap();
+    }
+}
