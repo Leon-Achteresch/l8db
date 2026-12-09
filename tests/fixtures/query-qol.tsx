@@ -8,7 +8,6 @@ import { useQueryExecutionState } from "../../src/features/query/query-view/use-
 import { useRunSql } from "../../src/features/query/query-view/use-run-sql";
 import { useConnectionsStore } from "../../src/lib/connections";
 import { capabilitiesFor } from "../../src/lib/providers";
-import { queryTabScope, tabStateKey, writeTabState } from "../../src/lib/tab-state";
 import { useTableTabs } from "../../src/lib/table-tabs";
 import "../../src/index.css";
 
@@ -24,7 +23,6 @@ useTableTabs.setState({
   tabs: [{ kind: "query", id: "qol", title: "QoL", sql: "SELECT * FROM example" }],
   tabsByConnection: {},
 });
-writeTabState(tabStateKey(queryTabScope("qol"), "classic"), true);
 
 function QueryQolFixture() {
   const [sql, setSql] = useState("SELECT * FROM example");

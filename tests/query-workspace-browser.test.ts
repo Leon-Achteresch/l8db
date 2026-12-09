@@ -195,7 +195,6 @@ test.skipIf(!process.env.L8DB_QUERY_BROWSER_URL)(
           expect(errors).toEqual([]);
         }
       }
-      await page.getByRole("button", { name: "Klassische Ergebnisansicht", exact: true }).click();
       await page.getByRole("button", { name: "Ergebnisoptionen" }).click();
       await page.getByRole("menuitemradio", { name: "JSON", exact: true }).click();
       await page.locator("[data-slot=query-json-rows]").click();
@@ -222,9 +221,6 @@ test.skipIf(!process.env.L8DB_QUERY_BROWSER_URL)(
       expect(resultsBox).not.toBeNull();
       expect(resultsBox!.x).toBeGreaterThan(editorBox!.x);
       expect(editorBox!.width / (editorBox!.width + resultsBox!.width)).toBeCloseTo(0.4, 1);
-      expect(
-        (await page.locator('tbody tr[data-index="0"]').boundingBox())?.height,
-      ).toBeGreaterThanOrEqual(40);
       await page.screenshot({ path: "/tmp/l8db-query-analysis.png" });
       await page.getByRole("button", { name: "Anpassen", exact: true }).click();
       await page.getByRole("button", { name: "Entwickeln Schema neben SQL" }).click();
@@ -249,6 +245,9 @@ test.skipIf(!process.env.L8DB_QUERY_BROWSER_URL)(
       await page.getByText("2/2 erfolgreich", { exact: true }).waitFor();
       await page.getByRole("button").filter({ hasText: "SELECT id, email, created_at" }).click();
       await page.getByText("mara@example.test", { exact: true }).waitFor();
+      expect(
+        (await page.locator('tbody tr[data-index="0"]').boundingBox())?.height,
+      ).toBeGreaterThanOrEqual(40);
       await page.getByRole("button").filter({ hasText: "SELECT count(*)" }).click();
       await page.getByText("7", { exact: true }).last().waitFor();
       await page.screenshot({ path: "/tmp/l8db-query-develop.png" });

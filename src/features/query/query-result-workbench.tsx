@@ -1,15 +1,4 @@
 import {
-  BracesIcon,
-  ChartColumnIcon,
-  CopyIcon,
-  EyeIcon,
-  FileSpreadsheetIcon,
-  HashIcon,
-  MoreHorizontal,
-  SheetIcon,
-  TableIcon,
-} from "lucide-react";
-import {
   Fragment,
   lazy,
   type ReactNode,
@@ -21,35 +10,16 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { HotkeyKbd } from "@/components/hotkey-kbd";
-import {
-  IconMenu,
-  IconMenuContent,
-  IconMenuItem,
-  IconMenuRadioItem,
-  IconMenuSeparator,
-  IconMenuSubContent,
-  IconMenuSubTrigger,
-} from "@/components/icon-menu";
-import { NewBadge } from "@/components/new-badge";
 import { SeasonalCorner } from "@/components/seasonal/seasonal-corner";
-import { Button } from "@/components/ui/button";
-import {
-  DropdownMenuRadioGroup,
-  DropdownMenuSub,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { CreateViewDialog, isViewableSelect } from "@/features/query/create-view-dialog";
 import { QueryResultStatus } from "@/features/query/query-result-status";
 import { ResultTitle } from "@/features/query/query-view/result-title";
-import { TimestampDisplayMenu } from "@/features/table/timestamp-display-menu";
-import { afterPaint } from "@/lib/after-paint";
 import { copyText } from "@/lib/clipboard";
 import { useConnectionsStore } from "@/lib/connections/store";
 import type { DatabaseKind, QueryResult } from "@/lib/db";
-import { COPY_FORMATS, type CopyFormat, serializeRows } from "@/lib/export";
-import { gridCellText } from "@/lib/grid-search";
-import { useHasNewFeatures } from "@/lib/new-features";
+import { type CopyFormat, serializeRows } from "@/lib/export";
+import { rowsContainingText } from "@/lib/grid-search";
 import { useCapabilities } from "@/lib/providers";
 import { useQueryWorkspace } from "@/lib/query-workspace";
 import { temporaryViewMode } from "@/lib/session-views";
@@ -60,13 +30,7 @@ import { QueryJsonRows } from "./query-json-rows";
 import { useMaskedQueryResult } from "./query-result-masking";
 import { QueryResultTable } from "./query-result-table";
 import type { ResultChartBinding } from "./result-chart/types";
-
-const COPY_FORMAT_ICONS: Record<CopyFormat, typeof CopyIcon> = {
-  json: BracesIcon,
-  csv: FileSpreadsheetIcon,
-  tsv: SheetIcon,
-  markdown: HashIcon,
-};
+import { ResultOptionsMenu } from "./result-options-menu";
 
 const RUN_HINTS = [
   ["query.run", "Ausführen"],
@@ -103,8 +67,6 @@ export function QueryResultWorkbench({
   chart?: ResultChartBinding;
   previous?: boolean;
 }) {
-  const timeNew = useHasNewFeatures("query.results.timestamps");
-  const numbersNew = useHasNewFeatures("query.results.numbers");
   const workspace = useQueryWorkspace();
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -137,13 +99,7 @@ export function QueryResultWorkbench({
         ? masked
         : {
             ...masked,
-            rows: masked.rows.filter((row) =>
-              masked.columns.some((column) =>
-                gridCellText(row[column] ?? "NULL")
-                  .toLowerCase()
-                  .includes(term),
-              ),
-            ),
+            rows: rowsContainingText(masked.rows, masked.columns, term),
           },
     [masked, term],
   );
@@ -176,10 +132,6 @@ export function QueryResultWorkbench({
   if (!result.columns.length)
     return <QueryResultTable result={result} isLoading={false} error={null} />;
   const chartView = chart?.state.view === "chart";
-  const showGrid = (view: "table" | "json") => {
-    workspace.update({ resultView: view });
-    if (chart && chartView) chart.onChange({ ...chart.state, view: "grid" });
-  };
   return (
     <div
       className="flex h-full min-h-0 flex-col"
@@ -242,71 +194,13 @@ export function QueryResultWorkbench({
           </span>
         )}
         <div className="ml-auto flex items-center gap-1">
-          <IconMenu modal={false}>
-            <DropdownMenuTrigger asChild>
-              <Button
-                size="icon"
-                className="relative size-7"
-                variant="ghost"
-                aria-label="Ergebnisoptionen"
-              >
-                <MoreHorizontal className="size-4" />
-                {(timeNew || numbersNew) && <NewBadge className="absolute -right-1 -top-1" />}
-              </Button>
-            </DropdownMenuTrigger>
-            <IconMenuContent>
-              <TimestampDisplayMenu />
-              <DropdownMenuRadioGroup
-                value={chartView ? "chart" : workspace.resultView}
-                onValueChange={(value) =>
-                  afterPaint(() =>
-                    value === "chart" && chart
-                      ? chart.onChange({ ...chart.state, view: "chart" })
-                      : showGrid(value as "table" | "json"),
-                  )
-                }
-              >
-                <IconMenuRadioItem icon={<TableIcon />} label="Tabelle" value="table" />
-                <IconMenuRadioItem icon={<BracesIcon />} label="JSON" value="json" />
-                {chart && (
-                  <IconMenuRadioItem icon={<ChartColumnIcon />} label="Diagramm" value="chart" />
-                )}
-              </DropdownMenuRadioGroup>
-              <IconMenuSeparator />
-              <DropdownMenuSub>
-                <IconMenuSubTrigger icon={<CopyIcon />} label="Kopieren" />
-                <IconMenuSubContent>
-                  {COPY_FORMATS.map((format) => {
-                    const Icon = COPY_FORMAT_ICONS[format.value];
-                    return (
-                      <IconMenuItem
-                        key={format.value}
-                        icon={<Icon />}
-                        label={`Als ${format.label}`}
-                        onSelect={() => void handleCopy(format.value)}
-                      />
-                    );
-                  })}
-                </IconMenuSubContent>
-              </DropdownMenuSub>
-              {canCreateView && (
-                <>
-                  <IconMenuSeparator />
-                  <IconMenuItem
-                    icon={<EyeIcon />}
-                    label="Als View speichern…"
-                    onSelect={() => setViewDialogOpen(true)}
-                  />
-                </>
-              )}
-              {menuItems && (
-                <>
-                  <IconMenuSeparator />
-                  {menuItems}
-                </>
-              )}
-            </IconMenuContent>
-          </IconMenu>
+          <ResultOptionsMenu
+            chart={chart}
+            onCopy={(format) => void handleCopy(format)}
+            onCreateView={canCreateView ? () => setViewDialogOpen(true) : undefined}
+          >
+            {menuItems}
+          </ResultOptionsMenu>
           {chart && viewConnection && (
             <CreateViewDialog
               open={viewDialogOpen}
