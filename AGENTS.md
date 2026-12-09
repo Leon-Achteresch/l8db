@@ -90,6 +90,7 @@ Keep checks fast: run only what the change can break, once at the end, not after
 - Few borders: structure with spacing, typography, and subtle background tints (`bg-muted/40`) instead of outlines, dividers, and cards.
 - Little text: no explanatory subtitles or helper sentences when a label, icon, or state already says it. Short labels, numbers, and logos over prose.
 - Interactive elements must look interactive (hover/press feedback, cursor, clear on/off state) without needing a caption.
+- `toast.success` is hidden by default (setting `successToasts`). The outcome of a check, test or validation the user triggered is a result, not a confirmation: show it with `resultToast` (`src/lib/result-toast.ts`; `toast.result` in automation), and test it against the real `sonner`, not a mock. `tests/success-toasts.test.ts` guards this.
 
 ## NEW badges for features
 

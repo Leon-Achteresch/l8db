@@ -1,7 +1,7 @@
 import { toast } from "sonner";
-
 import { validateSql } from "@/lib/db";
 import { type QueryRunTarget, resolveQueryRunTarget } from "@/lib/query-run-target";
+import { resultToast } from "@/lib/result-toast";
 import { effectiveConnectionString } from "@/lib/ssh";
 
 import type { QueryViewConnection } from "./types";
@@ -57,6 +57,6 @@ export async function checkSql({
     toast.error("Prüfung fehlgeschlagen", { description: message.split("\n", 1)[0] });
     return { status: "error", message, target };
   }
-  toast.success("Fehlerfrei geprüft — nichts wurde übernommen.");
+  resultToast("Fehlerfrei geprüft — nichts wurde übernommen.");
   return { status: "ok" };
 }

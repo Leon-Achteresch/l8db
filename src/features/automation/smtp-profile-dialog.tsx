@@ -93,7 +93,7 @@ export function SmtpProfileDialog({ open, profile, onOpenChange, onSave }: Props
     try {
       const saved = await persist();
       await testAutomationChannel({ type: "email", profileId: saved.id, to: [saved.from], cc: [] });
-      toast.success("Test-Mail gesendet", { description: `An ${saved.from}` });
+      toast.result("Test-Mail gesendet", { description: `An ${saved.from}` });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
     } finally {

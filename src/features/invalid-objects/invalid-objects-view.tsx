@@ -23,6 +23,7 @@ import {
   useCompileInvalidObjectsMutation,
   useInvalidObjectsQuery,
 } from "@/lib/queries";
+import { resultToast } from "@/lib/result-toast";
 import { useTableTabs } from "@/lib/table-tabs";
 import { cn } from "@/lib/utils";
 import { InvalidOtherMessages } from "./invalid-other-messages";
@@ -98,7 +99,7 @@ export function InvalidObjectsView() {
       const ok = results.filter((r) => r.status === "VALID").length;
       const bad = results.length - ok;
       if (results.length === 0) {
-        toast.success("Keine invaliden Objekte gefunden");
+        resultToast("Keine invaliden Objekte gefunden");
       } else if (bad === 0) {
         toast.success(`${ok} ${ok === 1 ? "Objekt" : "Objekte"} kompiliert`, {
           description: "Alle Objekte sind jetzt VALID",

@@ -3,6 +3,7 @@ import { useCallback, useEffect } from "react";
 import { toast } from "sonner";
 import { confirmExpertSql, fileLabel, fileStamp, readDashboardFile } from "@/lib/dashboard-file";
 import { useDashboardsStore, withoutDashboardHistory } from "@/lib/dashboards";
+import { resultToast } from "@/lib/result-toast";
 
 export function useDashboardFileReload(dashboardId: string, path: string | null) {
   const store = useDashboardsStore();
@@ -14,7 +15,7 @@ export function useDashboardFileReload(dashboardId: string, path: string | null)
         const stamp = await fileStamp(path);
         const current = useDashboardsStore.getState().dashboards.find((d) => d.id === dashboardId);
         if (!current || current.fileStamp === stamp) {
-          if (!auto) toast.success("Dashboard ist aktuell");
+          if (!auto) resultToast("Dashboard ist aktuell");
           return;
         }
         if (!current.locked && auto) {

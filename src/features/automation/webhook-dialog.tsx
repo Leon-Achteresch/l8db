@@ -94,7 +94,7 @@ export function WebhookDialog({ open, webhook, onOpenChange, onSave }: Props) {
       const saved = await persist();
       if (mode === "test") {
         await testAutomationChannel({ type: "webhook", webhookId: saved.id });
-        toast.success("Testnachricht gesendet");
+        toast.result("Testnachricht gesendet");
       } else {
         toast.success(`Webhook „${saved.name}“ gespeichert`);
         onOpenChange(false);

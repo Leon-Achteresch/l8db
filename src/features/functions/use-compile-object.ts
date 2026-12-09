@@ -1,10 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
-
 import { useActiveConnection } from "@/lib/connections";
 import { type CompileResult, compileObject } from "@/lib/db";
 import { useActiveDatabase } from "@/lib/db-selection";
+import { resultToast } from "@/lib/result-toast";
 import { effectiveConnectionString } from "@/lib/ssh";
 
 export type CompileObjectType =
@@ -50,7 +50,7 @@ export function useCompileObject() {
             description: result.message.split("\n")[0],
           });
         } else if (result.status === "VALID") {
-          toast.success(`${label} kompiliert`, { description: "Status: VALID" });
+          resultToast(`${label} kompiliert`, { description: "Status: VALID" });
         } else {
           toast.error(`${label} ist INVALID`, {
             description: result.line ? `Zeile ${result.line}` : (result.message ?? undefined),
