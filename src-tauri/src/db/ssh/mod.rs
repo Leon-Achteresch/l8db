@@ -887,8 +887,7 @@ pub async fn release_connection_pools(
     connection_string: String,
     pool_state: tauri::State<'_, super::pool::PoolState>,
 ) -> Result<(), String> {
-    let key = super::cloud_auth::pool_key(&connection_string, None);
-    pool_state.remove_connection(&key).await;
+    pool_state.remove_source(&connection_string).await;
     Ok(())
 }
 

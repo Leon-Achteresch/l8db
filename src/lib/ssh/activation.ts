@@ -5,6 +5,7 @@ import { withTimeout } from "@/lib/async";
 import { connectionError, isAuthFailure, isProfileConnection } from "@/lib/connection-url";
 import { useConnectionsStore, usesTunnel } from "@/lib/connections";
 import {
+  claimWindowConnection,
   closeSshTunnel,
   connectionInOtherWindow,
   setWindowConnection,
@@ -64,7 +65,7 @@ async function performActivation(
       return { ok: false, error: "Netzwerkzugang für diese Verbindung wird im Profil verwaltet." };
     if (usesTunnel(next)) {
       claimed = true;
-      await setWindowConnection(next.id).catch(() => undefined);
+      await claimWindowConnection(next.id).catch(() => undefined);
       const outcome = await ensureSshTunnel(next, sshPassword);
       if (!outcome.ok) return outcome;
     }

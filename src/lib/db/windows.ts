@@ -21,6 +21,10 @@ export function setWindowConnection(id: string | null): Promise<void> {
   return invoke<void>("set_window_connection", { id });
 }
 
+export function claimWindowConnection(id: string): Promise<void> {
+  return invoke<void>("claim_window_connection", { id });
+}
+
 export function connectionInOtherWindow(id: string): Promise<boolean> {
   return invoke<boolean>("connection_in_other_window", { id });
 }

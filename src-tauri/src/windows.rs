@@ -32,22 +32,33 @@ pub struct DockEntry {
 }
 
 #[derive(Default)]
-pub struct WindowConnections(Mutex<HashMap<String, String>>);
+pub struct WindowConnections(Mutex<HashMap<String, Vec<String>>>);
 
 impl WindowConnections {
     fn window_with(&self, id: &str, except: Option<&str>) -> Option<String> {
         let map = self.0.lock().ok()?;
         map.iter()
-            .find(|(label, active)| active.as_str() == id && Some(label.as_str()) != except)
+            .find(|(label, ids)| {
+                ids.iter().any(|used| used == id) && Some(label.as_str()) != except
+            })
             .map(|(label, _)| label.clone())
     }
 
     fn set(&self, label: &str, id: Option<String>) {
         if let Ok(mut map) = self.0.lock() {
             match id {
-                Some(id) => map.insert(label.to_string(), id),
+                Some(id) => map.insert(label.to_string(), vec![id]),
                 None => map.remove(label),
             };
+        }
+    }
+
+    fn claim(&self, label: &str, id: String) {
+        if let Ok(mut map) = self.0.lock() {
+            let ids = map.entry(label.to_string()).or_default();
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
         }
     }
 
@@ -55,14 +66,24 @@ impl WindowConnections {
         self.window_with(id, Some(label)).is_some()
     }
 
-    fn release(&self, label: &str) -> Option<String> {
-        let mut map = self.0.lock().ok()?;
-        let id = map.remove(label)?;
-        (!map.values().any(|active| *active == id)).then_some(id)
+    fn release(&self, label: &str) -> Vec<String> {
+        let Ok(mut map) = self.0.lock() else {
+            return Vec::new();
+        };
+        let ids = map.remove(label).unwrap_or_default();
+        ids.into_iter()
+            .filter(|id| !map.values().any(|other| other.contains(id)))
+            .collect()
     }
 
     fn publish(&self, latest: Option<String>) {
-        let id = latest.or_else(|| self.0.lock().ok()?.values().next().cloned());
+        let id = latest.or_else(|| {
+            self.0
+                .lock()
+                .ok()?
+                .values()
+                .find_map(|ids| ids.first().cloned())
+        });
         crate::cli::store::publish_active(id.as_deref());
     }
 }
@@ -71,12 +92,15 @@ pub fn forget<R: Runtime>(window: &tauri::Window<R>) {
     let state = window.state::<WindowConnections>();
     let unused = state.release(window.label());
     state.publish(None);
-    if let Some(id) = unused {
-        let tunnels = window.state::<crate::db::ssh::SshState>().inner().clone();
-        tauri::async_runtime::spawn(async move {
-            let _ = tunnels.close(&id).await;
-        });
+    if unused.is_empty() {
+        return;
     }
+    let tunnels = window.state::<crate::db::ssh::SshState>().inner().clone();
+    tauri::async_runtime::spawn(async move {
+        for id in unused {
+            let _ = tunnels.close(&id).await;
+        }
+    });
 }
 
 pub fn connection_label(id: &str) -> String {
@@ -275,6 +299,15 @@ pub fn set_window_connection(
 ) {
     state.set(window.label(), id.clone());
     state.publish(id);
+}
+
+#[tauri::command]
+pub fn claim_window_connection(
+    window: WebviewWindow,
+    state: State<'_, WindowConnections>,
+    id: String,
+) {
+    state.claim(window.label(), id);
 }
 
 #[tauri::command]
@@ -551,11 +584,25 @@ mod tests {
         state.set("win-1", Some("a".into()));
         state.set("win-2", Some("b".into()));
         assert!(state.used_elsewhere("a", "main"));
-        assert_eq!(state.release("win-1"), None);
+        assert!(state.release("win-1").is_empty());
         assert!(!state.used_elsewhere("a", "main"));
-        assert_eq!(state.release("main").as_deref(), Some("a"));
-        assert_eq!(state.release("main"), None);
-        assert_eq!(state.release("win-2").as_deref(), Some("b"));
+        assert_eq!(state.release("main"), ["a"]);
+        assert!(state.release("main").is_empty());
+        assert_eq!(state.release("win-2"), ["b"]);
+    }
+
+    #[test]
+    fn a_window_keeps_its_connection_while_it_claims_the_next() {
+        let state = WindowConnections::default();
+        state.set("main", Some("a".into()));
+        state.claim("main", "b".into());
+        state.claim("main", "b".into());
+        assert!(state.used_elsewhere("a", "win-1"));
+        assert!(state.used_elsewhere("b", "win-1"));
+        state.set("main", Some("b".into()));
+        assert!(!state.used_elsewhere("a", "win-1"));
+        state.claim("main", "c".into());
+        assert_eq!(state.release("main"), ["b", "c"]);
     }
 
     #[test]

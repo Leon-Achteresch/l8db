@@ -8,7 +8,7 @@ use bb8_postgres::PostgresConnectionManager;
 use postgres_native_tls::MakeTlsConnector;
 use tokio::sync::{Mutex, OnceCell};
 
-use super::connection::{connection_base, tls_connector};
+use super::connection::{connection_base, connection_key, tls_connector};
 
 pub type PgPool = Pool<PostgresConnectionManager<MakeTlsConnector>>;
 
@@ -25,14 +25,30 @@ pub struct PoolManager {
     pools: Mutex<HashMap<(String, PoolUse, u64, u16), PoolEntry>>,
     shared: Mutex<HashMap<String, SharedEntry>>,
     ports: std::sync::Mutex<HashMap<u16, HashSet<String>>>,
+    sources: std::sync::Mutex<HashMap<String, HashSet<String>>>,
     seal_files: bool,
 }
 
 fn port_tokens(connection_string: &str) -> impl Iterator<Item = u16> + '_ {
     connection_string
-        .split(|c: char| !c.is_ascii_digit())
-        .filter_map(|token| token.parse::<u16>().ok())
+        .match_indices([':', '='])
+        .filter_map(|(at, _)| {
+            let rest = &connection_string[at + 1..];
+            let end = rest
+                .find(|c: char| !c.is_ascii_digit())
+                .unwrap_or(rest.len());
+            rest[..end].parse::<u16>().ok()
+        })
         .filter(|port| *port >= 1024)
+}
+
+fn remember(index: &std::sync::Mutex<HashMap<String, HashSet<String>>>, at: String, base: &str) {
+    if let Ok(mut index) = index.lock() {
+        let bases = index.entry(at).or_default();
+        if !bases.contains(base) {
+            bases.insert(base.to_string());
+        }
+    }
 }
 
 impl Default for PoolManager {
@@ -47,6 +63,7 @@ impl PoolManager {
             pools: Mutex::new(HashMap::new()),
             shared: Mutex::new(HashMap::new()),
             ports: std::sync::Mutex::new(HashMap::new()),
+            sources: std::sync::Mutex::new(HashMap::new()),
             seal_files: false,
         }
     }
@@ -153,8 +170,9 @@ impl PoolManager {
             .ok()
     }
 
-    pub fn track(&self, connection_string: &str, connection_key: &str) {
-        let base = connection_base(connection_key);
+    pub fn track(&self, connection_string: &str, pool_key: &str) {
+        let base = connection_base(pool_key);
+        remember(&self.sources, connection_key(connection_string, None), base);
         let Ok(mut ports) = self.ports.lock() else {
             return;
         };
@@ -163,6 +181,19 @@ impl PoolManager {
             if !bases.contains(base) {
                 bases.insert(base.to_string());
             }
+        }
+    }
+
+    pub async fn remove_source(&self, connection_string: &str) {
+        let source = connection_key(connection_string, None);
+        let bases = self
+            .sources
+            .lock()
+            .ok()
+            .and_then(|mut sources| sources.remove(&source))
+            .unwrap_or_default();
+        for base in bases {
+            self.remove_connection(&base).await;
         }
     }
 
@@ -178,6 +209,12 @@ impl PoolManager {
             .retain(|key, _| !key.starts_with(base));
         if let Ok(mut ports) = self.ports.lock() {
             ports.retain(|_, bases| {
+                bases.remove(base);
+                !bases.is_empty()
+            });
+        }
+        if let Ok(mut sources) = self.sources.lock() {
+            sources.retain(|_, bases| {
                 bases.remove(base);
                 !bases.is_empty()
             });
@@ -315,6 +352,7 @@ mod tests {
         let third = open(&pools, hostaddr, None).await;
         let kept = open(&pools, direct, None).await;
         assert_eq!(pools.shared.lock().await.len(), 8);
+        assert!(!pools.ports.lock().unwrap().contains_key(&51000));
         pools.remove_port(50123).await;
         assert_eq!(pools.shared.lock().await.len(), 2);
         assert_eq!(Arc::strong_count(&first), 1);
@@ -328,6 +366,28 @@ mod tests {
         assert_eq!(Arc::strong_count(&kept), 1);
         assert!(pools.shared.lock().await.is_empty());
         assert!(pools.ports.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn releasing_a_source_drops_pools_of_every_resolved_token() {
+        let pools = PoolManager::new();
+        let raw = "postgres://app@db.example.com:5432/shop?auth=cloud";
+        let mut sessions = Vec::new();
+        for token in ["token-1", "token-2"] {
+            let key = connection_key(&format!("{raw}&password={token}"), None);
+            pools.track(raw, &key);
+            sessions.push(
+                pools
+                    .shared(&key, || async { Ok::<_, String>(token) })
+                    .await
+                    .unwrap(),
+            );
+        }
+        let other = open(&pools, "postgres://app@db.example.com:5432/other", None).await;
+        pools.remove_source(raw).await;
+        assert!(sessions.iter().all(|s| Arc::strong_count(s) == 1));
+        assert_eq!(Arc::strong_count(&other), 2);
+        assert_eq!(pools.sources.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]

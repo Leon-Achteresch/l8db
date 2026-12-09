@@ -124,9 +124,19 @@ registerReadOnlyResolver((connectionString) => {
 
 const used = new WeakMap<SavedConnection, string>();
 
-function release(value: string): Promise<void> {
-  const { connections } = useConnectionsStore.getState();
-  if (connections.some((entry) => used.get(entry) === value)) return Promise.resolve();
+function stillUsed(value: string, keep: (entry: SavedConnection) => boolean): boolean {
+  return useConnectionsStore.getState().connections.some((entry) => {
+    if (!keep(entry)) return false;
+    try {
+      return resolveConnectionString(entry) === value;
+    } catch {
+      return false;
+    }
+  });
+}
+
+function release(value: string, keep: (entry: SavedConnection) => boolean = () => true) {
+  if (stillUsed(value, keep)) return Promise.resolve();
   return releaseConnectionPools(value).catch(() => undefined);
 }
 
@@ -161,15 +171,13 @@ useConnectionsStore.subscribe((state, before) => {
 });
 
 export async function releaseTemporaryConnections(): Promise<void> {
-  const { connections } = useConnectionsStore.getState();
-  const kept = new Set(connections.filter((entry) => !entry.temporary).map((e) => used.get(e)));
   const values = new Set(
-    connections.flatMap((entry) => {
+    useConnectionsStore.getState().connections.flatMap((entry) => {
       const value = entry.temporary ? used.get(entry) : undefined;
-      return value === undefined || kept.has(value) ? [] : [value];
+      return value === undefined ? [] : [value];
     }),
   );
-  await Promise.all([...values].map((value) => releaseConnectionPools(value).catch(() => {})));
+  await Promise.all([...values].map((value) => release(value, (entry) => !entry.temporary)));
 }
 
 function resolveConnectionString(connection: SavedConnection): string {

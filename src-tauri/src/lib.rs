@@ -592,6 +592,7 @@ pub fn run() {
             windows::open_app_window,
             windows::set_dock_recents,
             windows::set_window_connection,
+            windows::claim_window_connection,
             windows::connection_in_other_window,
             mcp::config::mcp_config,
             mcp::config::mcp_save_config,

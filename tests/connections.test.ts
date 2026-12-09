@@ -622,14 +622,15 @@ describe("Connection lifecycle", () => {
   test("a window claims a tunneled connection before opening its tunnel", async () => {
     useConnectionsStore.setState({ activeId: "direct" });
     expect((await activateConnection("ssh")).ok).toBe(true);
-    expect(calls.indexOf("set_window_connection")).toBeGreaterThanOrEqual(0);
-    expect(calls.indexOf("set_window_connection")).toBeLessThan(calls.indexOf("open_ssh_tunnel"));
+    expect(calls.indexOf("claim_window_connection")).toBeGreaterThanOrEqual(0);
+    expect(calls.indexOf("claim_window_connection")).toBeLessThan(calls.indexOf("open_ssh_tunnel"));
+    expect(calls).not.toContain("set_window_connection");
     calls.length = 0;
     useConnectionsStore.setState({ activeId: "direct" });
     rejectConnection = true;
     expect((await activateConnection("ssh")).ok).toBe(false);
-    expect(calls.filter((command) => command === "set_window_connection")).toHaveLength(2);
-    expect(calls.lastIndexOf("set_window_connection")).toBeGreaterThan(
+    expect(calls.filter((command) => command === "set_window_connection")).toHaveLength(1);
+    expect(calls.indexOf("set_window_connection")).toBeGreaterThan(
       calls.indexOf("test_connection_string"),
     );
   });
@@ -654,6 +655,18 @@ describe("Connection lifecycle", () => {
     const unused = useConnectionsStore.getState().connections.find((e) => e.id === "ssh")!;
     store.removeConnection(unused.id);
     expect(released).toEqual([before, after]);
+  });
+  test("a duplicate this window never resolved still keeps the shared pool", () => {
+    const copy = { ...direct, id: "copy" };
+    useConnectionsStore.setState({ connections: [direct, copy] });
+    const shared = effectiveConnectionString(direct);
+    useConnectionsStore.getState().removeConnection("direct");
+    expect(released).toEqual([]);
+    useConnectionsStore.getState().removeConnection("copy");
+    expect(released).toEqual([]);
+    effectiveConnectionString(copy);
+    expect(released).toEqual([]);
+    expect(shared).toContain("localhost");
   });
   test("duplicates keep a shared pool and closing a window releases temporary ones", async () => {
     const copy = { ...direct, id: "copy" };
