@@ -6648,10 +6648,7 @@ mod tests {
             corporate.connect_string,
             "//db01.example.com:1521/smtest.example.com"
         );
-        assert_eq!(
-            corporate.tcp,
-            Some(("db01.example.com".to_string(), 1521))
-        );
+        assert_eq!(corporate.tcp, Some(("db01.example.com".to_string(), 1521)));
         assert!(is_query("  with x as (select 1 from dual) select * from x"));
     }
 
