@@ -125,7 +125,6 @@ jobs:
 
   rust-test:
     name: Rust tests
-    if: inputs.full || github.event_name == 'workflow_dispatch' || github.base_ref == 'main'
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -135,7 +134,11 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           cache: tests
-      - run: cargo test --locked -- --test-threads=1 --skip catalog_stages_overview_search_and_persistence_stay_fast_bounded_and_cached --skip plans_a_large_schema_within_budget --skip performance_streams_large_files_in_bounded_memory
+      - if: inputs.full || github.event_name == 'workflow_dispatch' || github.base_ref == 'main'
+        run: cargo test --locked -- --test-threads=1 --skip catalog_stages_overview_search_and_persistence_stay_fast_bounded_and_cached --skip plans_a_large_schema_within_budget --skip performance_streams_large_files_in_bounded_memory
+        working-directory: src-tauri
+      - if: ${{ !(inputs.full || github.event_name == 'workflow_dispatch' || github.base_ref == 'main') }}
+        run: cargo test --lib --locked -- --test-threads=1 --skip catalog_stages_overview_search_and_persistence_stay_fast_bounded_and_cached --skip plans_a_large_schema_within_budget --skip performance_streams_large_files_in_bounded_memory
         working-directory: src-tauri
 
   rust-integration:
