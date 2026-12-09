@@ -5,9 +5,16 @@ import { rowsContainingText } from "@/lib/grid-search";
 import { useQueryWorkspace } from "@/lib/query-workspace";
 import { QueryJsonRows } from "../query-json-rows";
 
-export function QueryResultJson({ result }: { result: QueryResult }) {
+export function QueryResultJson({
+  result,
+  search,
+  onSearchChange,
+}: {
+  result: QueryResult;
+  search: string;
+  onSearchChange: (search: string) => void;
+}) {
   const fontSize = useQueryWorkspace((state) => state.resultFontSize);
-  const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const term = useDeferredValue(search).trim().toLowerCase();
   const rows = useMemo(
@@ -33,11 +40,11 @@ export function QueryResultJson({ result }: { result: QueryResult }) {
             aria-label="Ergebnisse durchsuchen"
             placeholder="Ergebnisse durchsuchen…"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => onSearchChange(e.target.value)}
             onFocus={(e) => e.currentTarget.select()}
             onKeyDown={(e) => {
               if (e.key !== "Escape") return;
-              setSearch("");
+              onSearchChange("");
               setSearchOpen(false);
             }}
           />

@@ -536,6 +536,7 @@ pub struct ImportSpec<'a> {
     pub sheet: Option<&'a str>,
     pub columns: &'a [ImportColumn],
     pub conflict: Option<&'a ImportConflict>,
+    pub decimal_comma: Option<bool>,
 }
 
 pub async fn import_file(
@@ -558,7 +559,7 @@ pub async fn import_file(
         ImportFileFormat::Parquet => crate::db::import_source::ImportFormat::Parquet,
     };
     let request = crate::db::CsvImportRequest {
-        decimal_comma: None,
+        decimal_comma: spec.decimal_comma,
         file: Some(crate::db::csv_stream::CsvFileSource {
             path: spec.file.display().to_string(),
             delimiter: spec
@@ -627,6 +628,7 @@ pub async fn import(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOu
         sheet,
         columns,
         conflict,
+        decimal_comma,
     } = config
     else {
         return Err("Ungültige Schrittkonfiguration.".into());
@@ -651,6 +653,7 @@ pub async fn import(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOu
             sheet: sheet.as_deref(),
             columns,
             conflict: conflict.as_ref(),
+            decimal_comma: *decimal_comma,
         },
         ctx.services.pool.clone(),
     )
@@ -962,6 +965,7 @@ mod tests {
                 sheet: None,
                 columns: &columns,
                 conflict: None,
+                decimal_comma: None,
             },
             crate::db::pool::create_pool_state(),
         )
@@ -989,6 +993,7 @@ mod tests {
                 sheet: None,
                 columns: &columns,
                 conflict: None,
+                decimal_comma: None,
             },
             crate::db::pool::create_pool_state(),
         )

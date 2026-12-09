@@ -11,6 +11,7 @@ import { copyText } from "@/lib/clipboard";
 import type { QueryResult, TableInfo } from "@/lib/db";
 import { useActiveDatabase } from "@/lib/db-selection";
 import { type CopyFormat, serializeRows } from "@/lib/export";
+import { rowsContainingText } from "@/lib/grid-search";
 import { useQueryWorkspace } from "@/lib/query-workspace";
 import { temporaryViewMode } from "@/lib/session-views";
 import {
@@ -72,6 +73,7 @@ export function QueryResultView({
   const display = chart?.state.view === "chart" ? "chart" : resultView;
   const { masked } = useMaskedQueryResult(result);
   const [viewDialogOpen, setViewDialogOpen] = useState(false);
+  const [jsonSearch, setJsonSearch] = useState("");
   const { connection } = model;
   const canCreateView =
     (model.caps.views || temporaryViewMode(connection?.kind) !== null) &&
@@ -79,7 +81,10 @@ export function QueryResultView({
   const openCreateView = canCreateView ? () => setViewDialogOpen(true) : undefined;
   const copy = async (format: CopyFormat) => {
     try {
-      await copyText(serializeRows(result.columns, masked?.rows ?? result.rows, format));
+      const rows = masked?.rows ?? result.rows;
+      const term = display === "json" ? jsonSearch.trim().toLowerCase() : "";
+      const visible = term ? rowsContainingText(rows, result.columns, term) : rows;
+      await copyText(serializeRows(result.columns, visible, format));
       showCopiedMessage("Ergebnis kopiert");
     } catch {
       toast.error("Ergebnisse konnten nicht kopiert werden");
@@ -136,7 +141,11 @@ export function QueryResultView({
             </Suspense>
           </div>
         ) : display === "json" ? (
-          <QueryResultJson result={masked ?? result} />
+          <QueryResultJson
+            result={masked ?? result}
+            search={jsonSearch}
+            onSearchChange={setJsonSearch}
+          />
         ) : (
           <QueryResultData
             model={model}

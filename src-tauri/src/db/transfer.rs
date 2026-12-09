@@ -10,6 +10,7 @@ use super::table_copy::{self, Canonical};
 use super::{DatabaseAdapter, DetailedColumnInfo, ImportColumnInfo, TxSession};
 
 const READ_PAGE: usize = 5000;
+const SINGLE_READ_LIMIT: usize = 100_000;
 const CURSOR: &str = "l8db_transfer";
 
 #[derive(Debug, Clone, Deserialize)]
@@ -2532,6 +2533,15 @@ fn orderable(data_type: &str) -> bool {
     .any(|t| base.contains(t))
 }
 
+fn single_sql(dialect: Dialect, select: &str, from: &str) -> String {
+    let n = SINGLE_READ_LIMIT + 1;
+    match dialect {
+        Dialect::Mssql => format!("SELECT TOP {n} {select} FROM {from}"),
+        Dialect::Oracle => format!("SELECT {select} FROM {from} FETCH FIRST {n} ROWS ONLY"),
+        _ => format!("SELECT {select} FROM {from} LIMIT {n}"),
+    }
+}
+
 fn page_clause(dialect: Dialect, offset: u64) -> String {
     match dialect {
         Dialect::Mssql | Dialect::Oracle => {
@@ -2818,7 +2828,7 @@ impl Reader {
             Page::Offset(order, offset) => {
                 format!("{base} ORDER BY {order}{}", page_clause(d, *offset))
             }
-            Page::Single => base,
+            Page::Single => single_sql(d, &select_list(d, table), &source_from(d, table)),
         }
     }
 
@@ -2830,6 +2840,12 @@ impl Reader {
             return Ok(Vec::new());
         }
         let mut rows = self.read(table, &self.page_sql(table)).await?;
+        if self.page == Page::Single && rows.len() > SINGLE_READ_LIMIT {
+            return Err(format!(
+                "Quelle {}.{} hat weder Schlüssel noch sortierbare Spalten und mehr als {SINGLE_READ_LIMIT} Zeilen; Transfer abgebrochen.",
+                table.source_schema, table.source_name
+            ));
+        }
         let full = rows.len() >= READ_PAGE;
         if let (Page::Groups(i, _), true) = (&self.page, full) {
             let i = *i;

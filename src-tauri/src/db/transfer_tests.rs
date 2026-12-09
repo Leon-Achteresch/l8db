@@ -3964,3 +3964,16 @@ async fn transfer_live_keyless_sources_are_read_exactly_once() {
             .unwrap();
     }
 }
+
+#[test]
+fn single_reads_stop_one_row_past_the_limit() {
+    let n = SINGLE_READ_LIMIT + 1;
+    assert_eq!(
+        single_sql(Dialect::Mysql, "a", "t"),
+        format!("SELECT a FROM t LIMIT {n}")
+    );
+    assert_eq!(
+        single_sql(Dialect::Mssql, "a", "t"),
+        format!("SELECT TOP {n} a FROM t")
+    );
+}

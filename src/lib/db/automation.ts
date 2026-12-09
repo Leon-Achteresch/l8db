@@ -286,6 +286,7 @@ export type Action =
       sheet: string | null;
       columns: ImportColumn[];
       conflict: ImportConflict | null;
+      decimalComma?: boolean | null;
     }
   | {
       type: "compare";

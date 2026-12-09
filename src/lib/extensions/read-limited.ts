@@ -4,7 +4,10 @@ export async function readBodyLimited(
   tooLarge: () => Error,
 ): Promise<Uint8Array<ArrayBuffer>> {
   const length = Number(response.headers.get("content-length"));
-  if (Number.isFinite(length) && length > limit) throw tooLarge();
+  if (Number.isFinite(length) && length > limit) {
+    await response.body?.cancel().catch(() => undefined);
+    throw tooLarge();
+  }
   const reader = response.body?.getReader();
   if (!reader) return new Uint8Array(0);
   const parts: Uint8Array[] = [];

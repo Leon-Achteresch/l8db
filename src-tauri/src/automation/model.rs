@@ -628,6 +628,8 @@ pub enum Action {
         columns: Vec<ImportColumn>,
         #[serde(default)]
         conflict: Option<ImportConflict>,
+        #[serde(default)]
+        decimal_comma: Option<bool>,
     },
     Compare {
         left: CompareSideConfig,
