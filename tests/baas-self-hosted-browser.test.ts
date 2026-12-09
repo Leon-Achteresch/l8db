@@ -1071,19 +1071,19 @@ test.skipIf(!enabled || !convexUrl)(
       await main.getByRole("heading", { name: convexTable }).waitFor();
       await main.getByText("Die Tabelle ist leer.").waitFor();
 
-      await main.getByRole("button", { name: "Dokument", exact: true }).click();
+      await main.getByRole("button", { name: "Zeile", exact: true }).click();
       const insert = page.getByRole("dialog");
       await fillJson(page, insert, '[{"label": "eins", "n": 1}, {"label": "zwei", "n": 2}]');
       await insert.getByRole("button", { name: "Einfügen" }).click();
       await insert.waitFor({ state: "detached" });
-      await main.getByText("2 Dokumente eingefügt.").waitFor();
+      await main.getByText("2 Zeilen eingefügt.").waitFor();
       await main.getByText(/^"?eins"?$/).waitFor();
 
       await main.getByText(/^"?zwei"?$/).click({ button: "right" });
-      await page.getByRole("menuitem", { name: "Dokument öffnen" }).click();
+      await page.getByRole("menuitem", { name: "Zeile öffnen" }).click();
       const sheet = page.getByRole("dialog");
       await sheet.getByRole("button", { name: "Bearbeiten" }).click();
-      const edit = page.getByRole("dialog", { name: /Dokument bearbeiten/ });
+      const edit = page.getByRole("dialog", { name: /Zeile bearbeiten/ });
       await fillJson(page, edit, '{"label": "zwei geändert", "n": 22}');
       await edit.getByRole("button", { name: "Speichern", exact: true }).click();
       await edit.waitFor({ state: "detached" });
@@ -1101,7 +1101,7 @@ test.skipIf(!enabled || !convexUrl)(
       await alert.getByRole("textbox").fill(convexTable);
       await alert.getByRole("button", { name: "Leeren" }).click();
       await alert.waitFor({ state: "detached" });
-      await main.getByText("1 Dokumente gelöscht.").waitFor();
+      await main.getByText("1 Zeilen gelöscht.").waitFor();
       await main.getByText("Die Tabelle ist leer.").waitFor();
 
       await main.getByLabel("Tabellenaktionen").click();

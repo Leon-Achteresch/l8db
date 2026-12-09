@@ -109,8 +109,8 @@ export function ConvexDataSection({ deployment }: ConvexStudioSectionProps) {
       )}
       <ConvexDataConfirmDialog
         open={deleting && detail !== null}
-        title="Dokument löschen?"
-        description={`Das Dokument ${detail?.document._id ?? ""} wird endgültig aus ${detail?.table ?? ""} gelöscht.`}
+        title="Zeile löschen?"
+        description={`Die Zeile ${detail?.document._id ?? ""} wird endgültig aus ${detail?.table ?? ""} gelöscht.`}
         action="Löschen"
         onOpenChange={setDeleting}
         onConfirm={async () => {

@@ -219,7 +219,7 @@ export function ConvexDataDocuments({
           columns={SORT_COLUMNS}
         />
         <Button size="sm" onClick={() => setDialog({ mode: "insert" })}>
-          <Plus className="size-3.5" /> Dokument
+          <Plus className="size-3.5" /> Zeile
         </Button>
         {feature.isNew && <NewBadge />}
         <div className="ml-auto flex items-center gap-1">
@@ -279,7 +279,7 @@ export function ConvexDataDocuments({
       )}
       {documents.isError ? (
         <TableDataError
-          title="Dokumente konnten nicht geladen werden"
+          title="Zeilen konnten nicht geladen werden"
           error={documents.error}
           onRetry={() => void documents.refetch()}
         />
@@ -289,8 +289,8 @@ export function ConvexDataDocuments({
         filtered ? (
           <BaasEmptyState
             icon={FilterX}
-            title="Keine passenden Dokumente."
-            description="Kein Dokument erfüllt die aktiven Filter. Passe die Bedingungen an oder setze sie zurück."
+            title="Keine passenden Zeilen."
+            description="Keine Zeile erfüllt die aktiven Filter. Passe die Bedingungen an oder setze sie zurück."
           >
             <Button
               size="sm"
@@ -309,13 +309,13 @@ export function ConvexDataDocuments({
             title="Die Tabelle ist leer."
             description={
               <>
-                Füge Dokumente als JSON ein oder importiere eine Datei über die Tabellenaktionen.
+                Füge Zeilen als JSON ein oder importiere eine Datei über die Tabellenaktionen.
                 Mutations deiner App schreiben ebenfalls hierher.
               </>
             }
           >
             <Button size="sm" onClick={() => setDialog({ mode: "insert" })}>
-              <Plus className="size-3.5" /> Dokument einfügen
+              <Plus className="size-3.5" /> Zeile einfügen
             </Button>
           </BaasEmptyState>
         )
@@ -327,7 +327,7 @@ export function ConvexDataDocuments({
           className="h-full min-h-0 flex-1"
           columns={columns}
           data={rows}
-          emptyMessage="Keine Dokumente auf dieser Seite."
+          emptyMessage="Keine Zeilen auf dieser Seite."
           sorting={sorting}
           sortableColumns={searching ? [] : ["_creationTime"]}
           onSortingChange={changeSorting}
@@ -356,7 +356,7 @@ export function ConvexDataDocuments({
             return (
               <>
                 <ContextMenuItem onSelect={() => onOpenDocument(document)}>
-                  <FileJson className="size-3.5" /> Dokument öffnen
+                  <FileJson className="size-3.5" /> Zeile öffnen
                 </ContextMenuItem>
                 <ContextMenuItem onSelect={() => setDialog({ mode: "patch", id: document._id })}>
                   Felder setzen…
@@ -393,26 +393,26 @@ export function ConvexDataDocuments({
           onSubmit={async (items) => {
             if (dialog.mode === "insert") {
               const inserted = await convexDataInsert(deployment, table, items);
-              setMessage(`${inserted} Dokumente eingefügt.`);
+              setMessage(`${inserted} Zeilen eingefügt.`);
               await refresh(inserted);
               return;
             }
             await convexDataPatch(deployment, table, [dialog.id], items[0]);
-            setMessage("Dokument aktualisiert.");
+            setMessage("Zeile aktualisiert.");
             await refresh();
           }}
         />
       )}
       <ConvexDataConfirmDialog
         open={deleting !== null}
-        title="Dokument löschen?"
-        description={`Das Dokument ${deleting ?? ""} wird endgültig aus ${table} gelöscht.`}
+        title="Zeile löschen?"
+        description={`Die Zeile ${deleting ?? ""} wird endgültig aus ${table} gelöscht.`}
         action="Löschen"
         onOpenChange={(open) => !open && setDeleting(null)}
         onConfirm={async () => {
           if (!deleting) return;
           const deleted = await convexDataDelete(deployment, table, [deleting]);
-          setMessage(`${deleted} Dokumente gelöscht.`);
+          setMessage(`${deleted} Zeilen gelöscht.`);
           await refresh(-deleted);
         }}
       />

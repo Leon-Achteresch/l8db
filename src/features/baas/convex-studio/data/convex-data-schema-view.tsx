@@ -53,8 +53,7 @@ export function ConvexDataSchemaView({
           </p>
         ) : !fields ? (
           <p className="text-xs text-muted-foreground">
-            Dokumenttyp:{" "}
-            <span className="font-mono">{validatorText(schemaTable.documentType)}</span>
+            Zeilentyp: <span className="font-mono">{validatorText(schemaTable.documentType)}</span>
           </p>
         ) : (
           <div className="overflow-x-auto rounded-lg">
@@ -165,7 +164,7 @@ export function ConvexDataSchemaView({
           )}
         </div>
         <p className="text-[11px] text-muted-foreground">
-          Abgeleitet aus den neuesten 200 Dokumenten, als Vorlage für schema.ts.
+          Abgeleitet aus den neuesten 200 Zeilen, als Vorlage für schema.ts.
         </p>
         {!inferred.data && !inferred.isFetching && !inferred.isError ? (
           <div>

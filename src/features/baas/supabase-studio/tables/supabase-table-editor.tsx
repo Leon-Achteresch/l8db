@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { MoreHorizontal } from "lucide-react";
+import { Database, MoreHorizontal } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { TableDetailTabBar } from "@/features/table/table-detail-tab-bar";
+import type { SupabaseProject } from "@/lib/db";
 import {
   studioTablesDescribe,
   studioTablesDropTable,
@@ -18,7 +20,8 @@ import {
   studioTablesSetRls,
   studioTablesTruncate,
 } from "@/lib/db/supabase-studio-tables";
-import { BaasTableTabs } from "../../baas-table-tabs";
+import { TABLE_DETAIL_TABS } from "@/lib/table-detail-tabs";
+import { SupabaseDatabaseConnectDialog } from "../../supabase-database-connect-dialog";
 import { SupabaseTableConfirmDialog } from "./supabase-table-confirm-dialog";
 import { SupabaseTableGrid } from "./supabase-table-grid";
 import { SupabaseTableRenameDialog } from "./supabase-table-rename-dialog";
@@ -29,13 +32,18 @@ export function SupabaseTableEditor({
   reference,
   table,
   sql,
+  project,
   onSelect,
+  onConnected,
 }: {
   reference: string;
   table: StudioTableRef;
   sql: boolean;
+  project: SupabaseProject;
   onSelect: (table: StudioTableRef | null) => void;
+  onConnected: (id: string) => void;
 }) {
+  const [connecting, setConnecting] = useState(false);
   const queryClient = useQueryClient();
   const [tab, setTab] = useState("data");
   const [dialog, setDialog] = useState<"rename" | "truncate" | "drop" | null>(null);
@@ -88,16 +96,24 @@ export function SupabaseTableEditor({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col gap-0">
         <div className="flex shrink-0 items-center gap-2 border-b bg-muted/30 px-3">
-          <BaasTableTabs definition={hasDefinition} />
-          <h3 className="truncate font-mono text-xs font-medium">
-            {data.schema}.{data.name}
-          </h3>
+          <TableDetailTabBar
+            tabs={TABLE_DETAIL_TABS.filter(
+              (item) =>
+                item.id === "data" ||
+                item.id === "columns" ||
+                (hasDefinition && item.id === "definition"),
+            )}
+            activeTab={tab}
+          />
           <Badge variant="secondary">{KIND_LABELS[data.kind]}</Badge>
           {data.rls_enabled !== null && isTable && (
             <Badge variant={data.rls_enabled ? "outline" : "destructive"}>
               {data.rls_enabled ? "RLS aktiv" : "RLS aus"}
             </Badge>
           )}
+          <Button variant="ghost" size="sm" onClick={() => setConnecting(true)}>
+            <Database className="size-3.5" /> Datenbank verbinden
+          </Button>
           {sql && data.introspected && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -166,6 +182,14 @@ export function SupabaseTableEditor({
           </TabsContent>
         )}
       </Tabs>
+      <SupabaseDatabaseConnectDialog
+        reference={project.reference}
+        name={project.name}
+        apiUrl={project.self_hosted ? project.api_url : null}
+        open={connecting}
+        onOpenChange={setConnecting}
+        onConnected={onConnected}
+      />
       {dialog === "rename" && (
         <SupabaseTableRenameDialog
           current={data.name}
