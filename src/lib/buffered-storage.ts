@@ -98,6 +98,7 @@ export function createChangedOnlyJsonStorage<S>(
 export function createBufferedJsonStorage<S>(
   getStorage: () => KeyValueStorage,
   delay = 250,
+  prepare?: (value: StorageValue<S>) => StorageValue<S>,
 ): PersistStorage<S> & {
   flush: () => void;
   setNow: (key: string, value: StorageValue<S>) => void;
@@ -110,7 +111,7 @@ export function createBufferedJsonStorage<S>(
     clearTimeout(timer);
     timer = undefined;
     for (const [key, value] of pending) {
-      const json = JSON.stringify(value);
+      const json = JSON.stringify(prepare ? prepare(value) : value);
       if (getStorage().getItem(key) !== json) getStorage().setItem(key, json);
       pending.delete(key);
     }

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { persist, type StorageValue } from "zustand/middleware";
 import { createBufferedJsonStorage } from "@/lib/buffered-storage";
 import { useConnectionsStore } from "@/lib/connections";
 import {
@@ -14,6 +14,49 @@ import { createQueryActions } from "./query-actions";
 import { withoutRepeatedSql } from "./query-tabs";
 import { keyForConnection, readPersistedActiveConnectionId, tabKey } from "./tab-keys";
 import type { Tab, TableTab, TabsState } from "./types";
+
+type PersistedTabs = Partial<Pick<TabsState, "tabs" | "tabsByConnection" | "recentlyClosed">> & {
+  origin?: string;
+};
+
+let flushed: Record<string, Tab[]> = {};
+let shared: { key: string; tabs: Tab[] } | undefined;
+
+const persistable = (tabs: Tab[]) =>
+  tabs.filter((tab) => !(tab.kind === "tool" && tab.tool === "workbench")).map(withoutRepeatedSql);
+
+export function mergeTabChange(theirs: Tab[], before: Tab[], mine: Tab[]): Tab[] {
+  const was = new Map(before.map((tab) => [tabKey(tab), tab]));
+  const now = new Map(mine.map((tab) => [tabKey(tab), tab]));
+  const seen = new Set<string>();
+  const merged: Tab[] = [];
+  for (const tab of theirs) {
+    const key = tabKey(tab);
+    const own = now.get(key);
+    seen.add(key);
+    if (own) merged.push(own === was.get(key) ? tab : own);
+    else if (!was.has(key)) merged.push(tab);
+  }
+  for (const [key, tab] of now) if (!seen.has(key) && tab !== was.get(key)) merged.push(tab);
+  return merged;
+}
+
+function withSharedTabs(value: StorageValue<PersistedTabs>): StorageValue<PersistedTabs> {
+  const current = useTableTabs.getState().tabsByConnection;
+  const before = flushed;
+  flushed = current;
+  if (!shared) return value;
+  const { key } = shared;
+  shared.tabs = mergeTabChange(shared.tabs, before[key] ?? [], current[key] ?? []);
+  if (shared.tabs.length === 0 && !(key in current)) return value;
+  return {
+    ...value,
+    state: {
+      ...value.state,
+      tabsByConnection: { ...value.state.tabsByConnection, [key]: persistable(shared.tabs) },
+    },
+  };
+}
 
 const isSchemaCompare = (tab: Tab) => tab.kind === "tool" && tab.tool === "schema-compare";
 
@@ -36,7 +79,11 @@ export const useTableTabs = create<TabsState>()(
     }),
     {
       name: "l8db.table-tabs",
-      storage: createBufferedJsonStorage(() => window.localStorage),
+      storage: createBufferedJsonStorage<PersistedTabs>(
+        () => window.localStorage,
+        250,
+        withSharedTabs,
+      ),
       version: 4,
       migrate: (persistedState: unknown, version: number) => {
         if (version === 0) {
@@ -72,18 +119,14 @@ export const useTableTabs = create<TabsState>()(
             tabsByConnection: activeId ? { [activeId]: tabs } : {},
           };
         }
-        return persistedState;
+        return persistedState as PersistedTabs;
       },
-      partialize: (state) => ({
+      partialize: (state): PersistedTabs => ({
         tabsByConnection: Object.fromEntries(
-          Object.entries(state.tabsByConnection).map(([key, tabs]) => [
-            key,
-            tabs
-              .filter((tab) => !(tab.kind === "tool" && tab.tool === "workbench"))
-              .map(withoutRepeatedSql),
-          ]),
+          Object.entries(state.tabsByConnection).map(([key, tabs]) => [key, persistable(tabs)]),
         ),
         recentlyClosed: state.recentlyClosed.map(withoutRepeatedSql),
+        origin: keyForConnection(useConnectionsStore.getState().activeId),
       }),
       merge: (persistedState, currentState) => {
         const stored = persistedState as Partial<TabsState> | undefined;
@@ -104,6 +147,8 @@ export const useTableTabs = create<TabsState>()(
     },
   ),
 );
+
+flushed = useTableTabs.getState().tabsByConnection;
 
 useConnectionsStore.subscribe((state, previous) => {
   if (state.activeId === previous.activeId) return;
@@ -155,20 +200,21 @@ export function mergeWindowTabs(
 }
 
 syncAcrossWindows("l8db.table-tabs", (value) => {
-  let stored: Record<string, Tab[]> | undefined;
+  let state: Partial<PersistedTabs> | undefined;
   try {
-    stored = (JSON.parse(value ?? "null") as { state?: Partial<TabsState> } | null)?.state
-      ?.tabsByConnection;
+    state = (JSON.parse(value ?? "null") as { state?: Partial<PersistedTabs> } | null)?.state;
   } catch {
     return;
   }
+  const stored = state?.tabsByConnection;
   if (!stored) return;
   const current = useTableTabs.getState().tabsByConnection;
-  const next = mergeWindowTabs(
-    stored,
-    current,
-    keyForConnection(useConnectionsStore.getState().activeId),
-  );
+  const key = keyForConnection(useConnectionsStore.getState().activeId);
+  const next = mergeWindowTabs(stored, current, key);
+  if (state?.origin === key) {
+    shared = { key, tabs: stored[key] ?? [] };
+    if (!current[key]) delete next[key];
+  } else if (shared && shared.key !== key) shared = undefined;
   if (JSON.stringify(next) === JSON.stringify(current)) return;
   syncing = true;
   try {

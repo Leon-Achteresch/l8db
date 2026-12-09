@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { createBufferedJsonStorage } from "@/lib/buffered-storage";
 import type { TableDetailTab } from "@/lib/table-detail-tabs";
+import { ownKeys } from "@/lib/window-sync";
 
 export interface FilterCondition {
   id: string;
@@ -74,6 +75,8 @@ interface TableViewStateStore {
   keepDetailTab: (key: string) => void;
 }
 
+const own = ownKeys<TableViewStateStore>(["views"]);
+
 export const useTableViewStateStore = create<TableViewStateStore>()(
   persist(
     (set, get) => ({
@@ -95,6 +98,9 @@ export const useTableViewStateStore = create<TableViewStateStore>()(
       name: "l8db.table-view-state",
       storage: createBufferedJsonStorage(() => window.localStorage),
       partialize: (state) => ({ views: state.views, lastDetailTab: state.lastDetailTab }),
+      merge: own.merge,
     },
   ),
 );
+
+own.sync("l8db.table-view-state", useTableViewStateStore);

@@ -3,6 +3,7 @@ import { persist } from "zustand/middleware";
 import { createSafeJsonStorage } from "@/lib/buffered-storage";
 
 import { listTransactions } from "@/lib/db";
+import { syncAcrossWindows } from "@/lib/window-sync";
 
 export interface TransactionChange {
   id: string;
@@ -126,6 +127,19 @@ export const useTransactionStore = create<TransactionStoreState>()(
     },
   ),
 );
+
+syncAcrossWindows("l8db.transactions", (value) => {
+  try {
+    const transactions = JSON.parse(value ?? "null")?.state?.transactions;
+    if (
+      Array.isArray(transactions) &&
+      JSON.stringify(transactions) !== JSON.stringify(useTransactionStore.getState().transactions)
+    )
+      useTransactionStore.setState({ transactions });
+  } catch {
+    return;
+  }
+});
 
 export function getTransactionForConnection(connectionId: string): ActiveTransaction | undefined {
   return useTransactionStore.getState().transactions.find((t) => t.connectionId === connectionId);

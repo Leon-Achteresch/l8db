@@ -9,6 +9,7 @@ import { databaseFromConnectionString, useDbSelectionStore } from "@/lib/db-sele
 import { isReadOnlyStatement } from "@/lib/perf-test";
 import { paneConnectionId, usePaneConnectionId, useSplitView } from "@/lib/split-view";
 import { quoteString } from "@/lib/sql-filter";
+import { syncAcrossWindows } from "@/lib/window-sync";
 
 export type MasterCell = {
   column: string;
@@ -254,6 +255,8 @@ export const useMasterDetail = create<MasterDetailState>()(
     },
   ),
 );
+
+syncAcrossWindows("l8db.master-detail", () => void useMasterDetail.persist.rehydrate());
 
 export function usePaneSourceKey(tab: string | null): string | null {
   const activeId = useConnectionsStore((state) => state.activeId);
