@@ -42,7 +42,7 @@ async function pull(cached: boolean): Promise<TeamMerge> {
       .filter((connection) => connection.team && connection.team.hub !== TEAM_HUB)
       .map((connection) => connection.id);
     const merge = mergeTeamConnections(store.connections, TEAM_HUB, file.connections);
-    if (file.server?.unknown) {
+    if (file.server?.unknown || file.unreadable) {
       const held = new Set(merge.removed);
       merge.connections.push(...store.connections.filter((entry) => held.has(entry.id)));
       merge.removed = [];

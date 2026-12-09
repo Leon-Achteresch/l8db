@@ -148,7 +148,7 @@ fn combine(
     let mut file = match user {
         Ok(file) => file,
         Err(error) if protected || !server.is_empty() => {
-            json!({"path": organization.path, "exists": true, "connections": [], "warnings": [error]})
+            json!({"path": organization.path, "exists": true, "unreadable": true, "connections": [], "warnings": [error]})
         }
         Err(error) => return Err(error),
     };
@@ -216,6 +216,7 @@ mod tests {
         let file = combine(Err("Ungültige Benutzerdatei".into()), &status, Vec::new()).unwrap();
         assert_eq!(file["connections"][0]["id"], "protected");
         assert_eq!(file["warnings"][0], "Ungültige Benutzerdatei");
+        assert_eq!(file["unreadable"], true);
         let unmanaged = crate::organization::Status {
             policy: Default::default(),
             ..status
@@ -234,6 +235,7 @@ mod tests {
         .unwrap();
         assert_eq!(server["connections"][0]["id"], "vom-server");
         assert_eq!(server["exists"], true);
+        assert_eq!(server["unreadable"], true);
     }
 
     #[test]

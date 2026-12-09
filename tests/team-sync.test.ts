@@ -445,6 +445,29 @@ describe("team file sync", () => {
     expect(useTeamStore.getState().lastError).toContain("kein gültiges JSON");
   });
 
+  test("an unreadable file next to policy or server connections removes nothing", async () => {
+    const policy = { ...erp, id: "policy", name: "Policy" };
+    payload = file([policy, erp]);
+    await syncTeam();
+    calls.length = 0;
+    payload = {
+      ...file([policy]),
+      unreadable: true,
+      warnings: [`${PATH}: kein gültiges JSON`],
+    };
+    const merge = await syncTeam();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(merge.removed).toEqual([]);
+    expect(
+      useConnectionsStore
+        .getState()
+        .connections.map((entry) => entry.id)
+        .sort(),
+    ).toEqual([teamConnectionId(TEAM_HUB, "erp"), teamConnectionId(TEAM_HUB, "policy")].sort());
+    expect(calls.filter((call) => call.command === "delete_secret")).toEqual([]);
+    expect(useTeamStore.getState().warnings.join(" ")).toContain("kein gültiges JSON");
+  });
+
   test("a retargeted connection loses its stored secrets", async () => {
     payload = file([erp]);
     await syncTeam();
