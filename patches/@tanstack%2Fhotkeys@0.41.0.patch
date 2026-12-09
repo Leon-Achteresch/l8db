@@ -1,8 +1,8 @@
 diff --git a/dist/hotkey-manager.js b/dist/hotkey-manager.js
-index 424ffdfc763dc12355c02413e268445364072002..65fc6e35618ec1ad71cc8cafac732515c51b454a 100644
+index 16f07e9..50a6769 100644
 --- a/dist/hotkey-manager.js
 +++ b/dist/hotkey-manager.js
-@@ -159,6 +159,14 @@ function formatForMessage(hotkey) {
+@@ -240,6 +240,14 @@ function formatForMessage(hotkey) {
  */
  /** Mac shifted-symbol hotkeys already warned about, in development only. */
  let warnedOnMac;
@@ -17,7 +17,7 @@ index 424ffdfc763dc12355c02413e268445364072002..65fc6e35618ec1ad71cc8cafac732515
  var HotkeyManager = class HotkeyManager {
  	/**
  	* The TanStack Store containing all hotkey registrations, chords and sequences.
-@@ -201,6 +209,9 @@ var HotkeyManager = class HotkeyManager {
+@@ -284,11 +292,14 @@ var HotkeyManager = class HotkeyManager {
  	#liveScopes = null;
  	#listeners = new TargetListeners((...args) => this.#processTargetEvent(...args), (event) => {
  		this.#keydown = event;
@@ -27,7 +27,13 @@ index 424ffdfc763dc12355c02413e268445364072002..65fc6e35618ec1ad71cc8cafac732515
  		if (!event.repeat) {
  			this.#liveDuring.clear();
  			this.#scopeLiveDuring.clear();
-@@ -274,7 +285,7 @@ var HotkeyManager = class HotkeyManager {
+ 		}
+-		for (const registration of this.registrations.state.values()) if (typeof registration.options.enabled === "function" && !(registration.kind === "chord" && registration.options.eventType === "keyup") && !isEnabled(registration.options)) this.#liveDuring.set(registration.id, event);
++		for (const registration of this.registrations.state.values()) if (typeof registration.options.enabled === "function" && !(registration.kind === "chord" && registration.options.eventType === "keyup") && !isEnabled(registration.options)) this.#liveDuring.set(registration.id, liveEvent(event));
+ 	});
+ 	/** The last keydown a window listener saw, which may still be dispatching. */
+ 	#keydown;
+@@ -376,7 +387,7 @@ var HotkeyManager = class HotkeyManager {
  	activateScope(scope, options = {}) {
  		if (scope === "global") return () => {};
  		const event = this.#currentEvent();
@@ -36,7 +42,7 @@ index 424ffdfc763dc12355c02413e268445364072002..65fc6e35618ec1ad71cc8cafac732515
  		const { exclusive } = options;
  		const allow = exclusive ? exclusive === true ? [] : exclusive.allow : null;
  		if (canWarn && process.env.NODE_ENV !== "production" && allow && [...this.#scopeActivations].some((other) => other.allow && other.scope === scope)) console.warn(`[hotkeys] Exclusive scope '${scope}' is already active`);
-@@ -806,7 +817,7 @@ var HotkeyManager = class HotkeyManager {
+@@ -1003,7 +1014,7 @@ var HotkeyManager = class HotkeyManager {
  	/** Marks a registration that went live during the current key event. */
  	#markLive(id) {
  		const event = this.#currentEvent();
@@ -45,7 +51,7 @@ index 424ffdfc763dc12355c02413e268445364072002..65fc6e35618ec1ad71cc8cafac732515
  	}
  	#prevent(event) {
  		if (!event.defaultPrevented) this.#prevented.add(event);
-@@ -827,7 +838,7 @@ var HotkeyManager = class HotkeyManager {
+@@ -1024,7 +1035,7 @@ var HotkeyManager = class HotkeyManager {
  	* went live during. Keyup chords track their releases themselves.
  	*/
  	#wentLiveDuring(registration, event) {
