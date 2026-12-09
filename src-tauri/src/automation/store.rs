@@ -149,9 +149,9 @@ fn lease_threshold_at(at: DateTime<Utc>) -> String {
     rfc3339(at - chrono::Duration::seconds(LEASE_SECONDS))
 }
 
-fn owner_alive(pid: u32, heartbeat_at: &str) -> bool {
+fn owner_alive(pid: u32, run_id: &str, heartbeat_at: &str) -> bool {
     if pid == std::process::id() {
-        return false;
+        return crate::automation::engine::is_active(run_id);
     }
     let Ok(beat) = DateTime::parse_from_rfc3339(heartbeat_at) else {
         return false;
@@ -170,24 +170,26 @@ fn owner_alive(pid: u32, heartbeat_at: &str) -> bool {
     })
 }
 
-fn lease_live(pid: u32, heartbeat_at: &str, threshold: &str) -> bool {
-    heartbeat_at >= threshold || owner_alive(pid, heartbeat_at)
+fn lease_live(pid: u32, run_id: &str, heartbeat_at: &str, threshold: &str) -> bool {
+    heartbeat_at >= threshold || owner_alive(pid, run_id, heartbeat_at)
 }
 
 fn sweep_leases(conn: &Connection, threshold: &str) -> Result<(), String> {
-    let stale: Vec<(String, u32, String)> = {
+    let stale: Vec<(String, String, u32, String)> = {
         let mut statement = conn
-            .prepare("SELECT task_id, pid, heartbeat_at FROM leases WHERE heartbeat_at < ?1")
+            .prepare(
+                "SELECT task_id, run_id, pid, heartbeat_at FROM leases WHERE heartbeat_at < ?1",
+            )
             .map_err(sql_error)?;
         let rows = statement
             .query_map([threshold], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
             })
             .map_err(sql_error)?;
         rows.collect::<Result<_, _>>().map_err(sql_error)?
     };
-    for (task_id, pid, heartbeat_at) in stale {
-        if !owner_alive(pid, &heartbeat_at) {
+    for (task_id, run_id, pid, heartbeat_at) in stale {
+        if !owner_alive(pid, &run_id, &heartbeat_at) {
             conn.execute(
                 "DELETE FROM leases WHERE task_id = ?1 AND heartbeat_at = ?2",
                 params![task_id, heartbeat_at],
@@ -615,7 +617,7 @@ impl Store {
                 for row in rows {
                     let (task, run, pid, beat): (String, String, u32, String) =
                         row.map_err(sql_error)?;
-                    if lease_live(pid, &beat, &threshold) {
+                    if lease_live(pid, &run, &beat, &threshold) {
                         running.insert(task, run);
                     }
                 }
@@ -981,7 +983,7 @@ impl Store {
                 .optional()
                 .map_err(sql_error)?;
             Ok(lease
-                .filter(|(_, pid, beat)| lease_live(*pid, beat, &lease_threshold()))
+                .filter(|(run, pid, beat)| lease_live(*pid, run, beat, &lease_threshold()))
                 .map(|(run_id, _, _)| run_id))
         })
         .await
@@ -1599,9 +1601,13 @@ mod tests {
     #[test]
     fn reused_pid_does_not_keep_a_lease_alive() {
         let parent = std::os::unix::process::parent_id();
-        assert!(owner_alive(parent, &rfc3339(Utc::now())));
-        assert!(!owner_alive(parent, "2001-01-01T00:00:00.000Z"));
-        assert!(!owner_alive(std::process::id(), &rfc3339(Utc::now())));
+        assert!(owner_alive(parent, "run", &rfc3339(Utc::now())));
+        assert!(!owner_alive(parent, "run", "2001-01-01T00:00:00.000Z"));
+        assert!(!owner_alive(
+            std::process::id(),
+            "run",
+            &rfc3339(Utc::now())
+        ));
     }
 
     #[cfg(unix)]

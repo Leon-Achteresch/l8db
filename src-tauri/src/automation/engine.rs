@@ -86,6 +86,12 @@ fn registry() -> &'static Mutex<HashMap<String, Arc<Runner>>> {
     RUNS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+pub(crate) fn is_active(run_id: &str) -> bool {
+    registry()
+        .lock()
+        .is_ok_and(|runs| runs.contains_key(run_id))
+}
+
 fn runner(run_id: &str) -> Option<Arc<Runner>> {
     registry().lock().ok()?.get(run_id).cloned()
 }
@@ -1875,6 +1881,11 @@ pub(crate) mod tests {
             .unwrap();
         let asleep = start(h.services.clone(), h.db.request(&task)).await;
         assert_eq!(asleep, Err(StartError::AlreadyRunning(first.clone())));
+        assert!(h.services.store.take_lease("other", "probe").await.unwrap());
+        assert_eq!(
+            h.services.store.running_run(&task.id).await.unwrap(),
+            Some(first.clone())
+        );
         cancel(&first);
         h.db.wait_finished(&h.services, &first).await;
         let again = start(h.services.clone(), h.db.request(&task))
