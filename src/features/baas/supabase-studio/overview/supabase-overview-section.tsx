@@ -3,11 +3,13 @@ import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Database, ExternalLink, RefreshCw } from "lucide-react";
 import { useState } from "react";
-import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { supabaseStudioSettingsOverviewStats } from "@/lib/db/supabase-studio-settings";
+import { studioTablesList } from "@/lib/db/supabase-studio-tables";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { activateConnectionWithToast } from "@/lib/ssh";
+import { BaasHomeAtlas } from "../../baas-home-atlas";
+import { BaasHomeHeader } from "../../baas-home-header";
 import { BaasSidebarPortal } from "../../baas-sidebar-portal";
 import { SupabaseDatabaseConnectDialog } from "../../supabase-database-connect-dialog";
 import { useSupabaseDatabase } from "../../use-supabase-database";
@@ -30,7 +32,7 @@ export function SupabaseOverviewSection({ project, capabilities }: SupabaseStudi
   const search = route.useSearch();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const feature = useNewFeatureVisibility<HTMLDivElement>("baas.supabase.studio.overview");
+  const feature = useNewFeatureVisibility<HTMLHeadingElement>("baas.supabase.studio.overview");
   const apiUrl = project.self_hosted ? project.api_url : null;
   const cloudRef = apiUrl?.match(/^https:\/\/([a-z0-9]{20})\.supabase\.co\/?$/)?.[1];
   const database = useSupabaseDatabase(
@@ -57,6 +59,14 @@ export function SupabaseOverviewSection({ project, capabilities }: SupabaseStudi
   ];
 
   const [recent] = useState(() => loadRecentTables(project.reference));
+  const tables = useQuery({
+    queryKey: ["supabase", project.reference, "studio-tables", "list", "public", "", 0],
+    queryFn: () => studioTablesList(project.reference, "public", "", 0),
+    enabled: capabilities.sql,
+    staleTime: 30_000,
+  });
+  const go = (studio: string) => () =>
+    void navigate({ to: "/baas", search: { ...search, studio } });
 
   function openTable(table: StudioTableRef) {
     if (!capabilities.sql) rememberRecentTable(project.reference, table);
@@ -78,7 +88,7 @@ export function SupabaseOverviewSection({ project, capabilities }: SupabaseStudi
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-8">
+    <div className="space-y-10">
       {(capabilities.sql || capabilities.data_api) && (
         <BaasSidebarPortal>
           {capabilities.sql ? (
@@ -92,62 +102,101 @@ export function SupabaseOverviewSection({ project, capabilities }: SupabaseStudi
           )}
         </BaasSidebarPortal>
       )}
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="eyebrow mb-2">
-            {project.self_hosted
-              ? "Selbst gehostet"
-              : `Cloud · ${project.region ?? "Region unbekannt"}`}
-          </p>
-          <div ref={feature.ref} className="flex flex-wrap items-center gap-2">
-            <h2 className="text-2xl font-semibold tracking-[-0.03em]">{project.name}</h2>
-            {!project.self_hosted && (
-              <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
-                {project.status ? statusLabel(project.status) : "Status unbekannt"}
-              </span>
-            )}
-            {feature.isNew && <NewBadge />}
-          </div>
-          <p className="mt-1 font-mono text-xs text-muted-foreground">{project.reference}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Übersicht aktualisieren"
-            disabled={health.isFetching || stats.isFetching}
-            onClick={() => {
-              void health.refetch();
-              if (statsEnabled) void stats.refetch();
-              void queryClient.invalidateQueries({
-                queryKey: ["supabase", project.reference, "studio-database", "rls_tables"],
-              });
-            }}
-          >
-            <RefreshCw
-              className={`size-3.5 ${health.isFetching || stats.isFetching ? "animate-spin" : ""}`}
-            />
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              void openUrl(
-                apiUrl && !cloudRef
-                  ? apiUrl
-                  : `https://supabase.com/dashboard/project/${cloudRef ?? project.reference}`,
-              )
-            }
-          >
-            {apiUrl && !cloudRef ? "Supabase Studio" : "Supabase-Dashboard"}
-            <ExternalLink className="size-3.5" />
-          </Button>
-          <Button size="sm" onClick={() => (database ? void openDatabase() : setConnecting(true))}>
-            <Database className="size-3.5" />
-            {database ? `${database.name} öffnen` : "Datenbank verbinden"}
-          </Button>
-        </div>
-      </header>
+      <BaasHomeHeader
+        provider="Supabase"
+        host={apiUrl ?? project.reference}
+        status={
+          health.isError
+            ? { tone: "danger", label: "Verbindung prüfen" }
+            : health.isPending
+              ? { tone: "loading", label: "Lädt" }
+              : health.data?.every((service) => service.healthy)
+                ? {
+                    tone: "success",
+                    label: project.status ? statusLabel(project.status) : "Verbunden",
+                  }
+                : { tone: "warning", label: "Gestört" }
+        }
+        title={project.name}
+        titleRef={feature.ref}
+        isNew={feature.isNew}
+        pending={statsEnabled && stats.isPending}
+        counts={
+          statsEnabled
+            ? [
+                { label: "Tabellen", value: stats.data?.table_count, onClick: go("tables") },
+                { label: "Nutzer", value: stats.data?.auth_user_count, onClick: go("auth") },
+                { label: "Buckets", value: stats.data?.bucket_count, onClick: go("storage") },
+                {
+                  label: "Funktionen",
+                  value: stats.data?.function_count,
+                  onClick: go("functions"),
+                },
+              ]
+            : []
+        }
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label="Übersicht aktualisieren"
+              disabled={health.isFetching || stats.isFetching}
+              onClick={() => {
+                void health.refetch();
+                if (statsEnabled) void stats.refetch();
+                void queryClient.invalidateQueries({
+                  queryKey: ["supabase", project.reference, "studio-database", "rls_tables"],
+                });
+                void queryClient.invalidateQueries({
+                  queryKey: ["supabase", project.reference, "studio-tables", "list"],
+                });
+              }}
+            >
+              <RefreshCw
+                className={`size-3.5 ${health.isFetching || stats.isFetching ? "animate-spin" : ""}`}
+              />
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                void openUrl(
+                  apiUrl && !cloudRef
+                    ? apiUrl
+                    : `https://supabase.com/dashboard/project/${cloudRef ?? project.reference}`,
+                )
+              }
+            >
+              {apiUrl && !cloudRef ? "Supabase Studio" : "Supabase-Dashboard"}
+              <ExternalLink className="size-3.5" />
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => (database ? void openDatabase() : setConnecting(true))}
+            >
+              <Database className="size-3.5" />
+              {database ? `${database.name} öffnen` : "Datenbank verbinden"}
+            </Button>
+          </>
+        }
+      />
+
+      {capabilities.sql && (
+        <BaasHomeAtlas
+          tables={tables.data?.tables.map((table) => ({
+            schema: table.schema,
+            name: table.name,
+            rows: table.estimated_rows,
+            bytes: null,
+            comment: null,
+            links: 0,
+          }))}
+          pending={tables.isPending}
+          error={tables.error}
+          onOpen={(table) => openTable({ schema: table.schema, name: table.name })}
+        />
+      )}
 
       <section className="rounded-2xl border bg-[radial-gradient(color-mix(in_oklch,var(--border)_70%,transparent)_0.8px,transparent_0.8px)] bg-size-[14px_14px] p-5">
         <SupabaseSystemMap
