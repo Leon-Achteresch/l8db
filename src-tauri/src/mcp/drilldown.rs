@@ -149,8 +149,8 @@ pub fn literal(value: &Value, kind: DatabaseKind) -> Option<String> {
             Some(if *flag { "1" } else { "0" }.into())
         }
         Value::Bool(flag) => Some(if *flag { "TRUE" } else { "FALSE" }.into()),
-        Value::String(text) => Some(format!("'{}'", text.replace('\'', "''"))),
-        other => Some(format!("'{}'", other.to_string().replace('\'', "''"))),
+        Value::String(text) => Some(crate::db::literal(kind, text)),
+        other => Some(crate::db::literal(kind, &other.to_string())),
     }
 }
 
@@ -514,6 +514,20 @@ mod tests {
             literal(&json!("O'Neil"), DatabaseKind::Postgres).unwrap(),
             "'O''Neil'"
         );
+        for (kind, expected) in [
+            (DatabaseKind::Mysql, "_utf8mb4 X'5C27204F5220313D31202D2D'"),
+            (DatabaseKind::Clickhouse, "'\\\\'' OR 1=1 --'"),
+            (DatabaseKind::Snowflake, "'\\\\\\' OR 1=1 --'"),
+            (DatabaseKind::Bigquery, "'\\\\\\' OR 1=1 --'"),
+            (DatabaseKind::Postgres, "'\\'' OR 1=1 --'"),
+            (DatabaseKind::Mssql, "N'\\'' OR 1=1 --'"),
+        ] {
+            assert_eq!(
+                literal(&json!("\\' OR 1=1 --"), kind).unwrap(),
+                expected,
+                "{kind:?}"
+            );
+        }
         assert_eq!(literal(&json!(5), DatabaseKind::Postgres).unwrap(), "5");
         assert_eq!(literal(&json!(true), DatabaseKind::Mssql).unwrap(), "1");
         assert!(literal(&Value::Null, DatabaseKind::Postgres).is_none());

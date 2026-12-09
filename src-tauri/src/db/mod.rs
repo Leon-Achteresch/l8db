@@ -1849,6 +1849,26 @@ pub(crate) fn quote_literal(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
 }
 
+pub fn literal_body(kind: DatabaseKind, text: &str) -> String {
+    match kind {
+        DatabaseKind::Mysql | DatabaseKind::Clickhouse => {
+            text.replace('\\', "\\\\").replace('\'', "''")
+        }
+        DatabaseKind::Snowflake | DatabaseKind::Bigquery => {
+            text.replace('\\', "\\\\").replace('\'', "\\'")
+        }
+        _ => text.replace('\'', "''"),
+    }
+}
+
+pub fn literal(kind: DatabaseKind, text: &str) -> String {
+    match kind {
+        DatabaseKind::Mysql => mysql::value_lit(text),
+        DatabaseKind::Mssql => mssql::lit(text),
+        _ => format!("'{}'", literal_body(kind, text)),
+    }
+}
+
 fn pg_error_label(code: &str, severity: &str) -> &'static str {
     match code {
         "3D000" => "Datenbank nicht gefunden",

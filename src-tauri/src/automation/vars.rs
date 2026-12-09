@@ -77,10 +77,9 @@ pub fn format_number(value: f64) -> String {
 }
 
 pub fn sql_literal(value: &str, kind: Option<DatabaseKind>) -> String {
-    let escaped = value.replace('\'', "''");
     match kind {
-        Some(DatabaseKind::Mysql | DatabaseKind::Clickhouse) => escaped.replace('\\', "\\\\"),
-        _ => escaped,
+        Some(kind) => crate::db::literal_body(kind, value),
+        None => value.replace('\'', "''"),
     }
 }
 
@@ -632,6 +631,19 @@ mod tests {
     fn filters() {
         let v = vars();
         assert_eq!(v.render("'${name|sql}'").unwrap(), "'O''Brien'");
+        for (kind, expected) in [
+            (DatabaseKind::Mysql, "\\\\'' OR 1=1 --"),
+            (DatabaseKind::Clickhouse, "\\\\'' OR 1=1 --"),
+            (DatabaseKind::Snowflake, "\\\\\\' OR 1=1 --"),
+            (DatabaseKind::Bigquery, "\\\\\\' OR 1=1 --"),
+            (DatabaseKind::Postgres, "\\'' OR 1=1 --"),
+        ] {
+            assert_eq!(
+                sql_literal("\\' OR 1=1 --", Some(kind)),
+                expected,
+                "{kind:?}"
+            );
+        }
         assert_eq!(
             v.render_sql("'${path|sql}'", DatabaseKind::Mysql).unwrap(),
             "'a\\\\b'"

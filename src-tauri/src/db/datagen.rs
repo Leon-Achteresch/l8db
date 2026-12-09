@@ -1074,14 +1074,6 @@ pub fn qualified(kind: DatabaseKind, schema: &str, table: &str) -> String {
     }
 }
 
-fn text_literal(kind: DatabaseKind, text: &str) -> String {
-    match kind {
-        DatabaseKind::Mysql => super::mysql::value_lit(text),
-        DatabaseKind::Mssql => super::mssql::lit(text),
-        _ => super::quote_literal(text),
-    }
-}
-
 pub fn literal(kind: DatabaseKind, value: &Val) -> String {
     match value {
         Val::Null => "NULL".into(),
@@ -1093,15 +1085,15 @@ pub fn literal(kind: DatabaseKind, value: &Val) -> String {
             }
             _ => if *b { "1" } else { "0" }.into(),
         },
-        Val::Text(t) | Val::Json(t) | Val::Time(t) => text_literal(kind, t),
+        Val::Text(t) | Val::Json(t) | Val::Time(t) => super::literal(kind, t),
         Val::Date(d) => match kind {
-            DatabaseKind::Oracle => format!("DATE {}", text_literal(kind, d)),
-            _ => text_literal(kind, d),
+            DatabaseKind::Oracle => format!("DATE {}", super::literal(kind, d)),
+            _ => super::literal(kind, d),
         },
         Val::Timestamp(t) => match kind {
-            DatabaseKind::Oracle => format!("TIMESTAMP {}", text_literal(kind, t)),
-            DatabaseKind::Mssql => text_literal(kind, &t.replacen(' ', "T", 1)),
-            _ => text_literal(kind, t),
+            DatabaseKind::Oracle => format!("TIMESTAMP {}", super::literal(kind, t)),
+            DatabaseKind::Mssql => super::literal(kind, &t.replacen(' ', "T", 1)),
+            _ => super::literal(kind, t),
         },
         Val::Raw(sql) => sql.clone(),
     }
