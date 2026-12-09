@@ -48,6 +48,7 @@ jobs:
       - if: inputs.full || github.event_name == 'workflow_dispatch' || github.base_ref == 'main'
         run: bun audit
       - run: bunx biome check ./src
+      - run: bun run knip
       - run: bun run build
       - run: bun run test
       - uses: ./.github/actions/setup-browsers
