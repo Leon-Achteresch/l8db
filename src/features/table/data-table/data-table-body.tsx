@@ -154,7 +154,16 @@ export function DataTableBody({
     [columnDetails],
   );
   const menuOrigin = useRef<HTMLElement | null>(null);
-  const rowKeys = new Set<string>();
+  const repeatedRows = useMemo(() => {
+    const seen = new Set<string>();
+    const repeated = new Set<number>();
+    rows.forEach((row, index) => {
+      const key = (row.original.__ctid__ as string | undefined) ?? row.id;
+      if (seen.has(key)) repeated.add(index);
+      else seen.add(key);
+    });
+    return repeated;
+  }, [rows]);
 
   return (
     <ContextMenu eager onOpenChange={(open) => !open && setMenuRow(null)}>
@@ -202,9 +211,9 @@ export function DataTableBody({
                 const row = rows[virtualRow.index];
                 const rowIndex = row.index;
                 const rowCtid = row.original.__ctid__ as string | undefined;
-                let rowKey = rowCtid ?? row.id;
-                if (rowKeys.has(rowKey)) rowKey = `${rowKey}\u0000${virtualRow.index}`;
-                rowKeys.add(rowKey);
+                const rowKey = repeatedRows.has(virtualRow.index)
+                  ? `${rowCtid ?? row.id}\u0000${virtualRow.index}`
+                  : (rowCtid ?? row.id);
                 return (
                   <DataTableRow
                     key={rowKey}
