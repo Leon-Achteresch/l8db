@@ -96,6 +96,7 @@ export function ConnectionDetailsStep({
     setTnsAlias,
     setTrusted,
     setUser,
+    setUrlValue,
     setValue,
     showPassword,
     sshAuth,
@@ -183,16 +184,29 @@ export function ConnectionDetailsStep({
         />
       )}
       {mode === "string" ? (
-        <ConnectionUrlInput
-          quickInfo={quickInfo}
-          showPassword={showPassword}
-          setShowPassword={setShowPassword}
-          value={value}
-          setValue={setValue}
-          setSsl={setSsl}
-          setProvider={setProvider}
-          pickFile={pickFile}
-        />
+        <>
+          <ConnectionUrlInput
+            quickInfo={quickInfo}
+            showPassword={showPassword}
+            setShowPassword={setShowPassword}
+            value={value}
+            setValue={setValue}
+            onBlur={() => setUrlValue(value)}
+            setSsl={setSsl}
+            setProvider={setProvider}
+            pickFile={pickFile}
+          />
+          {!quickInfo.file_based && !isProfileConnection(quickKind) && !cloudAuthActive && (
+            <ConnectionField
+              id="connection-password"
+              label="Passwort"
+              type="password"
+              autoComplete="new-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          )}
+        </>
       ) : mode === "tns" ? (
         <ConnectionTnsInputs
           tns={tns}

@@ -13,7 +13,7 @@ import {
   type SshAuth,
 } from "@/lib/connections";
 import type { DatabaseKind, ProviderInfo, SslMode } from "@/lib/db";
-import { loadSecret, withSslModeParam } from "@/lib/secrets";
+import { extractUrlPassword, injectUrlPassword, loadSecret, withSslModeParam } from "@/lib/secrets";
 import { useSettingsStore } from "@/lib/settings";
 import {
   closeSshTunnel,
@@ -52,6 +52,24 @@ export interface ConnectionUrlActionsContext {
   network: NetworkDraft;
   connection: SavedConnection | undefined;
   cloudAuth: CloudAuth | null;
+}
+
+function withEditorPassword(value: string, password: string): string {
+  if (extractUrlPassword(value)) return value;
+  const placeholder = /(?:password|pwd)\s*=/i.test(value);
+  if (!password) {
+    if (placeholder) throw new Error("Gib das Passwort ein.");
+    return value;
+  }
+  if (!value.includes("://")) {
+    const separator = value.includes(";") ? ";" : " ";
+    return injectUrlPassword(
+      placeholder ? value : `${value.trimEnd().replace(/;$/, "")}${separator}Password=***`,
+      password,
+    );
+  }
+  const injected = injectUrlPassword(value, password);
+  return injected === value ? injectUrlPassword(value.replace("://", "://@"), password) : injected;
 }
 
 export function createConnectionUrlActions(ctx: ConnectionUrlActionsContext) {
@@ -96,7 +114,7 @@ export function createConnectionUrlActions(ctx: ConnectionUrlActionsContext) {
         );
       }
       if (inputInfo.file_based) return parseConnectionUrl(value, inputKind).toString();
-      const connectionString = connectionUrlString(value, inputKind);
+      const connectionString = connectionUrlString(withEditorPassword(value, password), inputKind);
       return inputInfo.capabilities.ssl
         ? withSslModeParam(connectionString, ssl)
         : connectionString;
