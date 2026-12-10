@@ -6,9 +6,11 @@ import { toast as automationToast } from "../src/lib/automation/toast";
 import { resultToast } from "../src/lib/result-toast";
 import { DEFAULT_SETTINGS, useSettingsStore } from "../src/lib/settings";
 
-mock.module("@tauri-apps/api/core", () => ({ invoke: async () => null }));
+const invoke = mock(async (): Promise<unknown> => null);
+mock.module("@tauri-apps/api/core", () => ({ invoke }));
 
 const { checkSql } = await import("../src/features/query/query-view/check-sql");
+const { checkUpdatesFromMenu } = await import("../src/lib/updater");
 
 globalThis.requestAnimationFrame ??= (callback: FrameRequestCallback) => {
   callback(0);
@@ -83,9 +85,21 @@ describe("success toasts", () => {
     ]);
   });
 
+  test("a manual update check reports both outcomes by default", async () => {
+    await checkUpdatesFromMenu();
+    invoke.mockImplementationOnce(async () => {
+      throw new Error("offline");
+    });
+    await checkUpdatesFromMenu();
+    expect(active().map((entry) => entry.title)).toEqual([
+      "l8db ist auf dem neuesten Stand",
+      "Update-Prüfung fehlgeschlagen",
+    ]);
+  });
+
   test("no check or test verdict goes through the hidden success toast", async () => {
     const verdict =
-      /toast\.success\(\s*[`"'][^`"'\n]*(geprüft|valide|Testnachricht|Test-Mail|ist aktuell|Keine [^`"'\n]* gefunden)/i;
+      /toast\.success\(\s*[`"'][^\n]*(geprüft|valide|kompiliert|Testnachricht|Test-Mail|ist aktuell|neuesten Stand|Keine [^\n]* gefunden)/i;
     const offenders: string[] = [];
     let files = 0;
     const start = performance.now();

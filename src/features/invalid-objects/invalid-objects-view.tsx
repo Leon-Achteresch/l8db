@@ -101,7 +101,7 @@ export function InvalidObjectsView() {
       if (results.length === 0) {
         resultToast("Keine invaliden Objekte gefunden");
       } else if (bad === 0) {
-        toast.success(`${ok} ${ok === 1 ? "Objekt" : "Objekte"} kompiliert`, {
+        resultToast(`${ok} ${ok === 1 ? "Objekt" : "Objekte"} kompiliert`, {
           description: "Alle Objekte sind jetzt VALID",
         });
       } else {

@@ -23,23 +23,8 @@ import {
 } from "@/lib/split-view";
 import { navigateToTab } from "@/lib/tab-navigation";
 import { queryNeedsCloseConfirmation, tabKey, useTableTabs } from "@/lib/table-tabs";
-import { checkForUpdates, presentUpdate } from "@/lib/updater";
+import { checkUpdatesFromMenu } from "@/lib/updater";
 import { useActiveWorkspaceTab } from "@/lib/use-active-workspace-tab";
-
-async function checkUpdatesFromMenu() {
-  try {
-    const update = await checkForUpdates();
-    if (!update) {
-      toast.success("l8db ist auf dem neuesten Stand");
-      return;
-    }
-    const { skippedUpdateVersion, setSkippedUpdateVersion } = useSettingsStore.getState();
-    if (skippedUpdateVersion === update.version) setSkippedUpdateVersion(null);
-    presentUpdate(update);
-  } catch {
-    toast.error("Update-Prüfung fehlgeschlagen");
-  }
-}
 
 export function AppHotkeys() {
   const easyMode = useSettingsStore((state) => state.easyMode);
