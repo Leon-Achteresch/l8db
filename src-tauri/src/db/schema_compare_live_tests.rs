@@ -211,7 +211,9 @@ async fn schema_compare_bridge() {
 
 fn peak_rss_mb() -> f64 {
     let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
+    // SAFETY: getrusage writes only into the rusage buffer, which lives until the read below
     unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) };
+    // SAFETY: rusage holds only integers, so the zeroed buffer is valid even if getrusage failed
     let peak = unsafe { usage.assume_init() }.ru_maxrss as f64;
     if cfg!(target_os = "macos") {
         peak / 1_048_576.0

@@ -159,7 +159,7 @@ struct TunnelHandler {
 }
 
 impl TunnelHandler {
-    fn verify_server_key(&self, server_key: &PublicKey) -> Result<(), SshError> {
+    async fn verify_server_key(&self, server_key: &PublicKey) -> Result<(), SshError> {
         if let Some(pinned) = &self.pinned_key {
             if pinned.key_data() == server_key.key_data() {
                 return Ok(());
@@ -172,13 +172,17 @@ impl TunnelHandler {
                 key_fingerprint(pinned)
             )));
         }
-        verify_known_host(
-            known_hosts_path(),
-            &self.host,
+        let (host, port, key, accept) = (
+            self.host.clone(),
             self.port,
-            server_key,
+            server_key.clone(),
             self.accept_new_host_key,
-        )
+        );
+        tokio::task::spawn_blocking(move || {
+            verify_known_host(known_hosts_path(), &host, port, &key, accept)
+        })
+        .await
+        .map_err(|e| SshError(format!("known_hosts konnte nicht geprüft werden: {e}")))?
     }
 }
 
@@ -225,7 +229,12 @@ fn verify_known_host(
     if accept_new_host_key {
         if let Some(ref path) = path {
             if let Some(parent) = path.parent() {
-                let _ = std::fs::create_dir_all(parent);
+                std::fs::create_dir_all(parent).map_err(|e| {
+                    SshError(format!(
+                        "Ordner {} konnte nicht angelegt werden: {e}",
+                        parent.display()
+                    ))
+                })?;
             }
             learn_known_hosts_path(host, port, server_key, path).map_err(|e| {
                 SshError(format!(
@@ -265,7 +274,7 @@ impl client::Handler for TunnelHandler {
                 ));
             }
         };
-        if let Err(e) = self.verify_server_key(server_key) {
+        if let Err(e) = self.verify_server_key(server_key).await {
             let _ = self.rejected_key.set(());
             return Err(e);
         }
@@ -585,7 +594,9 @@ async fn serve_ssh_client(mut socket: TcpStream, forward: Arc<SshForward>) {
     let (sender, receiver) = oneshot::channel();
     tokio::spawn(async move {
         let result = forward.channel(|| sender.is_closed()).await;
-        let _ = sender.send(result);
+        if sender.send(result).is_err() {
+            log::debug!("SSH: Kanal verworfen, der Client hat die Verbindung bereits beendet");
+        }
     });
     let mut pending = Vec::new();
     let Some(channel) = wait_for_channel(&mut socket, &mut pending, receiver).await else {

@@ -67,6 +67,7 @@ fn environment() -> Result<&'static Environment, String> {
     static ENV: OnceLock<Result<Environment, String>> = OnceLock::new();
     ENV.get_or_init(|| {
         configure_system_ini();
+        // SAFETY: runs once inside OnceLock before the only Environment and any connection exist
         unsafe {
             Environment::set_connection_pooling(odbc_api::sys::AttrConnectionPooling::DriverAware)
                 .ok();

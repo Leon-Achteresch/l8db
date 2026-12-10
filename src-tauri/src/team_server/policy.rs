@@ -1,4 +1,4 @@
-use super::{base_url, client, endpoint, send, write_private, SMALL};
+use super::{base_url, client, endpoint, remove_cache, send, write_private, SMALL};
 use crate::organization::Status;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -41,19 +41,26 @@ pub(super) fn apply_from(status: Status, path: &Path) -> Status {
 
 pub(crate) async fn refresh(base: Option<&url::Url>, path: &Path) {
     let Some(base) = base else {
-        let _ = tokio::fs::remove_file(path).await;
+        remove_cache(path).await;
         return;
     };
-    let cache = read_cache(path)
+    let owned = path.to_path_buf();
+    let cache = tokio::task::spawn_blocking(move || read_cache(&owned))
+        .await
+        .ok()
+        .flatten()
         .filter(|cache| cache.url == base.as_str())
         .unwrap_or_default();
     if cache.url.is_empty() {
-        let _ = tokio::fs::remove_file(path).await;
+        remove_cache(path).await;
     }
     let Ok(url) = endpoint(base, "api/policy") else {
         return;
     };
-    let Ok(reply) = send(client().get(url), SMALL).await else {
+    let Ok(client) = client() else {
+        return;
+    };
+    let Ok(reply) = send(client.get(url), SMALL).await else {
         return;
     };
     if reply.status != 200 {

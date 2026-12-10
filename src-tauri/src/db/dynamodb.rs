@@ -577,7 +577,10 @@ impl DynamoAdapter {
             .await
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "resumes a scan from a cached cursor, so position, cursor and target are separate inputs"
+    )]
     async fn page_from(
         &self,
         cache_key: &str,

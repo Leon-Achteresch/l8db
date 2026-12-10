@@ -24,16 +24,29 @@ const ITEM_LIMIT: usize = 2 * 1024 * 1024;
 const AUDIT_PAGE: usize = 100;
 const ROLES: [&str; 3] = ["viewer", "editor", "admin"];
 
-fn client() -> &'static reqwest::Client {
+fn client() -> Result<&'static reqwest::Client, String> {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(30))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .expect("Team-Server-HTTP-Client")
-    })
+    if let Some(client) = CLIENT.get() {
+        return Ok(client);
+    }
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| format!("HTTP-Client konnte nicht erstellt werden: {e}"))?;
+    Ok(CLIENT.get_or_init(|| client))
+}
+
+pub(super) async fn remove_cache(path: &Path) {
+    if let Err(error) = tokio::fs::remove_file(path).await {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            log::warn!(
+                "Team-Server: Cache {} konnte nicht gelöscht werden: {error}",
+                path.display()
+            );
+        }
+    }
 }
 
 pub(crate) fn base_url(input: &str) -> Result<url::Url, String> {
@@ -289,9 +302,12 @@ pub(crate) async fn authorized(
     if !live(&session) {
         return Err(Failure::Expired);
     }
-    let reply = send(build(client()).bearer_auth(&session.token), limit)
-        .await
-        .map_err(Failure::Offline)?;
+    let reply = send(
+        build(client().map_err(Failure::Offline)?).bearer_auth(&session.token),
+        limit,
+    )
+    .await
+    .map_err(Failure::Offline)?;
     match reply.status {
         401 => {
             expire(base, &session.token).await;
@@ -326,7 +342,7 @@ fn user(value: &Value) -> Result<User, String> {
 }
 
 async fn info(base: &url::Url) -> Result<String, String> {
-    let reply = send(client().get(endpoint(base, "api/info")?), SMALL).await?;
+    let reply = send(client()?.get(endpoint(base, "api/info")?), SMALL).await?;
     let body = serde_json::from_slice::<Value>(&reply.body).unwrap_or(Value::Null);
     if reply.status != 200 || body["name"] != "l8db-server" {
         return Err("Unter dieser Adresse antwortet kein l8db-Server.".into());
@@ -363,8 +379,11 @@ async fn answer(mut stream: tokio::net::TcpStream, state: String) -> oauth::Call
         }
         oauth::CallbackOutcome::Ignored => "Ungültige Anfrage.",
     };
-    let _ = stream.write_all(&oauth::page(status, message)).await;
-    let _ = stream.shutdown().await;
+    if let Err(error) = stream.write_all(&oauth::page(status, message)).await {
+        log::debug!("Team-Server: Anmeldeseite nicht ausgeliefert: {error}");
+    } else if let Err(error) = stream.shutdown().await {
+        log::debug!("Team-Server: Anmeldeverbindung nicht sauber geschlossen: {error}");
+    }
     outcome
 }
 
@@ -429,7 +448,7 @@ pub(crate) async fn authenticate(
     open(start.as_str())?;
     let code = callback(listener, &state, cancel).await?;
     let reply = send(
-        client()
+        client()?
             .post(endpoint(base, "api/token")?)
             .json(&json!({"code": code, "verifier": verifier})),
         SMALL,
@@ -472,15 +491,20 @@ pub(crate) async fn sign_out(base: &url::Url, cache: &Path) -> Result<(), String
         ended
     };
     if let Some(session) = ended {
-        let _ = send(
-            client()
+        let request = client().and_then(|client| {
+            Ok(client
                 .post(endpoint(base, "api/logout")?)
-                .bearer_auth(&session.token),
-            SMALL,
-        )
-        .await;
+                .bearer_auth(&session.token))
+        });
+        let sent = match request {
+            Ok(request) => send(request, SMALL).await.map(|_| ()),
+            Err(error) => Err(error),
+        };
+        if let Err(error) = sent {
+            log::warn!("Team-Server: Abmeldung am Server fehlgeschlagen: {error}");
+        }
     }
-    let _ = tokio::fs::remove_file(cache).await;
+    remove_cache(cache).await;
     Ok(())
 }
 
@@ -620,7 +644,7 @@ async fn pull_with(base: Result<Option<url::Url>, String>, path: &Path, network:
         }
     };
     if status["state"] == "signedOut" && error.is_none() {
-        let _ = tokio::fs::remove_file(path).await;
+        remove_cache(path).await;
         return Pulled {
             status,
             connections: Vec::new(),

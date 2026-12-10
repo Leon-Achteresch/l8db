@@ -146,7 +146,10 @@ fn utf8_copy(path: &str, utf16_be: bool) -> Result<String, String> {
         }
     }
     if let Some(e) = error {
-        let _ = std::fs::remove_file(&partial);
+        drop(writer);
+        if let Err(cleanup) = std::fs::remove_file(&partial) {
+            log::warn!("Teildatei {} nicht entfernt: {cleanup}", partial.display());
+        }
         return Err(failed(e));
     }
     writer.flush().map_err(failed)?;

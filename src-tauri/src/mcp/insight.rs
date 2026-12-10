@@ -1339,7 +1339,10 @@ impl Server {
         Ok(cap(text, config.max_chars))
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the section borrows view, redactor, adapter and target from the caller scope"
+    )]
     async fn source_section(
         &mut self,
         config: &McpConfig,

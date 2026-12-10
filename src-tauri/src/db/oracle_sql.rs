@@ -67,7 +67,7 @@ fn tokens_from(sql: &str, from: usize) -> Vec<Range<usize>> {
                 i += 1;
             }
         } else {
-            i += sql[i..].chars().next().unwrap().len_utf8();
+            i += sql[i..].chars().next().map_or(1, char::len_utf8);
         }
         out.push(start..i);
     }

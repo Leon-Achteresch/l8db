@@ -178,7 +178,9 @@ pub fn command(profile: &Profile) -> Result<tokio::process::Command, String> {
 #[tauri::command]
 pub async fn ai_environment() -> Result<Value, String> {
     let cwd = crate::mcp::config::config_dir().join("ai-workspace");
-    std::fs::create_dir_all(&cwd).map_err(|_| "KI-Arbeitsordner konnte nicht erstellt werden")?;
+    tokio::fs::create_dir_all(&cwd)
+        .await
+        .map_err(|_| "KI-Arbeitsordner konnte nicht erstellt werden")?;
     Ok(json!({"cwd": cwd}))
 }
 
@@ -335,13 +337,15 @@ fn discover_skills(cwd: &Path, profile: &Profile) -> Vec<Skill> {
 
 #[tauri::command]
 pub async fn ai_skills(cwd: String, profile: Profile) -> Vec<Skill> {
-    discover_skills(Path::new(&cwd), &profile)
+    tauri::async_runtime::spawn_blocking(move || discover_skills(Path::new(&cwd), &profile))
+        .await
+        .unwrap_or_default()
 }
 
-fn skill_context(request: &RunRequest) -> Result<String, String> {
-    let allowed = discover_skills(Path::new(&request.cwd), &request.profile);
+fn skill_context(cwd: &str, profile: &Profile, selected: &[String]) -> Result<String, String> {
+    let allowed = discover_skills(Path::new(cwd), profile);
     let mut content = String::new();
-    for path in &request.skills {
+    for path in selected {
         let skill = allowed
             .iter()
             .find(|skill| &skill.path == path)
@@ -420,9 +424,19 @@ pub async fn ai_run(
         &request,
         crate::mcp::config::load(),
     )?);
+    let skills = {
+        let (cwd, profile, selected) = (
+            request.cwd.clone(),
+            request.profile.clone(),
+            request.skills.clone(),
+        );
+        tauri::async_runtime::spawn_blocking(move || skill_context(&cwd, &profile, &selected))
+            .await
+            .map_err(|_| "Skills nicht lesbar")??
+    };
     let (instructions, layout) = context::instructions_with_layout(
         &request,
-        &skill_context(&request)?,
+        &skills,
         (config.auto_issues, config.auto_improvements),
     );
     let key = format!("{}:{}", window.label(), request.run_id);
@@ -491,7 +505,7 @@ pub fn ai_cancel(
 ) -> Result<(), String> {
     let runs = state.runs.lock().map_err(|_| "KI-Lauf nicht verfügbar")?;
     if let Some(cancel) = runs.get(&format!("{}:{run_id}", window.label())) {
-        let _ = cancel.send(true);
+        cancel.send_replace(true);
     }
     Ok(())
 }
@@ -543,14 +557,14 @@ pub fn close_window(window: &tauri::Window) {
         if let Ok(runs) = state.runs.lock() {
             for (key, cancel) in runs.iter() {
                 if key.starts_with(&format!("{}:", window.label())) {
-                    let _ = cancel.send(true);
+                    cancel.send_replace(true);
                 }
             }
         }
         if let Ok(completions) = state.completions.lock() {
             for (key, cancel) in completions.iter() {
                 if key.starts_with(&format!("{}:", window.label())) {
-                    let _ = cancel.send(true);
+                    cancel.send_replace(true);
                 }
             }
         }

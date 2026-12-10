@@ -256,14 +256,17 @@ fn default_endpoint(service: &Service, region: &str) -> Result<url::Url, String>
     .map_err(|_| format!("Ungültige Region: {region}"))
 }
 
-fn http() -> &'static reqwest::Client {
-    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .connect_timeout(super::execution::connection_duration())
-            .build()
-            .expect("HTTP-Client")
-    })
+fn http() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .connect_timeout(super::execution::connection_duration())
+                .build()
+                .map_err(|e| e.to_string())
+        })
+        .as_ref()
+        .map_err(Clone::clone)
 }
 
 pub fn host_header(url: &url::Url) -> String {
@@ -309,7 +312,7 @@ impl AwsClient {
                 amz_date: &amz_date,
             },
         );
-        let mut request = http()
+        let mut request = http()?
             .post(self.endpoint.clone())
             .timeout(super::execution::query_duration())
             .header("authorization", authorization);
@@ -409,8 +412,10 @@ pub fn hex(bytes: &[u8]) -> String {
     super::hex_blob(bytes)[2..].to_string()
 }
 
-fn hmac(key: &[u8], data: &[u8]) -> Vec<u8> {
-    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC-Schlüssel");
+pub(crate) fn hmac(key: &[u8], data: &[u8]) -> Vec<u8> {
+    let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(key) else {
+        return Vec::new();
+    };
     mac.update(data);
     mac.finalize().into_bytes().to_vec()
 }
@@ -697,7 +702,7 @@ async fn sso_credentials(
     let token = sso_cached_token(&start_url)
         .ok_or_else(|| format!("Kein gültiges SSO-Token gefunden. Melde dich mit `{login}` an."))?;
     let url = format!("https://portal.sso.{sso_region}.amazonaws.com/federation/credentials");
-    let response = http()
+    let response = http()?
         .get(url)
         .timeout(super::execution::connection_duration())
         .query(&[

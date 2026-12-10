@@ -7,15 +7,17 @@ const PROFILES_ACCOUNT: &str = "baas:firebase:profiles";
 const GOOGLE_TOKEN_URI: &str = "https://oauth2.googleapis.com/token";
 const GOOGLE_SCOPE: &str = "https://www.googleapis.com/auth/cloud-platform";
 
-fn client() -> &'static reqwest::Client {
+fn client() -> Result<&'static reqwest::Client, String> {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .timeout(Duration::from_secs(20))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .expect("Firebase HTTP client")
-    })
+    if let Some(client) = CLIENT.get() {
+        return Ok(client);
+    }
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| format!("HTTP-Client konnte nicht erstellt werden: {e}"))?;
+    Ok(CLIENT.get_or_init(|| client))
 }
 
 fn validate_project_id(id: &str) -> Result<&str, String> {
@@ -185,7 +187,7 @@ async fn service_token(raw: &str) -> Result<String, String> {
             ("assertion", assertion.as_str()),
         ])
         .finish();
-    let response = client()
+    let response = client()?
         .post(GOOGLE_TOKEN_URI)
         .header(
             reqwest::header::CONTENT_TYPE,
@@ -538,7 +540,7 @@ pub async fn firebase_connect(app: tauri::AppHandle) -> Result<Option<FirebasePr
     let account = parse_service_account(raw)?;
     let token = service_token(raw).await?;
     let remote: FirebaseProfile = response_json(
-        client()
+        client()?
             .get(format!(
                 "https://firebase.googleapis.com/v1beta1/projects/{}",
                 account.project_id
@@ -604,7 +606,7 @@ pub async fn firebase_buckets(
 ) -> Result<FirebaseBucketPage, String> {
     let project_id = validate_project_id(&project_id)?;
     let token = access_token(project_id).await?;
-    let mut request = client()
+    let mut request = client()?
         .get("https://storage.googleapis.com/storage/v1/b")
         .bearer_auth(token)
         .query(&[("project", project_id), ("maxResults", "100")]);
@@ -635,7 +637,7 @@ pub async fn firebase_objects(
         return Err("Ungültiger Firebase-Storage-Ordner.".into());
     }
     let token = access_token(project_id).await?;
-    let mut request = client()
+    let mut request = client()?
         .get(storage_url(&bucket, None)?)
         .bearer_auth(token)
         .query(&[
@@ -683,7 +685,7 @@ pub async fn firebase_upload_object(
         &path,
         upload_url(&bucket, &object_name)?,
         &token,
-        crate::baas_file::upload_client(),
+        crate::baas_file::upload_client()?,
     )
     .await?;
     if object.name != object_name {
@@ -699,7 +701,7 @@ pub async fn firebase_auth_users(
 ) -> Result<FirebaseAuthPage, String> {
     let project_id = validate_project_id(&project_id)?;
     let token = access_token(project_id).await?;
-    let mut request = client()
+    let mut request = client()?
         .get(format!(
             "https://identitytoolkit.googleapis.com/v1/projects/{project_id}/accounts:batchGet"
         ))
@@ -724,7 +726,7 @@ pub async fn firebase_firestore_databases(
     let project_id = validate_project_id(&project_id)?;
     let token = access_token(project_id).await?;
     response_json(
-        client()
+        client()?
             .get(format!(
                 "https://firestore.googleapis.com/v1/projects/{project_id}/databases"
             ))
@@ -755,7 +757,7 @@ pub async fn firebase_firestore_collections(
         body["pageToken"] = validate_page_token(&page_token)?.into();
     }
     response_json(
-        client()
+        client()?
             .post(url)
             .bearer_auth(token)
             .json(&body)
@@ -776,7 +778,7 @@ pub async fn firebase_firestore_documents(
     validate_firestore_path(&collection_path, false)?;
     let url = firestore_url(&project_id, &database_id, &collection_path)?;
     let token = access_token(&project_id).await?;
-    let mut request = client()
+    let mut request = client()?
         .get(url)
         .bearer_auth(token)
         .query(&[("pageSize", "50"), ("showMissing", "true")]);
@@ -799,7 +801,7 @@ pub async fn firebase_functions(
 ) -> Result<FirebaseFunctionsPage, String> {
     let project_id = validate_project_id(&project_id)?;
     let token = access_token(project_id).await?;
-    let mut request = client()
+    let mut request = client()?
         .get(format!(
             "https://cloudfunctions.googleapis.com/v2/projects/{project_id}/locations/-/functions"
         ))
@@ -824,7 +826,7 @@ pub async fn firebase_hosting_sites(
 ) -> Result<FirebaseHostingPage, String> {
     let project_id = validate_project_id(&project_id)?;
     let token = access_token(project_id).await?;
-    let mut request = client()
+    let mut request = client()?
         .get(format!(
             "https://firebasehosting.googleapis.com/v1beta1/projects/{project_id}/sites"
         ))
@@ -852,7 +854,7 @@ pub async fn firebase_hosting_releases(
     let site_id = validate_site_id(&site_id)?;
     let token = access_token(&project_id).await?;
     let site: FirebaseHostingSite = response_json(
-        client()
+        client()?
             .get(format!(
                 "https://firebasehosting.googleapis.com/v1beta1/projects/{project_id}/sites/{site_id}"
             ))
@@ -865,7 +867,7 @@ pub async fn firebase_hosting_releases(
     if site.name.split('/').next_back() != Some(site_id) {
         return Err("Hosting-Site gehört nicht zum verbundenen Projekt.".into());
     }
-    let mut request = client()
+    let mut request = client()?
         .get(format!(
             "https://firebasehosting.googleapis.com/v1beta1/sites/{site_id}/releases"
         ))
@@ -906,7 +908,7 @@ pub async fn firebase_preview_object(
     object_name: String,
 ) -> Result<crate::baas_file::BaasFilePreview, String> {
     crate::baas_file::preview_response(
-        object_response(&project_id, &bucket, &object_name, client()).await?,
+        object_response(&project_id, &bucket, &object_name, client()?).await?,
     )
     .await
 }
@@ -925,7 +927,7 @@ pub async fn firebase_download_object(
         &project_id,
         &bucket,
         &object_name,
-        crate::baas_file::download_client(),
+        crate::baas_file::download_client()?,
     )
     .await?;
     crate::baas_file::save_response(response, path).await?;
@@ -986,11 +988,11 @@ mod tests {
         let path = directory.path().join("hello.txt");
         std::fs::write(&path, b"hello").unwrap();
         let url = reqwest::Url::parse(&format!("http://{address}/upload/storage/v1/b/example/o?uploadType=media&name=folder%2Fhello.txt&ifGenerationMatch=0")).unwrap();
-        let first = upload_file(&path, url.clone(), "test-token", super::client())
+        let first = upload_file(&path, url.clone(), "test-token", super::client().unwrap())
             .await
             .unwrap();
         assert_eq!(first.name, "folder/hello.txt");
-        let second = upload_file(&path, url, "test-token", super::client())
+        let second = upload_file(&path, url, "test-token", super::client().unwrap())
             .await
             .unwrap_err();
         assert!(second.contains("nicht überschrieben"));

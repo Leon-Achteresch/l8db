@@ -220,7 +220,7 @@ async fn checks(
         }
         event["checked"]
             .as_array_mut()
-            .unwrap()
+            .ok_or("Laufprotokoll ist unvollständig")?
             .push(json!(check.id));
     }
     Ok(())
@@ -575,7 +575,7 @@ async fn run(
                         None => { before(inspector, c.kind, change).await?; true }
                     };
                     drop(session);
-                    if !apply { event["skippedChanges"].as_array_mut().unwrap().push(json!(change.id)); }
+                    if !apply { event["skippedChanges"].as_array_mut().ok_or("Laufprotokoll ist unvollständig")?.push(json!(change.id)); }
                     checks(&tx,&change.preconditions,&transactions,&mut event).await?;
                     for statement in release.statements.iter().filter(|s| apply && s.migration == change.id) {
                         control::check_lock(c,&lock,&transactions).await?;
@@ -584,12 +584,12 @@ async fn run(
                         persist(request,&event,last_reference.as_ref()).await?;
                         transactions.execute(&tx,&statement.sql).await?;
                         journal(adapter.as_ref(),request,"statement_confirmed",json!({"statement":statement.id})).await?;
-                        event["completedStatements"].as_array_mut().unwrap().push(json!(statement.id));
+                        event["completedStatements"].as_array_mut().ok_or("Laufprotokoll ist unvollständig")?.push(json!(statement.id));
                         event["inFlightStatement"] = Value::Null;
                     }
                     checks(&tx,&change.postconditions,&transactions,&mut event).await?;
                     transactions.execute(&tx,&change_sql(c,change,(!change_mode).then_some(release.id.as_str()),&request.run_id)).await?;
-                    event["completedMigrations"].as_array_mut().unwrap().push(json!(change.id));
+                    event["completedMigrations"].as_array_mut().ok_or("Laufprotokoll ist unvollständig")?.push(json!(change.id));
                 }
                 if !change_mode { checks(&tx,&release.postconditions,&transactions,&mut event).await?; }
                 let advance = format!("UPDATE {state} SET \"RELEASE_ID\"={}, \"RELEASE_HASH\"={} WHERE \"PROJECT_ID\"={} AND \"LEASE\"={} AND \"STATUS\"='running'{}",literal(&release.id),literal(&release.hash),literal(&c.project_id),literal(&request.run_id),if change_mode { format!(" AND \"RELEASE_HASH\"={}",literal(&release.hash)) } else { String::new() });

@@ -193,6 +193,7 @@ fn read_machine_key(subkey: &str) -> Result<Option<RegistryKey>, String> {
     struct Opened(HKEY);
     impl Drop for Opened {
         fn drop(&mut self) {
+            // SAFETY: Opened only wraps the HKEY RegOpenKeyExW returned, and drop closes it once
             unsafe {
                 let _ = RegCloseKey(self.0);
             }
@@ -201,6 +202,7 @@ fn read_machine_key(subkey: &str) -> Result<Option<RegistryKey>, String> {
     let failed = |code: WIN32_ERROR| format!("Registry nicht lesbar (Windows-Fehler {})", code.0);
     let wide: Vec<u16> = subkey.encode_utf16().chain([0]).collect();
     let mut handle = HKEY::default();
+    // SAFETY: wide is NUL-terminated UTF-16 that outlives the call, handle is a live out slot
     let code = unsafe {
         RegOpenKeyExW(
             HKEY_LOCAL_MACHINE,
@@ -226,6 +228,7 @@ fn read_machine_key(subkey: &str) -> Result<Option<RegistryKey>, String> {
         for _ in 0..2 {
             chars = name.len() as u32;
             bytes = data.len() as u32;
+            // SAFETY: key.0 is open, chars and bytes hold the real lengths of the name and data buffers
             code = unsafe {
                 RegEnumValueW(
                     key.0,
@@ -267,6 +270,7 @@ fn read_machine_key(subkey: &str) -> Result<Option<RegistryKey>, String> {
     }
     for index in 0.. {
         let mut chars = name.len() as u32;
+        // SAFETY: key.0 is open and chars holds the real length of the name buffer
         let code = unsafe {
             RegEnumKeyExW(
                 key.0,
@@ -297,11 +301,15 @@ pub fn read() -> Result<Option<Document>, String> {
     use windows::Win32::System::GroupPolicy::{
         EnterCriticalPolicySection, LeaveCriticalPolicySection,
     };
-    let (sender, receiver) = std::sync::mpsc::channel();
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
     std::thread::spawn(move || {
+        // SAFETY: takes the machine policy lock that this thread releases below with the same handle
         let section = unsafe { EnterCriticalPolicySection(true) };
-        let _ = sender.send(document(read_machine_key));
+        if sender.send(document(read_machine_key)).is_err() {
+            log::warn!("Gruppenrichtlinie: Ergebnis nach Zeitüberschreitung verworfen");
+        }
         if let Ok(section) = section {
+            // SAFETY: section is the handle EnterCriticalPolicySection returned on this thread
             let _ = unsafe { LeaveCriticalPolicySection(section) };
         }
     });

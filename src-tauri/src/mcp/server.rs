@@ -1,7 +1,7 @@
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use super::catalog::Catalog;
@@ -140,11 +140,17 @@ pub(crate) struct Server {
 }
 
 pub fn serve() {
-    let runtime = tokio::runtime::Builder::new_multi_thread()
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(super::pump::PARALLEL)
         .enable_all()
         .build()
-        .expect("tokio runtime");
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("Tokio-Runtime: {error}");
+            std::process::exit(1);
+        }
+    };
     let server = Server {
         pool: db::pool::create_sealed_pool_state(),
         columns: Default::default(),
@@ -1712,9 +1718,14 @@ pub fn format_result(
     cap(lines.join("\n"), config.max_chars)
 }
 
+static CONNECTION_URL: LazyLock<Option<regex::Regex>> =
+    LazyLock::new(|| regex::Regex::new(r"[a-z][a-z0-9+.-]*://[^\s]+").ok());
+
 pub(crate) fn scrub_error(error: &str) -> String {
-    let re = regex::Regex::new(r"[a-z][a-z0-9+.-]*://[^\s]+").unwrap();
-    re.replace_all(error, "[connection-url]").into_owned()
+    match CONNECTION_URL.as_ref() {
+        Some(re) => re.replace_all(error, "[connection-url]").into_owned(),
+        None => "[connection-url]".to_string(),
+    }
 }
 
 pub(super) fn audit(
@@ -1734,19 +1745,26 @@ pub(super) fn audit(
         "error": result.as_ref().err().map(|e| scrub_error(e)),
     });
     let path = config::audit_path();
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let mut options = std::fs::OpenOptions::new();
-    options.create(true).append(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    if let Ok(mut file) = options.open(&path) {
+    let written = (|| -> std::io::Result<()> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut options = std::fs::OpenOptions::new();
+        options.create(true).append(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&path)?;
         config::restrict(&path);
-        let _ = file.write_all(format!("{entry}\n").as_bytes());
+        file.write_all(format!("{entry}\n").as_bytes())
+    })();
+    if let Err(error) = written {
+        log::warn!(
+            "MCP-Audit-Log {} nicht geschrieben: {error}",
+            path.display()
+        );
     }
 }
 

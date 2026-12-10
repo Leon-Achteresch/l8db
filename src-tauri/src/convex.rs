@@ -56,15 +56,18 @@ struct ConvexEnvironmentVariables {
     environment_variables: std::collections::BTreeMap<String, String>,
 }
 
-pub(crate) fn client() -> &'static reqwest::Client {
-    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .timeout(Duration::from_secs(20))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .expect("Convex HTTP client")
-    })
+pub(crate) fn client() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .timeout(Duration::from_secs(20))
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .map_err(|error| format!("Convex-HTTP-Client: {error}"))
+        })
+        .as_ref()
+        .map_err(Clone::clone)
 }
 
 fn profile_id(seed: &str) -> String {
@@ -132,7 +135,7 @@ async fn fetch_json<T: serde::de::DeserializeOwned>(
     url: reqwest::Url,
     token: &str,
 ) -> Result<T, String> {
-    let response = client()
+    let response = client()?
         .get(url)
         .bearer_auth(token)
         .send()
@@ -332,7 +335,7 @@ async fn list_environment_variables(
     token: &str,
 ) -> Result<Vec<String>, String> {
     url.set_path("/api/v1/list_environment_variables");
-    let response = client()
+    let response = client()?
         .get(url)
         .header("Authorization", format!("Convex {token}"))
         .send()
@@ -367,7 +370,7 @@ async fn change_environment_variable(
     let (profile, token) = profile_and_token(&id).await?;
     let mut url = deployment_endpoint(&profile, &token, project_id, &deployment_name).await?;
     url.set_path("/api/v1/update_environment_variables");
-    let response = client()
+    let response = client()?
         .post(url)
         .header("Authorization", format!("Convex {token}"))
         .json(&serde_json::json!({"changes": [{"name": name, "value": value}]}))

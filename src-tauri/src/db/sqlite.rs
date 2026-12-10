@@ -304,7 +304,10 @@ impl SqliteAdapter {
         let read_only = self.read_only;
         self.pool_state
             .shared(&self.key, || async move {
-                Self::open(&path, read_only).map(Mutex::new)
+                tokio::task::spawn_blocking(move || Self::open(&path, read_only))
+                    .await
+                    .map_err(|e| format!("SQLite-Task fehlgeschlagen: {e}"))?
+                    .map(Mutex::new)
             })
             .await
     }
@@ -475,10 +478,13 @@ where
             if pending_cancel.is_cancelled() {
                 return Err("Abfrage abgebrochen, bevor sie gestartet wurde.".to_string());
             }
-            let _ = sender.send(guard.get_interrupt_handle());
+            if sender.send(guard.get_interrupt_handle()).is_err() {
+                return Err("Abfrage abgebrochen, bevor sie gestartet wurde.".to_string());
+            }
             let result = f(&guard);
-            let _ = result_sender.send(result);
-            let _ = release_receiver.blocking_recv();
+            if result_sender.send(result).is_ok() {
+                let _ = release_receiver.blocking_recv();
+            }
             Ok(())
         })();
         outcome

@@ -48,6 +48,12 @@ fn dir() -> Option<PathBuf> {
     Some(config::config_path().with_file_name("mcp-catalogs"))
 }
 
+fn remove_cached(path: &std::path::Path) {
+    if let Err(error) = std::fs::remove_file(path) {
+        log::warn!("Katalog-Cache {} nicht gelöscht: {error}", path.display());
+    }
+}
+
 fn prefix(id: &str) -> String {
     hash(&[id])[..16].to_string()
 }
@@ -128,13 +134,13 @@ pub(super) fn load(config: &McpConfig, connection: &McpConnection) -> Option<Cat
     let disk: Disk = match serde_json::from_slice(&bytes) {
         Ok(disk) => disk,
         Err(_) => {
-            let _ = std::fs::remove_file(&path);
+            remove_cached(&path);
             return None;
         }
     };
     drop(bytes);
     if disk.version != VERSION || disk.key != key {
-        let _ = std::fs::remove_file(&path);
+        remove_cached(&path);
         return None;
     }
     if !super::catalog::fresh(disk.taken, disk.ms) {
@@ -308,7 +314,7 @@ pub(super) fn forget(connection: &McpConnection) {
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         if name.starts_with(&prefix) && name.ends_with(".json") {
-            let _ = std::fs::remove_file(entry.path());
+            remove_cached(&entry.path());
         }
     }
 }
@@ -319,7 +325,7 @@ pub(super) fn forget_all() {
     };
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         if entry.file_name().to_string_lossy().ends_with(".json") {
-            let _ = std::fs::remove_file(entry.path());
+            remove_cached(&entry.path());
         }
     }
 }
@@ -338,7 +344,7 @@ pub(crate) fn prune(config: &McpConfig) {
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         if name.ends_with(".json") && !keep.iter().any(|prefix| name.starts_with(prefix.as_str())) {
-            let _ = std::fs::remove_file(entry.path());
+            remove_cached(&entry.path());
         }
     }
 }

@@ -8,14 +8,14 @@ const MAX_BYTES: usize = 4 * 1024 * 1024;
 const ATTEMPTS: u32 = 3;
 
 pub(super) struct StripeClient {
-    client: reqwest::Client,
+    client: Result<reqwest::Client, String>,
     key: String,
     base: String,
 }
 
 impl StripeClient {
     pub fn new(key: String) -> Self {
-        static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+        static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
         Self {
             client: CLIENT
                 .get_or_init(|| {
@@ -24,7 +24,7 @@ impl StripeClient {
                         .connect_timeout(Duration::from_secs(10))
                         .timeout(Duration::from_secs(30))
                         .build()
-                        .expect("Stripe HTTP client")
+                        .map_err(|e| e.to_string())
                 })
                 .clone(),
             key,
@@ -96,6 +96,8 @@ impl StripeClient {
         .map_err(|_| Failure::Final("Stripe-Verbindung wurde geschlossen.".into()))?;
         let mut request = self
             .client
+            .as_ref()
+            .map_err(|error| Failure::Final(error.clone()))?
             .request(method.clone(), format!("{}/{path}", self.base))
             .bearer_auth(&self.key)
             .header("Stripe-Version", API_VERSION);

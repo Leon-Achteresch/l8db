@@ -4733,7 +4733,7 @@ impl CallGuard {
                 .map_err(map_err)?;
         }
         let stop = AtomicU8::new(RUNNING);
-        let (done, finished) = std::sync::mpsc::channel::<()>();
+        let (done, finished) = std::sync::mpsc::sync_channel::<()>(0);
         let result = std::thread::scope(|scope| {
             scope.spawn(|| self.watch(conn, &stop, finished));
             let result = f(conn);
@@ -4957,15 +4957,24 @@ fn remembered_client_lib(file: &Path) -> Option<PathBuf> {
     (!dir.is_empty()).then(|| PathBuf::from(dir))
 }
 
-#[cfg_attr(test, allow(dead_code))]
+#[cfg_attr(
+    test,
+    allow(
+        dead_code,
+        reason = "the production caller is compiled out in test builds"
+    )
+)]
 fn remember_client_lib(file: &Path, dir: &Path) {
     if remembered_client_lib(file).as_deref() == Some(dir) {
         return;
     }
-    if let Some(parent) = file.parent() {
-        let _ = std::fs::create_dir_all(parent);
+    let saved = file
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(file, dir.to_string_lossy().as_bytes()));
+    if let Err(error) = saved {
+        log::warn!("Oracle-Client-Pfad nicht gespeichert: {error}");
     }
-    let _ = std::fs::write(file, dir.to_string_lossy().as_bytes());
 }
 
 #[cfg(target_os = "linux")]

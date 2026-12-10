@@ -1013,7 +1013,10 @@ pub async fn apply_row_changes_in_transaction(
 }
 
 #[tauri::command]
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Tauri command parameters mirror the frontend invoke payload"
+)]
 pub async fn preview_row_changes(
     kind: DatabaseKind,
     connection_string: String,
@@ -1052,7 +1055,10 @@ pub async fn delete_row_in_transaction(
 }
 
 #[tauri::command]
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Tauri command parameters mirror the frontend invoke payload"
+)]
 pub async fn execute_with_binds(
     kind: DatabaseKind,
     connection_string: String,
@@ -2792,7 +2798,10 @@ pub async fn list_schema_copy_objects(
 }
 
 #[tauri::command]
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Tauri command parameters mirror the frontend invoke payload"
+)]
 pub async fn preview_schema_object_copy(
     kind: DatabaseKind,
     connection_string: String,

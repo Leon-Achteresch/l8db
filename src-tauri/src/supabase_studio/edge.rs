@@ -428,7 +428,7 @@ pub(super) async fn read_bounded(
 async fn fetch_source(reference: &str, slug: &str) -> Result<(String, Vec<u8>), String> {
     let reference = cloud_ref(reference)?;
     let slug = validate_slug(slug)?;
-    let response = crate::baas_file::download_client()
+    let response = crate::baas_file::download_client()?
         .get(format!(
             "{MANAGEMENT_API}/projects/{reference}/functions/{slug}/body"
         ))
@@ -454,7 +454,9 @@ async fn fetch_source(reference: &str, slug: &str) -> Result<(String, Vec<u8>), 
 async fn pick_folder(app: &tauri::AppHandle) -> Result<Option<PathBuf>, String> {
     let (sender, receiver) = tokio::sync::oneshot::channel();
     app.dialog().file().pick_folder(move |path| {
-        let _ = sender.send(path);
+        if sender.send(path).is_err() {
+            log::debug!("Ordnerauswahl verworfen, die Anfrage wurde bereits beendet");
+        }
     });
     receiver
         .await
@@ -635,7 +637,7 @@ pub async fn supabase_studio_edge_function_deploy(
     ))
     .map_err(|_| "Ungültige Supabase-URL.".to_string())?;
     url.query_pairs_mut().append_pair("slug", &slug);
-    let response = crate::baas_file::upload_client()
+    let response = crate::baas_file::upload_client()?
         .post(url)
         .bearer_auth(access_token)
         .multipart(form)
@@ -725,7 +727,10 @@ pub async fn supabase_studio_edge_secret_delete(
     .map(|_| ())
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Tauri command arguments mirror the HTTP request fields sent by the frontend"
+)]
 #[tauri::command]
 pub async fn supabase_studio_edge_invoke(
     reference: String,
@@ -773,7 +778,7 @@ pub async fn supabase_studio_edge_invoke(
     if !query.is_empty() {
         url.set_query(Some(query));
     }
-    let mut request = crate::baas_file::upload_client().request(method, url);
+    let mut request = crate::baas_file::upload_client()?.request(method, url);
     request = match auth.as_str() {
         "project" => project_api_auth(request, &project_secret_key(reference).await?),
         "bearer" => {
@@ -969,8 +974,11 @@ where
             outgoing = receiver.recv() => {
                 let Some(outgoing) = outgoing else {
                     let leave = json!({"topic": topic, "event": "phx_leave", "payload": {}, "ref": "leave", "join_ref": "1"});
-                    let _ = writer.send(Message::text(leave.to_string())).await;
-                    let _ = writer.send(Message::Close(None)).await;
+                    if let Err(error) = writer.send(Message::text(leave.to_string())).await {
+                        log::debug!("Realtime: Abmeldung nicht gesendet: {error}");
+                    } else if let Err(error) = writer.send(Message::Close(None)).await {
+                        log::debug!("Realtime: Verbindung nicht sauber geschlossen: {error}");
+                    }
                     break;
                 };
                 if writer.send(Message::text(outgoing)).await.is_err() {
@@ -998,7 +1006,10 @@ where
                         }
                     }
                     Some(Ok(Message::Ping(data))) => {
-                        let _ = writer.send(Message::Pong(data)).await;
+                        if writer.send(Message::Pong(data)).await.is_err() {
+                            detail = Some("Pong fehlgeschlagen.".to_string());
+                            break;
+                        }
                     }
                     Some(Ok(Message::Close(frame))) => {
                         detail = frame.map(|frame| frame.reason.to_string()).filter(|reason| !reason.is_empty());
@@ -1022,7 +1033,6 @@ where
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn supabase_studio_edge_realtime_open(
     reference: String,
@@ -1096,7 +1106,7 @@ pub async fn supabase_studio_edge_realtime_broadcast(
         return Err("Die Nachricht darf höchstens 256 KB groß sein.".into());
     }
     let response = project_api_auth(
-        client().post(project_url(reference, "realtime/v1/api/broadcast").await?),
+        client()?.post(project_url(reference, "realtime/v1/api/broadcast").await?),
         &project_secret_key(reference).await?,
     )
     .json(&json!({"messages": [{"topic": channel, "event": event, "payload": payload, "private": private}]}))

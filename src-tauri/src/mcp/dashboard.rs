@@ -969,7 +969,12 @@ fn write(dashboard: &Value) -> Result<String, String> {
     std::fs::write(&temp, &bytes).map_err(|e| format!("Dashboard schreiben: {e}"))?;
     config::restrict(&temp);
     std::fs::rename(&temp, &path).map_err(|e| {
-        let _ = std::fs::remove_file(&temp);
+        if let Err(error) = std::fs::remove_file(&temp) {
+            log::warn!(
+                "Temporäre Dashboard-Datei {} bleibt liegen: {error}",
+                temp.display()
+            );
+        }
         format!("Dashboard schreiben: {e}")
     })?;
     Ok(stamp(&bytes))
@@ -981,6 +986,26 @@ pub(super) fn remove_file(id: &str) -> Result<(), String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(format!("Dashboard löschen: {e}")),
     }
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|e| format!("Dashboard-Datei: {e}"))?
+}
+
+async fn load_all() -> Result<Vec<(Value, String)>, String> {
+    blocking(|| Ok(read_all())).await
+}
+
+async fn store(dashboard: Value) -> Result<String, String> {
+    blocking(move || write(&dashboard)).await
+}
+
+pub(super) async fn remove(id: String) -> Result<(), String> {
+    blocking(move || remove_file(&id)).await
 }
 
 fn trusted(dashboard: &Value, config: &McpConfig) -> bool {
@@ -1043,7 +1068,9 @@ pub fn list_dashboards() -> Vec<Value> {
 
 #[tauri::command]
 pub async fn mcp_dashboards() -> Vec<Value> {
-    list_dashboards()
+    tauri::async_runtime::spawn_blocking(list_dashboards)
+        .await
+        .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -1113,7 +1140,7 @@ fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
         .filter(|s| !s.is_empty())
 }
 
-pub(super) fn find_dashboard<'a>(
+pub(super) async fn find_dashboard<'a>(
     config: &'a McpConfig,
     target: &str,
 ) -> Result<(Value, &'a McpConnection), String> {
@@ -1121,7 +1148,8 @@ pub(super) fn find_dashboard<'a>(
     if wanted.is_empty() {
         return Err("dashboard fehlt".into());
     }
-    let visible: Vec<(Value, &McpConnection)> = read_all()
+    let visible: Vec<(Value, &McpConnection)> = load_all()
+        .await?
         .into_iter()
         .filter_map(|(value, _)| {
             let connection = dashboard_connection(config, &value)?;
@@ -2287,10 +2315,10 @@ impl Server {
         let started = Instant::now();
         let result = match action {
             "chart_types" => return Ok(chart_types()),
-            "list" => return list(config, args),
+            "list" => return list(config, args).await,
             "get" => {
                 let (dashboard, connection) =
-                    find_dashboard(config, server::arg_str(args, "dashboard"))?;
+                    find_dashboard(config, server::arg_str(args, "dashboard")).await?;
                 return Ok(server::cap(
                     describe(&sources::redacted(config, &dashboard), connection),
                     config.max_chars,
@@ -2330,7 +2358,7 @@ impl Server {
     ) -> Result<(&'a McpConnection, String, String), String> {
         let connection = sql_connection(config, server::arg_str(args, "connection"))?;
         let name = check_name(server::arg_str(args, "name"))?;
-        if read_all().iter().any(|(value, _)| {
+        if load_all().await?.iter().any(|(value, _)| {
             value["connectionId"].as_str() == Some(connection.id.as_str())
                 && value["name"].as_str().map(str::to_lowercase) == Some(name.to_lowercase())
         }) {
@@ -2365,7 +2393,7 @@ impl Server {
         let reports = self
             .add_all(config, connection, &mut dashboard, args.get("charts"), true)
             .await?;
-        write(&dashboard)?;
+        store(dashboard.clone()).await?;
         Ok((
             connection,
             name.clone(),
@@ -2840,12 +2868,12 @@ impl Server {
         action: &str,
     ) -> Result<(&'a McpConnection, String, String), String> {
         let (mut dashboard, connection) =
-            find_dashboard(config, server::arg_str(args, "dashboard"))?;
+            find_dashboard(config, server::arg_str(args, "dashboard")).await?;
         let id = dashboard["id"].as_str().unwrap_or("").to_string();
         let name = dashboard["name"].as_str().unwrap_or("").to_string();
         let message = match action {
             "delete" => {
-                remove_file(&id)?;
+                remove(id.clone()).await?;
                 return Ok((
                     connection,
                     name.clone(),
@@ -3058,7 +3086,7 @@ impl Server {
                 format!("ok, Chart '{title}' entfernt.")
             }
         };
-        write(&dashboard)?;
+        store(dashboard).await?;
         Ok((connection, name, message))
     }
 
@@ -3070,7 +3098,7 @@ impl Server {
             .clamp(1, config.max_rows.max(1));
         if text(args, "dashboard").is_some() {
             let (dashboard, connection) =
-                find_dashboard(config, server::arg_str(args, "dashboard"))?;
+                find_dashboard(config, server::arg_str(args, "dashboard")).await?;
             let dashboard = sources::redacted(config, &dashboard);
             let index = find_widget(&dashboard, server::arg_str(args, "chart"))?;
             let widget = &dashboard["widgets"][index];
@@ -3306,7 +3334,8 @@ impl Server {
     }
 
     async fn run_all(&mut self, config: &McpConfig, args: &Value) -> Result<String, String> {
-        let (dashboard, connection) = find_dashboard(config, server::arg_str(args, "dashboard"))?;
+        let (dashboard, connection) =
+            find_dashboard(config, server::arg_str(args, "dashboard")).await?;
         let dashboard = sources::redacted(config, &dashboard);
         let limit = args
             .get("limit")
@@ -3791,12 +3820,13 @@ fn refresh(args: &Value) -> Result<Option<u64>, String> {
     }
 }
 
-fn list(config: &McpConfig, args: &Value) -> Result<String, String> {
+async fn list(config: &McpConfig, args: &Value) -> Result<String, String> {
     let filter = match text(args, "connection") {
         Some(target) => Some(sql_connection(config, target)?.id.clone()),
         None => None,
     };
-    let lines: Vec<String> = read_all()
+    let lines: Vec<String> = load_all()
+        .await?
         .into_iter()
         .filter_map(|(value, _)| {
             let connection = dashboard_connection(config, &value)?;

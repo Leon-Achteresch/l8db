@@ -12,7 +12,7 @@ use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
-    sync::{Mutex, OnceLock},
+    sync::{Mutex, OnceLock, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -138,7 +138,7 @@ async fn remote_tip(root: &Path, url: &str, reuse: bool) -> Result<Integration, 
     let key = (root.to_path_buf(), url.to_string());
     let cached = tips()
         .lock()
-        .unwrap()
+        .unwrap_or_else(PoisonError::into_inner)
         .get(&key)
         .filter(|(at, ..)| reuse && at.elapsed() < Duration::from_secs(120))
         .map(|(_, branch, commit)| (branch.clone(), commit.clone()));
@@ -153,7 +153,7 @@ async fn remote_tip(root: &Path, url: &str, reuse: bool) -> Result<Integration, 
             let found = parse_ls_remote(&output)?;
             tips()
                 .lock()
-                .unwrap()
+                .unwrap_or_else(PoisonError::into_inner)
                 .insert(key, (Instant::now(), found.0.clone(), found.1.clone()));
             found
         }

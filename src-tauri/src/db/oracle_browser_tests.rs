@@ -17,6 +17,7 @@ const _: () = assert!(
 );
 
 fn st<T: Send + Sync + 'static>(value: &T) -> tauri::State<'_, T> {
+    // SAFETY: tauri::State is a single-field wrapper around &T (size asserted above), so the copied reference keeps the borrow of value.
     unsafe { std::mem::transmute_copy::<&T, tauri::State<'_, T>>(&value) }
 }
 

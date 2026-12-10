@@ -108,7 +108,7 @@ pub(crate) async fn management(
     body: Option<Value>,
     action: &str,
 ) -> Result<reqwest::Response, String> {
-    let mut request = client()
+    let mut request = client()?
         .request(method, format!("{MANAGEMENT_API}/{path}"))
         .bearer_auth(token().await?);
     if let Some(body) = body {

@@ -734,7 +734,7 @@ pub async fn convex_studio_functions_http_request(
     if url.origin() != base.origin() || !url.path().starts_with(base.path()) {
         return Err("Ungültiger HTTP-Pfad.".into());
     }
-    let mut request = crate::convex::client()
+    let mut request = crate::convex::client()?
         .request(method, url.clone())
         .timeout(HTTP_TIMEOUT)
         .headers(header_map);

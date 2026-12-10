@@ -3,7 +3,6 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
-use hmac::{Hmac, KeyInit, Mac};
 use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 use sha2::{Digest, Sha256};
 
@@ -321,9 +320,7 @@ pub fn rds_auth_token(
         aws::hex(&Sha256::digest(canonical.as_bytes()))
     );
     let key = aws::signing_key(&credentials.secret_key, date, region, "rds-db");
-    let mut mac = Hmac::<Sha256>::new_from_slice(&key).expect("HMAC-Schlüssel");
-    mac.update(string_to_sign.as_bytes());
-    let signature = aws::hex(&mac.finalize().into_bytes());
+    let signature = aws::hex(&aws::hmac(&key, string_to_sign.as_bytes()));
     format!("{authority}/?{query}&X-Amz-Signature={signature}")
 }
 

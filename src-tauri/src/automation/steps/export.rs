@@ -98,7 +98,7 @@ pub async fn export(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOu
         &ctx.job_id,
     )
     .await?;
-    let outputs = output::finish(ctx, spec, path, format_name(*format))?;
+    let outputs = output::finish(ctx, spec, path, format_name(*format)).await?;
     Ok(StepOutcome {
         rows: Some(result.rows),
         outputs,
@@ -253,7 +253,24 @@ pub async fn run_export(
             "Ergebnis hat mehr als {limit} Zeilen. Nutze Tabellenexport."
         ));
     }
-    let rows = write_file(path, &result.columns, &result.rows, spec)?;
+    let path = path.to_path_buf();
+    let format = spec.format;
+    let csv = spec.csv.cloned();
+    let sheet_name = spec.sheet_name.map(str::to_owned);
+    let (max_rows, append, kind) = (spec.max_rows, spec.append, spec.kind);
+    let rows = tokio::task::spawn_blocking(move || {
+        let spec = FileSpec {
+            format,
+            csv: csv.as_ref(),
+            sheet_name: sheet_name.as_deref(),
+            max_rows,
+            append,
+            kind,
+        };
+        write_file(&path, &result.columns, &result.rows, &spec)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     Ok(ExportResult {
         rows,
         warning: None,
@@ -377,7 +394,7 @@ pub fn write_file(
             )?;
         }
         ExportFormat::Xml | ExportFormat::Html | ExportFormat::Parquet => {
-            let format = streaming_format(spec.format).expect("Zeilenformat");
+            let format = streaming_format(spec.format).ok_or("Zeilenformat fehlt.")?;
             let kinds = if format == FileFormat::Parquet {
                 parquet_kinds(columns, &[], rows, &[])
             } else {

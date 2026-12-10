@@ -192,7 +192,7 @@ pub async fn backup(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOu
     .await;
     progress.flush(ctx.log);
     let outcome = result?;
-    let outputs = output::finish(ctx, spec, outcome.path.clone().into(), "backup")?;
+    let outputs = output::finish(ctx, spec, outcome.path.clone().into(), "backup").await?;
     Ok(StepOutcome {
         outputs,
         message: Some(outcome.command),
@@ -440,7 +440,10 @@ pub async fn table_copy(ctx: &mut StepContext<'_>, config: &Action) -> Result<St
     })
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "target, generator options and shared pool and transaction state are separate inputs"
+)]
 pub async fn generate(
     resolved: &Resolved,
     schema: &str,
@@ -779,7 +782,7 @@ pub async fn compare(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepO
         let mut file = crate::db::export_formats::AtomicFile::create(&path.display().to_string())?;
         file.write(&text)?;
         file.finish()?;
-        outputs = output::finish(ctx, spec, path, "json")?;
+        outputs = output::finish(ctx, spec, path, "json").await?;
         for output in &outputs {
             (ctx.log)(LogLevel::Info, format!("Bericht: {}", output.path));
         }

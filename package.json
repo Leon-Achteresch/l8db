@@ -27,7 +27,7 @@
     "format": "biome format --write ./src",
     "check": "biome check ./src",
     "knip": "knip --include dependencies,unlisted,files",
-    "rust:audit": "bun scripts/rust-audit.ts",
+    "rust:audit": "ohmyrust audit --cwd src-tauri --exclude vendor",
     "test": "bun scripts/test-tests.ts",
     "test:cli": "bun scripts/test-cli.ts",
     "test:release": "bun test tests/ci-profiles.test.ts tests/nightly-release.test.ts tests/release-artifacts.test.ts tests/release-integrity.test.ts tests/release-plan.test.ts tests/release-signing.test.ts tests/release-workflows.test.ts tests/packaging-update.test.ts tests/changelog.test.ts tests/version.test.ts",

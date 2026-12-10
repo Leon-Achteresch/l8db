@@ -210,7 +210,7 @@ async fn fetch_file(file: &ConvexStoredFile) -> Result<reqwest::Response, String
         .url
         .as_deref()
         .ok_or_else(|| "Für diese Datei liefert Convex keine URL.".to_string())?;
-    let response = crate::baas_file::download_client()
+    let response = crate::baas_file::download_client()?
         .get(url)
         .send()
         .await
@@ -244,7 +244,7 @@ async fn upload_path(
         .await
         .map_err(|_| "Datei konnte nicht geöffnet werden.".to_string())?;
     let mime = mime_guess::from_path(path).first_or_octet_stream();
-    let response = crate::baas_file::upload_client()
+    let response = crate::baas_file::upload_client()?
         .post(url)
         .header(reqwest::header::CONTENT_TYPE, mime.as_ref())
         .header(reqwest::header::CONTENT_LENGTH, metadata.len())
@@ -342,7 +342,10 @@ async fn pick_files(app: tauri::AppHandle) -> Result<Vec<PathBuf>, String> {
 }
 
 #[tauri::command]
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Tauri command parameters mirror the frontend invoke payload"
+)]
 pub async fn convex_studio_files_list(
     id: String,
     project_id: u64,

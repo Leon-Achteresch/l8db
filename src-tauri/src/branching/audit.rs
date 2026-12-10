@@ -1,4 +1,4 @@
-use std::io::Write;
+use tokio::io::AsyncWriteExt;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -32,16 +32,7 @@ impl Actor {
 
 #[cfg(unix)]
 fn hostname() -> String {
-    let mut buffer = [0u8; 256];
-    let result = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) };
-    if result != 0 {
-        return "unbekannt".into();
-    }
-    let end = buffer
-        .iter()
-        .position(|byte| *byte == 0)
-        .unwrap_or(buffer.len());
-    String::from_utf8_lossy(&buffer[..end]).to_string()
+    sysinfo::System::host_name().unwrap_or_else(|_| "unbekannt".into())
 }
 
 #[cfg(not(unix))]
@@ -249,15 +240,19 @@ pub async fn recovered(vault: &Vault, actor: Actor) -> Result<Entry, String> {
 async fn record(vault: &Vault, parsed: &Parsed, entry: Entry) -> Result<Entry, String> {
     let json = serde_json::to_string(&entry).map_err(|error| error.to_string())?;
     let mac = link(vault, &parsed.last, json.as_bytes());
-    let mut options = std::fs::OpenOptions::new();
+    let mut options = tokio::fs::OpenOptions::new();
     options.create(true).append(true);
     #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.mode(0o600);
     let mut file = options
         .open(path(vault))
+        .await
         .map_err(|error| format!("Protokoll nicht beschreibbar: {error}"))?;
     file.write_all(format!("{} {json}\n", crypto::hex(&mac)).as_bytes())
-        .and_then(|_| file.sync_all())
+        .await
+        .map_err(|error| format!("Protokoll nicht beschreibbar: {error}"))?;
+    file.sync_all()
+        .await
         .map_err(|error| format!("Protokoll nicht beschreibbar: {error}"))?;
     if vault.anchor {
         crate::db::secrets::store_secret(

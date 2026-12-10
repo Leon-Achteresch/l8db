@@ -43,6 +43,7 @@ async fn finish(
 fn kill_tree(child: &mut tokio::process::Child) {
     #[cfg(unix)]
     if let Some(pid) = child.id() {
+        // SAFETY: kill(2) takes plain integers and touches no memory; -pid targets the child's own process group from process_group(0)
         unsafe {
             libc::kill(-(pid as i32), libc::SIGKILL);
         }
@@ -263,8 +264,16 @@ pub async fn shell(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOut
             program.trim()
         )
     })?;
-    let stdout = tokio::spawn(drain(child.stdout.take().expect("stdout")));
-    let stderr = tokio::spawn(drain(child.stderr.take().expect("stderr")));
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or("Standardausgabe des Programms fehlt.")?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or("Fehlerausgabe des Programms fehlt.")?;
+    let stdout = tokio::spawn(drain(stdout));
+    let stderr = tokio::spawn(drain(stderr));
     let status = tokio::select! {
         status = child.wait() => status.map_err(|error| format!("Programm konnte nicht überwacht werden: {error}"))?,
         _ = ctx.cancel.cancelled() => {
@@ -390,6 +399,7 @@ mod tests {
         assert_eq!(run.status, RunStatus::Cancelled);
         assert!(started.elapsed() < Duration::from_secs(10));
         tokio::time::sleep(Duration::from_millis(100)).await;
+        // SAFETY: signal 0 only checks whether the pid still exists and sends nothing
         assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "Prozess läuft noch");
     }
 }

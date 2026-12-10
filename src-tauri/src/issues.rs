@@ -336,7 +336,9 @@ pub async fn issue_report_detected(
     body: String,
     signal: String,
 ) -> Result<String, String> {
-    let (title, body) = detected(&title, &body, &signal)?;
+    let (title, body) = tokio::task::spawn_blocking(move || detected(&title, &body, &signal))
+        .await
+        .map_err(|e| e.to_string())??;
     submit_automatic(&title, &body).await
 }
 
@@ -346,10 +348,14 @@ pub async fn issue_report_manual(
     body: String,
     context: String,
 ) -> Result<String, String> {
-    let (title, body) = compose(
-        &json!({"title": scrub_text(&title), "body": scrub_text(&body)}),
-        &format!("Manuell gemeldet\n{context}"),
-    )?;
+    let (title, body) = tokio::task::spawn_blocking(move || {
+        compose(
+            &json!({"title": scrub_text(&title), "body": scrub_text(&body)}),
+            &format!("Manuell gemeldet\n{context}"),
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     submit(&title, &body, None).await
 }
 

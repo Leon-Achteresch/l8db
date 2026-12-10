@@ -70,8 +70,8 @@ pub(crate) fn config_from(
     Ok(Some(OAuthConfig {
         client_id,
         client_secret,
-        authorize_url: url::Url::parse(AUTHORIZE_URL).expect("Neon OAuth URL"),
-        token_url: url::Url::parse(TOKEN_URL).expect("Neon OAuth URL"),
+        authorize_url: url::Url::parse(AUTHORIZE_URL).map_err(|error| error.to_string())?,
+        token_url: url::Url::parse(TOKEN_URL).map_err(|error| error.to_string())?,
         redirect_port,
         scopes,
     }))
@@ -236,7 +236,9 @@ pub(crate) async fn serve_callback(
             CallbackOutcome::Denied(_) => "Anmeldung abgelehnt. Du kannst dieses Fenster schließen.",
             CallbackOutcome::Ignored => "Ungültige Anfrage.",
         };
-        let _ = stream.write_all(&page(status, message)).await;
+        if let Err(error) = stream.write_all(&page(status, message)).await {
+            log::warn!("Neon-OAuth-Rückmeldeseite nicht gesendet: {error}");
+        }
         let _ = stream.shutdown().await;
         match outcome {
             CallbackOutcome::Code(code) => return Ok(code),
@@ -315,7 +317,9 @@ pub(crate) async fn start(config: OAuthConfig, label: &str) -> Result<OAuthStart
     }
     tokio::spawn(async move {
         let outcome = serve_callback(listener, state, cancel, FLOW_TIMEOUT).await;
-        let _ = sender.send(outcome);
+        if sender.send(outcome).is_err() {
+            log::debug!("Neon-OAuth-Ablauf wurde vor dem Ergebnis verworfen");
+        }
     });
     Ok(OAuthStart {
         flow_id,
@@ -544,7 +548,7 @@ pub async fn cloud_neon_oauth_finish(flow_id: String) -> Result<Account, String>
     finish_with(
         &Keychain,
         &flow_id,
-        url::Url::parse(super::neon::API).expect("Neon API"),
+        url::Url::parse(super::neon::API).map_err(|error| error.to_string())?,
     )
     .await
 }

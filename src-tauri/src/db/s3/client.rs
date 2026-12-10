@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use base64::Engine;
 use bytes::Bytes;
-use hmac::{Hmac, KeyInit, Mac};
 use md5::Md5;
 use reqwest::Method;
 use sha2::{Digest, Sha256};
@@ -250,26 +249,23 @@ fn canonical_query(query: &[(String, String)]) -> String {
         .join("&")
 }
 
-fn hmac(key: &[u8], data: &[u8]) -> Vec<u8> {
-    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC-Schlüssel");
-    mac.update(data);
-    mac.finalize().into_bytes().to_vec()
-}
-
 fn region_cache() -> &'static Mutex<HashMap<String, String>> {
     static CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn http() -> &'static reqwest::Client {
-    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .connect_timeout(super::super::execution::connection_duration())
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .expect("HTTP-Client")
-    })
+fn http() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .connect_timeout(super::super::execution::connection_duration())
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .map_err(|e| e.to_string())
+        })
+        .as_ref()
+        .map_err(Clone::clone)
 }
 
 struct Target {
@@ -370,7 +366,10 @@ impl S3 {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "SigV4 needs method, path, query, headers, payload hash, region and date"
+    )]
     fn authorization(
         &self,
         method: &str,
@@ -406,7 +405,7 @@ impl S3 {
             aws::hex(&Sha256::digest(canonical.as_bytes()))
         );
         let key = aws::signing_key(&self.credentials.secret_key, date, region, "s3");
-        let signature = aws::hex(&hmac(&key, string_to_sign.as_bytes()));
+        let signature = aws::hex(&aws::hmac(&key, string_to_sign.as_bytes()));
         format!(
             "AWS4-HMAC-SHA256 Credential={}/{scope}, SignedHeaders={signed}, Signature={signature}",
             self.credentials.access_key
@@ -452,7 +451,7 @@ impl S3 {
             aws::hex(&Sha256::digest(canonical_request.as_bytes()))
         );
         let signing = aws::signing_key(&self.credentials.secret_key, &amz_date[..8], &region, "s3");
-        let signature = aws::hex(&hmac(&signing, string_to_sign.as_bytes()));
+        let signature = aws::hex(&aws::hmac(&signing, string_to_sign.as_bytes()));
         format!("{}?{canonical}&X-Amz-Signature={signature}", target.url)
     }
 
@@ -498,6 +497,7 @@ impl S3 {
             format!("{}?{query}", target.url)
         };
         let mut request = http()
+            .map_err(transport)?
             .request(req.method.clone(), url)
             .header("authorization", authorization);
         if let Some(timeout) = req.timeout {

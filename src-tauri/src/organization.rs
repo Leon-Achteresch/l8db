@@ -103,9 +103,12 @@ pub struct Status {
 #[cfg(windows)]
 fn known_folder(id: &windows_core::GUID) -> Result<PathBuf, String> {
     use ::windows::Win32::UI::Shell::{SHGetKnownFolderPath, KF_FLAG_DEFAULT};
+    // SAFETY: id points to a valid known-folder GUID and a null token selects the current user; the returned buffer is freed below.
     let folder = unsafe { SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None) }
         .map_err(|_| "Der geschützte Windows-Programmordner konnte nicht ermittelt werden")?;
+    // SAFETY: folder is the NUL-terminated wide string SHGetKnownFolderPath returned on success and is still allocated.
     let decoded = unsafe { folder.to_string() };
+    // SAFETY: the buffer was allocated by SHGetKnownFolderPath, is freed exactly once here and not used afterwards.
     unsafe {
         ::windows::Win32::System::Com::CoTaskMemFree(Some(folder.0.cast()));
     }
@@ -242,7 +245,10 @@ struct Native {
     document: crate::group_policy::Document,
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(
+    not(windows),
+    allow(dead_code, reason = "only the Windows registry policy path calls this")
+)]
 fn group_policy(document: crate::group_policy::Document) -> Native {
     Native {
         kind: "Gruppenrichtlinie",

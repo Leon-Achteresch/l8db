@@ -19,6 +19,7 @@ pub type EnvVars = Vec<(String, String)>;
 
 const CANCELLED: &str = "Vorgang vom Benutzer abgebrochen.";
 const TAIL_LINES: usize = 60;
+const LOG_BUFFER: usize = 1024;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -228,20 +229,27 @@ pub fn pg_dump_args(options: &BackupOptions, path: &str) -> Result<Vec<String>, 
     Ok(args)
 }
 
-pub fn detect_pg_format(path: &Path) -> Result<&'static str, String> {
-    if path.is_dir() {
-        return if path.join("toc.dat").is_file() {
+pub async fn detect_pg_format(path: &Path) -> Result<&'static str, String> {
+    if tokio::fs::metadata(path)
+        .await
+        .is_ok_and(|meta| meta.is_dir())
+    {
+        return if tokio::fs::metadata(path.join("toc.dat"))
+            .await
+            .is_ok_and(|meta| meta.is_file())
+        {
             Ok("directory")
         } else {
             Err("Das Verzeichnis enthält keine pg_dump-Sicherung (toc.dat fehlt).".into())
         };
     }
-    let mut file = std::fs::File::open(path)
+    let mut file = tokio::fs::File::open(path)
+        .await
         .map_err(|e| format!("Sicherung konnte nicht geöffnet werden: {e}"))?;
     let mut head = [0u8; 512];
     let mut read = 0;
     while read < head.len() {
-        match std::io::Read::read(&mut file, &mut head[read..]) {
+        match file.read(&mut head[read..]).await {
             Ok(0) => break,
             Ok(n) => read += n,
             Err(e) => return Err(e.to_string()),
@@ -655,7 +663,7 @@ fn redact(line: &str, secrets: &[String]) -> String {
 
 async fn pump<R: AsyncRead + Unpin>(
     reader: R,
-    sender: tokio::sync::mpsc::UnboundedSender<String>,
+    sender: tokio::sync::mpsc::Sender<String>,
     secrets: Arc<Vec<String>>,
 ) {
     let mut reader = BufReader::new(reader);
@@ -668,7 +676,7 @@ async fn pump<R: AsyncRead + Unpin>(
                 let text = String::from_utf8_lossy(&buffer);
                 for line in text.split('\r') {
                     let line = line.trim_end();
-                    if !line.is_empty() && sender.send(redact(line, &secrets)).is_err() {
+                    if !line.is_empty() && sender.send(redact(line, &secrets)).await.is_err() {
                         return;
                     }
                 }
@@ -678,7 +686,7 @@ async fn pump<R: AsyncRead + Unpin>(
 }
 
 async fn collect_log(
-    mut receiver: tokio::sync::mpsc::UnboundedReceiver<String>,
+    mut receiver: tokio::sync::mpsc::Receiver<String>,
     emit: Emit,
     job_id: Option<String>,
 ) -> Vec<String> {
@@ -753,7 +761,7 @@ pub async fn run_process(
         .spawn()
         .map_err(|e| format!("{name} konnte nicht gestartet werden: {e}"))?;
     let secrets = Arc::new(invocation.secrets.clone());
-    let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+    let (sender, receiver) = tokio::sync::mpsc::channel(LOG_BUFFER);
     let mut readers = Vec::new();
     if let Some(stdout) = child.stdout.take() {
         readers.push(tokio::spawn(pump(stdout, sender.clone(), secrets.clone())));
@@ -837,37 +845,47 @@ pub async fn run_process(
     Ok(tail)
 }
 
-fn size_of(path: &Path) -> Option<u64> {
-    let meta = std::fs::metadata(path).ok()?;
+async fn size_of(path: &Path) -> Option<u64> {
+    let meta = tokio::fs::metadata(path).await.ok()?;
     if meta.is_file() {
         return Some(meta.len());
     }
-    Some(
-        std::fs::read_dir(path)
-            .ok()?
-            .filter_map(Result::ok)
-            .filter_map(|entry| entry.metadata().ok())
-            .filter(|meta| meta.is_file())
-            .map(|meta| meta.len())
-            .sum(),
-    )
+    let mut entries = tokio::fs::read_dir(path).await.ok()?;
+    let mut total = 0;
+    loop {
+        let entry = match entries.next_entry().await {
+            Ok(Some(entry)) => entry,
+            Ok(None) => break,
+            Err(_) => continue,
+        };
+        if let Ok(meta) = entry.metadata().await {
+            if meta.is_file() {
+                total += meta.len();
+            }
+        }
+    }
+    Some(total)
 }
 
-fn secret_file(contents: &str) -> Result<tempfile::NamedTempFile, String> {
-    let mut file = tempfile::Builder::new()
-        .prefix("l8db-backup-")
-        .tempfile()
-        .map_err(|e| format!("Temporäre Optionsdatei konnte nicht angelegt werden: {e}"))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(file.path(), std::fs::Permissions::from_mode(0o600))
+async fn secret_file(contents: String) -> Result<tempfile::NamedTempFile, String> {
+    tokio::task::spawn_blocking(move || {
+        let mut file = tempfile::Builder::new()
+            .prefix("l8db-backup-")
+            .tempfile()
+            .map_err(|e| format!("Temporäre Optionsdatei konnte nicht angelegt werden: {e}"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(file.path(), std::fs::Permissions::from_mode(0o600))
+                .map_err(|e| e.to_string())?;
+        }
+        file.write_all(contents.as_bytes())
+            .and_then(|_| file.flush())
             .map_err(|e| e.to_string())?;
-    }
-    file.write_all(contents.as_bytes())
-        .and_then(|_| file.flush())
-        .map_err(|e| e.to_string())?;
-    Ok(file)
+        Ok(file)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn require_path(path: &str) -> Result<&str, String> {
@@ -977,28 +995,46 @@ impl StagedOutput {
         self.staging.display().to_string()
     }
 
-    fn discard(&self) {
-        if self.staging.is_dir() {
-            let _ = std::fs::remove_dir_all(&self.staging);
+    async fn discard(&self) {
+        let removed = if is_dir(&self.staging).await {
+            tokio::fs::remove_dir_all(&self.staging).await
         } else {
-            let _ = std::fs::remove_file(&self.staging);
+            tokio::fs::remove_file(&self.staging).await
+        };
+        if let Err(error) = removed {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                log::warn!(
+                    "Teilsicherung {} nicht entfernt: {error}",
+                    self.staging.display()
+                );
+            }
         }
     }
 
-    fn commit(&self) -> Result<(), String> {
-        let replace = |error: std::io::Error| {
-            self.discard();
-            format!("Sicherung konnte nicht abgelegt werden: {error}")
-        };
-        if self.target.exists() && (self.target.is_dir() || self.staging.is_dir()) {
-            if self.target.is_dir() {
-                std::fs::remove_dir_all(&self.target).map_err(replace)?;
-            } else {
-                std::fs::remove_file(&self.target).map_err(replace)?;
+    async fn replace(&self) -> std::io::Result<()> {
+        if let Ok(meta) = tokio::fs::metadata(&self.target).await {
+            if meta.is_dir() {
+                tokio::fs::remove_dir_all(&self.target).await?;
+            } else if is_dir(&self.staging).await {
+                tokio::fs::remove_file(&self.target).await?;
             }
         }
-        std::fs::rename(&self.staging, &self.target).map_err(replace)
+        tokio::fs::rename(&self.staging, &self.target).await
     }
+
+    async fn commit(&self) -> Result<(), String> {
+        if let Err(error) = self.replace().await {
+            self.discard().await;
+            return Err(format!("Sicherung konnte nicht abgelegt werden: {error}"));
+        }
+        Ok(())
+    }
+}
+
+async fn is_dir(path: &Path) -> bool {
+    tokio::fs::metadata(path)
+        .await
+        .is_ok_and(|meta| meta.is_dir())
 }
 
 async fn run_tool(
@@ -1018,14 +1054,14 @@ async fn run_tool(
     match result {
         Ok(tail) => {
             if let Some(output) = output {
-                output.commit()?;
+                output.commit().await?;
                 command = command.replace(&output.path(), &output.target.display().to_string());
             }
             Ok((command, tail))
         }
         Err(error) => {
             if let Some(output) = output {
-                output.discard();
+                output.discard().await;
             }
             Err(error)
         }
@@ -1190,7 +1226,7 @@ pub async fn backup(
                 .ok_or("Für mysqldump muss eine Datenbank gewählt sein.")?;
             let tool = backup_tools::locate_one("mysqldump", &request.tool_paths).await?;
             let mariadb = tool.is_mariadb();
-            let option_file = secret_file(&mysql_option_file(&target.password))?;
+            let option_file = secret_file(mysql_option_file(&target.password)).await?;
             let staged = StagedOutput::new(&path);
             let mut args = mysql_connection_args(&target, mariadb, Some(option_file.path()));
             args.extend(mysqldump_args(options, &db, mariadb, &staged.path())?);
@@ -1208,7 +1244,7 @@ pub async fn backup(
         DatabaseKind::Mongodb => {
             let uri = mongo_uri_for_database(connection_string, database)?;
             let tool = backup_tools::locate_one("mongodump", &request.tool_paths).await?;
-            let config = secret_file(&mongo_config(&uri))?;
+            let config = secret_file(mongo_config(&uri)).await?;
             let staged = StagedOutput::new(&path);
             let secrets = url::Url::parse(&uri)
                 .ok()
@@ -1292,7 +1328,7 @@ pub async fn backup(
         bytes: if kind == DatabaseKind::Mssql {
             None
         } else {
-            size_of(Path::new(&path))
+            size_of(Path::new(&path)).await
         },
         path,
         format,
@@ -1343,7 +1379,7 @@ pub async fn restore(
                 .find(|(key, _)| key == "PGDATABASE")
                 .map(|(_, value)| value.clone())
                 .ok_or("Für die Wiederherstellung muss eine Datenbank gewählt sein.")?;
-            let format = detect_pg_format(Path::new(&path))?;
+            let format = detect_pg_format(Path::new(&path)).await?;
             let (tool, args) = if format == "plain" {
                 (
                     backup_tools::locate_one("psql", &request.tool_paths).await?,
@@ -1372,11 +1408,11 @@ pub async fn restore(
                 .clone()
                 .ok_or("Für die Wiederherstellung muss eine Datenbank gewählt sein.")?;
             plain_name(&db, "Datenbankname")?;
-            if detect_pg_format(Path::new(&path))? != "plain" {
+            if detect_pg_format(Path::new(&path)).await? != "plain" {
                 return Err("Für MySQL werden nur SQL-Dateien unterstützt.".into());
             }
             let tool = backup_tools::locate_one("mysql", &request.tool_paths).await?;
-            let option_file = secret_file(&mysql_option_file(&target.password))?;
+            let option_file = secret_file(mysql_option_file(&target.password)).await?;
             let mut args =
                 mysql_connection_args(&target, tool.is_mariadb(), Some(option_file.path()));
             if !options.exit_on_error {
@@ -1396,7 +1432,7 @@ pub async fn restore(
         }
         DatabaseKind::Mongodb => {
             let tool = backup_tools::locate_one("mongorestore", &request.tool_paths).await?;
-            let config = secret_file(&mongo_config(connection_string))?;
+            let config = secret_file(mongo_config(connection_string)).await?;
             let secrets = url::Url::parse(connection_string)
                 .ok()
                 .and_then(|url| url.password().map(decode))
@@ -1418,7 +1454,9 @@ pub async fn restore(
             if target == ":memory:" {
                 return Err("In-Memory-Datenbanken können nicht wiederhergestellt werden.".into());
             }
-            if std::fs::canonicalize(&target).ok() == std::fs::canonicalize(&path).ok() {
+            if tokio::fs::canonicalize(&target).await.ok()
+                == tokio::fs::canonicalize(&path).await.ok()
+            {
                 return Err("Quelle und Ziel sind dieselbe Datei.".into());
             }
             sqlite_task(
@@ -1527,20 +1565,20 @@ mod tests {
         assert!(!dump.contains(&"--clean".to_string()));
     }
 
-    #[test]
-    fn staged_output_keeps_existing_backup_until_success() {
+    #[tokio::test]
+    async fn staged_output_keeps_existing_backup_until_success() {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("app.dump");
         std::fs::write(&target, "old").unwrap();
         let failed = StagedOutput::new(target.to_str().unwrap());
         std::fs::write(failed.path(), "half").unwrap();
-        failed.discard();
+        failed.discard().await;
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "old");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
         let done = StagedOutput::new(target.to_str().unwrap());
         std::fs::create_dir(done.path()).unwrap();
         std::fs::write(Path::new(&done.path()).join("toc.dat"), "new").unwrap();
-        done.commit().unwrap();
+        done.commit().await.unwrap();
         assert_eq!(
             std::fs::read_to_string(target.join("toc.dat")).unwrap(),
             "new"
@@ -1624,28 +1662,28 @@ mod tests {
         .is_err());
     }
 
-    #[test]
-    fn detects_pg_restore_formats() {
+    #[tokio::test]
+    async fn detects_pg_restore_formats() {
         let dir = tempfile::tempdir().unwrap();
         let custom = dir.path().join("a.dump");
         std::fs::write(&custom, b"PGDMP\x01\x0f").unwrap();
-        assert_eq!(detect_pg_format(&custom).unwrap(), "custom");
+        assert_eq!(detect_pg_format(&custom).await.unwrap(), "custom");
         let plain = dir.path().join("a.sql");
         std::fs::write(&plain, b"-- PostgreSQL database dump\n").unwrap();
-        assert_eq!(detect_pg_format(&plain).unwrap(), "plain");
+        assert_eq!(detect_pg_format(&plain).await.unwrap(), "plain");
         let mut tar = vec![0u8; 512];
         tar[257..262].copy_from_slice(b"ustar");
         let tar_path = dir.path().join("a.tar");
         std::fs::write(&tar_path, tar).unwrap();
-        assert_eq!(detect_pg_format(&tar_path).unwrap(), "tar");
+        assert_eq!(detect_pg_format(&tar_path).await.unwrap(), "tar");
         let gz = dir.path().join("a.sql.gz");
         std::fs::write(&gz, [0x1f, 0x8b, 8, 0]).unwrap();
-        assert!(detect_pg_format(&gz).is_err());
+        assert!(detect_pg_format(&gz).await.is_err());
         let directory = dir.path().join("dir");
         std::fs::create_dir(&directory).unwrap();
-        assert!(detect_pg_format(&directory).is_err());
+        assert!(detect_pg_format(&directory).await.is_err());
         std::fs::write(directory.join("toc.dat"), b"PGDMP").unwrap();
-        assert_eq!(detect_pg_format(&directory).unwrap(), "directory");
+        assert_eq!(detect_pg_format(&directory).await.unwrap(), "directory");
     }
 
     #[test]

@@ -225,11 +225,11 @@ async fn send(reference: &str, query: &str, read_only: bool) -> Result<Vec<Value
     }
     let request = if is_self_hosted(reference) {
         project_api_auth(
-            client().post(project_url(reference, "pg/query").await?),
+            client()?.post(project_url(reference, "pg/query").await?),
             &project_secret_key(reference).await?,
         )
     } else {
-        client()
+        client()?
             .post(format!(
                 "https://api.supabase.com/v1/projects/{reference}/database/query"
             ))

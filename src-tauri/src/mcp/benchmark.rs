@@ -73,7 +73,7 @@ fn round(value: f64) -> f64 {
 
 type ParsedFile = (Vec<Statement>, Option<u64>, Option<u64>);
 
-pub fn statements_from_file(path: &str) -> Result<ParsedFile, String> {
+pub async fn statements_from_file(path: &str) -> Result<ParsedFile, String> {
     let path = std::path::Path::new(path.trim());
     let name = path
         .file_name()
@@ -86,13 +86,15 @@ pub fn statements_from_file(path: &str) -> Result<ParsedFile, String> {
                 .into(),
         );
     }
-    let size = std::fs::metadata(path)
+    let size = tokio::fs::metadata(path)
+        .await
         .map_err(|_| "file konnte nicht gelesen werden.".to_string())?
         .len();
     if size > MAX_FILE_BYTES {
         return Err("file ist zu groß.".into());
     }
-    let text = std::fs::read_to_string(path)
+    let text = tokio::fs::read_to_string(path)
+        .await
         .map_err(|_| "file konnte nicht gelesen werden.".to_string())?;
     parse_file(&text)
 }
@@ -306,7 +308,7 @@ impl Server {
                 None,
                 None,
             ),
-            (true, false) => statements_from_file(file)?,
+            (true, false) => statements_from_file(file).await?,
             (false, false) => return Err("Entweder sql oder file angeben, nicht beides.".into()),
             (true, true) => return Err("sql oder file fehlt".into()),
         };
@@ -602,19 +604,25 @@ mod tests {
         assert!(parse_file(&big).unwrap_err().contains("mehr als"));
     }
 
-    #[test]
-    fn file_reader_rejects_foreign_paths_without_leaking_content() {
+    #[tokio::test]
+    async fn file_reader_rejects_foreign_paths_without_leaking_content() {
         let dir = std::env::temp_dir().join(format!("l8db-bench-file-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let secret = dir.join("secret.txt");
         std::fs::write(&secret, "top secret password").unwrap();
-        let error = statements_from_file(secret.to_str().unwrap()).unwrap_err();
+        let error = statements_from_file(secret.to_str().unwrap())
+            .await
+            .unwrap_err();
         assert!(!error.contains("secret password"));
         let json_file = dir.join("other.json");
         std::fs::write(&json_file, r#"{"password":"hunter2"}"#).unwrap();
-        let error = statements_from_file(json_file.to_str().unwrap()).unwrap_err();
+        let error = statements_from_file(json_file.to_str().unwrap())
+            .await
+            .unwrap_err();
         assert!(!error.contains("hunter2"));
-        let missing = statements_from_file(dir.join("missing.json").to_str().unwrap()).unwrap_err();
+        let missing = statements_from_file(dir.join("missing.json").to_str().unwrap())
+            .await
+            .unwrap_err();
         assert!(missing.contains("nicht gelesen"));
         let _ = std::fs::remove_dir_all(&dir);
     }

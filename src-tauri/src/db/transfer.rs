@@ -3846,7 +3846,7 @@ pub async fn run(
                 };
                 match created {
                     Ok(created) => backup.restore(adapter, &created).await,
-                    Err(error) => backup.abandon(&error),
+                    Err(error) => backup.abandon(&error).await,
                 }
             })
             .await;

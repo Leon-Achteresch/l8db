@@ -45,7 +45,7 @@ impl Run {
         {
             if let Ok(runs) = self.state.runs.lock() {
                 if let Some(cancel) = runs.get(&format!("{}:{}", self.owner, self.id)) {
-                    let _ = cancel.send(true);
+                    cancel.send_replace(true);
                 }
             }
         }

@@ -46,13 +46,7 @@ fn os_home() -> String {
 
 #[cfg(unix)]
 fn os_hostname() -> String {
-    let mut buffer = [0u8; 256];
-    let result = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) };
-    if result != 0 {
-        return String::new();
-    }
-    let end = buffer.iter().position(|b| *b == 0).unwrap_or(buffer.len());
-    String::from_utf8_lossy(&buffer[..end]).into_owned()
+    sysinfo::System::host_name().unwrap_or_default()
 }
 
 #[cfg(not(unix))]
@@ -291,15 +285,19 @@ impl Vars {
     }
 
     fn date_expression(&self, expr: &str) -> Option<Result<String, String>> {
-        static PATTERN: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-        let pattern = PATTERN.get_or_init(|| {
-            Regex::new(r"^date((?:[+-]\d+[smhdwMy])*)(?::(.+))?$").expect("gültiges Muster")
-        });
+        static PATTERN: std::sync::OnceLock<Option<Regex>> = std::sync::OnceLock::new();
+        let pattern = PATTERN
+            .get_or_init(|| Regex::new(r"^date((?:[+-]\d+[smhdwMy])*)(?::(.+))?$").ok())
+            .as_ref()?;
         let caps = pattern.captures(expr)?;
         let mut at = self.now();
-        static OFFSET: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-        let offset =
-            OFFSET.get_or_init(|| Regex::new(r"([+-])(\d+)([smhdwMy])").expect("gültiges Muster"));
+        static OFFSET: std::sync::OnceLock<Option<Regex>> = std::sync::OnceLock::new();
+        let Some(offset) = OFFSET
+            .get_or_init(|| Regex::new(r"([+-])(\d+)([smhdwMy])").ok())
+            .as_ref()
+        else {
+            return Some(Err(format!("Ungültige Datumsangabe „{expr}“.")));
+        };
         for part in offset.captures_iter(caps.get(1).map_or("", |m| m.as_str())) {
             let Ok(amount) = part[2].parse::<i64>() else {
                 return Some(Err(format!("Ungültige Datumsangabe „{expr}“.")));

@@ -343,7 +343,9 @@ pub async fn list_ssh_config_hosts() -> Result<Vec<SshConfigHost>, String> {
     };
     let path = home.join(".ssh").join("config");
     match tokio::fs::read_to_string(&path).await {
-        Ok(text) => Ok(parse_ssh_config(&text)),
+        Ok(text) => tokio::task::spawn_blocking(move || parse_ssh_config(&text))
+            .await
+            .map_err(|error| error.to_string()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(e) => Err(format!(
             "{} konnte nicht gelesen werden: {e}",

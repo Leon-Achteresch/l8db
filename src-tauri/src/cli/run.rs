@@ -239,7 +239,7 @@ fn mcp_scope(global: &Global) -> Result<(), String> {
     } else if let Some(url) = global.url.clone().or(env_url) {
         let target = connect::ad_hoc(&url)?;
         let Source::Url { url, target } = target else {
-            unreachable!()
+            return Err("--url ergab keine URL-Verbindung.".into());
         };
         config::pin(config::for_url(target.kind, &url, global.database.clone()));
     }
@@ -1336,7 +1336,7 @@ fn ask_production(name: &str) -> Result<(), String> {
     eprint!(
         "⚠ „{name}“ ist Produktion und die Anweisung schreibt.\n  Zum Ausführen den Verbindungsnamen eintippen: "
     );
-    let _ = std::io::stderr().flush();
+    std::io::stderr().flush().map_err(|e| e.to_string())?;
     let mut answer = String::new();
     stdin
         .lock()
@@ -2059,7 +2059,7 @@ fn print_result(
     if script && format == Format::Markdown {
         write(writeln!(out))?;
     }
-    let _ = out.flush();
+    write(out.flush())?;
     if result.truncated && limit.rows().is_some_and(|rows| result.rows.len() >= rows) {
         eprintln!(
             "Nur die ersten {} Zeilen. Mehr: -n <anzahl> oder --all",

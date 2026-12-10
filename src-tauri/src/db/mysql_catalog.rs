@@ -27,7 +27,9 @@ pub(crate) fn strip_int_widths(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut copied = 0;
     for caps in INT_WIDTH.captures_iter(text) {
-        let whole = caps.get(0).unwrap();
+        let Some(whole) = caps.get(0) else {
+            continue;
+        };
         let rest = text[whole.end()..].to_ascii_lowercase();
         let zerofill = rest.starts_with(" zerofill") || rest.starts_with(" unsigned zerofill");
         if zerofill || (caps[1].eq_ignore_ascii_case("tinyint") && &caps[2] == "1") {

@@ -28,7 +28,13 @@ const TAB_WINDOWS_EVENT: &str = "tab-windows";
 const TAB_WINDOW_SIZE: (f64, f64) = (1040.0, 720.0);
 
 #[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+#[cfg_attr(
+    not(any(target_os = "macos", windows)),
+    allow(
+        dead_code,
+        reason = "only macOS and Windows build the dock and jump list menus"
+    )
+)]
 pub struct DockEntry {
     id: String,
     name: String,
@@ -578,6 +584,7 @@ mod dock {
 
     pub fn install(quit: QuitRequest) {
         let _ = QUIT.set(quit);
+        // SAFETY: runs once on the main thread at setup; the added methods match the type encodings passed to class_addMethod
         unsafe {
             let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
             let delegate: *mut AnyObject = msg_send![app, delegate];
@@ -645,6 +652,7 @@ mod jump_list {
     use super::{DockEntry, DOCK_CONNECTION_PREFIX, MENU_ARG, QUICK_ACTIONS, RECENTS_TITLE};
 
     fn title(text: &str) -> Result<PROPVARIANT> {
+        // SAFETY: SHStrDupW only reads the HSTRING and returns a CoTaskMem copy that the PROPVARIANT owns
         let value = unsafe { SHStrDupW(&HSTRING::from(text))? };
         Ok(PROPVARIANT {
             Anonymous: PROPVARIANT_0 {
@@ -660,6 +668,7 @@ mod jump_list {
     }
 
     fn link(exe: &HSTRING, id: &str, label: &str) -> Result<IShellLinkW> {
+        // SAFETY: runs on the main thread where COM is initialized; all arguments are live HSTRINGs and interfaces
         unsafe {
             let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
             link.SetPath(exe)?;
@@ -674,11 +683,14 @@ mod jump_list {
     }
 
     fn removed_arguments(removed: &IObjectArray) -> Vec<String> {
+        // SAFETY: removed is a live IObjectArray returned by BeginList
         let count = unsafe { removed.GetCount() }.unwrap_or(0);
         (0..count)
+            // SAFETY: index stays below GetCount of the same live IObjectArray
             .filter_map(|index| unsafe { removed.GetAt::<IShellLinkW>(index) }.ok())
             .filter_map(|link| {
                 let mut buffer = [0u16; 1024];
+                // SAFETY: GetArguments writes at most buffer.len() wide chars into the writable buffer
                 unsafe { link.GetArguments(&mut buffer) }.ok()?;
                 let len = buffer.iter().position(|c| *c == 0).unwrap_or(buffer.len());
                 Some(String::from_utf16_lossy(&buffer[..len]))
@@ -691,6 +703,7 @@ mod jump_list {
             return Ok(());
         };
         let exe = HSTRING::from(exe.as_path());
+        // SAFETY: runs on the main thread where COM is initialized; every interface used here stays alive in this scope
         unsafe {
             let list: ICustomDestinationList =
                 CoCreateInstance(&DestinationList, None, CLSCTX_INPROC_SERVER)?;

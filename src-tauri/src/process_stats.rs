@@ -94,18 +94,24 @@ pub fn sample() -> Result<ProcessStats, String> {
 #[cfg(target_os = "macos")]
 fn responsible_for(pid: u32) -> Option<u32> {
     use std::sync::OnceLock;
+    // SAFETY: matches the libSystem prototype pid_t responsibility_get_pid_responsible_for_pid(pid_t)
     type Responsible = unsafe extern "C" fn(libc::pid_t) -> libc::pid_t;
     static FUNCTION: OnceLock<Option<Responsible>> = OnceLock::new();
     let function = FUNCTION.get_or_init(|| {
+        // SAFETY: RTLD_DEFAULT plus a NUL-terminated C string literal is a valid dlsym lookup
         let symbol = unsafe {
             libc::dlsym(
                 libc::RTLD_DEFAULT,
                 c"responsibility_get_pid_responsible_for_pid".as_ptr(),
             )
         };
-        (!symbol.is_null())
-            .then(|| unsafe { std::mem::transmute::<*mut libc::c_void, Responsible>(symbol) })
+        if symbol.is_null() {
+            return None;
+        }
+        // SAFETY: symbol is the non-null address of the libSystem function typed as Responsible
+        Some(unsafe { std::mem::transmute::<*mut libc::c_void, Responsible>(symbol) })
     });
+    // SAFETY: the function only takes a pid by value and returns a pid, no caller memory is touched
     let responsible = unsafe { function.as_ref()?(pid as libc::pid_t) };
     (responsible > 0).then_some(responsible as u32)
 }
@@ -113,6 +119,7 @@ fn responsible_for(pid: u32) -> Option<u32> {
 #[cfg(target_os = "macos")]
 fn footprint(pid: u32) -> Option<u64> {
     let mut info = std::mem::MaybeUninit::<libc::rusage_info_v2>::zeroed();
+    // SAFETY: info is a writable rusage_info_v2 buffer, the size RUSAGE_INFO_V2 tells the kernel to fill
     let result = unsafe {
         libc::proc_pid_rusage(
             pid as libc::c_int,
@@ -120,7 +127,11 @@ fn footprint(pid: u32) -> Option<u64> {
             info.as_mut_ptr().cast::<libc::rusage_info_t>(),
         )
     };
-    (result == 0).then(|| unsafe { info.assume_init() }.ri_phys_footprint)
+    if result != 0 {
+        return None;
+    }
+    // SAFETY: info started zeroed (a valid all-integer value) and proc_pid_rusage returned 0
+    Some(unsafe { info.assume_init() }.ri_phys_footprint)
 }
 
 #[cfg(not(target_os = "macos"))]

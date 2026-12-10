@@ -689,7 +689,10 @@ fn rows_estimate(schema: &str, table: &str, index: usize) -> i64 {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "benchmark fixture builder takes every routine attribute explicitly"
+)]
 fn routine_source(
     name: &str,
     args: &str,

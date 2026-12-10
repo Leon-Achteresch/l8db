@@ -8,7 +8,7 @@ pub mod settings;
 use crate::convex::{client, deployment_endpoint, profile_and_token};
 use serde_json::Value;
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 pub(crate) const CONVEX_CLIENT: &str = concat!("l8db-", env!("CARGO_PKG_VERSION"));
@@ -32,7 +32,11 @@ pub(crate) async fn deployment(
     deployment_name: &str,
 ) -> Result<ConvexDeploymentAccess, String> {
     let key = (id.to_string(), project_id, deployment_name.to_string());
-    if let Some((at, access)) = ACCESS.lock().unwrap().get(&key) {
+    if let Some((at, access)) = ACCESS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&key)
+    {
         if at.elapsed() < ACCESS_TTL {
             return Ok(access.clone());
         }
@@ -40,7 +44,7 @@ pub(crate) async fn deployment(
     let (profile, token) = profile_and_token(id).await?;
     let url = deployment_endpoint(&profile, &token, project_id, deployment_name).await?;
     let access = ConvexDeploymentAccess { url, token };
-    let mut cache = ACCESS.lock().unwrap();
+    let mut cache = ACCESS.lock().unwrap_or_else(PoisonError::into_inner);
     cache.retain(|_, (at, _)| at.elapsed() < ACCESS_TTL);
     if cache.len() >= MAX_CACHED_ACCESS {
         cache.clear();
@@ -52,7 +56,7 @@ pub(crate) async fn deployment(
 pub(crate) fn forget_access(id: &str) {
     ACCESS
         .lock()
-        .unwrap()
+        .unwrap_or_else(PoisonError::into_inner)
         .retain(|(cached, _, _), _| cached != id);
 }
 
@@ -68,7 +72,7 @@ impl ConvexDeploymentAccess {
         method: reqwest::Method,
         path: &str,
     ) -> Result<reqwest::RequestBuilder, String> {
-        Ok(client()
+        Ok(client()?
             .request(method, self.endpoint(path)?)
             .header("Authorization", format!("Convex {}", self.token))
             .header("Convex-Client", CONVEX_CLIENT))

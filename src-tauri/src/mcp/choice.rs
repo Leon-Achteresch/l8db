@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::config::{self, McpConfig, McpConnection};
-use super::dashboard::{find_dashboard, remove_file};
+use super::dashboard::{find_dashboard, remove};
 
 const DEFAULT_WAIT_SECS: u64 = 300;
 const MAX_WAIT_SECS: u64 = 900;
@@ -71,7 +71,7 @@ pub(super) async fn choose<'a>(
             .as_str()
             .or_else(|| entry["dashboard"].as_str())
             .ok_or("variants: jeder Eintrag braucht dashboard (Name oder Id).")?;
-        let (dashboard, connection) = find_dashboard(config, target)?;
+        let (dashboard, connection) = find_dashboard(config, target).await?;
         let name = dashboard["name"].as_str().unwrap_or_default().to_string();
         variants.push(Variant {
             id: dashboard["id"].as_str().unwrap_or_default().to_string(),
@@ -115,8 +115,10 @@ pub(super) async fn choose<'a>(
     let subject = format!("{} / {}", variants[0].name, variants[1].name);
     let deadline = Instant::now() + Duration::from_secs(wait);
     let answer = loop {
-        if let Ok(raw) = fs::read_to_string(&path) {
-            let _ = fs::remove_file(&path);
+        if let Ok(raw) = tokio::fs::read_to_string(&path).await {
+            if let Err(error) = tokio::fs::remove_file(&path).await {
+                log::warn!("Auswahl-Antwort {} nicht gelöscht: {error}", path.display());
+            }
             break serde_json::from_str::<Value>(&raw).ok();
         }
         if Instant::now() >= deadline {
@@ -146,7 +148,7 @@ pub(super) async fn choose<'a>(
     };
     let chosen = &variants[index];
     let other = &variants[1 - index];
-    let removed = discard && remove_file(&other.id).is_ok();
+    let removed = discard && remove(other.id.clone()).await.is_ok();
     let text = format!(
         "Der Nutzer hat '{}' gewählt (Dashboard '{}', id {}).{}",
         chosen.label,

@@ -403,7 +403,9 @@ pub fn restrict(path: &std::path::Path) {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+        if let Err(error) = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)) {
+            log::warn!("Rechte von {} nicht eingeschränkt: {error}", path.display());
+        }
     }
     #[cfg(not(unix))]
     let _ = path;

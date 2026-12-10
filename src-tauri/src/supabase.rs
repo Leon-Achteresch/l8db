@@ -63,15 +63,18 @@ pub(crate) fn network_error(service: &str, error: &reqwest::Error) -> String {
     }
 }
 
-pub(crate) fn client() -> &'static reqwest::Client {
-    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .timeout(Duration::from_secs(20))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .expect("Supabase HTTP client")
-    })
+pub(crate) fn client() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .timeout(Duration::from_secs(20))
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .map_err(|error| format!("Supabase-HTTP-Client: {error}"))
+        })
+        .as_ref()
+        .map_err(Clone::clone)
 }
 
 pub(crate) fn project_api_auth(
@@ -364,7 +367,7 @@ pub(crate) async fn management_get<T: serde::de::DeserializeOwned>(
     path: &str,
 ) -> Result<T, String> {
     let url = format!("https://api.supabase.com/v1/{path}");
-    let response = client()
+    let response = client()?
         .get(url)
         .bearer_auth(access_token)
         .send()
@@ -381,7 +384,7 @@ pub(crate) async fn database_query<T: serde::de::DeserializeOwned>(
     let reference = validate_ref(reference)?;
     if is_self_hosted(reference) {
         let response = project_api_auth(
-            client().post(project_url(reference, "pg/query").await?),
+            client()?.post(project_url(reference, "pg/query").await?),
             &project_secret_key(reference).await?,
         )
         .json(&serde_json::json!({"query": query, "parameters": parameters}))
@@ -390,7 +393,7 @@ pub(crate) async fn database_query<T: serde::de::DeserializeOwned>(
         .map_err(|error| crate::supabase::network_error("Supabase-Datenbank", &error))?;
         return response_json(response).await;
     }
-    let response = client()
+    let response = client()?
         .post(format!(
             "https://api.supabase.com/v1/projects/{reference}/database/query"
         ))
@@ -421,7 +424,7 @@ pub(crate) async fn database_execute(
     if is_self_hosted(reference) {
         return database_query(reference, query, parameters).await;
     }
-    let response = client()
+    let response = client()?
         .post(format!(
             "https://api.supabase.com/v1/projects/{reference}/database/query"
         ))
@@ -654,7 +657,7 @@ pub async fn supabase_connect_self_hosted(
     let api_key = env_value(&api_key);
     let secret_key = project_key_is_secret(api_key)?;
     let response = project_api_auth(
-        client().get(
+        client()?.get(
             base.join("auth/v1/settings")
                 .map_err(|_| "Ungültige Supabase-URL.".to_string())?,
         ),
@@ -847,7 +850,7 @@ pub async fn supabase_buckets(reference: String) -> Result<Vec<SupabaseBucket>, 
     let reference = validate_ref(&reference)?;
     if is_self_hosted(reference) {
         let response = project_api_auth(
-            client().get(project_url(reference, "storage/v1/bucket").await?),
+            client()?.get(project_url(reference, "storage/v1/bucket").await?),
             &project_secret_key(reference).await?,
         )
         .send()
@@ -888,7 +891,7 @@ pub async fn supabase_bucket_details(
             "Für Bucket-Details wird ein Supabase Secret API Key benötigt.".to_string()
         })?;
     let response = project_api_auth(
-        client().get(bucket_details_url(reference, bucket).await?),
+        client()?.get(bucket_details_url(reference, bucket).await?),
         &api_key,
     )
     .send()
@@ -918,7 +921,7 @@ pub async fn supabase_create_bucket(
     let name = validate_bucket(&name)?;
     let key = project_secret_key(reference).await?;
     let response = project_api_auth(
-        client().post(project_url(reference, "storage/v1/bucket").await?),
+        client()?.post(project_url(reference, "storage/v1/bucket").await?),
         &key,
     )
     .json(&serde_json::json!({"name": name, "id": name, "public": public}))
@@ -945,7 +948,7 @@ pub async fn supabase_update_bucket_public(
     let bucket = validate_bucket(&bucket)?;
     let key = project_secret_key(reference).await?;
     let response = project_api_auth(
-        client().put(bucket_details_url(reference, bucket).await?),
+        client()?.put(bucket_details_url(reference, bucket).await?),
         &key,
     )
     .json(&serde_json::json!({"public": public}))
@@ -967,7 +970,7 @@ pub async fn supabase_delete_bucket(reference: String, bucket: String) -> Result
     let bucket = validate_bucket(&bucket)?;
     let key = project_secret_key(reference).await?;
     let response = project_api_auth(
-        client().delete(bucket_details_url(reference, bucket).await?),
+        client()?.delete(bucket_details_url(reference, bucket).await?),
         &key,
     )
     .send()
@@ -999,7 +1002,7 @@ pub async fn supabase_delete_function(reference: String, slug: String) -> Result
     {
         return Err("Ungültiger Supabase-Function-Slug.".into());
     }
-    let response = client()
+    let response = client()?
         .delete(format!(
             "https://api.supabase.com/v1/projects/{reference}/functions/{slug}"
         ))
@@ -1023,6 +1026,7 @@ pub async fn supabase_health(reference: String) -> Result<Vec<SupabaseServiceHea
         let key = project_secret_key(reference).await?;
         let project = self_hosted_project(reference).await?;
         let base = self_hosted_base_url(&project.url)?;
+        let client = client()?;
         let mut checks = Vec::new();
         for (name, path) in SELF_HOSTED_HEALTH {
             if name == "db" && !project.pg_meta() {
@@ -1038,7 +1042,7 @@ pub async fn supabase_health(reference: String) -> Result<Vec<SupabaseServiceHea
                 .map_err(|_| "Ungültige Supabase-URL.".to_string())?;
             let key = key.clone();
             checks.push(async move {
-                let status = match project_api_auth(client().get(url), &key).send().await {
+                let status = match project_api_auth(client.get(url), &key).send().await {
                     Ok(response) if response.status().is_success() => None,
                     Ok(response) if public_rest && response.status().as_u16() == 404 => {
                         match response.text().await {
@@ -1156,7 +1160,7 @@ async fn data_api_rows(
         .append_pair("select", "*")
         .append_pair("limit", "51")
         .append_pair("offset", &offset.to_string());
-    let response = project_api_auth(client().get(url), &project_secret_key(reference).await?)
+    let response = project_api_auth(client()?.get(url), &project_secret_key(reference).await?)
         .header("Accept-Profile", schema)
         .send()
         .await
@@ -1188,7 +1192,7 @@ pub async fn supabase_set_project_key(reference: String, api_key: String) -> Res
     }
     validate_project_secret_key(api_key)?;
     let response = project_api_auth(
-        client().get(project_url(reference, "storage/v1/bucket").await?),
+        client()?.get(project_url(reference, "storage/v1/bucket").await?),
         api_key,
     )
     .send()
@@ -1249,7 +1253,7 @@ pub async fn supabase_objects(
     url.path_segments_mut()
         .map_err(|_| "Ungültige Supabase-URL.".to_string())?
         .push(bucket);
-    let response = project_api_auth(client().post(url), &api_key)
+    let response = project_api_auth(client()?.post(url), &api_key)
         .json(&serde_json::json!({
             "prefix": prefix,
             "limit": 100,
@@ -1348,7 +1352,7 @@ pub async fn supabase_delete_object(
         .map_err(|_| "Ungültige Supabase-URL.".to_string())?
         .push(bucket)
         .extend(object_key.split('/'));
-    let response = project_api_auth(client().delete(url), &api_key)
+    let response = project_api_auth(client()?.delete(url), &api_key)
         .send()
         .await
         .map_err(|_| "Supabase Storage ist nicht erreichbar.".to_string())?;
@@ -1377,7 +1381,7 @@ pub async fn supabase_move_object(
             "Für das Verschieben wird ein Supabase Secret API Key benötigt.".to_string()
         })?;
     let response = project_api_auth(
-        client().post(project_url(reference, "storage/v1/object/move").await?),
+        client()?.post(project_url(reference, "storage/v1/object/move").await?),
         &api_key,
     )
     .json(&serde_json::json!({
@@ -1399,7 +1403,7 @@ pub async fn supabase_preview_object(
     object_key: String,
 ) -> Result<crate::baas_file::BaasFilePreview, String> {
     crate::baas_file::preview_response(
-        object_response(&reference, &bucket, &object_key, client()).await?,
+        object_response(&reference, &bucket, &object_key, client()?).await?,
     )
     .await
 }
@@ -1418,7 +1422,7 @@ pub async fn supabase_download_object(
         &reference,
         &bucket,
         &object_key,
-        crate::baas_file::download_client(),
+        crate::baas_file::download_client()?,
     )
     .await?;
     crate::baas_file::save_response(response, path).await?;
@@ -1439,7 +1443,7 @@ pub async fn supabase_auth_users(
         .await?
         .ok_or_else(|| "Für Auth wird ein Supabase Secret API Key benötigt.".to_string())?;
     let response = project_api_auth(
-        client().get(project_url(reference, "auth/v1/admin/users").await?),
+        client()?.get(project_url(reference, "auth/v1/admin/users").await?),
         &api_key,
     )
     .query(&[("page", page), ("per_page", 50)])
@@ -1490,7 +1494,7 @@ pub async fn supabase_create_auth_user(
     }
     let key = project_secret_key(reference).await?;
     let response = project_api_auth(
-        client().post(project_url(reference, "auth/v1/admin/users").await?),
+        client()?.post(project_url(reference, "auth/v1/admin/users").await?),
         &key,
     )
     .json(&serde_json::json!({"email": email, "password": password}))
@@ -1518,7 +1522,7 @@ pub async fn supabase_update_auth_user_email(
     let email = validate_auth_email(email.trim())?;
     let key = project_secret_key(reference).await?;
     let response = project_api_auth(
-        client().put(project_url(reference, &format!("auth/v1/admin/users/{user_id}")).await?),
+        client()?.put(project_url(reference, &format!("auth/v1/admin/users/{user_id}")).await?),
         &key,
     )
     .json(&serde_json::json!({"email": email}))
@@ -1540,7 +1544,7 @@ pub async fn supabase_delete_auth_user(reference: String, user_id: String) -> Re
     let user_id = validate_auth_user_id(&user_id)?;
     let key = project_secret_key(reference).await?;
     let response = project_api_auth(
-        client().delete(project_url(reference, &format!("auth/v1/admin/users/{user_id}")).await?),
+        client()?.delete(project_url(reference, &format!("auth/v1/admin/users/{user_id}")).await?),
         &key,
     )
     .send()
@@ -1628,7 +1632,7 @@ mod tests {
             "http://{address}/storage/v1/object/bucket/folder/hello.txt"
         ))
         .unwrap();
-        upload_file(&path, url, "sb_secret_example", client())
+        upload_file(&path, url, "sb_secret_example", client().unwrap())
             .await
             .unwrap();
         server.await.unwrap();
@@ -1739,7 +1743,9 @@ mod tests {
     #[test]
     fn project_api_uses_bearer_only_for_legacy_jwt_keys() {
         let secret = project_api_auth(
-            client().get("https://example.supabase.co/storage/v1/bucket"),
+            client()
+                .unwrap()
+                .get("https://example.supabase.co/storage/v1/bucket"),
             "sb_secret_example",
         )
         .build()
@@ -1752,7 +1758,9 @@ mod tests {
 
         let legacy_key = "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.signature";
         let legacy = project_api_auth(
-            client().get("https://example.supabase.co/storage/v1/bucket"),
+            client()
+                .unwrap()
+                .get("https://example.supabase.co/storage/v1/bucket"),
             legacy_key,
         )
         .build()

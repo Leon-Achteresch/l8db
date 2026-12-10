@@ -393,11 +393,13 @@ pub async fn repair(kind: DatabaseKind) -> Result<DriverRepair, String> {
     for step in inspect_blocking().await?.1 {
         match step {
             Step::RemoveLinks(links) => {
-                let removed = links.iter().filter(|link| remove_dead_link(link)).count();
-                log.push(format!(
-                    "{removed} von {} toten Verweisen entfernt.",
-                    links.len()
-                ));
+                let total = links.len();
+                let removed = tokio::task::spawn_blocking(move || {
+                    links.iter().filter(|link| remove_dead_link(link)).count()
+                })
+                .await
+                .map_err(|e| format!("Treiberreparatur fehlgeschlagen: {e}"))?;
+                log.push(format!("{removed} von {total} toten Verweisen entfernt."));
             }
             Step::Unquarantine(dirs) => {
                 for dir in dirs {

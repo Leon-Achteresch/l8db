@@ -73,15 +73,17 @@ pub struct PocketBasePage<T> {
     pub items: Vec<T>,
 }
 
-fn client() -> &'static reqwest::Client {
+fn client() -> Result<&'static reqwest::Client, String> {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .timeout(Duration::from_secs(20))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .expect("PocketBase HTTP client")
-    })
+    if let Some(client) = CLIENT.get() {
+        return Ok(client);
+    }
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| format!("HTTP-Client konnte nicht erstellt werden: {e}"))?;
+    Ok(CLIENT.get_or_init(|| client))
 }
 
 fn validate_endpoint(raw: &str) -> Result<String, String> {
@@ -267,7 +269,7 @@ async fn get<T: serde::de::DeserializeOwned>(
             .append_pair("page", &page.to_string())
             .append_pair("perPage", "100");
     }
-    let response = client()
+    let response = client()?
         .get(url)
         .header("Authorization", token)
         .send()
@@ -423,7 +425,7 @@ pub async fn pocketbase_create_collection(
 ) -> Result<PocketBaseCollection, String> {
     let name = validate_collection_name(name.trim())?;
     let (profile, token) = profile_and_token(&id).await?;
-    let response = client()
+    let response = client()?
         .post(format!("{}/api/collections", profile.endpoint))
         .header("Authorization", token)
         .json(&serde_json::json!({"name": name, "type": "base", "fields": []}))
@@ -458,7 +460,7 @@ pub async fn pocketbase_rename_collection(
     let name = validate_collection_name(name.trim())?;
     let (profile, token) = profile_and_token(&id).await?;
     editable_collection(&profile.endpoint, &token, collection_id).await?;
-    let response = client()
+    let response = client()?
         .patch(format!(
             "{}/api/collections/{collection_id}",
             profile.endpoint
@@ -491,7 +493,7 @@ pub async fn pocketbase_delete_collection(id: String, collection_id: String) -> 
     let collection_id = validate_id(&collection_id)?;
     let (profile, token) = profile_and_token(&id).await?;
     editable_collection(&profile.endpoint, &token, collection_id).await?;
-    let response = client()
+    let response = client()?
         .delete(format!(
             "{}/api/collections/{collection_id}",
             profile.endpoint
@@ -540,7 +542,7 @@ pub async fn pocketbase_create_auth_user(
     data.insert("email".into(), serde_json::json!(email));
     data.insert("password".into(), serde_json::json!(password));
     data.insert("passwordConfirm".into(), serde_json::json!(password));
-    let response = client()
+    let response = client()?
         .post(format!(
             "{}/api/collections/{collection_id}/records",
             profile.endpoint
@@ -575,7 +577,7 @@ pub async fn pocketbase_create_record(
     let (profile, token) = profile_and_token(&id).await?;
     let collection = editable_collection(&profile.endpoint, &token, collection_id).await?;
     validate_record_data(&collection, &data)?;
-    let response = client()
+    let response = client()?
         .post(format!(
             "{}/api/collections/{collection_id}/records",
             profile.endpoint
@@ -612,7 +614,7 @@ pub async fn pocketbase_update_record(
     let (profile, token) = profile_and_token(&id).await?;
     let collection = editable_collection(&profile.endpoint, &token, collection_id).await?;
     validate_record_data(&collection, &data)?;
-    let response = client()
+    let response = client()?
         .patch(format!(
             "{}/api/collections/{collection_id}/records/{record_id}",
             profile.endpoint
@@ -650,7 +652,7 @@ pub async fn pocketbase_delete_record(
     let record_id = validate_id(&record_id)?;
     let (profile, token) = profile_and_token(&id).await?;
     editable_collection(&profile.endpoint, &token, collection_id).await?;
-    let response = client()
+    let response = client()?
         .delete(format!(
             "{}/api/collections/{collection_id}/records/{record_id}",
             profile.endpoint
@@ -737,7 +739,7 @@ pub async fn pocketbase_upload_file(
     } else {
         field_name.clone()
     };
-    let response = crate::baas_file::upload_client()
+    let response = crate::baas_file::upload_client()?
         .patch(format!(
             "{}/api/collections/{collection_id}/records/{record_id}",
             profile.endpoint
@@ -805,7 +807,7 @@ pub async fn pocketbase_delete_file(
     } else {
         payload.insert(field_name, serde_json::json!(""));
     }
-    let response = client()
+    let response = client()?
         .patch(format!(
             "{}/api/collections/{collection_id}/records/{record_id}",
             profile.endpoint
@@ -876,7 +878,7 @@ async fn file_response_for(
     if !file_is_visible(&collection, &record, filename) {
         return Err("Datei ist in diesem Datensatz nicht sichtbar.".into());
     }
-    let response = client()
+    let response = client()?
         .post(format!("{endpoint}/api/files/token"))
         .header("Authorization", token)
         .send()
@@ -918,7 +920,7 @@ pub async fn pocketbase_preview_file(
     filename: String,
 ) -> Result<crate::baas_file::BaasFilePreview, String> {
     crate::baas_file::preview_response(
-        file_response(&id, &collection_id, &record_id, &filename, client()).await?,
+        file_response(&id, &collection_id, &record_id, &filename, client()?).await?,
     )
     .await
 }
@@ -939,7 +941,7 @@ pub async fn pocketbase_download_file(
         &collection_id,
         &record_id,
         &filename,
-        crate::baas_file::download_client(),
+        crate::baas_file::download_client()?,
     )
     .await?;
     crate::baas_file::save_response(response, path).await?;
@@ -1118,7 +1120,7 @@ mod tests {
             &collection_id,
             &record_id,
             &filename,
-            super::client(),
+            super::client().unwrap(),
         )
         .await
         .unwrap();
@@ -1135,7 +1137,7 @@ mod tests {
             &collection_id,
             &record_id,
             &filename,
-            crate::baas_file::download_client(),
+            crate::baas_file::download_client().unwrap(),
         )
         .await
         .unwrap();

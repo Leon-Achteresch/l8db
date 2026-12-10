@@ -264,6 +264,12 @@ where
         .map_err(|e| format!("Oracle-Task fehlgeschlagen: {e}"))?
 }
 
+fn report_progress(progress: &tokio::sync::watch::Sender<u64>, copied: u64) -> Result<(), String> {
+    progress
+        .send(copied)
+        .map_err(|_| "Transfer vom Benutzer abgebrochen.".to_string())
+}
+
 fn lock(conn: &Shared) -> Result<std::sync::MutexGuard<'_, Connection>, String> {
     conn.lock()
         .map_err(|_| "Oracle-Verbindung ist blockiert".to_string())
@@ -274,7 +280,7 @@ fn copy_rows(
     target: &Connection,
     table: &TransferTable,
     cancel: &CancellationToken,
-    progress: &tokio::sync::mpsc::UnboundedSender<u64>,
+    progress: &tokio::sync::watch::Sender<u64>,
 ) -> Result<u64, String> {
     let d = Dialect::Oracle;
     let mut flags: Vec<Option<usize>> = vec![None; table.columns.len()];
@@ -378,7 +384,7 @@ fn copy_rows(
                 rest.execute().map_err(write_error)?;
                 copied += rows as u64;
             }
-            let _ = progress.send(copied);
+            report_progress(progress, copied)?;
         }
         let row = row.map_err(read_error)?;
         let cells = kinds
@@ -445,7 +451,7 @@ fn copy_rows(
                 rest.execute().map_err(write_error)?;
                 copied += *rows as u64;
                 (*rows, *bytes) = (0, 0);
-                let _ = progress.send(copied);
+                report_progress(progress, copied)?;
             }
             continue;
         }
@@ -457,7 +463,7 @@ fn copy_rows(
             batch.execute().map_err(write_error)?;
             copied += pending.0 as u64;
             pending = (0, 0);
-            let _ = progress.send(copied);
+            report_progress(progress, copied)?;
         }
     }
     batch.execute().map_err(write_error)?;
@@ -466,7 +472,7 @@ fn copy_rows(
         rest.execute().map_err(write_error)?;
         copied += rows as u64;
     }
-    let _ = progress.send(copied);
+    report_progress(progress, copied)?;
     Ok(copied)
 }
 
@@ -1091,7 +1097,7 @@ impl Copier {
         let (source, target) = (self.source.clone(), self.target.clone());
         let cancel = super::super::execution::cancellation_token();
         let job = table.clone();
-        let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+        let (sender, mut receiver) = tokio::sync::watch::channel(0u64);
         let task = tokio::task::spawn_blocking(move || {
             let source = lock(&source)?;
             let target = lock(&target)?;
@@ -1124,7 +1130,8 @@ impl Copier {
             }
             result
         });
-        while let Some(rows) = receiver.recv().await {
+        while receiver.changed().await.is_ok() {
+            let rows = *receiver.borrow_and_update();
             report(rows);
         }
         task.await

@@ -1308,7 +1308,17 @@ pub struct ConnectionCheck {
 
 impl Default for AutomationSettings {
     fn default() -> Self {
-        serde_json::from_value(serde_json::json!({})).expect("leere Einstellungen")
+        Self {
+            scheduler_enabled: yes(),
+            smtp_profiles: Vec::new(),
+            webhooks: Vec::new(),
+            default_retention: None,
+            ssh_trust_new_hosts: false,
+            backup_tool_paths: BTreeMap::new(),
+            default_output_dir: None,
+            notify_native_on_failure: yes(),
+            max_parallel_runs: None,
+        }
     }
 }
 
@@ -1353,6 +1363,12 @@ mod tests {
     use super::*;
 
     const FIXTURE: &str = include_str!("fixtures/task-v1.json");
+
+    #[test]
+    fn default_settings_match_serde_defaults() {
+        let parsed: AutomationSettings = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!(AutomationSettings::default(), parsed);
+    }
 
     #[test]
     fn task_roundtrip_matches_fixture() {

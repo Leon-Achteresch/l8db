@@ -267,14 +267,11 @@ fn map_sql(sql: &str, release: &Value, target: Option<&str>) -> Result<String, S
                 .unwrap_or("")
         })
         .collect();
-    if schemas.len() != 1 || schemas.contains("") {
-        return Err("Schema-Zuordnung ist nicht eindeutig".into());
+    let mut schemas = schemas.into_iter();
+    match (schemas.next(), schemas.next()) {
+        (Some(schema), None) if !schema.is_empty() => Ok(snapshot::requalify(sql, schema, target)),
+        _ => Err("Schema-Zuordnung ist nicht eindeutig".into()),
     }
-    Ok(snapshot::requalify(
-        sql,
-        schemas.into_iter().next().unwrap(),
-        target,
-    ))
 }
 
 fn split(kind: DatabaseKind, sql: &str) -> Result<Vec<String>, String> {
@@ -485,14 +482,13 @@ async fn verify_plan(
     }
     let schemas: HashSet<_> = release["objects"]
         .as_array()
-        .unwrap()
+        .ok_or("Release-Objekte fehlen")?
         .iter()
         .filter_map(|object| target.or_else(|| object["object"]["selection"]["schema"].as_str()))
         .collect();
-    let schema = if schemas.len() == 1 {
-        control::quote(schemas.iter().next().unwrap())
-    } else {
-        "pg_catalog".into()
+    let schema = match schemas.iter().next() {
+        Some(name) if schemas.len() == 1 => control::quote(name),
+        _ => "pg_catalog".into(),
     };
     let settings = if kind == DatabaseKind::Postgres {
         vec![
@@ -533,7 +529,9 @@ pub async fn verify(request: &Request) -> Result<(), String> {
     if ![40, 64].contains(&commit.len()) || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("Vollständige Git-Commit-ID fehlt".into());
     }
-    let directory = std::fs::canonicalize(&request.repo).map_err(|_| "Release-Repository fehlt")?;
+    let directory = tokio::fs::canonicalize(&request.repo)
+        .await
+        .map_err(|_| "Release-Repository fehlt")?;
     let root = std::path::PathBuf::from(
         super::git(&directory, &["rev-parse", "--show-toplevel"])
             .await?

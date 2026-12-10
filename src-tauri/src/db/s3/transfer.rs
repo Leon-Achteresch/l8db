@@ -278,11 +278,14 @@ fn upload_headers(key: &str, props: &ObjectProperties) -> Vec<(String, String)> 
     props.headers()
 }
 
-#[allow(clippy::too_many_arguments)]
 fn part_timeout(len: u64) -> Duration {
     Duration::from_secs(300 + len / (256 * 1024))
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one multipart upload needs client, target, file, size, headers, progress and cancellation"
+)]
 async fn upload_multipart(
     s3: &S3,
     bucket: &str,
@@ -356,7 +359,10 @@ async fn upload_multipart(
     result
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one file upload needs client, target, file, size, properties, progress and cancellation"
+)]
 async fn upload_file(
     s3: &S3,
     bucket: &str,
@@ -526,7 +532,11 @@ async fn download_file(
         _ = token.cancelled() => Err(CANCELLED.to_string()),
     };
     if result.is_err() {
-        let _ = tokio::fs::remove_file(&temp).await;
+        if let Err(error) = tokio::fs::remove_file(&temp).await {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                log::warn!("{}: {error}", temp.display());
+            }
+        }
     }
     result
 }

@@ -49,14 +49,16 @@ fn detailed_column(row: &[serde_json::Value]) -> DetailedColumnInfo {
     }
 }
 
-fn http() -> &'static reqwest::Client {
+fn http() -> Result<&'static reqwest::Client, String> {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .connect_timeout(super::execution::connection_duration())
-            .build()
-            .expect("HTTP-Client")
-    })
+    if let Some(client) = CLIENT.get() {
+        return Ok(client);
+    }
+    let client = reqwest::Client::builder()
+        .connect_timeout(super::execution::connection_duration())
+        .build()
+        .map_err(|e| format!("HTTP-Client konnte nicht erstellt werden: {e}"))?;
+    Ok(CLIENT.get_or_init(|| client))
 }
 
 fn text(v: &serde_json::Value) -> String {
@@ -232,7 +234,7 @@ impl ClickhouseAdapter {
         extra: &[(&str, &str)],
         query_id: &str,
     ) -> Result<(String, Option<serde_json::Value>), String> {
-        let mut response = http()
+        let mut response = http()?
             .post(&self.base)
             .query(&[
                 ("database", self.database.as_str()),
@@ -378,7 +380,7 @@ impl ClickhouseAdapter {
     }
 
     async fn kill(&self, query_id: &str) -> Result<(), String> {
-        http()
+        http()?
             .post(&self.base)
             .timeout(super::execution::connection_duration())
             .header("X-ClickHouse-User", &self.user)

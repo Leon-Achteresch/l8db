@@ -1128,6 +1128,7 @@ async fn e2e_against_a_real_team_server() {
     assert_eq!(status(Some(&base)).await.unwrap().state, "signedOut");
     let after = send(
         client()
+            .unwrap()
             .get(endpoint(&base, "api/me").unwrap())
             .bearer_auth(token),
         SMALL,

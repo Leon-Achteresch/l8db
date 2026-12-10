@@ -132,9 +132,11 @@ pub fn run_values(task: &Task, run: &RunDetail) -> BTreeMap<String, String> {
 }
 
 pub fn substitute(template: &str, values: &BTreeMap<String, String>) -> String {
-    let pattern =
+    let Ok(pattern) =
         regex::Regex::new(r"\$\$\{|\$\{([A-Za-z_][A-Za-z0-9_.\-]*)(?::-([^}|]*))?(?:\|[^}]*)?\}")
-            .expect("Platzhaltermuster");
+    else {
+        return template.to_string();
+    };
     pattern
         .replace_all(template, |caps: &regex::Captures<'_>| {
             let Some(name) = caps.get(1) else {
@@ -451,33 +453,37 @@ pub fn webhook_body(kind: WebhookKind, message: &Message) -> Value {
     }
 }
 
-pub fn hmac_hex(key: &[u8], data: &[u8]) -> String {
-    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC-Schlüssel");
+pub fn hmac_hex(key: &[u8], data: &[u8]) -> Result<String, String> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key)
+        .map_err(|error| format!("HMAC-Schlüssel ungültig: {error}"))?;
     mac.update(data);
-    mac.finalize()
+    Ok(mac
+        .finalize()
         .into_bytes()
         .iter()
         .map(|byte| format!("{byte:02x}"))
-        .collect()
+        .collect())
 }
 
-pub fn signature(secret: &str, timestamp: i64, body: &str) -> String {
-    format!(
+pub fn signature(secret: &str, timestamp: i64, body: &str) -> Result<String, String> {
+    Ok(format!(
         "sha256={}",
-        hmac_hex(secret.as_bytes(), format!("{timestamp}.{body}").as_bytes())
-    )
+        hmac_hex(secret.as_bytes(), format!("{timestamp}.{body}").as_bytes())?
+    ))
 }
 
-fn http() -> &'static reqwest::Client {
+fn http() -> Result<&'static reqwest::Client, String> {
     static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .timeout(TIMEOUT)
-            .connect_timeout(crate::db::execution::connection_duration())
-            .user_agent(concat!("l8db/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .expect("HTTP-Client")
-    })
+    if let Some(client) = CLIENT.get() {
+        return Ok(client);
+    }
+    let client = reqwest::Client::builder()
+        .timeout(TIMEOUT)
+        .connect_timeout(crate::db::execution::connection_duration())
+        .user_agent(concat!("l8db/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(|error| format!("HTTP-Client konnte nicht erstellt werden: {error}"))?;
+    Ok(CLIENT.get_or_init(|| client))
 }
 
 async fn post_webhook(
@@ -488,7 +494,7 @@ async fn post_webhook(
 ) -> Result<(), String> {
     let body = serde_json::to_string(&webhook_body(target.kind, message))
         .map_err(|error| error.to_string())?;
-    let mut request = http()
+    let mut request = http()?
         .post(url)
         .header(reqwest::header::CONTENT_TYPE, "application/json");
     for (name, value) in &target.headers {
@@ -498,7 +504,7 @@ async fn post_webhook(
         let timestamp = chrono::Utc::now().timestamp();
         request = request
             .header("X-L8db-Timestamp", timestamp.to_string())
-            .header("X-L8db-Signature", signature(key, timestamp, &body));
+            .header("X-L8db-Signature", signature(key, timestamp, &body)?);
     }
     let response = request
         .body(body)
@@ -523,7 +529,7 @@ fn mailbox(address: &str) -> Result<lettre::message::Mailbox, String> {
         .map_err(|error| format!("Ungültige E-Mail-Adresse „{}“: {error}", address.trim()))
 }
 
-pub fn email(
+pub async fn email(
     profile: &SmtpProfile,
     to: &[String],
     cc: &[String],
@@ -546,15 +552,13 @@ pub fn email(
     for address in cc.iter().filter(|cc| !cc.trim().is_empty()) {
         builder = builder.cc(mailbox(address)?);
     }
-    let total: u64 = message
-        .attachments
-        .iter()
-        .map(|path| {
-            std::fs::metadata(path)
-                .map(|meta| meta.len())
-                .unwrap_or(u64::MAX)
-        })
-        .fold(0u64, u64::saturating_add);
+    let mut total = 0u64;
+    for path in &message.attachments {
+        let size = tokio::fs::metadata(path)
+            .await
+            .map_or(u64::MAX, |meta| meta.len());
+        total = total.saturating_add(size);
+    }
     let attach = !message.attachments.is_empty() && total <= MAX_ATTACHMENT_BYTES;
     let text = if attach {
         message.body.clone()
@@ -567,7 +571,8 @@ pub fn email(
     let built = if attach {
         let mut parts = MultiPart::mixed().singlepart(plain);
         for path in &message.attachments {
-            let bytes = std::fs::read(path)
+            let bytes = tokio::fs::read(path)
+                .await
                 .map_err(|e| format!("Anhang {} kann nicht gelesen werden: {e}", path.display()))?;
             let name = path
                 .file_name()
@@ -575,7 +580,10 @@ pub fn email(
                 .unwrap_or_else(|| "anhang".into());
             let mime = mime_guess::from_path(path).first_or_octet_stream();
             let content_type = ContentType::parse(mime.essence_str())
-                .unwrap_or_else(|_| ContentType::parse("application/octet-stream").expect("MIME"));
+                .or_else(|_| ContentType::parse("application/octet-stream"))
+                .map_err(|error| {
+                    format!("Anhang {} hat keinen gültigen Typ: {error}", path.display())
+                })?;
             parts = parts.singlepart(Attachment::new(name).body(bytes, content_type));
         }
         builder.multipart(parts)
@@ -594,7 +602,7 @@ async fn send_email(
 ) -> Result<(), String> {
     use lettre::transport::smtp::authentication::Credentials;
     use lettre::{AsyncSmtpTransport, AsyncTransport, Tokio1Executor};
-    let mail = email(profile, to, cc, message)?;
+    let mail = email(profile, to, cc, message).await?;
     let host = profile.host.trim();
     if host.is_empty() {
         return Err("SMTP-Server fehlt.".into());
@@ -673,11 +681,11 @@ mod tests {
     #[test]
     fn hmac_matches_known_vectors() {
         assert_eq!(
-            hmac_hex(b"Jefe", b"what do ya want for nothing?"),
+            hmac_hex(b"Jefe", b"what do ya want for nothing?").unwrap(),
             "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
         );
         assert_eq!(
-            signature("geheim", 1_790_000_000, r#"{"text":"hallo"}"#),
+            signature("geheim", 1_790_000_000, r#"{"text":"hallo"}"#).unwrap(),
             "sha256=5a097ae36bb7d66fa081466c475e48aff74e65937a8715003239fd210c3ecb08"
         );
     }
@@ -861,7 +869,7 @@ mod tests {
             .unwrap()
             .trim()
             .to_string();
-        assert_eq!(header, signature("geheim", timestamp, body));
+        assert_eq!(header, signature("geheim", timestamp, body).unwrap());
     }
 
     #[tokio::test]
@@ -1028,8 +1036,8 @@ mod tests {
         assert_eq!(missing, "SMTP-Profil wurde nicht gefunden.");
     }
 
-    #[test]
-    fn large_attachments_become_paths() {
+    #[tokio::test]
+    async fn large_attachments_become_paths() {
         let dir = tempfile::tempdir().unwrap();
         let big = dir.path().join("gross.bin");
         let file = std::fs::File::create(&big).unwrap();
@@ -1055,6 +1063,7 @@ mod tests {
                 payload: Value::Null,
             },
         )
+        .await
         .unwrap();
         let text = String::from_utf8(mail.formatted()).unwrap();
         assert!(!text.contains("multipart/mixed"));

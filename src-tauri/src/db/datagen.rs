@@ -1784,7 +1784,6 @@ pub async fn preview(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
 pub async fn run(
     adapter: &dyn DatabaseAdapter,
     kind: DatabaseKind,
@@ -2015,7 +2014,10 @@ pub async fn datagen_seed_script(
     seed_script(adapter.as_ref(), kind, &request).await
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Tauri commands receive each frontend argument and managed state as its own parameter"
+)]
 #[tauri::command]
 pub async fn datagen_run(
     kind: DatabaseKind,

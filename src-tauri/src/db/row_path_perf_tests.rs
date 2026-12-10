@@ -10,14 +10,18 @@ struct Counting;
 
 static ALLOCATIONS: AtomicU64 = AtomicU64::new(0);
 
+// SAFETY: every method forwards its arguments unchanged to MiMalloc, which upholds GlobalAlloc
 unsafe impl GlobalAlloc for Counting {
+    // SAFETY: the caller's layout goes unchanged to MiMalloc::alloc
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
         mimalloc::MiMalloc.alloc(layout)
     }
+    // SAFETY: ptr came from MiMalloc via alloc/realloc above with this same layout
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         mimalloc::MiMalloc.dealloc(ptr, layout)
     }
+    // SAFETY: ptr came from MiMalloc via alloc/realloc above, layout and size pass through unchanged
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
         ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
         mimalloc::MiMalloc.realloc(ptr, layout, size)

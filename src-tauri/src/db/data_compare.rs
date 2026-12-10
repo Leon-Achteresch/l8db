@@ -169,7 +169,8 @@ fn canonical(value: &Value) -> String {
         }
         Value::Array(values) => format!(
             "a:{}",
-            serde_json::to_string(&values.iter().map(canonical).collect::<Vec<_>>()).unwrap()
+            serde_json::to_string(&values.iter().map(canonical).collect::<Vec<_>>())
+                .unwrap_or_default()
         ),
         Value::Object(values) => {
             let mut entries = values
@@ -177,7 +178,7 @@ fn canonical(value: &Value) -> String {
                 .map(|(key, value)| (key, canonical(value)))
                 .collect::<Vec<_>>();
             entries.sort_by(|left, right| left.0.cmp(right.0));
-            format!("o:{}", serde_json::to_string(&entries).unwrap())
+            format!("o:{}", serde_json::to_string(&entries).unwrap_or_default())
         }
     }
 }

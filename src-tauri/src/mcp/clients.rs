@@ -206,18 +206,16 @@ pub fn register(paths: &Paths, id: &str, on: bool, exe: &Path) -> Result<(), Str
     match spec.format {
         Format::Json(key) => {
             let mut root = read_json(&path)?;
-            if !root.is_object() {
+            let Some(object) = root.as_object_mut() else {
                 return Err(format!("{} ist kein JSON-Objekt", path.display()));
-            }
-            let servers = root
-                .as_object_mut()
-                .unwrap()
-                .entry(key)
-                .or_insert_with(|| json!({}));
+            };
+            let servers = object.entry(key).or_insert_with(|| json!({}));
             if !servers.is_object() {
                 *servers = json!({});
             }
-            let servers = servers.as_object_mut().unwrap();
+            let Value::Object(servers) = servers else {
+                return Err(format!("{} ist kein JSON-Objekt", path.display()));
+            };
             if on {
                 let mut entry = if spec.id == "opencode" {
                     json!({"type": "local", "command": [command, "--mcp"], "enabled": true})

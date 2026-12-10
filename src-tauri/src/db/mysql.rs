@@ -1115,11 +1115,10 @@ async fn read_query(conn: &mut Conn, sql: &str) -> Result<QueryResult, mysql_asy
         let data: Vec<Vec<serde_json::Value>> = rows
             .into_iter()
             .map(|row| {
-                let values = row.unwrap();
-                values
+                row.unwrap_raw()
                     .into_iter()
                     .zip(columns_meta.iter())
-                    .map(|(v, c)| value_to_json(v, c))
+                    .map(|(v, c)| value_to_json(v.unwrap_or(Value::NULL), c))
                     .collect()
             })
             .collect();
@@ -1139,7 +1138,11 @@ async fn read_snapshot(conn: &mut Conn, sql: &str, max_rows: usize) -> Result<Ta
     let columns: Vec<String> = meta.iter().map(|c| c.name_str().into_owned()).collect();
     let mut collector = super::snapshot::Collector::new(max_rows);
     while let Some(row) = result.next().await.map_err(map_err)? {
-        let values = row.unwrap().into_iter().zip(&meta);
+        let values = row
+            .unwrap_raw()
+            .into_iter()
+            .map(|value| value.unwrap_or(Value::NULL))
+            .zip(&meta);
         collector.push(
             columns
                 .iter()

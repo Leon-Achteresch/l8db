@@ -95,7 +95,12 @@ pub fn mcp_take_open_requests() -> Vec<Value> {
         return Vec::new();
     }
     let text = fs::read_to_string(&taken).unwrap_or_default();
-    let _ = fs::remove_file(&taken);
+    if let Err(error) = fs::remove_file(&taken) {
+        log::warn!(
+            "Übernommene Open-Anfragen {} nicht gelöscht: {error}",
+            taken.display()
+        );
+    }
     let fresh = now_ms().saturating_sub(MAX_AGE_MS);
     text.lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())

@@ -573,7 +573,9 @@ impl Drop for Running {
     fn drop(&mut self) {
         self.interrupt();
         if let Some(release) = self.release.take() {
-            let _ = release.send(());
+            if release.send(()).is_err() {
+                log::debug!("DuckDB: Abfrage-Worker war bereits beendet");
+            }
         }
     }
 }
@@ -599,7 +601,9 @@ where
         if handle_sender.send(guard.interrupt_handle()).is_err() {
             return Ok(());
         }
-        let _ = result_sender.send(f(&guard));
+        if result_sender.send(f(&guard)).is_err() {
+            log::debug!("DuckDB: Ergebnis verworfen, die Abfrage wurde bereits beendet");
+        }
         let _ = release_receiver.blocking_recv();
         Ok(())
     });
@@ -1202,7 +1206,8 @@ impl DatabaseAdapter for DuckdbAdapter {
         let size_bytes = if self.path == ":memory:" {
             0
         } else {
-            std::fs::metadata(&self.path)
+            tokio::fs::metadata(&self.path)
+                .await
                 .map(|m| m.len() as i64)
                 .unwrap_or(0)
         };

@@ -25,9 +25,7 @@ static SECRET_PATTERN: LazyLock<Regex> = LazyLock::new(|| {
 static BEARER_PATTERN: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]+").expect("bearer pattern"));
 
-pub fn install_logger<R: Runtime>(
-    app: &tauri::AppHandle<R>,
-) -> Result<(), Box<dyn std::error::Error>> {
+pub fn install_logger<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<(), String> {
     let (plugin, level, logger) = tauri_plugin_log::Builder::new()
         .clear_targets()
         .target(Target::new(TargetKind::LogDir { file_name: None }))
@@ -37,8 +35,9 @@ pub fn install_logger<R: Runtime>(
         .max_file_size(5_000_000)
         .rotation_strategy(RotationStrategy::KeepSome(5))
         .timezone_strategy(TimezoneStrategy::UseLocal)
-        .split(app)?;
-    app.plugin(plugin)?;
+        .split(app)
+        .map_err(|error| error.to_string())?;
+    app.plugin(plugin).map_err(|error| error.to_string())?;
     if let Ok(dir) = app.path().app_log_dir() {
         crate::issues::set_log_dir(dir);
     }
@@ -50,7 +49,8 @@ pub fn install_logger<R: Runtime>(
                 _ => LogFilter::Ignore,
             },
         );
-    log::set_boxed_logger(Box::new(ServerOutputLogger(logger)))?;
+    log::set_boxed_logger(Box::new(ServerOutputLogger(logger)))
+        .map_err(|error| error.to_string())?;
     log::set_max_level(level);
     Ok(())
 }

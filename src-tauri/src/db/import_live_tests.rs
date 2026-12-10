@@ -730,7 +730,9 @@ fn io_file_hash(path: &std::path::Path) -> (usize, u64) {
 
 fn io_peak_rss_mb() -> f64 {
     let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
+    // SAFETY: usage points to writable rusage storage owned by this frame for the whole call
     unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) };
+    // SAFETY: rusage is plain integers, so the zeroed or getrusage-filled value is initialized
     let peak = unsafe { usage.assume_init() }.ru_maxrss as f64;
     if cfg!(target_os = "macos") {
         peak / 1_048_576.0
