@@ -154,6 +154,7 @@ export function DataTableBody({
     [columnDetails],
   );
   const menuOrigin = useRef<HTMLElement | null>(null);
+  const rowKeys = new Set<string>();
 
   return (
     <ContextMenu eager onOpenChange={(open) => !open && setMenuRow(null)}>
@@ -201,9 +202,12 @@ export function DataTableBody({
                 const row = rows[virtualRow.index];
                 const rowIndex = row.index;
                 const rowCtid = row.original.__ctid__ as string | undefined;
+                let rowKey = rowCtid ?? row.id;
+                if (rowKeys.has(rowKey)) rowKey = `${rowKey}\u0000${virtualRow.index}`;
+                rowKeys.add(rowKey);
                 return (
                   <DataTableRow
-                    key={rowCtid ?? row.id}
+                    key={rowKey}
                     row={row}
                     table={table}
                     visibleColumns={visibleColumns}

@@ -5,6 +5,7 @@ import { arrayEditorViteConfig } from "./array-editor-vite";
 const registered = [
   "table-edit",
   "table-state",
+  "table-ghost-rows",
   "grid-keyboard",
   "keyboard-shell",
   "shared-tab-paste",
