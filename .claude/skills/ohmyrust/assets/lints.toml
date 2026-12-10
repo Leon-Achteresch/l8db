@@ -1,0 +1,30 @@
+# Copy into Cargo.toml (or [workspace.lints] in a workspace)
+
+[lints.rust]
+unsafe_code = "warn"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+# Safety & explicitness
+undocumented_unsafe_blocks = "deny"
+allow_attributes = "warn"
+allow_attributes_without_reason = "deny"
+redundant_clone = "warn"
+
+# No panics in production paths (tests exempted via clippy.toml)
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+# Prevent silent lossy casts
+cast_possible_truncation = "warn"
+cast_precision_loss = "warn"
+cast_sign_loss = "warn"
+cast_lossless = "warn"
+
+# Readability, async safety & hygiene
+await_holding_lock = "deny"
+large_futures = "warn"
+fn_params_excessive_bools = "deny"
+dbg_macro = "deny"
+todo = "warn"

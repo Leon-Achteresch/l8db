@@ -29,7 +29,9 @@ Keep checks fast: run only what the change can break, once at the end, not after
 |---|---|
 | Docs, copy, CSS/Tailwind only | nothing |
 | `src/**/*.ts(x)` | `npx tsc -p tsconfig.app.json --noEmit`, `bunx biome check <changed files>`, and only the tests that cover the change (`grep -l <module> tests/*.test.ts`) |
-| `src-tauri/**/*.rs` | `cargo check`, plus `cargo test <module>` if logic changed |
+| `src-tauri/**/*.rs` | `cargo check`, `bun run rust:audit`, plus `cargo test <module>` if logic changed |
+
+`bun run rust:audit` runs `ohmyrust audit` (`cargo install ohmyrust --locked`) and fails only on new findings in changed lines of `src-tauri/` (no `.unwrap()`/`panic!` in production paths, `// SAFETY:` on `unsafe`, no std mutex across `.await`, no silently dropped errors). Existing findings are not part of the change. The `ohmyrust` skill (`.claude/skills/ohmyrust/`) covers Rust tooling and lint decisions; do not run `ohmyrust init`/`fix --apply` on this repo.
 
 - Every runtime feature, including small additions, needs a scoped performance regression test. Extend an existing scenario when possible. Cover realistic large inputs, latency (median/p95), retained memory or bounded allocations/DOM, and database request counts/concurrency where applicable; include cancellation and idle behavior for background work. Functional correctness alone does not establish performance.
 - Run the feature's performance tests once after implementation and record the measured workload and limits. `bun run test:perf:core` covers shared cache/grid budgets; browser (`test:perf:browser`), constrained CPU/heap (`test:perf:constrained`) and PostgreSQL (`scripts/test-load-perf.sh`) suites run locally only; there is no performance CI. Document a baseline and resulting measurements for optimizations. Do not loosen budgets to make a regression pass.
