@@ -7,6 +7,7 @@ export const NEXT_FEATURE_VERSION = "0.22.0";
 
 export const NEW_FEATURES = {
   "workspace.tab-popout": NEXT_FEATURE_VERSION,
+  "baas.supabase.database-temp-role": NEXT_FEATURE_VERSION,
   "storage.objects.image-preview": "0.20.0",
   "storage.objects.retry-read": "0.20.0",
   "functions.editor.git-blame": "0.19.0",

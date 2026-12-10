@@ -152,7 +152,11 @@ function optionalText(value: unknown): string | null {
 }
 
 function parseCloudAuth(value: unknown): CloudAuth | null {
-  if (!isRecord(value) || (value.mode !== "aws_iam" && value.mode !== "entra")) return null;
+  if (
+    !isRecord(value) ||
+    (value.mode !== "aws_iam" && value.mode !== "entra" && value.mode !== "supabase")
+  )
+    return null;
   return {
     mode: value.mode,
     awsProfile: optionalText(value.awsProfile),

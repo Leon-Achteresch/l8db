@@ -1,6 +1,6 @@
 import type { DatabaseKind } from "@/lib/db";
 
-export type CloudAuthMode = "password" | "aws_iam" | "entra";
+export type CloudAuthMode = "password" | "aws_iam" | "entra" | "supabase";
 
 export interface CloudAuth {
   mode: Exclude<CloudAuthMode, "password">;
@@ -19,7 +19,8 @@ const CLOUD_AUTH_PARAMS = [
 ];
 
 export function cloudAuthModes(kind: DatabaseKind): CloudAuthMode[] {
-  if (kind === "postgres" || kind === "mysql") return ["password", "aws_iam", "entra"];
+  if (kind === "postgres") return ["password", "aws_iam", "entra", "supabase"];
+  if (kind === "mysql") return ["password", "aws_iam", "entra"];
   if (kind === "mssql") return ["password", "entra"];
   return [];
 }

@@ -1435,6 +1435,12 @@ describe("Passwort-Abfrage", () => {
     const withUrl = (connectionString: string) =>
       ({ ...base, connectionString }) as Parameters<typeof needsPassword>[0];
     expect(needsPassword(withUrl("postgresql://alice@localhost:5432/db"))).toBe(true);
+    expect(
+      needsPassword({
+        ...withUrl("postgresql://postgres.abcdefghijklmnopqrst@pooler.example.com/db"),
+        cloudAuth: { mode: "supabase" },
+      }),
+    ).toBe(false);
     expect(needsPassword(withUrl("postgresql://alice:pw@localhost/db"))).toBe(false);
     expect(needsPassword(withUrl("postgresql://localhost/db"))).toBe(false);
     expect(needsPassword(withUrl("/tmp/app.sqlite"))).toBe(false);

@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLink } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "sonner";
+import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,12 +15,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { connectionError } from "@/lib/connection-url";
-import { useConnectionsStore } from "@/lib/connections";
+import { cloudAuthConnectionString, useConnectionsStore } from "@/lib/connections";
 import {
   type SupabaseDatabaseEndpoint,
   supabaseDatabaseEndpoint,
   testConnectionString,
 } from "@/lib/db";
+import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { storeSecret } from "@/lib/secrets";
 
 export function SupabaseDatabaseConnectDialog({
@@ -50,8 +52,25 @@ export function SupabaseDatabaseConnectDialog({
   });
   const field = (key: keyof SupabaseDatabaseEndpoint) =>
     overrides[key] ?? String(defaults.data?.[key] ?? "");
+  const running = useRef(false);
+  const cancelled = useRef(false);
+  const feature = useNewFeatureVisibility<HTMLHeadingElement>("baas.supabase.database-temp-role");
+  const askPassword = Boolean(apiUrl) || error !== null || password !== "";
+  const autoConnect = useEffectEvent(() => void connect());
+
+  useEffect(() => {
+    if (open && !apiUrl) autoConnect();
+  }, [open, apiUrl]);
+
+  function change(next: boolean) {
+    if (!next) cancelled.current = true;
+    onOpenChange(next);
+  }
 
   async function connect() {
+    if (running.current) return;
+    running.current = true;
+    cancelled.current = false;
     setBusy(true);
     setError(null);
     try {
@@ -72,20 +91,28 @@ export function SupabaseDatabaseConnectDialog({
         endpoint.host.includes(":") && !endpoint.host.startsWith("[")
           ? `[${endpoint.host}]`
           : endpoint.host;
-      const connectionString = `postgresql://${encodeURIComponent(endpoint.user)}:${encodeURIComponent(password)}@${host}:${endpoint.port}/${encodeURIComponent(endpoint.database)}?sslmode=${sslMode}`;
-      await testConnectionString("postgres", connectionString);
+      const cloudAuth = !apiUrl && !password ? { mode: "supabase" as const } : null;
+      const secret = cloudAuth ? "" : `:${encodeURIComponent(password)}`;
+      const connectionString = `postgresql://${encodeURIComponent(endpoint.user)}${secret}@${host}:${endpoint.port}/${encodeURIComponent(endpoint.database)}?sslmode=${sslMode}`;
+      await testConnectionString(
+        "postgres",
+        cloudAuthConnectionString(connectionString, { kind: "postgres", cloudAuth }),
+      );
+      if (cancelled.current) return;
       const saved = useConnectionsStore.getState().addConnection({
         name,
         kind: "postgres",
         connectionString,
         sslMode,
         tunnelPort: null,
+        cloudAuth,
       });
-      await storeSecret(saved.id, password).catch(() =>
-        toast.warning(
-          "Datenbankpasswort gilt nur in dieser Sitzung: Schlüsselbund nicht verfügbar.",
-        ),
-      );
+      if (!cloudAuth)
+        await storeSecret(saved.id, password).catch(() =>
+          toast.warning(
+            "Datenbankpasswort gilt nur in dieser Sitzung: Schlüsselbund nicht verfügbar.",
+          ),
+        );
       setPassword("");
       onOpenChange(false);
       toast.success(`Datenbank von „${name}“ verbunden`);
@@ -93,19 +120,25 @@ export function SupabaseDatabaseConnectDialog({
     } catch (reason) {
       setError(connectionError(reason));
     } finally {
+      running.current = false;
       setBusy(false);
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={change}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Datenbank von „{name}“ verbinden</DialogTitle>
+          <DialogTitle ref={feature.ref} className="flex items-center gap-2">
+            Datenbank von „{name}“ verbinden
+            {!apiUrl && feature.isNew && <NewBadge />}
+          </DialogTitle>
           <DialogDescription>
             {apiUrl
               ? "Host und Benutzer sind vorbelegt und änderbar. Selbst gehostet läuft die Verbindung über den Supavisor-Pooler (Benutzer postgres.<POOLER_TENANT_ID>, Passwort POSTGRES_PASSWORD aus der .env)."
-              : "Host und Benutzer kommen aus deinem Supabase-Projekt. Es fehlt nur das Datenbankpasswort, das du beim Anlegen des Projekts gesetzt hast."}
+              : askPassword
+                ? "Ohne temporäre Rolle geht es mit dem Datenbankpasswort des Projekts."
+                : "Verbinde über deinen Supabase-Zugang, ohne Passwort."}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -142,19 +175,23 @@ export function SupabaseDatabaseConnectDialog({
                 />
               </div>
             ))}
-          <label htmlFor={`supabase-db-password-${reference}`} className="text-xs font-medium">
-            Datenbankpasswort
-          </label>
-          <Input
-            id={`supabase-db-password-${reference}`}
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            autoComplete="off"
-            autoFocus={!apiUrl}
-            required
-          />
-          {!apiUrl && (
+          {askPassword && (
+            <>
+              <label htmlFor={`supabase-db-password-${reference}`} className="text-xs font-medium">
+                Datenbankpasswort
+              </label>
+              <Input
+                id={`supabase-db-password-${reference}`}
+                type="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                autoComplete="off"
+                autoFocus={!apiUrl}
+                required={Boolean(apiUrl)}
+              />
+            </>
+          )}
+          {!apiUrl && askPassword && (
             <button
               type="button"
               onClick={() =>
@@ -180,10 +217,14 @@ export function SupabaseDatabaseConnectDialog({
           )}
         </form>
         <DialogFooter>
-          <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="ghost" onClick={() => change(false)}>
             Abbrechen
           </Button>
-          <Button type="submit" form={`supabase-db-${reference}`} disabled={busy || !password}>
+          <Button
+            type="submit"
+            form={`supabase-db-${reference}`}
+            disabled={busy || (Boolean(apiUrl) && !password)}
+          >
             {busy ? "Verbinde…" : "Verbinden"}
           </Button>
         </DialogFooter>

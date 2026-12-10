@@ -42,6 +42,7 @@ enum Mode {
     Entra {
         tenant: Option<String>,
     },
+    Supabase,
 }
 
 struct CacheEntry {
@@ -98,6 +99,7 @@ pub fn resolve(value: &str) -> Result<String, String> {
         }
         Some("aws_iam") => Mode::AwsIam { profile, region },
         Some("entra") => Mode::Entra { tenant },
+        Some("supabase") => Mode::Supabase,
         Some(other) => return Err(format!("Unbekannter Authentifizierungsmodus: {other}")),
     };
     let scheme = url.scheme().to_string();
@@ -122,6 +124,19 @@ pub fn resolve(value: &str) -> Result<String, String> {
     let user = percent_encoding::percent_decode_str(url.username())
         .decode_utf8_lossy()
         .into_owned();
+    if mode == Mode::Supabase {
+        if family != Family::Postgres {
+            return Err("Supabase-Anmeldung ist nur für PostgreSQL verfügbar.".into());
+        }
+        let (reference, pooled) = supabase_reference(&host, &user).ok_or(
+            "Supabase-Anmeldung braucht einen Supabase-Host (db.<ref>.supabase.co) oder den Pooler-Benutzer postgres.<ref>.",
+        )?;
+        kept.push((TOKEN_MARKER.to_string(), "1".to_string()));
+        set_query(&mut url, &kept);
+        let (role, password) = supabase_login(&url, &reference, pooled)?;
+        set_login(&mut url, &role, &password)?;
+        return Ok(url.to_string());
+    }
     let token = match &mode {
         Mode::AwsIam { profile, region } => {
             if family == Family::Mssql {
@@ -137,6 +152,7 @@ pub fn resolve(value: &str) -> Result<String, String> {
             aws_token(&host, port, &user, profile.as_deref(), region.as_deref())?
         }
         Mode::Entra { tenant } => entra_token(family.azure_resource(), tenant.as_deref())?,
+        Mode::Supabase => return Err("Supabase-Anmeldung wurde nicht aufgelöst.".into()),
     };
     kept.push((TOKEN_MARKER.to_string(), "1".to_string()));
     if family == Family::Mssql {
@@ -257,6 +273,129 @@ fn aws_token(
     let token = rds_auth_token(&credentials, host, port, user, &region, Utc::now());
     store(key, &token, AWS_REFRESH_AFTER);
     Ok(token)
+}
+
+fn is_supabase_reference(value: &str) -> bool {
+    value.len() == 20
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+}
+
+pub fn supabase_reference(host: &str, user: &str) -> Option<(String, bool)> {
+    if let Some((_, reference)) = user.rsplit_once('.') {
+        if is_supabase_reference(reference) && host.ends_with(".supabase.com") {
+            return Some((reference.to_string(), true));
+        }
+    }
+    host.strip_prefix("db.")
+        .and_then(|rest| rest.strip_suffix(".supabase.co"))
+        .filter(|reference| is_supabase_reference(reference))
+        .map(|reference| (reference.to_string(), false))
+}
+
+#[derive(serde::Deserialize)]
+struct SupabaseLoginRole {
+    role: String,
+    password: String,
+    ttl_seconds: u64,
+}
+
+fn set_login(url: &mut url::Url, role: &str, password: &str) -> Result<(), String> {
+    url.set_username(&encode(role))
+        .map_err(|_| "Rolle konnte nicht gesetzt werden".to_string())?;
+    url.set_password(Some(&encode(password)))
+        .map_err(|_| "Passwort konnte nicht gesetzt werden".to_string())
+}
+
+const SUPABASE_PROBE_DELAYS: [u64; 6] = [1, 2, 3, 4, 6, 8];
+
+fn supabase_login(
+    url: &url::Url,
+    reference: &str,
+    pooled: bool,
+) -> Result<(String, String), String> {
+    let key = format!("supabase\0{reference}");
+    let split = |entry: String| {
+        entry.split_once('\n').map(|(role, password)| {
+            let role = if pooled {
+                format!("{role}.{reference}")
+            } else {
+                role.to_string()
+            };
+            (role, password.to_string())
+        })
+    };
+    if let Some(entry) = cached(&key).and_then(split) {
+        return Ok(entry);
+    }
+    let url = url.clone();
+    let reference = reference.to_string();
+    block_on(async move {
+        static MINT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let _guard = MINT.lock().await;
+        if let Some(entry) = cached(&key).and_then(split) {
+            return Ok(entry);
+        }
+        let login = mint_supabase_role(&reference).await?;
+        let entry = format!("{}\n{}", login.role, login.password);
+        let (role, password) = split(entry.clone()).ok_or("Ungültige Datenbankrolle")?;
+        wait_for_supabase_role(&url, &role, &password).await?;
+        let ttl = login.ttl_seconds;
+        store(
+            key,
+            &entry,
+            Duration::from_secs(ttl.saturating_sub((ttl / 4).min(300))),
+        );
+        Ok((role, password))
+    })?
+}
+
+async fn mint_supabase_role(reference: &str) -> Result<SupabaseLoginRole, String> {
+    let response = crate::supabase::client()?
+        .post(format!(
+            "https://api.supabase.com/v1/projects/{reference}/cli/login-role"
+        ))
+        .bearer_auth(crate::supabase::token().await?)
+        .json(&serde_json::json!({ "read_only": false }))
+        .send()
+        .await
+        .map_err(|error| crate::supabase::network_error("Supabase", &error))?;
+    if !response.status().is_success() {
+        return Err(crate::supabase::write_error(
+            "Supabase",
+            response,
+            "Temporäre Datenbankrolle konnte nicht angelegt werden. Alternativ mit dem Datenbankpasswort verbinden.",
+        )
+        .await);
+    }
+    response
+        .json::<SupabaseLoginRole>()
+        .await
+        .map_err(|_| "Supabase hat unerwartete Daten zur Datenbankrolle geliefert.".into())
+}
+
+async fn wait_for_supabase_role(url: &url::Url, role: &str, password: &str) -> Result<(), String> {
+    let mut probe = url.clone();
+    set_login(&mut probe, role, password)?;
+    let parsed = super::connection::parse_pg_url(probe.as_str())?;
+    let connector = super::connection::tls_connector(&parsed.tls)?;
+    let mut config = parsed.config;
+    config
+        .ssl_mode(parsed.tls.mode.to_pg())
+        .connect_timeout(Duration::from_secs(10));
+    let mut last = String::new();
+    for delay in SUPABASE_PROBE_DELAYS {
+        match config.connect(connector.clone()).await {
+            Ok(_) => return Ok(()),
+            Err(error) if error.as_db_error().is_none() => return Ok(()),
+            Err(error) => last = super::map_pg_err(error),
+        }
+        tokio::time::sleep(Duration::from_secs(delay)).await;
+    }
+    Err(format!(
+        "Die temporäre Supabase-Rolle wurde nicht rechtzeitig freigeschaltet: {last}"
+    ))
 }
 
 pub fn rds_region(host: &str) -> Option<String> {
@@ -411,6 +550,59 @@ fn entra_token(resource: AzureResource, tenant: Option<&str>) -> Result<String, 
 mod tests {
     use super::*;
     use chrono::TimeZone;
+
+    #[test]
+    fn supabase_reference_comes_from_pooler_user_or_direct_host() {
+        let reference = "abcdefghijklmnopqrst";
+        assert_eq!(
+            supabase_reference(
+                "aws-0-eu-central-1.pooler.supabase.com",
+                &format!("postgres.{reference}")
+            ),
+            Some((reference.to_string(), true))
+        );
+        assert_eq!(
+            supabase_reference(&format!("db.{reference}.supabase.co"), "postgres"),
+            Some((reference.to_string(), false))
+        );
+        assert_eq!(
+            supabase_reference("db.example.com", &format!("postgres.{reference}")),
+            None
+        );
+        assert_eq!(supabase_reference("db.short.supabase.co", "postgres"), None);
+        assert!(
+            resolve("mysql://u@db.abcdefghijklmnopqrst.supabase.co/db?l8db_auth=supabase").is_err()
+        );
+        assert!(resolve("postgres://u@db.example.com/db?l8db_auth=supabase").is_err());
+    }
+
+    #[test]
+    fn supabase_login_reuses_the_cached_role_without_a_request() {
+        let reference = "zyxwvutsrqponmlkjihg";
+        store(
+            format!("supabase\0{reference}"),
+            "cli_login_postgres\npw/+1",
+            Duration::from_secs(60),
+        );
+        let url = format!(
+            "postgresql://postgres.{reference}@aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=require&l8db_auth=supabase&l8db_token_host=aws-0-eu-central-1.pooler.supabase.com"
+        );
+        for _ in 0..100 {
+            let resolved = url::Url::parse(&resolve(&url).unwrap()).unwrap();
+            assert_eq!(
+                resolved.username(),
+                format!("cli_login_postgres.{reference}")
+            );
+            assert_eq!(resolved.password(), Some("pw%2F%2B1"));
+            assert!(has_marker(&resolved));
+            assert!(!resolved.as_str().contains("l8db_auth"));
+        }
+        let tunneled = format!(
+            "postgresql://postgres@127.0.0.1:15432/postgres?l8db_auth=supabase&l8db_token_host=db.{reference}.supabase.co"
+        );
+        let resolved = url::Url::parse(&resolve(&tunneled).unwrap()).unwrap();
+        assert_eq!(resolved.username(), "cli_login_postgres");
+    }
 
     fn credentials(session: Option<&str>) -> Credentials {
         Credentials {

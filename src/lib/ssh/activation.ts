@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { appRouter } from "@/lib/app-router";
 import { withTimeout } from "@/lib/async";
 import { connectionError, isAuthFailure, isProfileConnection } from "@/lib/connection-url";
-import { useConnectionsStore, usesTunnel } from "@/lib/connections";
+import { activeCloudAuth, useConnectionsStore, usesTunnel } from "@/lib/connections";
 import {
   claimWindowConnection,
   closeSshTunnel,
@@ -167,7 +167,7 @@ export async function activateConnectionWithToast(
       id &&
       !outcome.ok &&
       isAuthFailure(outcome.error) &&
-      !(target && isPasswordless(target.kind))
+      !(target && (isPasswordless(target.kind) || activeCloudAuth(target.kind, target.cloudAuth)))
     ) {
       if (pending !== null) toast.dismiss(pending);
       if (
