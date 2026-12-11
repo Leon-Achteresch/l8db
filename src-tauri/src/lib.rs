@@ -47,6 +47,7 @@ mod routine_result_development;
 mod supabase;
 mod supabase_studio;
 mod sync;
+mod t3;
 mod team;
 mod team_server;
 mod updates;
@@ -239,6 +240,7 @@ pub fn run() {
         .manage(windows::WindowConnections::default())
         .manage(windows::TabWindows::default())
         .manage(std::sync::Arc::new(ai::AiState::default()))
+        .manage(std::sync::Arc::new(t3::T3State::default()))
         .manage(db::pool::create_pool_state())
         .manage(db::transaction::create_transaction_state())
         .manage(db::ssh::create_ssh_state())
@@ -319,6 +321,20 @@ pub fn run() {
             ai::ai_cancel,
             ai::ai_approve,
             ai::ai_respond,
+            t3::t3_status,
+            t3::t3_connect,
+            t3::t3_disconnect,
+            t3::t3_projects,
+            t3::t3_watch_shell,
+            t3::t3_watch_thread,
+            t3::t3_unwatch,
+            t3::t3_older_threads,
+            t3::t3_launch,
+            t3::t3_handoff,
+            t3::t3_send,
+            t3::t3_respond,
+            t3::t3_stop,
+            t3::t3_open,
             ai::complete::ai_complete,
             issues::issue_report_detected,
             issues::issue_report_manual,

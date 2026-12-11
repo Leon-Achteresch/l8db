@@ -6,7 +6,7 @@ mod byok;
 mod byok_e2e_tests;
 mod cli;
 pub mod complete;
-mod context;
+pub(crate) mod context;
 mod documents;
 mod files;
 mod harness;
@@ -14,9 +14,9 @@ mod integrations;
 pub mod knowledge;
 mod rpc;
 mod rules;
-mod runtime;
+pub(crate) mod runtime;
 pub(crate) mod tools;
-mod types;
+pub(crate) mod types;
 mod uploads;
 
 pub use runtime::AiState;
@@ -231,6 +231,15 @@ pub async fn ai_status(profile: Profile) -> Result<ProviderStatus, String> {
     let key_stored = crate::db::secrets::load_secret(format!("ai:{}:key", profile.id))
         .await?
         .is_some();
+    if profile.provider == "t3" {
+        let status = crate::t3::status_at(&crate::t3::client::home()).await;
+        return Ok(ProviderStatus {
+            provider: profile.provider,
+            installed: status.installed && status.running,
+            version: status.version,
+            key_stored,
+        });
+    }
     if !is_cli(&profile.provider) {
         return Ok(ProviderStatus {
             installed: !byok::local(&profile.provider) || byok::reachable(&profile).await,
@@ -275,7 +284,9 @@ pub async fn ai_set_key(id: String, key: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn ai_models(profile: Profile, cwd: Option<String>) -> Result<Value, String> {
     validate_id(&profile.id)?;
-    if is_cli(&profile.provider) {
+    if profile.provider == "t3" {
+        Ok(json!({"models": []}))
+    } else if is_cli(&profile.provider) {
         cli::models(&profile, cwd.as_deref()).await
     } else {
         byok::models(&profile).await
@@ -470,6 +481,9 @@ pub async fn ai_run(
     run.emit("status", json!({"status": "running"}));
     run.emit("usage", json!({"layout": layout}));
     let work = async {
+        if request.profile.provider == "t3" {
+            return crate::t3::assistant::run(&request, &instructions, &run).await;
+        }
         let external = integrations::connect(&request.servers, &cwd, &run).await?;
         if is_cli(&request.profile.provider) {
             let bridge = bridge::Bridge::start(
@@ -553,6 +567,7 @@ pub fn ai_respond(
 
 pub fn close_window(window: &tauri::Window) {
     use tauri::Manager;
+    crate::t3::close_window(window);
     if let Some(state) = window.try_state::<Arc<AiState>>() {
         if let Ok(runs) = state.runs.lock() {
             for (key, cancel) in runs.iter() {
