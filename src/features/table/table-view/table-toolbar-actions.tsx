@@ -1,6 +1,7 @@
 import { ClipboardPasteIcon, DicesIcon, PlusIcon } from "lucide-react";
 import { useContext, useState } from "react";
 import { IconMenuItem, IconMenuSeparator } from "@/components/icon-menu";
+import { Button } from "@/components/ui/button";
 import { TestDataDialog } from "@/features/datagen/test-data-dialog";
 import { ObjectAdminMenu } from "@/features/object-admin/object-admin-menu";
 import { MaskingToggle } from "@/features/table/masking-toggle";
@@ -10,6 +11,7 @@ import { RowWatchMenuItem } from "@/features/table/row-watch-menu-item";
 import { TableExtensionActions } from "@/features/table/table-extension-actions";
 import { TimestampDisplayMenu } from "@/features/table/timestamp-display-menu";
 import { useReadOnlyConnection } from "@/lib/connections";
+import { useElementSize } from "@/lib/hooks/use-element-size";
 import type { useTableExtensionActions } from "@/lib/hooks/use-table-extension-actions";
 import { useHasNewFeatures } from "@/lib/new-features";
 import { supportsBusinessTimestamp } from "@/lib/timestamp-display";
@@ -90,8 +92,10 @@ export function TableToolbarActions({
   const canExport = isData && data;
   const canOutput = isData && connection && caps.server_output;
   const scope = JSON.stringify([connection?.id, database]);
+  const { ref, width } = useElementSize<HTMLDivElement>();
+  const addInline = canAdd && width >= 360;
   return (
-    <div className="ml-auto flex items-center gap-1">
+    <div ref={ref} className="ml-auto flex min-w-0 flex-auto items-center justify-end gap-1">
       {isData && (
         <StagedChangesControl
           stagedKey={stagedKey}
@@ -102,6 +106,19 @@ export function TableToolbarActions({
       <ObjectAdminMenu schema={schema} name={table} objectType="table" />
       {isData && caps.query_language === "redis" && (
         <RedisKeyActions key={`${connection?.id}:${database}`} />
+      )}
+      {addInline && (
+        <Button
+          size="icon"
+          variant="ghost"
+          className="size-7"
+          aria-label="Neue Zeile"
+          title="Neue Zeile"
+          onClick={requestAddRow}
+          disabled={insertRowMutation.isPending}
+        >
+          <PlusIcon className="size-3.5" />
+        </Button>
       )}
       {(isData ||
         canMask ||
@@ -120,7 +137,7 @@ export function TableToolbarActions({
         >
           {isData && <RowWatchMenuItem />}
           {isData && <TimestampDisplayMenu />}
-          {canAdd && (
+          {canAdd && !addInline && (
             <IconMenuItem
               icon={<PlusIcon />}
               label="Neue Zeile"
