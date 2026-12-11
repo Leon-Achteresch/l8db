@@ -1077,6 +1077,18 @@ pub(super) fn check_write_sql(
     connection: &McpConnection,
     index: &redact::SchemaIndex,
 ) -> Result<(), String> {
+    check_write_reading(sql, connection, index)?;
+    match redact::plain_comment_reading(sql) {
+        Some(plain) => check_write_reading(&plain, connection, index),
+        None => Ok(()),
+    }
+}
+
+fn check_write_reading(
+    sql: &str,
+    connection: &McpConnection,
+    index: &redact::SchemaIndex,
+) -> Result<(), String> {
     if statement_count(connection.kind, sql) > 1 {
         return Err(single_statement(connection));
     }
@@ -1185,6 +1197,18 @@ pub fn validate_read_query(kind: DatabaseKind, sql: String) -> Result<(), String
 }
 
 pub(super) fn check_read_sql(
+    sql: &str,
+    connection: &McpConnection,
+    index: &redact::SchemaIndex,
+) -> Result<(), String> {
+    check_read_reading(sql, connection, index)?;
+    match redact::plain_comment_reading(sql) {
+        Some(plain) => check_read_reading(&plain, connection, index),
+        None => Ok(()),
+    }
+}
+
+fn check_read_reading(
     sql: &str,
     connection: &McpConnection,
     index: &redact::SchemaIndex,
@@ -1863,6 +1887,24 @@ mod tests {
         assert!(validate_read_query(
             DatabaseKind::Mysql,
             "SELECT /*!50000 SQL_NO_CACHE */ 1; /* DROP TABLE customers; */ SELECT 2".into()
+        )
+        .is_ok());
+        for (kind, sql) in [
+            (
+                DatabaseKind::Mysql,
+                "SELECT 1 /*!99999 ' */; DROP TABLE customers -- '",
+            ),
+            (DatabaseKind::Postgres, "/*! ' */ DROP TABLE customers -- '"),
+            (
+                DatabaseKind::Postgres,
+                "SELECT 1 /*+ ' */; DROP TABLE customers -- '",
+            ),
+        ] {
+            assert!(validate_read_query(kind, sql.into()).is_err(), "{sql}");
+        }
+        assert!(validate_read_query(
+            DatabaseKind::Oracle,
+            "SELECT /*+ PARALLEL(4) */ id FROM example".into()
         )
         .is_ok());
         assert!(validate_read_query(DatabaseKind::Mysql, "SELECT * FROM sp_orders".into()).is_ok());

@@ -282,6 +282,15 @@ impl Dialect {
     }
 }
 
+pub fn plain_comment_reading(sql: &str) -> Option<String> {
+    let plain = ["/*M!", "/*m!", "/*!", "/*+"]
+        .iter()
+        .fold(sql.to_string(), |text, opener| {
+            text.replace(opener, &format!("/*{}", " ".repeat(opener.len() - 2)))
+        });
+    (plain != sql).then_some(plain)
+}
+
 pub fn tokenize(sql: &str) -> Vec<Token> {
     tokenize_as(sql, MYSQL)
 }
@@ -422,7 +431,11 @@ fn tokenize_as(sql: &str, lexer: Lexer) -> Vec<Token> {
                         Some('\\') if escapes => {
                             chars.next();
                         }
-                        Some(ch) if ch == close && chars.peek() == Some(&close) => {
+                        Some(ch)
+                            if ch == close
+                                && chars.peek() == Some(&close)
+                                && !lexer.triple_quotes =>
+                        {
                             chars.next();
                             ident.push(ch);
                         }
@@ -2018,6 +2031,13 @@ mod tests {
             true
         )
         .is_err());
+        assert!(check_dialect(
+            "SELECT `password``x` FROM users",
+            Dialect::Bigquery,
+            &idx,
+            true
+        )
+        .is_err());
         let allowlisted = index(&["public"]);
         let vault = "SELECT ''' ' ''' AS a FROM secret.vault -- '''";
         assert!(check_references(vault, &allowlisted, true).is_ok());
@@ -2042,6 +2062,26 @@ mod tests {
             true
         )
         .is_ok());
+    }
+
+    #[test]
+    fn executable_comment_openers_are_also_read_as_plain_comments() {
+        let idx = index(&[]);
+        for sql in [
+            "SELECT /*! ' */ password AS x FROM users -- '",
+            "SELECT /*+ ' */ password AS x FROM users -- '",
+            "SELECT /*M! ' */ password AS x FROM users -- '",
+        ] {
+            assert!(check_references(sql, &idx, true).is_ok(), "{sql}");
+            let plain = plain_comment_reading(sql).unwrap();
+            assert_eq!(plain.len(), sql.len());
+            assert!(check_references(&plain, &idx, true).is_err(), "{sql}");
+        }
+        assert_eq!(
+            write_word(&plain_comment_reading("/*! ' */ DROP TABLE customers -- '").unwrap()),
+            Some("drop".into())
+        );
+        assert!(plain_comment_reading("SELECT name FROM users /* note */").is_none());
     }
 
     #[test]
