@@ -1850,6 +1850,21 @@ mod tests {
         assert!(validate_read_query(DatabaseKind::Redis, "GET example".into()).is_ok());
         assert!(validate_read_query(DatabaseKind::Redis, "GET a\nGET b".into()).is_ok());
         assert!(validate_read_query(DatabaseKind::Mysql, "SELECT 1; SELECT 2".into()).is_ok());
+        for sql in [
+            "SELECT 1; /*!50000 DROP TABLE customers */",
+            "SELECT 1; /*M! DROP TABLE customers */;",
+            "/*! DROP TABLE customers */",
+        ] {
+            assert!(
+                validate_read_query(DatabaseKind::Mysql, sql.into()).is_err(),
+                "{sql}"
+            );
+        }
+        assert!(validate_read_query(
+            DatabaseKind::Mysql,
+            "SELECT /*!50000 SQL_NO_CACHE */ 1; /* DROP TABLE customers; */ SELECT 2".into()
+        )
+        .is_ok());
         assert!(validate_read_query(DatabaseKind::Mysql, "SELECT * FROM sp_orders".into()).is_ok());
         let error =
             validate_read_query(DatabaseKind::Mssql, "SELECT xp_cmdshell".into()).unwrap_err();

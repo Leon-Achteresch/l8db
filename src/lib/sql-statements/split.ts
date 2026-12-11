@@ -109,6 +109,11 @@ export const BACKSLASH_DIALECTS = ["mysql", "clickhouse", "bigquery", "snowflake
 const MAX_GO_REPEAT = 10_000;
 export const FLAT_COMMENT_DIALECTS = ["mysql", "oracle", "sqlite", "sqlite_http"];
 
+export function executableCommentStart(sql: string, index: number, dialect?: string): number {
+  if (dialect !== "mysql") return 0;
+  return /^\/\*M?!\d*/i.exec(sql.slice(index, index + 16))?.[0].length ?? 0;
+}
+
 function isSpace(ch: string): boolean {
   return ch === " " || ch === "\t" || ch === "\r" || ch === "\n" || ch === "\f" || ch === "\v";
 }
@@ -268,6 +273,7 @@ export function splitSqlStatements(
 
   const backslashStrings = BACKSLASH_DIALECTS.includes(dialect ?? "");
   const nestedComments = !FLAT_COMMENT_DIALECTS.includes(dialect ?? "");
+  let executable = false;
   while (index < length) {
     const ch = sql[index];
 
@@ -288,6 +294,19 @@ export function splitSqlStatements(
     if ((ch === "-" && sql[index + 1] === "-") || (dialect === "mysql" && ch === "#")) {
       const newline = sql.indexOf("\n", index);
       index = newline < 0 ? length : newline + 1;
+      continue;
+    }
+
+    if (executable && ch === "*" && sql[index + 1] === "/") {
+      executable = false;
+      index += 2;
+      continue;
+    }
+
+    const opener = ch === "/" ? executableCommentStart(sql, index, dialect) : 0;
+    if (opener) {
+      executable = true;
+      index += opener;
       continue;
     }
 

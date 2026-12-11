@@ -306,6 +306,60 @@ describe("Produktionsschutz erkennt verdeckte Zerstörung", () => {
     ).toHaveLength(1);
   });
 
+  test("ausführbare MySQL-Kommentare zählen als SQL", () => {
+    const cases: [string, string][] = [
+      ["/*! DROP TABLE customers */", "Tabelle löschen"],
+      ["/*!50000 DROP TABLE customers */;", "Tabelle löschen"],
+      ["/*M!100300 TRUNCATE TABLE customers */", "Tabelle leeren"],
+      ["SELECT 1; /*!50000DELETE FROM customers*/", "DELETE ohne WHERE"],
+      ["SELECT 1 /*! ; DROP TABLE customers */", "Tabelle löschen"],
+      ["DROP /*!50000 TABLE */ customers", "Tabelle löschen"],
+      ["/*!50000 SELECT 2 */*3; DROP TABLE customers", "Tabelle löschen"],
+    ];
+    for (const [sql, reason] of cases) {
+      expect(
+        destructiveStatements(sql, "mysql").map((entry) => entry.reason),
+        sql,
+      ).toEqual([reason]);
+      expect(writesData(sql, "mysql"), sql).toBe(true);
+    }
+    expect(writesData("SELECT 1 /*!50000 INTO OUTFILE 'report.csv' */ FROM orders", "mysql")).toBe(
+      true,
+    );
+    expect(
+      writesData("SELECT /*!50000 SQL_NO_CACHE */ id FROM orders /* DROP TABLE x */", "mysql"),
+    ).toBe(false);
+    expect(
+      destructiveStatements("SELECT /*+ MAX_EXECUTION_TIME(1000) */ 1 /* DROP TABLE x */", "mysql"),
+    ).toEqual([]);
+    for (const dialect of ["postgres", "mssql", "oracle"]) {
+      expect(writesData("SELECT 1 /*! DROP TABLE customers */", dialect), dialect).toBe(false);
+      expect(destructiveStatements("/*! DROP TABLE customers */", dialect), dialect).toEqual([]);
+    }
+  });
+
+  test("MSSQL ohne Semikolon erkennt Schreiben hinter einem SELECT", () => {
+    for (const sql of [
+      "SELECT 1\nDROP TABLE orders",
+      "SELECT 1\nTRUNCATE TABLE orders",
+      "SELECT * FROM orders WHERE id = 1 EXEC archive_orders",
+      "WITH c AS (SELECT 1 AS id) SELECT * FROM c ALTER TABLE orders DROP COLUMN paid",
+      "SELECT 1\nDELETE FROM orders WHERE id = 1",
+      "SELECT 1\nUPDATE orders SET paid = 1 WHERE id = 1",
+      "SELECT 1\nCREATE TABLE copies (id int)",
+      "SELECT 1\nGRANT SELECT ON orders TO reader",
+    ])
+      expect(writesData(sql, "mssql"), sql).toBe(true);
+    for (const sql of [
+      "SELECT 1\nSELECT 2",
+      'SELECT (SELECT max(id) FROM orders) AS top_id, [drop], "truncate" FROM orders',
+      "WITH c AS (SELECT 1 AS id) SELECT * FROM c WHERE EXISTS (SELECT 1 FROM orders)",
+      "SELECT 'DROP TABLE orders' AS note -- DROP TABLE orders",
+    ])
+      expect(writesData(sql, "mssql"), sql).toBe(false);
+    expect(writesData("SELECT 1\nDROP TABLE orders", "postgres")).toBe(false);
+  });
+
   test("PRAGMA und USE zählen nicht als Lesen", () => {
     expect(writesData("PRAGMA user_version = 9", "sqlite")).toBe(true);
     expect(writesData("USE archive", "mysql")).toBe(true);

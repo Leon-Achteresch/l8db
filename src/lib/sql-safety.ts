@@ -1,6 +1,7 @@
 import { MONGO_WRITING_STAGE, REDIS_READ } from "@/lib/read-only-statement";
 import {
   BACKSLASH_DIALECTS,
+  executableCommentStart,
   FLAT_COMMENT_DIALECTS,
   splitSqlStatements,
 } from "@/lib/sql-statements";
@@ -31,14 +32,20 @@ export function sqlTokens(
   const nestedComments = !FLAT_COMMENT_DIALECTS.includes(dialect ?? "");
   const backslashStrings = BACKSLASH_DIALECTS.includes(dialect ?? "");
   let depth = 0;
+  let executable = false;
   let i = 0;
   while (i < sql.length) {
     const tokenStart = i;
     const c = sql[i];
     const code = sql.charCodeAt(i);
+    const opener = c === "/" ? executableCommentStart(sql, i, dialect) : 0;
     if ((c === "-" && sql[i + 1] === "-") || (dialect === "mysql" && c === "#")) {
       const end = sql.indexOf("\n", i);
       i = end < 0 ? sql.length : end + 1;
+      comments?.push([tokenStart, i]);
+    } else if (opener || (executable && c === "*" && sql[i + 1] === "/")) {
+      executable = opener > 0;
+      i += opener || 2;
       comments?.push([tokenStart, i]);
     } else if (c === "/" && sql[i + 1] === "*") {
       let nesting = 1;
@@ -125,8 +132,7 @@ export interface DestructiveStatement {
 }
 
 const STATEMENT_END = new Set([";", "RETURNING"]);
-const MSSQL_STATEMENT_END = new Set([
-  ...STATEMENT_END,
+const MSSQL_COMMANDS = new Set([
   "SELECT",
   "INSERT",
   "UPDATE",
@@ -146,6 +152,7 @@ const MSSQL_STATEMENT_END = new Set([
   "RETURN",
   "GRANT",
 ]);
+const MSSQL_STATEMENT_END = new Set([...STATEMENT_END, ...MSSQL_COMMANDS]);
 
 function withoutWhere(words: Token[], index: number, dialect?: string): boolean {
   const token = words[index];
@@ -796,7 +803,14 @@ export function writesData(sql: string, dialect?: string): boolean {
     const first = words[0]?.word;
     if (!first) return false;
     if (first === "WITH" || first === "SELECT")
-      return words.some((token) => MODIFYING_WORDS.has(token.word));
+      return words.some(
+        (token) =>
+          MODIFYING_WORDS.has(token.word) ||
+          (dialect === "mssql" &&
+            token.depth === 0 &&
+            MSSQL_COMMANDS.has(token.word) &&
+            !READ_WORDS.has(token.word)),
+      );
     return !READ_WORDS.has(first);
   });
 }
