@@ -1250,7 +1250,8 @@ fn dialects(kind: DatabaseKind) -> &'static [redact::Dialect] {
         DatabaseKind::Mysql => &[redact::Dialect::Mysql],
         DatabaseKind::Postgres | DatabaseKind::Duckdb => &[redact::Dialect::Postgres],
         DatabaseKind::Sqlite | DatabaseKind::SqliteHttp => &[redact::Dialect::Sqlite],
-        DatabaseKind::Clickhouse | DatabaseKind::Bigquery => &[redact::Dialect::Backslash],
+        DatabaseKind::Clickhouse => &[redact::Dialect::Backslash],
+        DatabaseKind::Bigquery => &[redact::Dialect::Bigquery],
         DatabaseKind::Oracle => &[redact::Dialect::Oracle],
         DatabaseKind::Odbc | DatabaseKind::Jdbc => {
             &[redact::Dialect::Oracle, redact::Dialect::Postgres]

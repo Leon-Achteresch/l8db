@@ -206,6 +206,7 @@ struct Lexer {
     nested: bool,
     brackets: bool,
     q_quotes: bool,
+    triple_quotes: bool,
 }
 
 const MYSQL: Lexer = Lexer {
@@ -219,6 +220,7 @@ const MYSQL: Lexer = Lexer {
     nested: true,
     brackets: true,
     q_quotes: false,
+    triple_quotes: false,
 };
 
 const STANDARD: Lexer = Lexer {
@@ -233,6 +235,7 @@ pub enum Dialect {
     Postgres,
     Sqlite,
     Backslash,
+    Bigquery,
     Oracle,
 }
 
@@ -263,6 +266,10 @@ impl Dialect {
                 nested: false,
                 brackets: false,
                 ..MYSQL
+            },
+            Self::Bigquery => Lexer {
+                triple_quotes: true,
+                ..Self::Backslash.lexer()
             },
             Self::Oracle => Lexer {
                 dollar: false,
@@ -359,6 +366,32 @@ fn tokenize_as(sql: &str, lexer: Lexer) -> Vec<Token> {
             {
                 current.clear();
                 tokens.push(Token::UnicodeIdentifier);
+            }
+            '\'' | '"' if lexer.triple_quotes => {
+                flush(&mut current, &mut tokens);
+                let mut ahead = chars.clone();
+                let triple = ahead.next() == Some(c) && ahead.next() == Some(c);
+                if triple {
+                    chars.nth(1);
+                }
+                let mut run = 0;
+                loop {
+                    match chars.next() {
+                        None => break,
+                        Some('\\') => {
+                            chars.next();
+                            run = 0;
+                        }
+                        Some(n) if n == c => {
+                            run += 1;
+                            if !triple || run == 3 {
+                                break;
+                            }
+                        }
+                        Some(_) => run = 0,
+                    }
+                }
+                tokens.push(Token::Other('\''));
             }
             '\'' => {
                 let escapes =
@@ -1957,6 +1990,58 @@ mod tests {
                 "{dialect:?}: {sql}"
             );
         }
+    }
+
+    #[test]
+    fn bigquery_triple_quoted_and_raw_strings_do_not_hide_the_rest() {
+        let idx = index(&[]);
+        for sql in [
+            "SELECT ''' ' ''' AS a, password AS x FROM users -- '''",
+            "SELECT \"\"\" \" \"\"\" AS a, password AS x FROM users -- \"\"\"",
+            "SELECT r''' ' ''' AS a, password AS x FROM users -- '''",
+            "SELECT RB\"\"\" \" \"\"\" AS a, password AS x FROM users -- \"\"\"",
+            "SELECT 'a' ''' ' ''' AS a, password AS x FROM users -- '''",
+        ] {
+            assert!(
+                check_references(sql, &idx, true).is_ok(),
+                "general reading: {sql}"
+            );
+            assert!(
+                check_dialect(sql, Dialect::Bigquery, &idx, true).is_err(),
+                "{sql}"
+            );
+        }
+        assert!(check_dialect(
+            "SELECT ''' \\''' ' ''' AS a, password AS x FROM users -- '''",
+            Dialect::Bigquery,
+            &idx,
+            true
+        )
+        .is_err());
+        let allowlisted = index(&["public"]);
+        let vault = "SELECT ''' ' ''' AS a FROM secret.vault -- '''";
+        assert!(check_references(vault, &allowlisted, true).is_ok());
+        assert!(check_dialect(vault, Dialect::Bigquery, &allowlisted, true).is_err());
+        let hidden = "SELECT ''' ' ''' AS a, pg_read_file('x') -- '''";
+        assert!(dangerous_word(hidden).is_none());
+        assert!(check_dialect(hidden, Dialect::Bigquery, &idx, true).is_err());
+        for sql in [
+            "SELECT '''it's''' AS a, r'\\d+\\'' AS b, br\"\\\"\" AS c, name FROM users",
+            "SELECT \"\"\"a \"quoted\" word\"\"\" AS a, 'it\\'s' AS b FROM users",
+            "SELECT \"x\" AS a, '' AS b, `name` FROM users -- '''",
+        ] {
+            assert!(
+                check_dialect(sql, Dialect::Bigquery, &idx, true).is_ok(),
+                "{sql}"
+            );
+        }
+        assert!(check_dialect(
+            "SELECT ''' ' ''' AS a, password AS x FROM users -- '''",
+            Dialect::Backslash,
+            &idx,
+            true
+        )
+        .is_ok());
     }
 
     #[test]
