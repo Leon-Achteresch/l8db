@@ -10,6 +10,7 @@ export const TEAM_STORE_KEY = "l8db.team";
 export interface TeamState {
   path: string | null;
   exists: boolean;
+  missingSince: number | null;
   lastSyncAt: number | null;
   lastError: string | null;
   warnings: string[];
@@ -23,6 +24,7 @@ export const useTeamStore = create<TeamState>()(
     (): TeamState => ({
       path: null,
       exists: false,
+      missingSince: null,
       lastSyncAt: null,
       lastError: null,
       warnings: [],

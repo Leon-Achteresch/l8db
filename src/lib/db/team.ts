@@ -7,6 +7,7 @@ export interface TeamFile {
   path: string;
   exists: boolean;
   unreadable?: boolean;
+  missing?: boolean;
   connections: unknown[];
   tips?: unknown[];
   organization?: OrganizationPolicy;

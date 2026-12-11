@@ -153,6 +153,9 @@ fn combine(
         Err(error) => return Err(error),
     };
     if protected || !server.is_empty() {
+        if file["exists"] == false {
+            file["missing"] = json!(true);
+        }
         if file["exists"] == false && protected {
             file["path"] = json!(organization.path);
         }
@@ -236,6 +239,34 @@ mod tests {
         assert_eq!(server["connections"][0]["id"], "vom-server");
         assert_eq!(server["exists"], true);
         assert_eq!(server["unreadable"], true);
+    }
+
+    #[test]
+    fn a_missing_personal_file_stays_visible_next_to_policy_or_server_connections() {
+        let absent = || json!({"path":"c.json","exists":false,"connections":[],"tips":[]});
+        let status = crate::organization::Status {
+            path: "policy.json".into(),
+            managed: true,
+            policy: crate::organization::Policy {
+                connections: vec![json!({"id":"protected"})],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let file = combine(Ok(absent()), &status, Vec::new()).unwrap();
+        assert_eq!(file["exists"], true);
+        assert_eq!(file["missing"], true);
+        let unmanaged = crate::organization::Status {
+            policy: Default::default(),
+            ..status.clone()
+        };
+        let server = combine(Ok(absent()), &unmanaged, vec![json!({"id":"vom-server"})]).unwrap();
+        assert_eq!(server["exists"], true);
+        assert_eq!(server["missing"], true);
+        let plain = combine(Ok(absent()), &unmanaged, Vec::new()).unwrap();
+        assert_eq!(plain["exists"], false);
+        let present = json!({"path":"c.json","exists":true,"connections":[]});
+        assert!(combine(Ok(present), &status, Vec::new()).unwrap()["missing"].is_null());
     }
 
     #[test]

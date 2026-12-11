@@ -24,7 +24,7 @@ const { carryCredentials, mergeTeamConnections, teamConnectionId, withoutPasswor
 );
 const { useConnectionsStore } = await import("@/lib/connections");
 const { useTeamStore } = await import("@/lib/team/store");
-const { TEAM_HUB, initTeam, syncTeam } = await import("@/lib/team/sync");
+const { MISSING_GRACE_MS, TEAM_HUB, initTeam, syncTeam } = await import("@/lib/team/sync");
 const { needsPassword, needsUser } = await import("@/lib/password-prompt");
 const { replaceUrlUser } = await import("@/lib/secrets");
 const { collectLocal } = await import("@/lib/sync/local");
@@ -60,6 +60,7 @@ beforeEach(() => {
   useTeamStore.setState({
     path: null,
     exists: false,
+    missingSince: null,
     lastSyncAt: null,
     lastError: null,
     warnings: [],
@@ -412,11 +413,50 @@ describe("team file sync", () => {
     await syncTeam();
     payload = file([], false);
     calls.length = 0;
+    const held = await syncTeam();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(calls.map((call) => call.command)).toEqual(["team_connections"]);
+    expect(held.removed).toEqual([]);
+    expect(useConnectionsStore.getState().connections.map((entry) => entry.id)).toEqual([
+      "own",
+      teamConnectionId(TEAM_HUB, "erp"),
+    ]);
+    expect(useTeamStore.getState()).toMatchObject({ exists: false });
+    expect(useTeamStore.getState().missingSince).not.toBeNull();
+    expect((await syncTeam()).removed).toEqual([]);
+    useTeamStore.setState({ missingSince: Date.now() - MISSING_GRACE_MS });
     const merge = await syncTeam();
-    expect(calls.filter((call) => call.command === "team_connections")).toHaveLength(2);
-    expect(merge.removed).toHaveLength(1);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(merge.removed).toEqual([teamConnectionId(TEAM_HUB, "erp")]);
     expect(useConnectionsStore.getState().connections.map((entry) => entry.id)).toEqual(["own"]);
-    expect(useTeamStore.getState().exists).toBe(false);
+    expect(calls.filter((call) => call.command === "delete_secret").length).toBeGreaterThan(0);
+  });
+
+  test("a file that is missing once next to policy connections keeps its connections and secrets", async () => {
+    const policy = { ...erp, id: "policy", name: "Policy" };
+    const ids = [teamConnectionId(TEAM_HUB, "erp"), teamConnectionId(TEAM_HUB, "policy")].sort();
+    const listed = () =>
+      useConnectionsStore
+        .getState()
+        .connections.map((entry) => entry.id)
+        .sort();
+    payload = file([policy, erp]);
+    await syncTeam();
+    calls.length = 0;
+    payload = { ...file([policy]), missing: true };
+    expect((await syncTeam()).removed).toEqual([]);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(listed()).toEqual(ids);
+    expect(calls.filter((call) => call.command === "delete_secret")).toEqual([]);
+    payload = file([policy, erp]);
+    await syncTeam();
+    expect(useTeamStore.getState().missingSince).toBeNull();
+    payload = { ...file([policy]), missing: true };
+    expect((await syncTeam()).removed).toEqual([]);
+    expect(listed()).toEqual(ids);
+    useTeamStore.setState({ missingSince: Date.now() - MISSING_GRACE_MS });
+    expect((await syncTeam()).removed).toEqual([teamConnectionId(TEAM_HUB, "erp")]);
+    expect(listed()).toEqual([teamConnectionId(TEAM_HUB, "policy")]);
   });
 
   test("connections from the old hub or Microsoft 365 are removed", async () => {

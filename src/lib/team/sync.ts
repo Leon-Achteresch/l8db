@@ -12,7 +12,7 @@ import { parseTeamTips } from "./tips";
 
 export const TEAM_HUB = "file";
 export const FOCUS_SYNC_MS = 60_000;
-export const MISSING_RECHECK_MS = 2_000;
+export const MISSING_GRACE_MS = FOCUS_SYNC_MS;
 
 let running: Promise<TeamMerge> | null = null;
 
@@ -22,14 +22,7 @@ export function teamErrorText(error: unknown): string {
 
 async function pull(cached: boolean): Promise<TeamMerge> {
   try {
-    let file = await teamConnections(teamServerAddress(), cached);
-    if (
-      file?.exists === false &&
-      useConnectionsStore.getState().connections.some((connection) => connection.team)
-    ) {
-      await new Promise((resolve) => setTimeout(resolve, MISSING_RECHECK_MS));
-      file = await teamConnections(teamServerAddress(), cached);
-    }
+    const file = await teamConnections(teamServerAddress(), cached);
     if (!Array.isArray(file?.connections))
       throw new Error("Ungültige Antwort beim Lesen der Team-Datei.");
     if (file.organization) {
@@ -42,7 +35,12 @@ async function pull(cached: boolean): Promise<TeamMerge> {
       .filter((connection) => connection.team && connection.team.hub !== TEAM_HUB)
       .map((connection) => connection.id);
     const merge = mergeTeamConnections(store.connections, TEAM_HUB, file.connections);
-    if (file.server?.unknown || file.unreadable) {
+    const missingSince =
+      file.exists === false || file.missing
+        ? (useTeamStore.getState().missingSince ?? Date.now())
+        : null;
+    const missingGrace = missingSince !== null && Date.now() - missingSince < MISSING_GRACE_MS;
+    if (file.server?.unknown || file.unreadable || missingGrace) {
       const held = new Set(merge.removed);
       merge.connections.push(...store.connections.filter((entry) => held.has(entry.id)));
       merge.removed = [];
@@ -60,6 +58,7 @@ async function pull(cached: boolean): Promise<TeamMerge> {
     useTeamStore.setState({
       path: file.path,
       exists: file.exists,
+      missingSince,
       tips: parseTeamTips(file.tips),
       warnings: [
         ...(file.warnings ?? []),
