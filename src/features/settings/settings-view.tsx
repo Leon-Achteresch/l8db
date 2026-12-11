@@ -129,7 +129,7 @@ export function SettingsView() {
           </aside>
           <section
             ref={contentRef}
-            className="@container min-w-0 flex-1 overflow-x-clip"
+            className="@container -mx-1 min-w-0 flex-1 overflow-x-clip px-1"
             aria-label="Einstellungsoptionen"
           >
             <ChangeSurface
