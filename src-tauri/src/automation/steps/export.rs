@@ -61,7 +61,7 @@ pub async fn export(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOu
     ctx.vars.set_connection(&resolved);
     let source = match source {
         ExportSource::Query { sql } => ExportSource::Query {
-            sql: ctx.vars.render_sql(sql, resolved.kind)?,
+            sql: ctx.vars.render_sql(sql, resolved.sql_target())?,
         },
         ExportSource::Table {
             schema,
@@ -72,7 +72,7 @@ pub async fn export(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOu
             table: ctx.vars.render(table)?,
             filter: filter
                 .as_deref()
-                .map(|filter| ctx.vars.render_sql(filter, resolved.kind))
+                .map(|filter| ctx.vars.render_sql(filter, resolved.sql_target()))
                 .transpose()?
                 .filter(|filter| !filter.trim().is_empty()),
         },

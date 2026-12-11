@@ -101,6 +101,7 @@ pub async fn check(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOut
     let dialect = Dialect::from_kind(resolved.kind)
         .ok_or("Prüfung für diesen Datenbanktyp nicht verfügbar.")?;
     let kind = resolved.kind;
+    let literals = resolved.sql_target();
     let name = resolved.name.clone();
     let adapter = adapter.as_ref();
     let mut warning_only = false;
@@ -116,7 +117,7 @@ pub async fn check(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOut
                 Some(sql) => format!(
                     "SELECT COUNT(*) FROM ({}) q",
                     ctx.vars
-                        .render_sql(sql.trim().trim_end_matches(';'), kind)?
+                        .render_sql(sql.trim().trim_end_matches(';'), literals)?
                 ),
                 None => {
                     let target = target
@@ -148,7 +149,7 @@ pub async fn check(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOut
             value,
             tolerance,
         } => {
-            let actual = scalar(adapter, &name, &ctx.vars.render_sql(sql, kind)?).await?;
+            let actual = scalar(adapter, &name, &ctx.vars.render_sql(sql, literals)?).await?;
             let expected = ctx.vars.render(value)?;
             let numbers = actual
                 .trim()
@@ -236,7 +237,7 @@ pub async fn check(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOut
             }
             let literals = values
                 .iter()
-                .map(|value| sql_literal(value, Some(kind)).map(|body| format!("'{body}'")))
+                .map(|value| sql_literal(value, Some(literals)).map(|body| format!("'{body}'")))
                 .collect::<Result<Vec<_>, _>>()?
                 .join(", ");
             let invalid = count(
@@ -313,7 +314,7 @@ pub async fn check(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOut
         }
         CheckSpec::Query { sql } => {
             let result = adapter
-                .execute_query(&ctx.vars.render_sql(sql, kind)?)
+                .execute_query(&ctx.vars.render_sql(sql, literals)?)
                 .await
                 .map_err(|error| format!("{name}: {error}"))?;
             let rows = result.rows.len();
@@ -360,7 +361,7 @@ pub async fn alert(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOut
         return Err(wrong_action());
     };
     let (resolved, adapter) = open(ctx, connection, database.as_deref()).await?;
-    let query = ctx.vars.render_sql(sql, resolved.kind)?;
+    let query = ctx.vars.render_sql(sql, resolved.sql_target())?;
     let result = adapter.execute_query(&query).await;
     let evaluation = crate::automation::alerts::evaluate(condition, &result);
     let previous = ctx.services.store.alert(&ctx.task.id, &ctx.step.id).await?;

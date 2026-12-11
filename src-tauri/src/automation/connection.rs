@@ -21,6 +21,16 @@ pub struct Resolved {
     pub production_locked: bool,
     pub environment: Option<String>,
     pub via: Via,
+    pub backslash_literals: bool,
+}
+
+impl Resolved {
+    pub fn sql_target(&self) -> crate::automation::vars::SqlTarget {
+        crate::automation::vars::SqlTarget {
+            kind: self.kind,
+            backslash_literals: self.backslash_literals,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -554,9 +564,10 @@ pub async fn resolve(
             Via::Proxy(info.local_port),
         )
     } else {
-        (base, Via::Direct)
+        (base.clone(), Via::Direct)
     };
     let resolved = Arc::new(Resolved {
+        backslash_literals: crate::db::provider::backslash_literals(connection.kind, &base),
         id: connection.id,
         name: connection.name,
         kind: connection.kind,

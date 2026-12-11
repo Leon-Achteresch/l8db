@@ -1085,7 +1085,7 @@ const PROVIDERS: &[Provider] = &[
     pg("supabase", "Supabase", 5432, "postgresql://postgres:password@db.project.supabase.co:5432/postgres", "Direkte URL aus Connect. In IPv4-Netzen eignet sich der Session Pooler auf Port 5432.", &[".supabase.co", ".supabase.com"]),
     pg("neon", "Neon", 5432, "postgresql://user:password@ep-project.eu-central-1.aws.neon.tech/neondb?sslmode=require", "URL aus dem Connect-Dialog des Branches. SSL und URL-Parameter bleiben erhalten.", &[".neon.tech"]),
     pg("cockroachdb", "CockroachDB", 26257, "postgresql://root@localhost:26257/defaultdb?sslmode=disable", "PostgreSQL-Wire-Protokoll. Ohne Publikationen, Proxy-Benutzer, Extensions und Zeilenbearbeitung.", &[".cockroachlabs.cloud"]),
-    pg("redshift", "Amazon Redshift", 5439, "postgresql://awsuser:password@cluster.region.redshift.amazonaws.com:5439/dev", "Redshift spricht PostgreSQL 8.x. Einige Katalogabfragen liefern reduzierte Daten.", &[".redshift.amazonaws.com"]),
+    pg("redshift", "Amazon Redshift", 5439, "postgresql://awsuser:password@cluster.region.redshift.amazonaws.com:5439/dev", "Redshift spricht PostgreSQL 8.x. Einige Katalogabfragen liefern reduzierte Daten.", &[".redshift.amazonaws.com", ".redshift-serverless.amazonaws.com", ".redshift.amazonaws.com.cn"]),
     pg("timescale", "TimescaleDB", 5432, "postgresql://tsdbadmin:password@service.tsdb.cloud.timescale.com:5432/tsdb?sslmode=require", "PostgreSQL mit Hypertables als Tabellen. Komprimierte Chunks sind nur lesbar.", &[".timescale.com"]),
     pg("yugabyte", "YugabyteDB", 5433, "postgresql://yugabyte:yugabyte@localhost:5433/yugabyte", "YSQL-API über das PostgreSQL-Protokoll.", &[".yugabyte.cloud"]),
     pg("alloydb", "AlloyDB", 5432, "postgresql://postgres:password@10.0.0.2:5432/postgres", "Google AlloyDB über den Auth Proxy oder eine private IP.", &[]),
@@ -1384,6 +1384,15 @@ fn product_capabilities(id: &str, mut caps: Capabilities) -> Capabilities {
         caps.row_edit = false;
     }
     caps
+}
+
+pub fn backslash_literals(kind: DatabaseKind, url: &str) -> bool {
+    let url = url.to_lowercase();
+    PROVIDERS
+        .iter()
+        .filter(|provider| provider.kind == kind && provider.id == "redshift")
+        .flat_map(|provider| provider.hosts)
+        .any(|host| url.contains(host))
 }
 
 pub fn list_providers() -> Vec<ProviderInfo> {

@@ -762,7 +762,7 @@ pub async fn compare(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepO
             filter: side
                 .filter
                 .as_deref()
-                .map(|filter| ctx.vars.render_sql(filter, resolved.kind))
+                .map(|filter| ctx.vars.render_sql(filter, resolved.sql_target()))
                 .transpose()?,
         };
         sides.push((resolved, rendered));
@@ -816,6 +816,7 @@ mod tests {
             production_locked: false,
             environment: None,
             via: Via::Direct,
+            backslash_literals: false,
         }
     }
 

@@ -70,15 +70,33 @@ pub fn format_number(value: f64) -> String {
     }
 }
 
-pub fn sql_literal(value: &str, kind: Option<DatabaseKind>) -> Result<String, String> {
-    Ok(match kind {
-        Some(DatabaseKind::Postgres) => {
-            value.replace('\'', "''").replace('\\', "' || chr(92) || '")
+#[derive(Clone, Copy)]
+pub struct SqlTarget {
+    pub kind: DatabaseKind,
+    pub backslash_literals: bool,
+}
+
+impl From<DatabaseKind> for SqlTarget {
+    fn from(kind: DatabaseKind) -> Self {
+        Self {
+            kind,
+            backslash_literals: false,
         }
-        Some(DatabaseKind::Odbc | DatabaseKind::Jdbc) if value.contains('\\') => {
+    }
+}
+
+pub fn sql_literal(value: &str, target: Option<SqlTarget>) -> Result<String, String> {
+    Ok(match target {
+        Some(target) if target.backslash_literals => {
+            value.replace('\\', "\\\\").replace('\'', "''")
+        }
+        Some(SqlTarget {
+            kind: DatabaseKind::Odbc | DatabaseKind::Jdbc,
+            ..
+        }) if value.contains('\\') => {
             return Err("Der Filter |sql setzt über ODBC/JDBC keine Werte mit Backslash ein: Ob das Ziel Backslashes als Escape liest, ist nicht bekannt.".into());
         }
-        Some(kind) => crate::db::literal_body(kind, value),
+        Some(target) => crate::db::literal_body(target.kind, value),
         None => value.replace('\'', "''"),
     })
 }
@@ -186,8 +204,12 @@ impl Vars {
         self.expand(template, None)
     }
 
-    pub fn render_sql(&self, template: &str, kind: DatabaseKind) -> Result<String, String> {
-        self.expand(template, Some(kind))
+    pub fn render_sql(
+        &self,
+        template: &str,
+        target: impl Into<SqlTarget>,
+    ) -> Result<String, String> {
+        self.expand(template, Some(target.into()))
     }
 
     pub fn set(&mut self, name: &str, value: String) {
@@ -360,7 +382,7 @@ impl Vars {
         &self,
         value: String,
         filter: &str,
-        kind: Option<DatabaseKind>,
+        kind: Option<SqlTarget>,
     ) -> Result<String, String> {
         Ok(match filter {
             "sql" => sql_literal(&value, kind)?,
@@ -387,7 +409,7 @@ impl Vars {
         })
     }
 
-    fn placeholder(&self, content: &str, kind: Option<DatabaseKind>) -> Result<String, String> {
+    fn placeholder(&self, content: &str, kind: Option<SqlTarget>) -> Result<String, String> {
         let mut parts = content.split('|');
         let expression = parts.next().unwrap_or_default().trim();
         let (name, default) = match expression.split_once(":-") {
@@ -410,7 +432,7 @@ impl Vars {
         Ok(value)
     }
 
-    fn expand(&self, template: &str, kind: Option<DatabaseKind>) -> Result<String, String> {
+    fn expand(&self, template: &str, kind: Option<SqlTarget>) -> Result<String, String> {
         let mut out = String::with_capacity(template.len());
         let mut rest = template;
         while let Some(position) = rest.find('$') {
@@ -640,16 +662,16 @@ mod tests {
             (DatabaseKind::Clickhouse, "\\\\'' OR 1=1 --"),
             (DatabaseKind::Snowflake, "\\\\\\' OR 1=1 --"),
             (DatabaseKind::Bigquery, "\\\\\\' OR 1=1 --"),
-            (DatabaseKind::Postgres, "' || chr(92) || ''' OR 1=1 --"),
+            (DatabaseKind::Postgres, "\\'' OR 1=1 --"),
         ] {
             assert_eq!(
-                sql_literal("\\' OR 1=1 --", Some(kind)).unwrap(),
+                sql_literal("\\' OR 1=1 --", Some(kind.into())).unwrap(),
                 expected,
                 "{kind:?}"
             );
         }
         for kind in [DatabaseKind::Odbc, DatabaseKind::Jdbc] {
-            assert!(sql_literal("\\' OR 1=1 --", Some(kind)).is_err());
+            assert!(sql_literal("\\' OR 1=1 --", Some(kind.into())).is_err());
             assert!(v.render_sql("'${path|sql}'", kind).is_err());
             assert_eq!(v.render_sql("'${name|sql}'", kind).unwrap(), "'O''Brien'");
         }
@@ -665,8 +687,36 @@ mod tests {
         assert_eq!(
             v.render_sql("'${path|sql}'", DatabaseKind::Postgres)
                 .unwrap(),
-            "'a' || chr(92) || 'b'"
+            "'a\\b'"
         );
+        let redshift = SqlTarget {
+            kind: DatabaseKind::Postgres,
+            backslash_literals: crate::db::provider::backslash_literals(
+                DatabaseKind::Postgres,
+                "postgresql://awsuser@Example.Abc123.eu-central-1.redshift.amazonaws.com:5439/dev",
+            ),
+        };
+        assert_eq!(
+            sql_literal("\\' OR 1=1 --", Some(redshift)).unwrap(),
+            "\\\\'' OR 1=1 --"
+        );
+        assert_eq!(v.render_sql("'${path|sql}'", redshift).unwrap(), "'a\\\\b'");
+        assert!(crate::db::provider::backslash_literals(
+            DatabaseKind::Postgres,
+            "postgresql://admin@wg.123456789012.eu-central-1.redshift-serverless.amazonaws.com:5439/dev",
+        ));
+        for (kind, url) in [
+            (
+                DatabaseKind::Postgres,
+                "postgresql://app@db.example.com:5432/app",
+            ),
+            (
+                DatabaseKind::Mysql,
+                "mysql://app@example.redshift.amazonaws.com/app",
+            ),
+        ] {
+            assert!(!crate::db::provider::backslash_literals(kind, url), "{url}");
+        }
         assert_eq!(
             v.render_sql("'${name|sql}'", DatabaseKind::Clickhouse)
                 .unwrap(),
