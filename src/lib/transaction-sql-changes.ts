@@ -45,7 +45,7 @@ function withoutComments(sql: string, kind: SavedConnection["kind"]): string | n
   let out = "";
   let cursor = 0;
   for (const [start, end] of comments) {
-    if (/^\/\*[!+]/.test(sql.slice(start, start + 3))) return null;
+    if (/^\/\*(M?!|\+)/i.test(sql.slice(start, start + 4))) return null;
     out += `${sql.slice(cursor, start)} `;
     cursor = end;
   }

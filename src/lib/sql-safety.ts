@@ -151,8 +151,22 @@ const MSSQL_COMMANDS = new Set([
   "PRINT",
   "RETURN",
   "GRANT",
+  "REVOKE",
+  "DENY",
+  "KILL",
+  "DBCC",
+  "SHUTDOWN",
+  "BACKUP",
+  "RESTORE",
+  "USE",
 ]);
 const MSSQL_STATEMENT_END = new Set([...STATEMENT_END, ...MSSQL_COMMANDS]);
+
+function skippedCommentReading(sql: string, dialect?: string): string | null {
+  if (dialect !== "mysql") return null;
+  const plain = sql.replace(/\/\*M?!/gi, (opener) => `/*${" ".repeat(opener.length - 2)}`);
+  return plain === sql ? null : plain;
+}
 
 function withoutWhere(words: Token[], index: number, dialect?: string): boolean {
   const token = words[index];
@@ -549,6 +563,23 @@ export function destructiveStatements(
         return reason ? [{ sql: `${request.method} ${request.path}`, reason }] : [];
       });
   }
+  const found = destructiveSql(sql, dialect, options);
+  const plain = skippedCommentReading(sql, dialect);
+  if (plain === null) return found;
+  const known = new Set(
+    found.map((entry) => skippedCommentReading(entry.sql, dialect) ?? entry.sql),
+  );
+  return [
+    ...found,
+    ...destructiveSql(plain, dialect, options).filter((entry) => !known.has(entry.sql)),
+  ];
+}
+
+function destructiveSql(
+  sql: string,
+  dialect: string | undefined,
+  options: SafetyOptions,
+): DestructiveStatement[] {
   const statements = splitSqlStatements(sql, dialect).statements.map((statement) => {
     const words = sqlTokens(statement.text, dialect);
     const skipped = ["GRANT", "REVOKE"].includes(words[0]?.word);
@@ -796,6 +827,8 @@ export function writesData(sql: string, dialect?: string): boolean {
       .split(/\r?\n/)
       .map((line) => (redisWords(line)?.[0] ?? line.trim().split(/\s+/)[0] ?? "").toUpperCase())
       .some((word) => word && !REDIS_READ.has(word));
+  const plain = skippedCommentReading(text, dialect);
+  if (plain !== null && writesData(plain, dialect)) return true;
   return splitSqlStatements(text, dialect).statements.some((statement) => {
     const words = sqlTokens(statement.text, dialect);
     const explained = explainedStatement(statement.text, dialect, words);
@@ -809,7 +842,8 @@ export function writesData(sql: string, dialect?: string): boolean {
           (dialect === "mssql" &&
             token.depth === 0 &&
             MSSQL_COMMANDS.has(token.word) &&
-            !READ_WORDS.has(token.word)),
+            !READ_WORDS.has(token.word) &&
+            !/[@#]/.test(statement.text[token.start - 1] ?? "")),
       );
     return !READ_WORDS.has(first);
   });

@@ -332,6 +332,21 @@ describe("Produktionsschutz erkennt verdeckte Zerstörung", () => {
     expect(
       destructiveStatements("SELECT /*+ MAX_EXECUTION_TIME(1000) */ 1 /* DROP TABLE x */", "mysql"),
     ).toEqual([]);
+    const skipped: [string, string][] = [
+      ["WITH x AS (SELECT 1) /*!99999 ' */ DELETE FROM customers -- '", "DELETE ohne WHERE"],
+      ["/*M! ' */ DROP TABLE customers -- '", "Tabelle löschen"],
+      ["SELECT 1 /*!99999 ' */; DROP TABLE customers -- '", "Tabelle löschen"],
+    ];
+    for (const [sql, reason] of skipped) {
+      expect(writesData(sql, "mysql"), sql).toBe(true);
+      expect(
+        destructiveStatements(sql, "mysql").map((entry) => entry.reason),
+        sql,
+      ).toEqual([reason]);
+    }
+    expect(
+      destructiveStatements("/*!40101 SET NAMES utf8mb4 */; DROP TABLE customers;", "mysql"),
+    ).toHaveLength(1);
     for (const dialect of ["postgres", "mssql", "oracle"]) {
       expect(writesData("SELECT 1 /*! DROP TABLE customers */", dialect), dialect).toBe(false);
       expect(destructiveStatements("/*! DROP TABLE customers */", dialect), dialect).toEqual([]);
@@ -348,6 +363,9 @@ describe("Produktionsschutz erkennt verdeckte Zerstörung", () => {
       "SELECT 1\nUPDATE orders SET paid = 1 WHERE id = 1",
       "SELECT 1\nCREATE TABLE copies (id int)",
       "SELECT 1\nGRANT SELECT ON orders TO reader",
+      "SELECT 1\nDENY SELECT ON orders TO reader",
+      "SELECT 1\nKILL 53",
+      "SELECT 1\nBACKUP DATABASE shop TO DISK = 'shop.bak'",
     ])
       expect(writesData(sql, "mssql"), sql).toBe(true);
     for (const sql of [
@@ -355,6 +373,8 @@ describe("Produktionsschutz erkennt verdeckte Zerstörung", () => {
       'SELECT (SELECT max(id) FROM orders) AS top_id, [drop], "truncate" FROM orders',
       "WITH c AS (SELECT 1 AS id) SELECT * FROM c WHERE EXISTS (SELECT 1 FROM orders)",
       "SELECT 'DROP TABLE orders' AS note -- DROP TABLE orders",
+      "SELECT * FROM orders WHERE created >= @begin AND created < @end",
+      "SELECT @return = COUNT(*) FROM #drop OPTION (USE HINT ('FORCE_LEGACY_CARDINALITY_ESTIMATION'))",
     ])
       expect(writesData(sql, "mssql"), sql).toBe(false);
     expect(writesData("SELECT 1\nDROP TABLE orders", "postgres")).toBe(false);
