@@ -70,11 +70,17 @@ pub fn format_number(value: f64) -> String {
     }
 }
 
-pub fn sql_literal(value: &str, kind: Option<DatabaseKind>) -> String {
-    match kind {
+pub fn sql_literal(value: &str, kind: Option<DatabaseKind>) -> Result<String, String> {
+    Ok(match kind {
+        Some(DatabaseKind::Postgres) => {
+            value.replace('\'', "''").replace('\\', "' || chr(92) || '")
+        }
+        Some(DatabaseKind::Odbc | DatabaseKind::Jdbc) if value.contains('\\') => {
+            return Err("Der Filter |sql setzt über ODBC/JDBC keine Werte mit Backslash ein: Ob das Ziel Backslashes als Escape liest, ist nicht bekannt.".into());
+        }
         Some(kind) => crate::db::literal_body(kind, value),
         None => value.replace('\'', "''"),
-    }
+    })
 }
 
 fn status_text(status: RunStatus) -> String {
@@ -357,7 +363,7 @@ impl Vars {
         kind: Option<DatabaseKind>,
     ) -> Result<String, String> {
         Ok(match filter {
-            "sql" => sql_literal(&value, kind),
+            "sql" => sql_literal(&value, kind)?,
             "json" => {
                 let quoted = serde_json::to_string(&value).map_err(|e| e.to_string())?;
                 quoted[1..quoted.len() - 1].to_string()
@@ -634,14 +640,24 @@ mod tests {
             (DatabaseKind::Clickhouse, "\\\\'' OR 1=1 --"),
             (DatabaseKind::Snowflake, "\\\\\\' OR 1=1 --"),
             (DatabaseKind::Bigquery, "\\\\\\' OR 1=1 --"),
-            (DatabaseKind::Postgres, "\\'' OR 1=1 --"),
+            (DatabaseKind::Postgres, "' || chr(92) || ''' OR 1=1 --"),
         ] {
             assert_eq!(
-                sql_literal("\\' OR 1=1 --", Some(kind)),
+                sql_literal("\\' OR 1=1 --", Some(kind)).unwrap(),
                 expected,
                 "{kind:?}"
             );
         }
+        for kind in [DatabaseKind::Odbc, DatabaseKind::Jdbc] {
+            assert!(sql_literal("\\' OR 1=1 --", Some(kind)).is_err());
+            assert!(v.render_sql("'${path|sql}'", kind).is_err());
+            assert_eq!(v.render_sql("'${name|sql}'", kind).unwrap(), "'O''Brien'");
+        }
+        assert_eq!(
+            v.render_sql("'${name|sql}'", DatabaseKind::Postgres)
+                .unwrap(),
+            "'O''Brien'"
+        );
         assert_eq!(
             v.render_sql("'${path|sql}'", DatabaseKind::Mysql).unwrap(),
             "'a\\\\b'"
@@ -649,7 +665,7 @@ mod tests {
         assert_eq!(
             v.render_sql("'${path|sql}'", DatabaseKind::Postgres)
                 .unwrap(),
-            "'a\\b'"
+            "'a' || chr(92) || 'b'"
         );
         assert_eq!(
             v.render_sql("'${name|sql}'", DatabaseKind::Clickhouse)

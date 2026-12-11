@@ -236,8 +236,8 @@ pub async fn check(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOut
             }
             let literals = values
                 .iter()
-                .map(|value| format!("'{}'", sql_literal(value, Some(kind))))
-                .collect::<Vec<_>>()
+                .map(|value| sql_literal(value, Some(kind)).map(|body| format!("'{body}'")))
+                .collect::<Result<Vec<_>, _>>()?
                 .join(", ");
             let invalid = count(
                 adapter,
