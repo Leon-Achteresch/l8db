@@ -5,6 +5,7 @@ const url = process.env.L8DB_TABLE_BROWSER_URL;
 
 type Scenario = {
   name: string;
+  total: number;
   foreignKeys: boolean;
   scale: number;
   rootScale: boolean;
@@ -15,6 +16,7 @@ type Scenario = {
 const scenarios: Scenario[] = [
   {
     name: "plain table",
+    total: 40_000,
     foreignKeys: false,
     scale: 100,
     rootScale: true,
@@ -23,6 +25,7 @@ const scenarios: Scenario[] = [
   },
   {
     name: "foreign keys at 110 % scale",
+    total: 40_000,
     foreignKeys: true,
     scale: 110,
     rootScale: true,
@@ -31,6 +34,7 @@ const scenarios: Scenario[] = [
   },
   {
     name: "foreign keys with a row estimate 3 px off",
+    total: 40_000,
     foreignKeys: true,
     scale: 90,
     rootScale: false,
@@ -39,11 +43,30 @@ const scenarios: Scenario[] = [
   },
   {
     name: "scrollbar jumps",
+    total: 40_000,
     foreignKeys: true,
     scale: 110,
     rootScale: true,
     jump: true,
     maxFetches: 20,
+  },
+  {
+    name: "80 rows with foreign keys",
+    total: 80,
+    foreignKeys: true,
+    scale: 100,
+    rootScale: true,
+    jump: false,
+    maxFetches: 2,
+  },
+  {
+    name: "80 rows with foreign keys, scrollbar jumps",
+    total: 80,
+    foreignKeys: true,
+    scale: 100,
+    rootScale: true,
+    jump: true,
+    maxFetches: 2,
   },
 ];
 
@@ -61,8 +84,7 @@ for (const engine of [chromium, webkit]) {
             if (error.message !== "ResizeObserver loop completed with undelivered notifications.")
               errors.push(error.message);
           });
-          await page.addInitScript(({ foreignKeys, scale, rootScale }) => {
-            const total = 40_000;
+          await page.addInitScript(({ total, foreignKeys, scale, rootScale }) => {
             localStorage.setItem(
               "l8db.settings",
               JSON.stringify({ state: { uiScale: scale }, version: 2 }),
@@ -159,9 +181,11 @@ for (const engine of [chromium, webkit]) {
               if (top < peak - 1) movedBack = Math.max(movedBack, peak - top);
               peak = Math.max(peak, top);
             }
+            const scroller = document.querySelector<HTMLElement>('div[style*="contain: strict"]');
             return {
               movedBack,
               peak,
+              bottom: scroller ? scroller.scrollHeight - scroller.clientHeight : 0,
               scrollWrites: state.testWrites.length,
               fetches: state.testFetched.length,
               rows: document.querySelectorAll("tbody tr[data-index]").length,
@@ -169,7 +193,7 @@ for (const engine of [chromium, webkit]) {
           });
           expect(result.movedBack).toBe(0);
           expect(result.scrollWrites).toBe(0);
-          expect(result.peak).toBeGreaterThan(200_000);
+          expect(result.peak).toBeGreaterThan(Math.min(200_000, result.bottom - 2));
           expect(result.rows).toBeGreaterThan(0);
           expect(result.rows).toBeLessThan(80);
           expect(result.fetches).toBeLessThanOrEqual(scenario.maxFetches);
