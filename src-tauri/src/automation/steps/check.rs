@@ -100,7 +100,6 @@ pub async fn check(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOut
     let (resolved, adapter) = open(ctx, connection, database.as_deref()).await?;
     let dialect = Dialect::from_kind(resolved.kind)
         .ok_or("Prüfung für diesen Datenbanktyp nicht verfügbar.")?;
-    let kind = resolved.kind;
     let literals = resolved.sql_target();
     let name = resolved.name.clone();
     let adapter = adapter.as_ref();
