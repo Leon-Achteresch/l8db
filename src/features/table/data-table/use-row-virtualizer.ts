@@ -25,6 +25,8 @@ export type InfiniteRows = {
   onVisibleRowsChange?: (firstRow: number, lastRow: number) => void;
 };
 
+const keepScrollPosition = () => false;
+
 export function useRowVirtualizer(
   rows: Row<TableRow>[],
   draftHeight: number,
@@ -85,6 +87,7 @@ export function useRowVirtualizer(
         }
       : rememberGridRect,
   });
+  rowVirtualizer.shouldAdjustScrollPositionOnItemSizeChange = keepScrollPosition;
   const measurementInput = useRef(configuredRowHeight);
   const measurementSize = useRef(estimatedRowHeight);
   measurementInput.current = configuredRowHeight;

@@ -6,6 +6,7 @@ const registered = [
   "table-edit",
   "table-state",
   "table-ghost-rows",
+  "table-fast-scroll",
   "grid-keyboard",
   "keyboard-shell",
   "shared-tab-paste",

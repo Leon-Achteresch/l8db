@@ -113,7 +113,7 @@ export const DataTableRow = memo(function DataTableRow({
   const rowIndex = row.index;
   const rowCtid = row.original.__ctid__ as string | undefined;
   const isRowEditing = !!rowCtid && editingCell?.ctid === rowCtid;
-  const dynamicHeight = isRowEditing || customCellColumns.size > 0;
+  const dynamicHeight = isRowEditing;
   const measureRow = useCallback(
     (element: HTMLTableRowElement | null) => measureElement(element, dynamicHeight),
     [measureElement, dynamicHeight],
