@@ -92,6 +92,14 @@ const CLIENTS: &[ClientSpec] = &[
         app_support: true,
         format: Format::Json("servers"),
     },
+    ClientSpec {
+        id: "t3-code",
+        name: "T3 Code",
+        marker: ".t3",
+        config: ".t3/userdata/settings.json",
+        app_support: false,
+        format: Format::Json("mcpServers"),
+    },
 ];
 
 #[derive(Serialize)]
@@ -222,6 +230,10 @@ pub fn register(paths: &Paths, id: &str, on: bool, exe: &Path) -> Result<(), Str
                 } else {
                     json!({"command": command, "args": ["--mcp"]})
                 };
+                if spec.id == "t3-code" {
+                    entry["enabled"] = json!(true);
+                    entry["env"] = json!({});
+                }
                 if spec.id == "vscode" {
                     entry["type"] = json!("stdio");
                 }
@@ -391,6 +403,15 @@ mod tests {
         );
         register(&paths, "cursor", true, Path::new("/x")).unwrap();
         assert!(paths.home.join(".cursor/mcp.json").exists());
+        register(&paths, "t3-code", true, Path::new("/opt/l8db")).unwrap();
+        let root: Value = serde_json::from_str(
+            &std::fs::read_to_string(paths.home.join(".t3/userdata/settings.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            root["mcpServers"]["l8db"],
+            json!({"command": "/opt/l8db", "args": ["--mcp"], "enabled": true, "env": {}})
+        );
     }
 
     #[test]
