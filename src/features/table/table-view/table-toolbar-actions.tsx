@@ -114,6 +114,7 @@ export function TableToolbarActions({
           className="size-7"
           aria-label="Neue Zeile"
           title="Neue Zeile"
+          data-tour="table-add-row"
           onClick={requestAddRow}
           disabled={insertRowMutation.isPending}
         >

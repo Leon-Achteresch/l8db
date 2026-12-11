@@ -230,10 +230,10 @@ export const TOUR_CHAPTERS: TourChapter[] = [
       {
         id: "table-add",
         title: "Neue Zeile hinzufügen",
-        body: "Im Menü „⋯“ öffnet „Neue Zeile“ ein Formular. Fülle die Felder aus und speichere — schon ist der Eintrag in der Datenbank.",
+        body: "„＋“ öffnet ein Formular für eine neue Zeile; bei wenig Platz liegt „Neue Zeile“ im Menü „⋯“. Fülle die Felder aus und speichere — schon ist der Eintrag in der Datenbank.",
         action: "Klicke auf „Weiter“.",
         tableRoute: true,
-        target: "[data-tour='table-add']",
+        target: "[data-tour='table-add-row'], [data-tour='table-add']",
         skipIf: "no-tables",
         side: "left",
       },
