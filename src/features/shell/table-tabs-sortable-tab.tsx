@@ -30,7 +30,7 @@ import {
 import { AiFlash } from "@/features/automation/ai-flash";
 import { TabStatusMarkers } from "@/features/shell/table-tabs/tab-status-markers";
 import type { ConnectionEnvironment } from "@/lib/connections";
-import { SPRING_PRESS, SPRING_TAB } from "@/lib/ease";
+import { EASE_OUT, SPRING_PRESS, SPRING_TAB } from "@/lib/ease";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { focusNeighborTab } from "@/lib/keyboard-nav";
 import { useSavedTabsStore } from "@/lib/saved-tabs";
@@ -222,7 +222,14 @@ export const TableTabsSortableTab = memo(function TableTabsSortableTab({
           exit={
             reduceMotion
               ? { opacity: 0, transition: { duration: 0 } }
-              : { opacity: 0, scale: 0.9, transition: { duration: 0.14, ease: "easeOut" } }
+              : {
+                  opacity: 0,
+                  width: 0,
+                  paddingLeft: 0,
+                  paddingRight: 0,
+                  marginRight: pane === null ? -4 : -2,
+                  transition: { duration: 0.22, ease: EASE_OUT, opacity: { duration: 0.12 } },
+                }
           }
           transition={{ layout: SPRING_TAB, default: SPRING_TAB }}
           onAuxClick={(event) => {
@@ -241,7 +248,7 @@ export const TableTabsSortableTab = memo(function TableTabsSortableTab({
               ? "text-foreground"
               : "text-muted-foreground hover:bg-card/70 hover:text-foreground",
             isDragging && "z-10 cursor-grabbing opacity-90 shadow-md ring-1 ring-ring/40",
-            !isPresent && "pointer-events-none",
+            !isPresent && "pointer-events-none overflow-hidden [&>*]:shrink-0",
           )}
         >
           <AiFlash id={`tab:${tabKey(tab)}`} neon />
