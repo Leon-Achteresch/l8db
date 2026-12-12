@@ -7,6 +7,7 @@ import { useAiStore } from "@/lib/ai/store";
 import { useRouterSelect } from "@/lib/hooks/use-router-select";
 import { useSettingsStore } from "@/lib/settings";
 import { cn } from "@/lib/utils";
+import { popoutTabKey } from "@/lib/window-role";
 
 export function AppFrame() {
   const fullAiPage = useRouterSelect((state) => state.location.pathname === "/ai");
@@ -15,7 +16,7 @@ export function AppFrame() {
   const navInHeader = useSettingsStore((state) => state.navInHeader);
   return (
     <div className="flex min-h-0 w-full min-w-0 flex-1 overflow-hidden bg-sidebar">
-      {!navInHeader && <AppNavRail />}
+      {!navInHeader && popoutTabKey === null && <AppNavRail />}
       <div
         data-slot="app-workspace-shell"
         className={cn(
@@ -26,7 +27,7 @@ export function AppFrame() {
       >
         <EasyModeOutlet />
       </div>
-      {aiEnabled && <AiIsland />}
+      {aiEnabled && popoutTabKey === null && <AiIsland />}
       <AiConsentDialog />
     </div>
   );

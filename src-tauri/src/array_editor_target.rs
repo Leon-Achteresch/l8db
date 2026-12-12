@@ -42,7 +42,10 @@ pub(crate) async fn open_owned_fixture() -> Result<
             .unwrap_or_default()
             .to_string_lossy()
             .starts_with("l8db-a01-pg.")
-        || std::fs::read_to_string(root.join("a01-owner")).map_err(|e| e.to_string())? != database
+        || tokio::fs::read_to_string(root.join("a01-owner"))
+            .await
+            .map_err(|e| e.to_string())?
+            != database
     {
         return Err("Eigene A01-Clusterdateigrenze fehlt.".into());
     }

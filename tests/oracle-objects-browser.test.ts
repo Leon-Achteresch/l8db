@@ -297,8 +297,9 @@ test.skipIf(!enabled)(
       expect(await wallet.inputValue()).toBe("/opt/oracle/my wallet");
       await page.getByText("URL", { exact: true }).click();
       expect(await page.locator("#connection-url").inputValue()).toBe(
-        "oracle://l8db:l8dbtest@127.0.0.1:15219/FREEPDB1?sid=FREE&protocol=tcps&wallet=%2Fopt%2Foracle%2Fmy%20wallet",
+        "oracle://l8db@127.0.0.1:15219/FREEPDB1?sid=FREE&protocol=tcps&wallet=%2Fopt%2Foracle%2Fmy%20wallet",
       );
+      expect(await page.locator("#connection-password").inputValue()).toBe("l8dbtest");
       await page.getByText("Felder", { exact: true }).click();
       expect(await page.getByLabel("SID (statt Service-Name)").inputValue()).toBe("FREE");
       expect(await page.getByLabel("Wallet-Verzeichnis (optional)").inputValue()).toBe(

@@ -1802,3 +1802,113 @@ async fn live_object_times_follow_create_replace_and_compile() {
     println!("performance oracle-object-times: calls=40 median_ms={median:.1} p95_ms={p95:.1}");
     assert!(p95 < 250.0, "{samples:?}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn live_edits_refuse_rows_replaced_since_loading() {
+    let db = adapter("row-identity").unwrap();
+    let schema = text(
+        &db.execute_query("SELECT USER AS U FROM dual")
+            .await
+            .unwrap(),
+        "U",
+    );
+    let table = "L8_ROW_IDENTITY";
+    let _ = db.execute_query(&format!("DROP TABLE {table} PURGE")).await;
+    for sql in [
+        format!("CREATE TABLE {table} (ID NUMBER PRIMARY KEY, V VARCHAR2(20))"),
+        format!("INSERT INTO {table} VALUES (1, 'a')"),
+        format!("INSERT INTO {table} VALUES (2, 'b')"),
+    ] {
+        db.execute_query(&sql).await.unwrap();
+    }
+    let page = db
+        .fetch_rows(&schema, table, None, 10, 0, Some("ID"), false, false, false)
+        .await
+        .unwrap();
+    let id = |row: &serde_json::Value| row["__ctid__"].as_str().unwrap().to_string();
+    let (first, second) = (id(&page.rows[0]), id(&page.rows[1]));
+    assert!(first.contains(r#"{"ID":"#), "{first}");
+    db.execute_query(&format!("UPDATE {table} SET ID = 99 WHERE ID = 1"))
+        .await
+        .unwrap();
+
+    let conn = db.open_connection().await.unwrap();
+    let mut conn = conn.into_inner().unwrap();
+    super::oracle::tx_begin(&mut conn);
+    let set = |col: &str, v: &str| {
+        std::collections::HashMap::from([(col.to_string(), Some(v.to_string()))])
+    };
+    let changed = "Zeile wurde seit dem Laden geändert oder gelöscht. Tabelle neu laden.";
+    assert_eq!(
+        super::oracle::tx_update_row(&conn, &schema, table, &first, &set("V", "x")).unwrap_err(),
+        changed
+    );
+    assert_eq!(
+        super::oracle::tx_delete_row(&conn, &schema, table, &first).unwrap_err(),
+        changed
+    );
+    assert!(super::oracle::tx_duplicate_row(&conn, &schema, table, &first).is_err());
+
+    let mut edits = Vec::new();
+    let mut current = second.clone();
+    for n in 0..20 {
+        let started = Instant::now();
+        current = super::oracle::tx_update_row(
+            &conn,
+            &schema,
+            table,
+            &current,
+            &set("V", &n.to_string()),
+        )
+        .unwrap();
+        edits.push(started.elapsed().as_secs_f64());
+    }
+    assert_eq!(current, second);
+    let (median, p95) = (percentile(&mut edits, 0.5), percentile(&mut edits, 0.95));
+    eprintln!("tx_update_row mit Schlüsselprüfung: median {median:.4}s p95 {p95:.4}s");
+    assert!(p95 < 1.0, "tx_update_row p95 {p95:.3}s");
+    let moved =
+        super::oracle::tx_update_row(&conn, &schema, table, &second, &set("ID", "3")).unwrap();
+    assert!(moved.contains(r#"{"ID":"#) && moved != second, "{moved}");
+    assert_eq!(
+        super::oracle::tx_delete_row(&conn, &schema, table, &second).unwrap_err(),
+        changed
+    );
+
+    let request = super::transaction::TransactionTableRead {
+        schema: schema.clone(),
+        table: table.to_string(),
+        filter: None,
+        limit: 10,
+        offset: 0,
+        order_by: Some("ID".into()),
+        order_desc: false,
+        is_view: false,
+        allow_raw: false,
+    };
+    let mut reads = Vec::new();
+    let mut rows = Vec::new();
+    for _ in 0..10 {
+        let started = Instant::now();
+        rows = super::oracle::tx_fetch_rows(&conn, &request).unwrap().rows;
+        reads.push(started.elapsed().as_secs_f64());
+    }
+    let (median, p95) = (percentile(&mut reads, 0.5), percentile(&mut reads, 0.95));
+    eprintln!("tx_fetch_rows: median {median:.4}s p95 {p95:.4}s");
+    assert!(p95 < 2.0, "tx_fetch_rows p95 {p95:.3}s");
+    assert_eq!(id(&rows[0]), moved);
+    super::oracle::tx_delete_row(&conn, &schema, table, &moved).unwrap();
+    assert_eq!(
+        super::oracle::tx_fetch_rows(&conn, &request)
+            .unwrap()
+            .rows
+            .len(),
+        1
+    );
+    conn.rollback().unwrap();
+    drop(conn);
+    db.execute_query(&format!("DROP TABLE {table} PURGE"))
+        .await
+        .unwrap();
+}

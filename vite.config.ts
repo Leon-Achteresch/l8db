@@ -152,15 +152,19 @@ export default defineConfig(async () => ({
       "@tanstack/react-table",
       "@tanstack/react-virtual",
       "react-grid-layout",
-      "recharts",
       "@xyflow/react",
       "sql-formatter",
     ],
   },
 
+  worker: {
+    rolldownOptions: { output: { charset: "ascii" as const } },
+  },
+
   build: {
     rolldownOptions: {
       output: {
+        charset: "ascii" as const,
         codeSplitting: {
           groups: [
             { name: "boot", tags: ["$initial" as const], priority: 6 },

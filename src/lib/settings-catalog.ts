@@ -625,7 +625,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "about",
     title: "Bug melden",
     description:
-      "Problem beschreiben und direkt auf GitHub melden, kopieren oder per E-Mail senden.",
+      "Ein Satz genügt: l8db hängt Ansicht, letzte Klicks und Fehler an und meldet das Problem auf GitHub.",
     keywords: ["bug", "fehler", "melden", "report", "github", "issue", "email", "mail", "support"],
   },
   {
@@ -1177,6 +1177,26 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     description:
       "Verbindungen, die die IT als connections.json im Ordner .l8db hinterlegt, automatisch übernehmen.",
     keywords: ["team", "firma", "unternehmen", "verbindungen", "admin", "datei", "json", "appdata"],
+  },
+  {
+    id: "team-server",
+    tabId: "cloud",
+    title: "Team-Server",
+    description: "Verbindungen und Dashboards vom eigenen l8db-Server der Firma beziehen.",
+    keywords: [
+      "team",
+      "server",
+      "cloud",
+      "firma",
+      "sso",
+      "entra",
+      "anmelden",
+      "login",
+      "oidc",
+      "netzwerk",
+      "suche",
+      "dashboards",
+    ],
   },
   {
     id: "team-workspaces",

@@ -1,8 +1,6 @@
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile, writeTextFile } from "@tauri-apps/plugin-fs";
 import { useReactFlow } from "@xyflow/react";
-import { toPng, toSvg } from "html-to-image";
-import { jsPDF } from "jspdf";
 import { FileCode, FileText, Image } from "lucide-react";
 import { useCallback, useEffect } from "react";
 import { toast } from "sonner";
@@ -64,6 +62,7 @@ export function ExportButtons({
           ],
         });
         if (!filePath) return;
+        const { toPng, toSvg } = await import("html-to-image");
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 
         if (format === "png") {
@@ -105,6 +104,7 @@ export function ExportButtons({
             pixelRatio: EXPORT_SCALE,
           });
 
+          const { jsPDF } = await import("jspdf");
           const orientation = w > h ? "landscape" : "portrait";
           const pdf = new jsPDF({
             orientation,

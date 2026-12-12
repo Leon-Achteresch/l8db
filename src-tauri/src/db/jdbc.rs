@@ -179,6 +179,16 @@ fn valid_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
 
+async fn blocking<T, F>(work: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
 fn load_profiles(root: &Path) -> Result<Vec<JdbcProfile>, String> {
     let path = root.join("profiles.json");
     if !path.exists() {
@@ -411,7 +421,8 @@ fn jars(root: &Path) -> Result<Vec<JdbcJar>, String> {
 pub async fn jdbc_status(app: tauri::AppHandle) -> Result<JdbcStatus, String> {
     let root = initialize(&app)?;
     let ready = available().await;
-    Ok(JdbcStatus { available: ready, detail: if ready { "JDK mit Java-Compiler gefunden. Ausgewählte JDBC-JARs werden lokal ausgeführt." } else { "JDK 17 oder neuer installieren und JAVA_HOME setzen. Ein JRE ohne Compiler reicht nicht aus." }.into(), jars: jars(&root)?, active_processes: workers().lock().await.len(), max_processes: MAX_WORKERS, idle_seconds: IDLE.as_secs() })
+    let jars = blocking(move || jars(&root)).await?;
+    Ok(JdbcStatus { available: ready, detail: if ready { "JDK mit Java-Compiler gefunden. Ausgewählte JDBC-JARs werden lokal ausgeführt." } else { "JDK 17 oder neuer installieren und JAVA_HOME setzen. Ein JRE ohne Compiler reicht nicht aus." }.into(), jars, active_processes: workers().lock().await.len(), max_processes: MAX_WORKERS, idle_seconds: IDLE.as_secs() })
 }
 
 #[tauri::command]
@@ -440,16 +451,25 @@ pub async fn jdbc_import_jar(app: tauri::AppHandle) -> Result<Option<JdbcJar>, S
 pub async fn jdbc_remove_jar(app: tauri::AppHandle, id: String) -> Result<(), String> {
     let root = initialize(&app)?;
     let _guard = PROFILE_LOCK.lock().await;
-    if load_profiles(&root)?
-        .iter()
-        .any(|profile| profile.jars.contains(&id))
-    {
-        return Err("JDBC-JAR wird noch von einem Profil verwendet. Zuerst dessen Treiber ändern oder das Profil entfernen.".into());
-    }
-    let path = jar_path(&root, &id)?;
-    std::fs::remove_file(path).map_err(|error| error.to_string())?;
-    let _ = std::fs::remove_file(root.join("jars").join(format!("{id}.name")));
-    Ok(())
+    blocking(move || {
+        if load_profiles(&root)?
+            .iter()
+            .any(|profile| profile.jars.contains(&id))
+        {
+            return Err("JDBC-JAR wird noch von einem Profil verwendet. Zuerst dessen Treiber ändern oder das Profil entfernen.".into());
+        }
+        let path = jar_path(&root, &id)?;
+        std::fs::remove_file(path).map_err(|error| error.to_string())?;
+        let name = root.join("jars").join(format!("{id}.name"));
+        match std::fs::remove_file(&name) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                log::warn!("JDBC-JAR-Name {} nicht gelöscht: {error}", name.display());
+            }
+            _ => {}
+        }
+        Ok(())
+    })
+    .await
 }
 
 fn import_jar(root: &Path, path: &Path) -> Result<JdbcJar, String> {
@@ -520,8 +540,13 @@ pub async fn jdbc_save_profile(
 ) -> Result<JdbcProfile, String> {
     let root = initialize(&app)?;
     validate(&input)?;
-    for jar in &input.jars {
-        jar_path(&root, jar)?;
+    {
+        let (root, jars) = (root.clone(), input.jars.clone());
+        blocking(move || {
+            jars.iter()
+                .try_for_each(|jar| jar_path(&root, jar).map(|_| ()))
+        })
+        .await?;
     }
     let id = input
         .id
@@ -531,7 +556,10 @@ pub async fn jdbc_save_profile(
         return Err("Ungültige JDBC-Profilkennung.".into());
     }
     let _guard = PROFILE_LOCK.lock().await;
-    let mut profiles = load_profiles(&root)?;
+    let mut profiles = {
+        let root = root.clone();
+        blocking(move || load_profiles(&root)).await?
+    };
     if profiles.len() >= 64 && !profiles.iter().any(|profile| profile.id == id) {
         return Err("Höchstens 64 JDBC-Profile können gespeichert werden.".into());
     }
@@ -559,7 +587,10 @@ pub async fn jdbc_save_profile(
     } else {
         profiles.push(profile.clone());
     }
-    let saved = save_profiles(&root, &profiles);
+    let saved = {
+        let root = root.clone();
+        blocking(move || save_profiles(&root, &profiles)).await
+    };
     if let Err(error) = saved {
         let rollback = if let Some(password) = old_password {
             super::secrets::set_backend_secret(account, password).await
@@ -583,9 +614,13 @@ pub async fn jdbc_remove_profile(app: tauri::AppHandle, id: String) -> Result<()
     }
     let _guard = PROFILE_LOCK.lock().await;
     {
-        let mut profiles = load_profiles(&root)?;
-        profiles.retain(|profile| profile.id != id);
-        save_profiles(&root, &profiles)?;
+        let (root, id) = (root.clone(), id.clone());
+        blocking(move || {
+            let mut profiles = load_profiles(&root)?;
+            profiles.retain(|profile| profile.id != id);
+            save_profiles(&root, &profiles)
+        })
+        .await?;
     }
     close_profile(&root, &id).await;
     super::secrets::remove_backend_secret(format!("backend:jdbc:{id}")).await
@@ -864,24 +899,28 @@ async fn worker(root: &Path, id: &str) -> Result<Arc<WorkerSlot>, String> {
 }
 
 async fn start(root: &Path, profile: &JdbcProfile, password: &str) -> Result<Bridge, String> {
-    let directory = root.join("bridge");
-    std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
-    let source_path = directory.join("L8dbJdbcBridge.java");
-    if std::fs::read_to_string(&source_path).ok().as_deref() != Some(SOURCE) {
-        let mut temporary =
-            tempfile::NamedTempFile::new_in(&directory).map_err(|error| error.to_string())?;
-        temporary
-            .write_all(SOURCE.as_bytes())
-            .map_err(|error| error.to_string())?;
-        temporary
-            .persist(&source_path)
-            .map_err(|error| error.error.to_string())?;
-    }
-    let paths = profile
-        .jars
-        .iter()
-        .map(|id| jar_path(root, id))
-        .collect::<Result<Vec<_>, _>>()?;
+    let (root, jars) = (root.to_path_buf(), profile.jars.clone());
+    let (source_path, paths) = blocking(move || {
+        let directory = root.join("bridge");
+        std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+        let source_path = directory.join("L8dbJdbcBridge.java");
+        if std::fs::read_to_string(&source_path).ok().as_deref() != Some(SOURCE) {
+            let mut temporary =
+                tempfile::NamedTempFile::new_in(&directory).map_err(|error| error.to_string())?;
+            temporary
+                .write_all(SOURCE.as_bytes())
+                .map_err(|error| error.to_string())?;
+            temporary
+                .persist(&source_path)
+                .map_err(|error| error.error.to_string())?;
+        }
+        let paths = jars
+            .iter()
+            .map(|id| jar_path(&root, id))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok((source_path, paths))
+    })
+    .await?;
     let classpath =
         std::env::join_paths(paths).map_err(|_| "JDBC-Klassenpfad ist ungültig.".to_string())?;
     let mut child = crate::process::command(java_path())
@@ -966,7 +1005,9 @@ impl JdbcAdapter {
         let ready = worker(&self.root, &self.id).await?;
         let operation_future = async {
             let mut worker = ready.state.lock().await;
-            let profile = load_profiles(&self.root)?
+            let root = self.root.clone();
+            let profile = blocking(move || load_profiles(&root))
+                .await?
                 .into_iter()
                 .find(|profile| profile.id == self.id)
                 .ok_or_else(|| {

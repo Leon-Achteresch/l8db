@@ -211,16 +211,24 @@ fn resolve(command: &str) -> std::path::PathBuf {
         .unwrap_or_else(|| command.into())
 }
 
+async fn locate(command: &str) -> Result<(std::path::PathBuf, std::ffi::OsString), String> {
+    let command = command.to_string();
+    tokio::task::spawn_blocking(move || (resolve(&command), child_path()))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command(async)]
 pub async fn extension_process_run(
     command: String,
     options: ProcessOptions,
 ) -> Result<ProcessResult, String> {
     let timeout = validate(&command, &options)?;
-    let mut child = crate::db::backup_tools::command(std::path::Path::new(&resolve(&command)));
+    let (program, path) = locate(&command).await?;
+    let mut child = crate::db::backup_tools::command(&program);
     child
         .args(&options.args)
-        .env("PATH", child_path())
+        .env("PATH", path)
         .envs(&options.env)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -322,9 +330,10 @@ pub async fn extension_process_start(
             pixel_height: 0,
         })
         .map_err(|e| e.to_string())?;
-    let mut builder = CommandBuilder::new(resolve(&command));
+    let (program, path) = locate(&command).await?;
+    let mut builder = CommandBuilder::new(program);
     builder.args(&options.args);
-    builder.env("PATH", child_path());
+    builder.env("PATH", path);
     for (key, value) in &options.env {
         builder.env(key, value);
     }

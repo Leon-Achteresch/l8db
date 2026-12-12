@@ -244,7 +244,9 @@ pub async fn models(profile: &Profile, cwd: Option<&str>) -> Result<Value, Strin
         path
     } else {
         let path = crate::mcp::config::config_dir().join("ai-workspace");
-        std::fs::create_dir_all(&path).map_err(|_| "KI-Arbeitsordner fehlt")?;
+        tokio::fs::create_dir_all(&path)
+            .await
+            .map_err(|_| "KI-Arbeitsordner fehlt")?;
         path
     };
     let mut command = launch(profile, &cwd.to_string_lossy())?;

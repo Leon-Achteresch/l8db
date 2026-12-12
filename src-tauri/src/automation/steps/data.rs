@@ -192,7 +192,7 @@ pub async fn backup(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOu
     .await;
     progress.flush(ctx.log);
     let outcome = result?;
-    let outputs = output::finish(ctx, spec, outcome.path.clone().into(), "backup")?;
+    let outputs = output::finish(ctx, spec, outcome.path.clone().into(), "backup").await?;
     Ok(StepOutcome {
         outputs,
         message: Some(outcome.command),
@@ -440,7 +440,10 @@ pub async fn table_copy(ctx: &mut StepContext<'_>, config: &Action) -> Result<St
     })
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "target, generator options and shared pool and transaction state are separate inputs"
+)]
 pub async fn generate(
     resolved: &Resolved,
     schema: &str,
@@ -536,6 +539,7 @@ pub struct ImportSpec<'a> {
     pub sheet: Option<&'a str>,
     pub columns: &'a [ImportColumn],
     pub conflict: Option<&'a ImportConflict>,
+    pub decimal_comma: Option<bool>,
 }
 
 pub async fn import_file(
@@ -558,6 +562,7 @@ pub async fn import_file(
         ImportFileFormat::Parquet => crate::db::import_source::ImportFormat::Parquet,
     };
     let request = crate::db::CsvImportRequest {
+        decimal_comma: spec.decimal_comma,
         file: Some(crate::db::csv_stream::CsvFileSource {
             path: spec.file.display().to_string(),
             delimiter: spec
@@ -626,6 +631,7 @@ pub async fn import(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOu
         sheet,
         columns,
         conflict,
+        decimal_comma,
     } = config
     else {
         return Err("Ungültige Schrittkonfiguration.".into());
@@ -650,6 +656,7 @@ pub async fn import(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOu
             sheet: sheet.as_deref(),
             columns,
             conflict: conflict.as_ref(),
+            decimal_comma: *decimal_comma,
         },
         ctx.services.pool.clone(),
     )
@@ -755,7 +762,7 @@ pub async fn compare(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepO
             filter: side
                 .filter
                 .as_deref()
-                .map(|filter| ctx.vars.render_sql(filter, resolved.kind))
+                .map(|filter| ctx.vars.render_sql(filter, resolved.sql_target()))
                 .transpose()?,
         };
         sides.push((resolved, rendered));
@@ -775,7 +782,7 @@ pub async fn compare(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepO
         let mut file = crate::db::export_formats::AtomicFile::create(&path.display().to_string())?;
         file.write(&text)?;
         file.finish()?;
-        outputs = output::finish(ctx, spec, path, "json")?;
+        outputs = output::finish(ctx, spec, path, "json").await?;
         for output in &outputs {
             (ctx.log)(LogLevel::Info, format!("Bericht: {}", output.path));
         }
@@ -809,6 +816,7 @@ mod tests {
             production_locked: false,
             environment: None,
             via: Via::Direct,
+            backslash_literals: false,
         }
     }
 
@@ -961,6 +969,7 @@ mod tests {
                 sheet: None,
                 columns: &columns,
                 conflict: None,
+                decimal_comma: None,
             },
             crate::db::pool::create_pool_state(),
         )
@@ -988,6 +997,7 @@ mod tests {
                 sheet: None,
                 columns: &columns,
                 conflict: None,
+                decimal_comma: None,
             },
             crate::db::pool::create_pool_state(),
         )

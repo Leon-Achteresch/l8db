@@ -12,6 +12,7 @@ export function ConnectionUrlInput({
   setShowPassword,
   value,
   setValue,
+  onBlur,
   setSsl,
   setProvider,
   pickFile,
@@ -21,6 +22,7 @@ export function ConnectionUrlInput({
   setShowPassword: (value: boolean) => void;
   value: string;
   setValue: (value: string) => void;
+  onBlur: () => void;
   setSsl: (value: SslMode) => void;
   setProvider: (value: string) => void;
   pickFile: () => Promise<void>;
@@ -51,6 +53,7 @@ export function ConnectionUrlInput({
           const inputKind = kindFromUrl(nextValue);
           if (inputKind) setProvider(detectProvider(nextValue, inputKind));
         }}
+        onBlur={onBlur}
         autoComplete="off"
         spellCheck={false}
       />

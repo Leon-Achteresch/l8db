@@ -11,6 +11,7 @@ import { recordProcessStats, setTelemetryClient } from "@/lib/telemetry";
 
 const stats: ProcessStats = {
   memoryBytes: 512 * 1024 ** 2,
+  footprintBytes: 190.4 * 1024 ** 2,
   cpuPercent: 3.25,
   processes: 4,
   totalMemoryBytes: 16 * 1024 ** 3,
@@ -82,12 +83,14 @@ test("sends coarse hardware classes and rounded values only", () => {
   useSettingsStore.getState().setUsageMetrics(true);
   setTelemetryClient(client);
   recordProcessStats(stats);
-  recordProcessStats({ ...stats, cpuPercent: null });
+  recordProcessStats({ ...stats, cpuPercent: null, footprintBytes: null });
   expect(sent.map(([name, value]) => [name, value])).toEqual([
     ["process.memory", 512],
+    ["process.footprint", 190],
     ["process.cpu", 3.3],
     ["process.memory", 512],
   ]);
+  expect(sent[1][2]).toEqual(sent[0][2]);
   expect(sent[0][2]).toEqual({
     unit: "megabyte",
     attributes: { os: expect.any(String), ram: "16", cores: "12" },

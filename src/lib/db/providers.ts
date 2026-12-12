@@ -22,7 +22,8 @@ export type DatabaseKind =
   | "s3"
   | "jdbc"
   | "workspace"
-  | "spacetimedb";
+  | "spacetimedb"
+  | "convex";
 
 export interface Capabilities {
   databases: boolean;
@@ -99,7 +100,7 @@ export interface Capabilities {
   query_builder: boolean;
   database_is_schema: boolean;
   query_language: "sql" | "cql" | "json" | "redis";
-  sort: "columns" | "none" | "keyword";
+  sort: "columns" | "none" | "keyword" | "creation_time";
   query_label: string;
   filter_hint: string;
   table_template: TableTemplate;

@@ -36,6 +36,7 @@ pub struct InfluxAdapter {
     base: String,
     token: String,
     insecure: bool,
+    client: &'static reqwest::Client,
     database: Option<String>,
     org: Option<(&'static str, String)>,
     forced: Option<Version>,
@@ -828,6 +829,7 @@ impl InfluxAdapter {
             base: http_api::base_url(&url, tls.secure, Some(port))?,
             token,
             insecure: tls.insecure,
+            client: http_api::client(tls.insecure)?,
             database,
             org: url.query_pairs().find_map(|(key, value)| {
                 if key.eq_ignore_ascii_case("org") {
@@ -849,8 +851,7 @@ impl InfluxAdapter {
         path: &str,
         version: Version,
     ) -> reqwest::RequestBuilder {
-        let request =
-            http_api::client(self.insecure).request(method, format!("{}{path}", self.base));
+        let request = self.client.request(method, format!("{}{path}", self.base));
         if self.token.is_empty() {
             return request;
         }

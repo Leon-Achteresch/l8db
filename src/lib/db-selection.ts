@@ -3,12 +3,13 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { createSafeJsonStorage } from "@/lib/buffered-storage";
 import { detectProvider } from "@/lib/connection-url";
-import { type SavedConnection, useActiveConnection } from "@/lib/connections";
+import { type SavedConnection, useActiveConnection, useConnectionsStore } from "@/lib/connections";
 import type { Capabilities } from "@/lib/db";
 import { useCapabilities, useProvidersStore } from "@/lib/providers";
 import { useSchemasQuery } from "@/lib/queries";
 import { oracleLoginSchema } from "@/lib/schema-selection";
 import { useServerProducts } from "@/lib/server-products";
+import { ownKeys } from "@/lib/window-sync";
 import { WorkbenchDatabaseContext } from "@/lib/workbench-context";
 
 interface DbSelectionState {
@@ -17,6 +18,14 @@ interface DbSelectionState {
   setDatabase: (connectionId: string, database: string) => void;
   setSchema: (connectionId: string, schema: string) => void;
 }
+
+const own = ownKeys<DbSelectionState>(["databaseByConnection", "schemaByConnection"], {
+  track: false,
+  pinned: () => {
+    const id = useConnectionsStore.getState().activeId;
+    return id ? [id] : [];
+  },
+});
 
 export const useDbSelectionStore = create<DbSelectionState>()(
   persist(
@@ -46,6 +55,7 @@ export const useDbSelectionStore = create<DbSelectionState>()(
     {
       name: "l8db.db-selection",
       storage: createSafeJsonStorage(),
+      merge: own.merge,
       partialize: (state) => ({
         databaseByConnection: state.databaseByConnection,
         schemaByConnection: state.schemaByConnection,
@@ -53,6 +63,8 @@ export const useDbSelectionStore = create<DbSelectionState>()(
     },
   ),
 );
+
+own.sync("l8db.db-selection", useDbSelectionStore);
 
 export function databaseFromConnectionString(connectionString: string): string | null {
   try {

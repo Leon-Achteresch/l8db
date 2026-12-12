@@ -143,6 +143,8 @@ export function DataTableBody({
   }, []);
   const renderedRows = viewportReady ? virtualRows : virtualRows.slice(0, 8);
   const pendingHeight = (virtualRows.at(-1)?.end ?? 0) - (renderedRows.at(-1)?.end ?? 0);
+  const bodyHeight =
+    paddingTop + (virtualRows.at(-1)?.end ?? 0) - (virtualRows[0]?.start ?? 0) + paddingBottom;
   const connection = useActiveConnection();
   const caps = useActiveCapabilities();
   const monochromeCells = useSettingsStore((state) => state.monochromeCells);
@@ -154,6 +156,16 @@ export function DataTableBody({
     [columnDetails],
   );
   const menuOrigin = useRef<HTMLElement | null>(null);
+  const repeatedRows = useMemo(() => {
+    const seen = new Set<string>();
+    const repeated = new Set<number>();
+    rows.forEach((row, index) => {
+      const key = (row.original.__ctid__ as string | undefined) ?? row.id;
+      if (seen.has(key)) repeated.add(index);
+      else seen.add(key);
+    });
+    return repeated;
+  }, [rows]);
 
   return (
     <ContextMenu eager onOpenChange={(open) => !open && setMenuRow(null)}>
@@ -192,18 +204,24 @@ export function DataTableBody({
             </tr>
           ) : (
             <>
-              {paddingTop > 0 && (
-                <tr aria-hidden style={{ height: paddingTop }}>
-                  <td colSpan={colSpan} className="p-0" />
-                </tr>
-              )}
+              <tr aria-hidden style={{ height: paddingTop }}>
+                <td colSpan={colSpan} className="relative p-0">
+                  <div
+                    className="pointer-events-none absolute top-0 left-0 w-px"
+                    style={{ height: `calc(${bodyHeight}px + 0.75rem)` }}
+                  />
+                </td>
+              </tr>
               {renderedRows.map((virtualRow) => {
                 const row = rows[virtualRow.index];
                 const rowIndex = row.index;
                 const rowCtid = row.original.__ctid__ as string | undefined;
+                const rowKey = repeatedRows.has(virtualRow.index)
+                  ? `${rowCtid ?? row.id}\u0000${virtualRow.index}`
+                  : (rowCtid ?? row.id);
                 return (
                   <DataTableRow
-                    key={rowCtid ?? row.id}
+                    key={rowKey}
                     row={row}
                     table={table}
                     visibleColumns={visibleColumns}

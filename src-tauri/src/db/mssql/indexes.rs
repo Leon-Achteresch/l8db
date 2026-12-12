@@ -131,19 +131,16 @@ pub(super) fn map_catalog(schema: &str, table: &str, rows: Vec<CatalogRow>) -> V
                 unresolved = true;
                 continue;
             };
-            if rowstore
-                && row.included == Some(false)
-                && row.key_ordinal.is_some_and(|ordinal| ordinal > 0)
-            {
-                roles.keys.push(IndexKey {
-                    name,
-                    position: row.key_ordinal.unwrap() as u32,
-                    descending: row.descending,
-                });
-            } else if rowstore && row.included == Some(true) {
-                roles.included.push(name);
-            } else {
-                roles.other.push(name);
+            match row.key_ordinal.filter(|&ordinal| ordinal > 0) {
+                Some(ordinal) if rowstore && row.included == Some(false) => {
+                    roles.keys.push(IndexKey {
+                        name,
+                        position: ordinal as u32,
+                        descending: row.descending,
+                    });
+                }
+                _ if rowstore && row.included == Some(true) => roles.included.push(name),
+                _ => roles.other.push(name),
             }
         }
         roles.keys.sort_by_key(|key| key.position);

@@ -92,6 +92,7 @@ fn close_inherited() {
         })
         .unwrap_or_default();
     for fd in fds.into_iter().filter(|fd| *fd > 2) {
+        // SAFETY: runs before the worker spawns threads, so no Rust object owns these inherited descriptors yet
         unsafe {
             libc::close(fd);
         }

@@ -195,7 +195,7 @@ impl WebDav<'_> {
         self.segments()?;
         let url = self.join(&[], true)?;
         let response = self
-            .request(client, Method::from_bytes(b"PROPFIND").unwrap(), &url)
+            .request(client, Method::from_bytes(b"PROPFIND").map_err(|e| e.to_string())?, &url)
             .header("Depth", "0")
             .header("Content-Type", "application/xml")
             .body("<?xml version=\"1.0\"?><d:propfind xmlns:d=\"DAV:\"><d:prop><d:resourcetype/></d:prop></d:propfind>")
@@ -237,7 +237,11 @@ impl WebDav<'_> {
         for depth in 1..segments.len() {
             let url = self.join(&segments[..depth], true)?;
             let response = self
-                .request(client, Method::from_bytes(b"MKCOL").unwrap(), &url)
+                .request(
+                    client,
+                    Method::from_bytes(b"MKCOL").map_err(|e| e.to_string())?,
+                    &url,
+                )
                 .send()
                 .await
                 .map_err(network_error)?;

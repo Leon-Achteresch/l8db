@@ -77,19 +77,20 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
           if (command === "convex_profiles")
             return [{ id: "self", team_id: 0, url: "http://127.0.0.1:3210" }];
           if (command === "convex_studio_data_tables") return { tables, has_more: false };
-          if (command === "convex_studio_data_documents")
-            return { documents: [], cursor: null, has_more: false };
-          if (command === "convex_studio_data_schema")
-            return { has_schema: false, schema_validation: false, tables: [], indexes: [] };
+          if (String(args?.connectionString).startsWith("convex://")) {
+            if (command === "list_databases") return ["convex"];
+            if (command === "list_schemas") return ["convex"];
+            if (command === "list_tables")
+              return tables.map((table) => ({ schema: "convex", name: table.name }));
+          }
           return invoke(command, args);
         };
       }, CONVEX_TABLES);
 
       await page.goto(`http://localhost:${server.port}/`);
       await page.locator('a[data-name="table_0000"]').waitFor();
-      await page.goto(`http://localhost:${server.port}/baas?provider=convex&studio=data`);
-      const sidebar = page.locator("[data-baas-studio] > aside");
-      await sidebar.getByText("convex_0000", { exact: true }).waitFor();
+      await page.goto(`http://localhost:${server.port}/baas?provider=convex&studio=overview`);
+      await page.locator("section[aria-label='Tabellen-Atlas']").waitFor();
       await page.waitForTimeout(500);
       const key = await hotkey(page);
       const palette = page.getByRole("dialog", { name: "Command palette" });
@@ -119,13 +120,8 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
 
       await search(page, "convex_0942");
       await page.keyboard.press("Enter");
-      await page.waitForURL(/table=convex_0942/);
-      await sidebar.locator('button[aria-pressed="true"]', { hasText: "convex_0942" }).waitFor();
-
-      await page.keyboard.press(key);
-      await (await search(page, "> Umgebung", "Umgebung")).first().waitFor();
-      await page.keyboard.press("Enter");
-      await page.waitForURL(/studio=environment/);
+      await page.waitForURL((url) => url.pathname === "/tables/convex/convex_0942");
+      await page.waitForTimeout(500);
 
       const idleBefore = await page.evaluate(
         () => (window as unknown as MockWindow).__calls.length,

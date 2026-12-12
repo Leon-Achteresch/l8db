@@ -25,7 +25,13 @@ mod desktop;
 mod extension_process;
 mod file_open;
 mod firebase;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(
+    not(windows),
+    allow(
+        dead_code,
+        reason = "group policy is only read from the Windows registry"
+    )
+)]
 mod group_policy;
 mod index_advisor;
 mod issues;
@@ -41,7 +47,9 @@ mod routine_result_development;
 mod supabase;
 mod supabase_studio;
 mod sync;
+mod t3;
 mod team;
+mod team_server;
 mod updates;
 mod versioning;
 mod windows;
@@ -63,6 +71,7 @@ fn set_memory_target(window: &tauri::Window, low: bool) {
     } else {
         COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
     };
+    // SAFETY: with_webview runs the closure on the WebView2 UI thread, where the controller's COM pointers are valid for its duration
     let _ = webview.with_webview(move |platform| unsafe {
         if let Ok(core) = platform.controller().CoreWebView2() {
             if let Ok(core) = core.cast::<ICoreWebView2_19>() {
@@ -84,8 +93,10 @@ pub fn run() {
         #[cfg(debug_assertions)]
         {
             if csv_check_development::selected(&std::env::args().skip(1).collect::<Vec<_>>()) {
-                csv_check_development::run(application_context())
-                    .expect("isolated CSV development failed");
+                if let Err(error) = csv_check_development::run(application_context()) {
+                    eprintln!("CSV-Entwicklung fehlgeschlagen: {error}");
+                    std::process::exit(1);
+                }
             } else {
                 eprintln!("CSV-Entwicklung muss ohne weitere Argumente gestartet werden.");
             }
@@ -98,8 +109,10 @@ pub fn run() {
         #[cfg(debug_assertions)]
         {
             if array_editor_development::selected(&std::env::args().skip(1).collect::<Vec<_>>()) {
-                array_editor_development::run(application_context())
-                    .expect("isolated array editor development failed");
+                if let Err(error) = array_editor_development::run(application_context()) {
+                    eprintln!("Array-Entwicklung fehlgeschlagen: {error}");
+                    std::process::exit(1);
+                }
             } else {
                 eprintln!("Array-Entwicklung muss ohne weitere Argumente gestartet werden.");
             }
@@ -113,8 +126,10 @@ pub fn run() {
         {
             let args: Vec<_> = std::env::args().skip(1).collect();
             if routine_result_development::selected(&args) {
-                routine_result_development::run(application_context())
-                    .expect("isolated routine result development failed");
+                if let Err(error) = routine_result_development::run(application_context()) {
+                    eprintln!("Routinen-Entwicklung fehlgeschlagen: {error}");
+                    std::process::exit(1);
+                }
             } else {
                 eprintln!("Routinen-Entwicklung muss ohne weitere Argumente gestartet werden.");
             }
@@ -183,13 +198,14 @@ pub fn run() {
             .menu(desktop::app_menu)
             .on_menu_event(|app, event| windows::handle_menu_event(app, &event.id().0));
     }
-    builder
+    let app = builder
         .setup(move |app| {
             desktop::mark_window_created();
             desktop::install_logger(app.handle())?;
             windows::install_quick_menu(app.handle());
             windows::handle_args(app.handle(), &args, false);
             automation::init(app.handle());
+            mcp::inbox::spawn(app.handle().clone());
             desktop::mark_setup_finished();
             Ok(())
         })
@@ -222,7 +238,9 @@ pub fn run() {
         .manage(community_extensions::ExtensionStoreLock::default())
         .manage(file_open::PendingOpenFiles::new(initial_files))
         .manage(windows::WindowConnections::default())
+        .manage(windows::TabWindows::default())
         .manage(std::sync::Arc::new(ai::AiState::default()))
+        .manage(std::sync::Arc::new(t3::T3State::default()))
         .manage(db::pool::create_pool_state())
         .manage(db::transaction::create_transaction_state())
         .manage(db::ssh::create_ssh_state())
@@ -303,8 +321,23 @@ pub fn run() {
             ai::ai_cancel,
             ai::ai_approve,
             ai::ai_respond,
+            t3::t3_status,
+            t3::t3_connect,
+            t3::t3_disconnect,
+            t3::t3_projects,
+            t3::t3_watch_shell,
+            t3::t3_watch_thread,
+            t3::t3_unwatch,
+            t3::t3_older_threads,
+            t3::t3_launch,
+            t3::t3_handoff,
+            t3::t3_send,
+            t3::t3_respond,
+            t3::t3_stop,
+            t3::t3_open,
             ai::complete::ai_complete,
             issues::issue_report_detected,
+            issues::issue_report_manual,
             issues::issue_reports_available,
             ai::complete::ai_complete_cancel,
             ai::knowledge::ai_knowledge_get,
@@ -350,18 +383,6 @@ pub fn run() {
             convex::convex_set_environment_variable,
             convex::convex_delete_environment_variable,
             convex_studio::data::convex_studio_data_tables,
-            convex_studio::data::convex_studio_data_documents,
-            convex_studio::data::convex_studio_data_resolve,
-            convex_studio::data::convex_studio_data_insert,
-            convex_studio::data::convex_studio_data_replace,
-            convex_studio::data::convex_studio_data_patch,
-            convex_studio::data::convex_studio_data_delete,
-            convex_studio::data::convex_studio_data_clear,
-            convex_studio::data::convex_studio_data_create_table,
-            convex_studio::data::convex_studio_data_delete_table,
-            convex_studio::data::convex_studio_data_schema,
-            convex_studio::data::convex_studio_data_infer_schema,
-            convex_studio::data::convex_studio_data_import,
             convex_studio::files::convex_studio_files_list,
             convex_studio::files::convex_studio_files_count,
             convex_studio::files::convex_studio_files_get,
@@ -599,8 +620,12 @@ pub fn run() {
             updates::list_update_releases,
             updates::cancel_update_release_request,
             windows::open_app_window,
+            windows::open_tab_window,
+            windows::close_tab_window,
+            windows::tab_windows,
             windows::set_dock_recents,
             windows::set_window_connection,
+            windows::claim_window_connection,
             windows::connection_in_other_window,
             mcp::config::mcp_config,
             mcp::config::mcp_save_config,
@@ -790,6 +815,17 @@ pub fn run() {
             db::secrets::load_secret,
             db::secrets::delete_secret,
             team::team_connections,
+            team_server::team_server_discover,
+            team_server::team_server_status,
+            team_server::team_server_sign_in,
+            team_server::team_server_cancel_sign_in,
+            team_server::team_server_sign_out,
+            team_server::team_server_list,
+            team_server::team_server_get,
+            team_server::team_server_put,
+            team_server::team_server_audit,
+            team_server::team_server_users,
+            team_server::team_server_end_sessions,
             sync::sync_test,
             sync::sync_fetch,
             sync::sync_store,
@@ -810,6 +846,7 @@ pub fn run() {
             db::ssh::open_command_tunnel,
             db::ssh::config::list_ssh_config_hosts,
             db::ssh::close_ssh_tunnel,
+            db::ssh::release_connection_pools,
             db::ssh::list_ssh_tunnels,
             db::commands::explain_query,
             index_advisor::advise_indexes,
@@ -842,21 +879,28 @@ pub fn run() {
             db::commands::get_database_overview,
             db::commands::get_schema_map,
         ]))
-        .build(application_context())
-        .expect("error while running tauri application")
-        .run(|_app, _event| {
-            if let tauri::RunEvent::Exit = _event {
-                db::ssh::command::kill_all();
-            }
-            #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Opened { urls } = _event {
-                let mut actions: Vec<_> = urls
-                    .iter()
-                    .filter_map(|url| url.to_file_path().ok())
-                    .map(|path| file_open::action_for_path(&path))
-                    .collect();
-                actions.extend(file_open::link_action(urls.iter().map(|url| url.as_str())));
-                file_open::enqueue(_app, actions);
-            }
-        });
+        .build(application_context());
+    let app = match app {
+        Ok(app) => app,
+        Err(error) => {
+            log::error!("l8db konnte nicht gestartet werden: {error}");
+            eprintln!("l8db konnte nicht gestartet werden: {error}");
+            std::process::exit(1);
+        }
+    };
+    app.run(|_app, _event| {
+        if let tauri::RunEvent::Exit = _event {
+            db::ssh::command::kill_all();
+        }
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Opened { urls } = _event {
+            let mut actions: Vec<_> = urls
+                .iter()
+                .filter_map(|url| url.to_file_path().ok())
+                .map(|path| file_open::action_for_path(&path))
+                .collect();
+            actions.extend(file_open::link_action(urls.iter().map(|url| url.as_str())));
+            file_open::enqueue(_app, actions);
+        }
+    });
 }

@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::super::import::{self, Dialect};
 use super::super::pool::PoolState;
@@ -655,7 +655,7 @@ impl Backup {
         text
     }
 
-    fn write(&mut self) -> Result<(), String> {
+    async fn write(&mut self) -> Result<(), String> {
         let dir = crate::issues::log_dir().unwrap_or_else(std::env::temp_dir);
         let name: String = self
             .prefix
@@ -663,7 +663,8 @@ impl Backup {
             .filter(char::is_ascii_alphanumeric)
             .collect();
         let file = dir.join(format!("transfer-sicherung-{name}.sql"));
-        std::fs::write(&file, self.script())
+        tokio::fs::write(&file, self.script())
+            .await
             .map_err(|error| format!("{}: {error}", file.display()))?;
         self.file = Some(file);
         Ok(())
@@ -674,7 +675,7 @@ impl Backup {
         adapter: &dyn DatabaseAdapter,
     ) -> Result<Vec<String>, String> {
         let d = self.dialect;
-        self.write().map_err(|error| {
+        self.write().await.map_err(|error| {
             format!("Sicherung nicht möglich, das Ziel wurde nicht verändert: {error}")
         })?;
         let warnings = rounds(adapter, d, &self.drops, gone(d))
@@ -783,7 +784,7 @@ impl Backup {
                 ))
                 .await;
         }
-        self.finish(leftovers)
+        self.finish(leftovers).await
     }
 
     async fn drop_all(&self, adapter: &dyn DatabaseAdapter, drops: &[Step]) -> Vec<String> {
@@ -796,20 +797,20 @@ impl Backup {
         }
     }
 
-    pub(super) fn abandon(&mut self, error: &str) -> Vec<String> {
+    pub(super) async fn abandon(&mut self, error: &str) -> Vec<String> {
         let mut leftovers = vec![format!(
             "Der alte Stand wurde nicht wiederhergestellt, weil das Ziel nicht lesbar ist: {error}"
         )];
         leftovers.extend(self.tables.iter().map(|(schema, aside, name)| {
             format!("Sicherung vorhanden: {schema}.{aside} (vorher {name})")
         }));
-        self.finish(leftovers)
+        self.finish(leftovers).await
     }
 
-    fn finish(&mut self, mut leftovers: Vec<String>) -> Vec<String> {
+    async fn finish(&mut self, mut leftovers: Vec<String>) -> Vec<String> {
         if let Some(file) = &self.file {
             if leftovers.is_empty() {
-                let _ = std::fs::remove_file(file);
+                remove_script(file).await;
             } else {
                 leftovers.push(format!("Wiederherstellungsskript: {}", file.display()));
             }
@@ -838,9 +839,18 @@ impl Backup {
             .collect();
         if let Some(file) = &self.file {
             if warnings.is_empty() {
-                let _ = std::fs::remove_file(file);
+                remove_script(file).await;
             }
         }
         warnings
+    }
+}
+
+async fn remove_script(file: &Path) {
+    if let Err(error) = tokio::fs::remove_file(file).await {
+        log::warn!(
+            "Wiederherstellungsskript {} nicht entfernt: {error}",
+            file.display()
+        );
     }
 }

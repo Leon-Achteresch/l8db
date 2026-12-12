@@ -74,8 +74,8 @@ fn session_directory() -> std::io::Result<tempfile::TempDir> {
     Ok(directory)
 }
 
-pub fn run(mut context: tauri::Context<tauri::Wry>) -> Result<(), Box<dyn std::error::Error>> {
-    let directory = session_directory()?;
+pub fn run(mut context: tauri::Context<tauri::Wry>) -> Result<(), String> {
+    let directory = session_directory().map_err(|e| e.to_string())?;
     let session = DevelopmentContext {
         ephemeral: true,
         directory: directory.path().to_string_lossy().into_owned(),
@@ -83,7 +83,11 @@ pub fn run(mut context: tauri::Context<tauri::Wry>) -> Result<(), Box<dyn std::e
     context.config_mut().app.windows.clear();
     context.config_mut().identifier = format!(
         "com.leon.l8db.csvcheck.{}",
-        directory.path().file_name().unwrap().to_string_lossy()
+        directory
+            .path()
+            .file_name()
+            .ok_or("Sitzungsverzeichnis ohne Namen.")?
+            .to_string_lossy()
     );
     let mut url = context
         .config()
@@ -138,9 +142,10 @@ pub fn run(mut context: tauri::Context<tauri::Wry>) -> Result<(), Box<dyn std::e
             check_csv_file,
             crate::db::commands::cancel_execution,
         ])
-        .build(context)?
+        .build(context)
+        .map_err(|e| e.to_string())?
         .run_return(|_, _| {});
-    directory.close()?;
+    directory.close().map_err(|e| e.to_string())?;
     Ok(())
 }
 

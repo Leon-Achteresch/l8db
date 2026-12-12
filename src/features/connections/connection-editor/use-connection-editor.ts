@@ -10,7 +10,7 @@ import { useDbThemeStore } from "@/lib/db-theme";
 import { useExtensionHost } from "@/lib/extensions/react-context";
 import type { MaskRule } from "@/lib/masking";
 import { useProvidersStore } from "@/lib/providers";
-import { loadSecret, withSslModeParam } from "@/lib/secrets";
+import { extractUrlPassword, loadSecret, scrubUrlPassword, withSslModeParam } from "@/lib/secrets";
 import { useSettingsStore } from "@/lib/settings";
 import type { SshConfigDraft } from "@/lib/ssh";
 import { createConnectionInputActions } from "./connection-input-actions";
@@ -34,7 +34,8 @@ export function useConnectionEditor({
   const extensionHost = useExtensionHost();
   const vault = usePasswordManager();
   const [storeInVault, setStoreInVault] = useState(connection ? Boolean(connection.vault) : true);
-  const [value, setValue] = useState(seed?.connectionString ?? initialUrl ?? "");
+  const seedUrl = seed?.connectionString ?? initialUrl ?? "";
+  const [value, setValue] = useState(() => scrubUrlPassword(seedUrl));
   const [provider, setProvider] = useState(
     seed
       ? detectProvider(seed.connectionString, seed.kind)
@@ -63,7 +64,9 @@ export function useConnectionEditor({
   const [port, setPort] = useState(initial.port);
   const [database, setDatabase] = useState(initial.database);
   const [user, setUser] = useState(initial.user);
-  const [password, setPassword] = useState(initial.password);
+  const [password, setPassword] = useState(
+    seed ? initial.password : (extractUrlPassword(seedUrl) ?? ""),
+  );
   const [keychainPassword, setKeychainPassword] = useState(false);
   const [passwordTouched, setPasswordTouched] = useState(false);
   const [file, setFile] = useState(initial.file);
@@ -78,6 +81,14 @@ export function useConnectionEditor({
   const [sshAuth, setSshAuth] = useState<SshAuth>(seed?.ssh?.auth ?? "key");
   const [sshKey, setSshKey] = useState(seed?.ssh?.keyFile ?? "");
   const [sshPassword, setSshPassword] = useState("");
+  const setUrlValue = (next: string) => {
+    const secret = extractUrlPassword(next);
+    if (secret && secret !== password) {
+      setPassword(secret);
+      setPasswordTouched(true);
+    }
+    setValue(secret ? scrubUrlPassword(next) : next);
+  };
   const network = useNetworkDraft(seed, connection?.id);
   const cloudAuth = useCloudAuthDraft(seed);
   const [result, setResult] = useState<TestResult>({ status: "idle" });
@@ -232,7 +243,7 @@ export function useConnectionEditor({
     maskRules,
     tags,
     cloudAuth: cloudAuthValue,
-    passwordCleared: keychainPassword && !password && mode !== "string" && !cloudAuthValue,
+    passwordCleared: keychainPassword && !password && !cloudAuthValue,
     vault:
       vault && storeInVault && !isProfileConnection(mode === "string" ? quickKind : kind)
         ? { host: extensionHost, name: vault.name }
@@ -257,7 +268,7 @@ export function useConnectionEditor({
       setTrusted,
       setFile,
       setTnsAlias,
-      setValue,
+      setValue: setUrlValue,
       value,
       setSsl,
       step,
@@ -405,6 +416,7 @@ export function useConnectionEditor({
     setTrusted,
     setUser,
     setValue,
+    setUrlValue,
     showPassword,
     sshAuth,
     sshEnabled,

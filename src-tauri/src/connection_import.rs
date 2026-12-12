@@ -154,17 +154,19 @@ struct Navicat11 {
     initial_chain: [u8; 8],
 }
 
-fn navicat11() -> &'static Navicat11 {
-    static CIPHER: OnceLock<Navicat11> = OnceLock::new();
-    CIPHER.get_or_init(|| {
-        let key = Sha1::digest(NAVICAT11_SEED);
-        let cipher = Blowfish::new_from_slice(&key).expect("Blowfish akzeptiert 20-Byte-Schlüssel");
-        let initial_chain = encrypt_block(&cipher, [0xFF; 8]);
-        Navicat11 {
-            cipher,
-            initial_chain,
-        }
-    })
+fn navicat11() -> Option<&'static Navicat11> {
+    static CIPHER: OnceLock<Option<Navicat11>> = OnceLock::new();
+    CIPHER
+        .get_or_init(|| {
+            let key = Sha1::digest(NAVICAT11_SEED);
+            let cipher = Blowfish::new_from_slice(&key).ok()?;
+            let initial_chain = encrypt_block(&cipher, [0xFF; 8]);
+            Some(Navicat11 {
+                cipher,
+                initial_chain,
+            })
+        })
+        .as_ref()
 }
 
 fn encrypt_block(cipher: &Blowfish, block: [u8; 8]) -> [u8; 8] {
@@ -181,7 +183,7 @@ fn decrypt_block(cipher: &Blowfish, block: [u8; 8]) -> [u8; 8] {
 
 pub fn decrypt_navicat11(value: &str) -> Option<String> {
     let bytes = decode_hex(value)?;
-    let state = navicat11();
+    let state = navicat11()?;
     let cipher = &state.cipher;
     let mut chain = state.initial_chain;
     let mut plain = Vec::with_capacity(bytes.len());

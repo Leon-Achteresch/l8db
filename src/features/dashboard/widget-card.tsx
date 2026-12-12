@@ -74,7 +74,7 @@ export const WidgetCard = memo(function WidgetCard({
           />
         </SourceScope>
       ) : (
-        <div className="dashboard-widget h-full truncate rounded-lg border bg-card p-4 text-sm text-muted-foreground shadow-xs">
+        <div className="dashboard-widget h-full truncate rounded-2xl border border-border/50 bg-card p-4 text-sm text-muted-foreground shadow-xs">
           {widget.title || dataset?.name || CHARTS[widget.chart].label}
         </div>
       )}

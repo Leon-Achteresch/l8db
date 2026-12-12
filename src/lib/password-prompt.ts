@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { connectionSummary } from "@/lib/connection-url";
 import { USER_REQUIRED } from "@/lib/connection-url/constants";
-import { type SavedConnection, useConnectionsStore } from "@/lib/connections";
+import { activeCloudAuth, type SavedConnection, useConnectionsStore } from "@/lib/connections";
 import { loadSecret as readStoredSecret } from "@/lib/db";
 import {
   extractUrlPassword,
@@ -49,9 +49,14 @@ export function needsUser(connection: SavedConnection): boolean {
   }
 }
 
+export function isPasswordless(kind: SavedConnection["kind"]): boolean {
+  return kind === "jdbc" || kind === "workspace" || kind === "convex";
+}
+
 export function needsPassword(connection: SavedConnection): boolean {
-  if (connection.kind === "jdbc" || connection.kind === "workspace") return false;
+  if (isPasswordless(connection.kind)) return false;
   if (needsUser(connection)) return true;
+  if (activeCloudAuth(connection.kind, connection.cloudAuth)) return false;
   if (extractUrlPassword(connection.connectionString) !== null) return false;
   try {
     return Boolean(connectionSummary(connection.connectionString, connection.kind).user);

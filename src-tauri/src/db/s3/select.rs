@@ -26,14 +26,16 @@ pub enum Statement {
     },
 }
 
-fn from_pattern() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
+fn from_pattern() -> Result<&'static Regex, String> {
+    static RE: OnceLock<Result<Regex, String>> = OnceLock::new();
     RE.get_or_init(|| {
         Regex::new(
             r#"(?is)\bFROM\s+(s3://[^\s;]+|"[^"]+"|'[^']+'|`[^`]+`|[a-z0-9][a-z0-9.\-]*/[^\s;]+)"#,
         )
-        .expect("FROM-Muster")
+        .map_err(|e| e.to_string())
     })
+    .as_ref()
+    .map_err(Clone::clone)
 }
 
 fn split_target(raw: &str, default_bucket: Option<&str>) -> (String, String) {
@@ -68,7 +70,7 @@ pub fn parse(sql: &str, default_bucket: Option<&str>) -> Result<Statement, Strin
     if !lower.starts_with("select") {
         return Err("Unterstützt: SELECT … FROM s3://bucket/datei.csv (S3 Select), LIST s3://bucket/präfix, SHOW BUCKETS.".to_string());
     }
-    let found = from_pattern()
+    let found = from_pattern()?
         .captures(text)
         .and_then(|c| c.get(1))
         .ok_or("S3 Select benötigt ein Objekt im FROM, z. B. FROM s3://bucket/daten.csv s")?;

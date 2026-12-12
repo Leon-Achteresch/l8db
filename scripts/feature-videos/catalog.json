@@ -90,5 +90,18 @@
     "requiredCapabilities": [],
     "modes": ["normal"],
     "actionId": "settings"
+  },
+  {
+    "id": "report-issue",
+    "revision": "1",
+    "title": "Problem mit einem Satz melden",
+    "summary": "Strg+Umschalt+B öffnet überall „Problem melden“. Ein Satz genügt: l8db hängt Ansicht, Splitview-Layout und letzte Klicks an und legt das Issue ohne GitHub-Konto an.",
+    "sourceCommit": "ca2a54bd",
+    "introducedIn": "0.22.0",
+    "priority": 93,
+    "platforms": ["macos", "windows", "linux"],
+    "requiredCapabilities": [],
+    "modes": ["easy", "normal"],
+    "actionId": "settings"
   }
 ]

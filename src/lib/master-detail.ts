@@ -7,8 +7,9 @@ import { useConnectionsStore } from "@/lib/connections";
 import type { DatabaseKind } from "@/lib/db";
 import { databaseFromConnectionString, useDbSelectionStore } from "@/lib/db-selection";
 import { isReadOnlyStatement } from "@/lib/perf-test";
-import { usePaneConnectionId } from "@/lib/split-view";
+import { paneConnectionId, usePaneConnectionId, useSplitView } from "@/lib/split-view";
 import { quoteString } from "@/lib/sql-filter";
+import { syncAcrossWindows } from "@/lib/window-sync";
 
 export type MasterCell = {
   column: string;
@@ -255,6 +256,8 @@ export const useMasterDetail = create<MasterDetailState>()(
   ),
 );
 
+syncAcrossWindows("l8db.master-detail", () => void useMasterDetail.persist.rehydrate());
+
 export function usePaneSourceKey(tab: string | null): string | null {
   const activeId = useConnectionsStore((state) => state.activeId);
   const override = usePaneConnectionId(tab);
@@ -273,6 +276,40 @@ export function usePaneSourceKey(tab: string | null): string | null {
         database ?? databaseFromConnectionString(connection.connectionString),
       )
     : null;
+}
+
+export function paneSourceKey(activeId: string, tab: string): string | null {
+  const { connections } = useConnectionsStore.getState();
+  const id = paneConnectionId(useSplitView.getState(), tab, activeId, connections) ?? activeId;
+  const connection = connections.find((entry) => entry.id === id);
+  return connection
+    ? formatPaneSourceKey(
+        activeId,
+        tab,
+        id,
+        useDbSelectionStore.getState().databaseByConnection[id] ??
+          databaseFromConnectionString(connection.connectionString),
+      )
+    : null;
+}
+
+export function copyMasterDetailScripts(
+  links: { from: string; to: string; rewrite: (sql: string) => string }[],
+): void {
+  const { scripts, sourceColumns } = useMasterDetail.getState();
+  const missing = links.filter(
+    ({ from, to }) => scripts[from] !== undefined && !Object.hasOwn(scripts, to),
+  );
+  if (missing.length === 0) return;
+  useMasterDetail.setState((state) => {
+    const nextScripts = { ...state.scripts };
+    const nextColumns = { ...state.sourceColumns };
+    for (const { from, to, rewrite } of missing) {
+      nextScripts[to] = rewrite(scripts[from]);
+      if (sourceColumns[from] !== undefined) nextColumns[to] = sourceColumns[from];
+    }
+    return { scripts: nextScripts, sourceColumns: nextColumns };
+  });
 }
 
 export function formatPaneSourceKey(

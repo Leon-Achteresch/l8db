@@ -61,7 +61,7 @@ export function ChannelFields({ value, onChange, fieldPrefix = "" }: Props) {
     setTesting(true);
     try {
       await testAutomationChannel(value);
-      toast.success("Testnachricht gesendet.");
+      toast.result("Testnachricht gesendet.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
     } finally {

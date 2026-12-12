@@ -3,6 +3,7 @@ import { persist } from "zustand/middleware";
 import { createSafeJsonStorage } from "@/lib/buffered-storage";
 
 import { listTransactions } from "@/lib/db";
+import { mergeOwnChanges, syncAcrossWindows } from "@/lib/window-sync";
 
 export interface TransactionChange {
   id: string;
@@ -50,14 +51,29 @@ interface TransactionStoreState {
   busyTransactions: Record<string, number>;
   finalizingTransactions: string[];
   panelOpen: boolean;
+  panelExpanded: boolean;
+  panelDocked: boolean;
   togglePanel: () => void;
   setPanelOpen: (open: boolean) => void;
+  setPanelExpanded: (expanded: boolean) => void;
+  setPanelDocked: (docked: boolean) => void;
   addTransaction: (tx: ActiveTransaction) => void;
   removeTransaction: (txId: string) => void;
   addChange: (txId: string, change: TransactionChange) => void;
   clearChanges: (txId: string) => void;
   setDatabaseChanges: (txId: string, databaseChanges: DatabaseChanges) => void;
   syncWithBackend: () => Promise<void>;
+}
+
+let sharedTransactions: ActiveTransaction[] | undefined;
+let flushedTransactions: ActiveTransaction[] = [];
+
+function persistedTransactions(mine: ActiveTransaction[]): ActiveTransaction[] {
+  const before = flushedTransactions;
+  flushedTransactions = mine;
+  if (!sharedTransactions) return mine;
+  sharedTransactions = mergeOwnChanges(sharedTransactions, before, mine, (tx) => tx.txId);
+  return sharedTransactions;
 }
 
 export const useTransactionStore = create<TransactionStoreState>()(
@@ -67,9 +83,13 @@ export const useTransactionStore = create<TransactionStoreState>()(
       busyTransactions: {},
       finalizingTransactions: [],
       panelOpen: false,
+      panelExpanded: false,
+      panelDocked: false,
 
       togglePanel: () => set((s) => ({ panelOpen: !s.panelOpen })),
       setPanelOpen: (open) => set({ panelOpen: open }),
+      setPanelExpanded: (expanded) => set({ panelExpanded: expanded }),
+      setPanelDocked: (docked) => set({ panelDocked: docked }),
 
       addTransaction: (tx) => set((s) => ({ transactions: [...s.transactions, tx] })),
 
@@ -116,12 +136,24 @@ export const useTransactionStore = create<TransactionStoreState>()(
       name: "l8db.transactions",
       storage: createSafeJsonStorage(),
       partialize: (state) => ({
-        transactions: state.transactions,
+        transactions: persistedTransactions(state.transactions),
         panelOpen: state.panelOpen,
+        panelDocked: state.panelDocked,
       }),
     },
   ),
 );
+
+flushedTransactions = useTransactionStore.getState().transactions;
+
+syncAcrossWindows("l8db.transactions", (value) => {
+  try {
+    const transactions = JSON.parse(value ?? "null")?.state?.transactions;
+    if (Array.isArray(transactions)) sharedTransactions = transactions;
+  } catch {
+    return;
+  }
+});
 
 export function getTransactionForConnection(connectionId: string): ActiveTransaction | undefined {
   return useTransactionStore.getState().transactions.find((t) => t.connectionId === connectionId);

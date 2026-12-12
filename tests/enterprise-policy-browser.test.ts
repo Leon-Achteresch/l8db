@@ -173,6 +173,7 @@ test.skipIf(!process.env.L8DB_ENTERPRISE_BROWSER)(
           workflows: true,
           testViews: false,
           autoIssueReports: false,
+          autoImprovementReports: false,
         };
         internals.invoke = (command, args) => {
           if (command === "organization_policy")

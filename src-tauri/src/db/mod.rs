@@ -56,6 +56,7 @@ mod postgres;
 pub mod principals;
 pub(crate) use mysql::strip_int_widths as mysql_type_text;
 pub(crate) use postgres::run_simple_query as run_postgres_simple_query;
+pub(crate) mod convex;
 pub mod postgres_health;
 pub mod provider;
 pub(crate) mod redis;
@@ -161,6 +162,57 @@ impl RowCount {
 
 pub const MAX_ROW_COUNT_CAP: i64 = 10_000_000;
 
+pub(crate) fn capped_count_query(
+    kind: DatabaseKind,
+    target: &str,
+    where_sql: &str,
+    cap: i64,
+) -> Option<String> {
+    let limit = cap.saturating_add(1);
+    Some(match kind {
+        DatabaseKind::Mysql => format!(
+            "SELECT COUNT(*) AS N FROM (SELECT 1 AS X FROM {target}{where_sql} LIMIT {limit}) l8db_capped"
+        ),
+        DatabaseKind::Mssql => format!(
+            "SELECT COUNT_BIG(*) AS N FROM (SELECT TOP ({limit}) 1 AS X FROM {target}{where_sql}) l8db_capped"
+        ),
+        DatabaseKind::Oracle => format!(
+            "SELECT COUNT(*) AS N FROM (SELECT 1 AS X FROM {target}{where_sql}) WHERE ROWNUM <= {limit}"
+        ),
+        _ => return None,
+    })
+}
+
+pub(crate) fn row_estimate_query(
+    kind: DatabaseKind,
+    schema: &str,
+    table: &str,
+    target: &str,
+) -> Option<String> {
+    let text = |value: &str| value.replace('\'', "''");
+    Some(match kind {
+        DatabaseKind::Mysql => format!(
+            "SELECT TABLE_ROWS AS N FROM information_schema.TABLES WHERE TABLE_SCHEMA = {} AND TABLE_NAME = {}",
+            if schema.is_empty() {
+                "DATABASE()".to_string()
+            } else {
+                mysql::value_lit(schema)
+            },
+            mysql::value_lit(table)
+        ),
+        DatabaseKind::Mssql => format!(
+            "SELECT SUM(p.rows) AS N FROM sys.partitions p WHERE p.object_id = OBJECT_ID(N'{}') AND p.index_id IN (0, 1)",
+            text(target)
+        ),
+        DatabaseKind::Oracle => format!(
+            "SELECT NUM_ROWS AS N FROM ALL_TABLES WHERE OWNER = '{}' AND TABLE_NAME = '{}'",
+            text(schema),
+            text(table)
+        ),
+        _ => return None,
+    })
+}
+
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum DuckdbFilePathContext {
@@ -209,6 +261,8 @@ pub struct CsvImportRequest {
     pub table: String,
     pub columns: Vec<String>,
     pub rows: Vec<Vec<Option<String>>>,
+    #[serde(default)]
+    pub decimal_comma: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -540,6 +594,8 @@ pub struct PrivilegeChange {
     pub role_name: String,
 }
 
+pub(crate) const TX_ABORTED: &str = "Die Transaktion ist auf dem Server nicht mehr offen (z. B. nach einem Deadlock); nicht bestätigte Änderungen wurden verworfen. Transaktion zurückrollen und die Änderungen erneut ausführen.";
+
 #[async_trait]
 pub trait TxSession: Send {
     async fn execute(&mut self, sql: &str) -> Result<QueryResult, String>;
@@ -547,6 +603,18 @@ pub trait TxSession: Send {
     async fn rollback(&mut self) -> Result<(), String>;
     async fn server_output(&mut self) -> Result<Vec<String>, String> {
         Ok(Vec::new())
+    }
+    fn bulk_binds(&self) -> bool {
+        false
+    }
+    async fn execute_many(
+        &mut self,
+        sql: &str,
+        numeric: &[bool],
+        rows: Vec<Vec<Option<String>>>,
+    ) -> Result<u64, String> {
+        let _ = (sql, numeric, rows);
+        Err(unsupported("Array-DML"))
     }
 }
 
@@ -1785,6 +1853,29 @@ pub(crate) fn quote_literal(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
 }
 
+pub fn literal_body(kind: DatabaseKind, text: &str) -> String {
+    match kind {
+        DatabaseKind::Mysql | DatabaseKind::Clickhouse => {
+            text.replace('\\', "\\\\").replace('\'', "''")
+        }
+        DatabaseKind::Snowflake | DatabaseKind::Bigquery => {
+            text.replace('\\', "\\\\").replace('\'', "\\'")
+        }
+        _ => text.replace('\'', "''"),
+    }
+}
+
+pub fn literal(kind: DatabaseKind, text: &str) -> String {
+    match kind {
+        DatabaseKind::Mysql => mysql::value_lit(text),
+        DatabaseKind::Mssql => mssql::lit(text),
+        DatabaseKind::Postgres if text.contains('\\') => {
+            format!("E'{}'", text.replace('\\', "\\\\").replace('\'', "''"))
+        }
+        _ => format!("'{}'", literal_body(kind, text)),
+    }
+}
+
 fn pg_error_label(code: &str, severity: &str) -> &'static str {
     match code {
         "3D000" => "Datenbank nicht gefunden",
@@ -2344,6 +2435,7 @@ pub fn create_adapter_from_string(
 ) -> Result<Box<dyn DatabaseAdapter>, String> {
     let database = database.filter(|db| !db.is_empty());
     let key = cloud_auth::pool_key(connection_string, database);
+    pool_state.track(connection_string, &key);
     Ok(match kind {
         DatabaseKind::Jdbc => Box::new(jdbc::JdbcAdapter::new(connection_string)?),
         DatabaseKind::Workspace => Box::new(crate::workspaces::WorkspaceAdapter::new(
@@ -2354,6 +2446,7 @@ pub fn create_adapter_from_string(
             connection_string,
             database,
         )?),
+        DatabaseKind::Convex => Box::new(convex::ConvexAdapter::new(connection_string)?),
         DatabaseKind::Postgres => Box::new(postgres::PostgresAdapter::from_connection_string(
             connection_string,
             database,
@@ -2500,6 +2593,45 @@ pub fn build_object_ddl(req: &ObjectDdlRequest) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn capped_count_queries_stop_after_the_cap_and_estimates_quote_names() {
+        use super::{capped_count_query, row_estimate_query, DatabaseKind};
+        let mysql = capped_count_query(DatabaseKind::Mysql, "`shop`.`orders`", "", 100).unwrap();
+        assert!(mysql.contains("FROM `shop`.`orders` LIMIT 101)"), "{mysql}");
+        let mssql =
+            capped_count_query(DatabaseKind::Mssql, "[dbo].[big]", " WHERE a > 1", 100).unwrap();
+        assert!(
+            mssql.contains("SELECT TOP (101) 1 AS X FROM [dbo].[big] WHERE a > 1"),
+            "{mssql}"
+        );
+        let oracle =
+            capped_count_query(DatabaseKind::Oracle, "\"L8DB\".\"BIG\"", "", i64::MAX).unwrap();
+        assert!(
+            oracle.ends_with(&format!("WHERE ROWNUM <= {}", i64::MAX)),
+            "{oracle}"
+        );
+        assert_eq!(capped_count_query(DatabaseKind::Sqlite, "t", "", 1), None);
+
+        let estimate =
+            |kind, schema, table, target| row_estimate_query(kind, schema, table, target);
+        let mysql = estimate(DatabaseKind::Mysql, "", "o'r\\ders", "`o'r\\ders`").unwrap();
+        assert!(mysql.contains("TABLE_SCHEMA = DATABASE()"), "{mysql}");
+        assert!(mysql.contains("TABLE_NAME = _utf8mb4 X'"), "{mysql}");
+        let mysql = estimate(DatabaseKind::Mysql, "shop", "o'rders", "").unwrap();
+        assert!(
+            mysql.contains("TABLE_SCHEMA = 'shop' AND TABLE_NAME = 'o''rders'"),
+            "{mysql}"
+        );
+        let mssql = estimate(DatabaseKind::Mssql, "dbo", "o'x", "[dbo].[o'x]").unwrap();
+        assert!(mssql.contains("OBJECT_ID(N'[dbo].[o''x]')"), "{mssql}");
+        let oracle = estimate(DatabaseKind::Oracle, "L8DB", "BIG", "").unwrap();
+        assert!(
+            oracle.contains("OWNER = 'L8DB' AND TABLE_NAME = 'BIG'"),
+            "{oracle}"
+        );
+        assert_eq!(estimate(DatabaseKind::Sqlite, "", "t", "t"), None);
+    }
+
     #[test]
     fn parse_proc_stat_cpu_counts_idle_and_iowait_as_free() {
         let text = "cpu  100 5 50 800 20 3 2 0 0 0\ncpu0 50 2 25 400 10 1 1 0 0 0\n";
@@ -3394,7 +3526,7 @@ mod value_viewer_live_tests;
 #[cfg(test)]
 mod backup_live_tests;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod import_live_tests;
 
 #[cfg(test)]

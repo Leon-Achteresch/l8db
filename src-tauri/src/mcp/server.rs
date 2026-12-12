@@ -1,7 +1,7 @@
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use super::catalog::Catalog;
@@ -140,11 +140,17 @@ pub(crate) struct Server {
 }
 
 pub fn serve() {
-    let runtime = tokio::runtime::Builder::new_multi_thread()
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(super::pump::PARALLEL)
         .enable_all()
         .build()
-        .expect("tokio runtime");
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("Tokio-Runtime: {error}");
+            std::process::exit(1);
+        }
+    };
     let server = Server {
         pool: db::pool::create_sealed_pool_state(),
         columns: Default::default(),
@@ -307,13 +313,7 @@ fn offered(config: &McpConfig) -> Vec<Value> {
         .filter(|tool| config.workflows || tool["name"] != "workflow")
         .filter(|tool| tool["name"] != "transfer" || super::transfer::offered(config))
         .filter(|tool| tool["name"] != "report_issue" || crate::issues::relay().is_ok())
-        .map(|tool| {
-            if config.auto_issues {
-                crate::issues::automatic(tool)
-            } else {
-                tool
-            }
-        })
+        .map(|tool| crate::issues::adapt(tool, config))
         .filter(|tool| {
             tool["name"] != "code" || exposed(config).any(|connection| sql_family(connection.kind))
         })
@@ -661,6 +661,12 @@ impl Server {
                     audit(connection, name, &args.to_string(), &result, started);
                 }
                 result
+            }
+            "report_issue" if crate::issues::improvement(&args, config) => {
+                match crate::issues::compose_improvement(&args, "Automatisch über MCP vorgeschlagen") {
+                    Ok((title, body)) => crate::issues::submit_improvement(&title, &body).await,
+                    Err(error) => Err(error),
+                }
             }
             "report_issue" if config.auto_issues => {
                 match crate::issues::compose_automatic(&args, "Automatisch über MCP gemeldet") {
@@ -1071,6 +1077,18 @@ pub(super) fn check_write_sql(
     connection: &McpConnection,
     index: &redact::SchemaIndex,
 ) -> Result<(), String> {
+    check_write_reading(sql, connection, index)?;
+    match redact::plain_comment_reading(sql) {
+        Some(plain) => check_write_reading(&plain, connection, index),
+        None => Ok(()),
+    }
+}
+
+fn check_write_reading(
+    sql: &str,
+    connection: &McpConnection,
+    index: &redact::SchemaIndex,
+) -> Result<(), String> {
     if statement_count(connection.kind, sql) > 1 {
         return Err(single_statement(connection));
     }
@@ -1080,7 +1098,8 @@ pub(super) fn check_write_sql(
     }
     let index_ddl =
         connection.kind == DatabaseKind::Elasticsearch && db::elasticsearch::is_index_ddl(sql);
-    if !connection.allow_ddl && (index_ddl || redact::is_ddl(sql)) {
+    let convex_ddl = connection.kind == DatabaseKind::Convex && db::convex::is_schema_change(sql);
+    if !connection.allow_ddl && (index_ddl || convex_ddl || redact::is_ddl(sql)) {
         return Err(format!(
             "DDL ist für '{}' nicht freigegeben.",
             connection.name
@@ -1182,6 +1201,18 @@ pub(super) fn check_read_sql(
     connection: &McpConnection,
     index: &redact::SchemaIndex,
 ) -> Result<(), String> {
+    check_read_reading(sql, connection, index)?;
+    match redact::plain_comment_reading(sql) {
+        Some(plain) => check_read_reading(&plain, connection, index),
+        None => Ok(()),
+    }
+}
+
+fn check_read_reading(
+    sql: &str,
+    connection: &McpConnection,
+    index: &redact::SchemaIndex,
+) -> Result<(), String> {
     match http_read_only(connection.kind, sql) {
         Some(true) if connection.kind == DatabaseKind::S3 => {
             return redact::check_s3_select(sql, index)
@@ -1232,19 +1263,24 @@ pub(super) fn check_read_sql(
             "query ist read-only, '{word}' ist nicht erlaubt. Heißt eine Spalte so, mit Tabellenalias qualifizieren (z. B. t.{word})."
         ));
     }
-    if let Some(dialect) = dialect(connection.kind) {
-        redact::check_dialect(sql, dialect, index, row_values(connection.kind))?;
+    for dialect in dialects(connection.kind) {
+        redact::check_dialect(sql, *dialect, index, row_values(connection.kind))?;
     }
     redact::check_references(sql, index, row_values(connection.kind))
 }
 
-fn dialect(kind: DatabaseKind) -> Option<redact::Dialect> {
+fn dialects(kind: DatabaseKind) -> &'static [redact::Dialect] {
     match kind {
-        DatabaseKind::Mysql => Some(redact::Dialect::Mysql),
-        DatabaseKind::Postgres | DatabaseKind::Duckdb => Some(redact::Dialect::Postgres),
-        DatabaseKind::Sqlite | DatabaseKind::SqliteHttp => Some(redact::Dialect::Sqlite),
-        DatabaseKind::Clickhouse | DatabaseKind::Bigquery => Some(redact::Dialect::Backslash),
-        _ => None,
+        DatabaseKind::Mysql => &[redact::Dialect::Mysql],
+        DatabaseKind::Postgres | DatabaseKind::Duckdb => &[redact::Dialect::Postgres],
+        DatabaseKind::Sqlite | DatabaseKind::SqliteHttp => &[redact::Dialect::Sqlite],
+        DatabaseKind::Clickhouse => &[redact::Dialect::Backslash],
+        DatabaseKind::Bigquery => &[redact::Dialect::Bigquery],
+        DatabaseKind::Oracle => &[redact::Dialect::Oracle],
+        DatabaseKind::Odbc | DatabaseKind::Jdbc => {
+            &[redact::Dialect::Oracle, redact::Dialect::Postgres]
+        }
+        _ => &[],
     }
 }
 
@@ -1253,6 +1289,9 @@ fn http_read_only(kind: DatabaseKind, sql: &str) -> Option<bool> {
         DatabaseKind::Elasticsearch => db::elasticsearch::read_only_request(sql),
         DatabaseKind::Influxdb => db::influxdb::read_only_statement(sql),
         DatabaseKind::S3 => Some(true),
+        DatabaseKind::Convex => {
+            Some(db::convex::parse_function_call(sql).map_or(true, |call| call.kind == "query"))
+        }
         _ => None,
     }
 }
@@ -1704,9 +1743,14 @@ pub fn format_result(
     cap(lines.join("\n"), config.max_chars)
 }
 
+static CONNECTION_URL: LazyLock<Option<regex::Regex>> =
+    LazyLock::new(|| regex::Regex::new(r"[a-z][a-z0-9+.-]*://[^\s]+").ok());
+
 pub(crate) fn scrub_error(error: &str) -> String {
-    let re = regex::Regex::new(r"[a-z][a-z0-9+.-]*://[^\s]+").unwrap();
-    re.replace_all(error, "[connection-url]").into_owned()
+    match CONNECTION_URL.as_ref() {
+        Some(re) => re.replace_all(error, "[connection-url]").into_owned(),
+        None => "[connection-url]".to_string(),
+    }
 }
 
 pub(super) fn audit(
@@ -1726,19 +1770,26 @@ pub(super) fn audit(
         "error": result.as_ref().err().map(|e| scrub_error(e)),
     });
     let path = config::audit_path();
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let mut options = std::fs::OpenOptions::new();
-    options.create(true).append(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    if let Ok(mut file) = options.open(&path) {
+    let written = (|| -> std::io::Result<()> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut options = std::fs::OpenOptions::new();
+        options.create(true).append(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&path)?;
         config::restrict(&path);
-        let _ = file.write_all(format!("{entry}\n").as_bytes());
+        file.write_all(format!("{entry}\n").as_bytes())
+    })();
+    if let Err(error) = written {
+        log::warn!(
+            "MCP-Audit-Log {} nicht geschrieben: {error}",
+            path.display()
+        );
     }
 }
 
@@ -1823,6 +1874,39 @@ mod tests {
         assert!(validate_read_query(DatabaseKind::Redis, "GET example".into()).is_ok());
         assert!(validate_read_query(DatabaseKind::Redis, "GET a\nGET b".into()).is_ok());
         assert!(validate_read_query(DatabaseKind::Mysql, "SELECT 1; SELECT 2".into()).is_ok());
+        for sql in [
+            "SELECT 1; /*!50000 DROP TABLE customers */",
+            "SELECT 1; /*M! DROP TABLE customers */;",
+            "/*! DROP TABLE customers */",
+        ] {
+            assert!(
+                validate_read_query(DatabaseKind::Mysql, sql.into()).is_err(),
+                "{sql}"
+            );
+        }
+        assert!(validate_read_query(
+            DatabaseKind::Mysql,
+            "SELECT /*!50000 SQL_NO_CACHE */ 1; /* DROP TABLE customers; */ SELECT 2".into()
+        )
+        .is_ok());
+        for (kind, sql) in [
+            (
+                DatabaseKind::Mysql,
+                "SELECT 1 /*!99999 ' */; DROP TABLE customers -- '",
+            ),
+            (DatabaseKind::Postgres, "/*! ' */ DROP TABLE customers -- '"),
+            (
+                DatabaseKind::Postgres,
+                "SELECT 1 /*+ ' */; DROP TABLE customers -- '",
+            ),
+        ] {
+            assert!(validate_read_query(kind, sql.into()).is_err(), "{sql}");
+        }
+        assert!(validate_read_query(
+            DatabaseKind::Oracle,
+            "SELECT /*+ PARALLEL(4) */ id FROM example".into()
+        )
+        .is_ok());
         assert!(validate_read_query(DatabaseKind::Mysql, "SELECT * FROM sp_orders".into()).is_ok());
         let error =
             validate_read_query(DatabaseKind::Mssql, "SELECT xp_cmdshell".into()).unwrap_err();
@@ -2863,6 +2947,47 @@ mod tests {
         assert!(check_read_sql("SELECT s._2 FROM s3://b/users.csv s", &s3, &index).is_err());
         assert!(check_read_sql("SELECT s.password FROM s3://b/users.csv s", &s3, &index).is_err());
         assert!(check_read_sql("SELECT * FROM s3://b/users.csv", &s3, &index).is_ok());
+        let convex = McpConnection {
+            kind: DatabaseKind::Convex,
+            ..connection(true)
+        };
+        assert!(check_read_sql("messages:list {\"limit\": 5}", &convex, &index).is_ok());
+        assert!(check_read_sql("query messages:list", &convex, &index).is_ok());
+        assert!(check_read_sql("mutation messages:send {}", &convex, &index).is_err());
+        assert!(check_read_sql("action jobs:run", &convex, &index).is_err());
+        for kind in [DatabaseKind::Oracle, DatabaseKind::Odbc, DatabaseKind::Jdbc] {
+            let generic = McpConnection {
+                kind,
+                ..connection(true)
+            };
+            for sql in [
+                "SELECT q'[ ' ]' AS a, password AS p FROM users -- ]'",
+                "SELECT nq'{ ' }' AS a, password AS p FROM users -- }'",
+            ] {
+                assert!(
+                    check_read_sql(sql, &generic, &index).is_err(),
+                    "{kind:?}: {sql}"
+                );
+            }
+        }
+        for kind in [
+            DatabaseKind::Postgres,
+            DatabaseKind::Odbc,
+            DatabaseKind::Jdbc,
+        ] {
+            let generic = McpConnection {
+                kind,
+                ..connection(true)
+            };
+            assert!(
+                check_read_sql("SELECT U&\"\\0070assword\" FROM users", &generic, &index).is_err(),
+                "{kind:?}"
+            );
+            assert!(
+                check_read_sql("SELECT body FROM notes WHERE body = 'x'", &generic, &index).is_ok(),
+                "{kind:?}"
+            );
+        }
     }
 
     #[test]

@@ -1074,14 +1074,6 @@ pub fn qualified(kind: DatabaseKind, schema: &str, table: &str) -> String {
     }
 }
 
-fn text_literal(kind: DatabaseKind, text: &str) -> String {
-    match kind {
-        DatabaseKind::Mysql => super::mysql::value_lit(text),
-        DatabaseKind::Mssql => super::mssql::lit(text),
-        _ => super::quote_literal(text),
-    }
-}
-
 pub fn literal(kind: DatabaseKind, value: &Val) -> String {
     match value {
         Val::Null => "NULL".into(),
@@ -1093,15 +1085,15 @@ pub fn literal(kind: DatabaseKind, value: &Val) -> String {
             }
             _ => if *b { "1" } else { "0" }.into(),
         },
-        Val::Text(t) | Val::Json(t) | Val::Time(t) => text_literal(kind, t),
+        Val::Text(t) | Val::Json(t) | Val::Time(t) => super::literal(kind, t),
         Val::Date(d) => match kind {
-            DatabaseKind::Oracle => format!("DATE {}", text_literal(kind, d)),
-            _ => text_literal(kind, d),
+            DatabaseKind::Oracle => format!("DATE {}", super::literal(kind, d)),
+            _ => super::literal(kind, d),
         },
         Val::Timestamp(t) => match kind {
-            DatabaseKind::Oracle => format!("TIMESTAMP {}", text_literal(kind, t)),
-            DatabaseKind::Mssql => text_literal(kind, &t.replacen(' ', "T", 1)),
-            _ => text_literal(kind, t),
+            DatabaseKind::Oracle => format!("TIMESTAMP {}", super::literal(kind, t)),
+            DatabaseKind::Mssql => super::literal(kind, &t.replacen(' ', "T", 1)),
+            _ => super::literal(kind, t),
         },
         Val::Raw(sql) => sql.clone(),
     }
@@ -1792,7 +1784,6 @@ pub async fn preview(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
 pub async fn run(
     adapter: &dyn DatabaseAdapter,
     kind: DatabaseKind,
@@ -2023,7 +2014,10 @@ pub async fn datagen_seed_script(
     seed_script(adapter.as_ref(), kind, &request).await
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Tauri commands receive each frontend argument and managed state as its own parameter"
+)]
 #[tauri::command]
 pub async fn datagen_run(
     kind: DatabaseKind,
@@ -2273,7 +2267,7 @@ mod tests {
         let pg = insert_statement(DatabaseKind::Postgres, "public", "t", &columns, &rows).unwrap();
         assert_eq!(
             pg,
-            "INSERT INTO \"public\".\"t\" (\"name\", \"active\", \"at\") VALUES ('O''Neil', TRUE, '2020-01-01 10:00:00'), ('a\\b', FALSE, NULL)"
+            "INSERT INTO \"public\".\"t\" (\"name\", \"active\", \"at\") VALUES ('O''Neil', TRUE, '2020-01-01 10:00:00'), (E'a\\\\b', FALSE, NULL)"
         );
         let my = insert_statement(DatabaseKind::Mysql, "app", "t", &columns, &rows).unwrap();
         assert!(my.starts_with("INSERT INTO `app`.`t` (`name`, `active`, `at`) VALUES"));

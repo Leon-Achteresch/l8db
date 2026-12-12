@@ -3,9 +3,15 @@ import { create } from "zustand";
 import { appRouter } from "@/lib/app-router";
 import { withTimeout } from "@/lib/async";
 import { connectionError, isAuthFailure, isProfileConnection } from "@/lib/connection-url";
-import { useConnectionsStore, usesTunnel } from "@/lib/connections";
-import { closeSshTunnel, connectionInOtherWindow, testConnectionString } from "@/lib/db";
-import { ensurePassword } from "@/lib/password-prompt";
+import { activeCloudAuth, useConnectionsStore, usesTunnel } from "@/lib/connections";
+import {
+  claimWindowConnection,
+  closeSshTunnel,
+  connectionInOtherWindow,
+  setWindowConnection,
+  testConnectionString,
+} from "@/lib/db";
+import { ensurePassword, isPasswordless } from "@/lib/password-prompt";
 import { useSettingsStore } from "@/lib/settings";
 import { hasStagedChanges } from "@/lib/staged-edits";
 import { getTransactionForConnection } from "@/lib/transactions";
@@ -36,6 +42,7 @@ async function performActivation(
   sshPassword?: string | null,
 ): Promise<TunnelOutcome> {
   useConnectionSwitch.setState({ targetId: id, isSwitching: true, errorId: null });
+  let claimed = false;
   try {
     const store = useConnectionsStore.getState();
     const previous = store.connections.find((entry) => entry.id === store.activeId);
@@ -57,6 +64,8 @@ async function performActivation(
     if (next && isProfileConnection(next.kind) && usesTunnel(next))
       return { ok: false, error: "Netzwerkzugang für diese Verbindung wird im Profil verwaltet." };
     if (usesTunnel(next)) {
+      claimed = true;
+      await claimWindowConnection(next.id).catch(() => undefined);
       const outcome = await ensureSshTunnel(next, sshPassword);
       if (!outcome.ok) return outcome;
     }
@@ -114,6 +123,8 @@ async function performActivation(
     if (active) void detectServerProduct(active);
     return { ok: true };
   } finally {
+    const { activeId } = useConnectionsStore.getState();
+    if (claimed && activeId !== id) void setWindowConnection(activeId).catch(() => undefined);
     useConnectionSwitch.setState({ targetId: null, isSwitching: false });
   }
 }
@@ -152,7 +163,12 @@ export async function activateConnectionWithToast(
     : toast.loading(id ? `Verbinde mit „${label}“…` : "Trenne Verbindung…");
   try {
     let outcome = await activateConnection(id, sshPassword);
-    while (id && !outcome.ok && isAuthFailure(outcome.error)) {
+    while (
+      id &&
+      !outcome.ok &&
+      isAuthFailure(outcome.error) &&
+      !(target && (isPasswordless(target.kind) || activeCloudAuth(target.kind, target.cloudAuth)))
+    ) {
       if (pending !== null) toast.dismiss(pending);
       if (
         !(await ensurePassword(

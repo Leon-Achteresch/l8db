@@ -47,3 +47,25 @@ export function compileMongoCondition(
   }
   return null;
 }
+
+export function compileConvexCondition(
+  column: string,
+  operator: string,
+  value: string,
+  dataType?: string,
+): string | null {
+  if (operator === "isNull" || operator === "isNotNull")
+    return JSON.stringify({ [column]: { [operator === "isNull" ? "$eq" : "$ne"]: null } });
+  if (operatorNeedsList(operator)) {
+    const values = parseFilterList(value).map((item) => mongoValue(item, dataType));
+    return values.length
+      ? JSON.stringify({ [column]: { [operator === "in" ? "$in" : "$nin"]: values } })
+      : null;
+  }
+  const comparison = { eq: "$eq", neq: "$ne", gt: "$gt", gte: "$gte", lt: "$lt", lte: "$lte" }[
+    operator
+  ];
+  return comparison && value.trim()
+    ? JSON.stringify({ [column]: { [comparison]: mongoValue(value, dataType) } })
+    : null;
+}

@@ -8,7 +8,7 @@ import { createServer } from "vite";
 import { reportScenario } from "../scripts/performance-report";
 
 test.skipIf(!process.env.L8DB_PERF_BROWSER)(
-  "QoL controls retain results, format time, size columns and persist masked snapshots without extra DB reads",
+  "QoL controls retain results, format time and persist masked snapshots without extra DB reads",
   async () => {
     const server = await createServer({
       configFile: false,
@@ -70,8 +70,7 @@ test.skipIf(!process.env.L8DB_PERF_BROWSER)(
       );
       await page.getByRole("button", { name: "Erfolgreich ausführen" }).click();
       await page
-        .getByTitle("Vollständigen Zellwert anzeigen", { exact: true })
-        .first()
+        .getByText("Ein längerer Wert der Zeile 0", { exact: true })
         .waitFor({ timeout: 5000 });
       const nodeCount = await page.locator("tbody tr").count();
       expect(nodeCount).toBeLessThan(70);
@@ -80,7 +79,8 @@ test.skipIf(!process.env.L8DB_PERF_BROWSER)(
       await page.getByRole("menuitem", { name: "Zeitdarstellung: Original", exact: true }).click();
       await page.getByRole("menuitemradio", { name: "UTC", exact: true }).click();
       await page.getByText("2026-10-25 00:30:45 UTC", { exact: true }).first().waitFor();
-      await page.getByRole("button", { name: "Inhaltsbreite", exact: true }).click();
+      await page.keyboard.press("Escape");
+      await page.locator("[data-icon-menu]").first().waitFor({ state: "detached" });
       await page.getByRole("button", { name: "Ergebnisoptionen", exact: true }).click();
       await page.getByRole("menuitem", { name: /Ergebnisstände/ }).click();
       await page.getByRole("textbox", { name: "Name des Ergebnisstands" }).fill("vor Migration");
@@ -106,7 +106,7 @@ test.skipIf(!process.env.L8DB_PERF_BROWSER)(
       failedLatencies.sort((a, b) => a - b);
       expect(failedLatencies.at(-1)).toBeLessThan(1000);
       expect(
-        await page.getByTitle("Vollständigen Zellwert anzeigen", { exact: true }).count(),
+        await page.getByText("Ein längerer Wert der Zeile 0", { exact: true }).count(),
       ).toBeGreaterThan(0);
       expect(calls.filter((command) => command === "execute_query").length).toBe(
         baselineRequests + 5,

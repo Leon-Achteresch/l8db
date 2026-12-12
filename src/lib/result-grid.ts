@@ -165,28 +165,67 @@ export function compareForSort(
   return direction === "asc" ? result : -result;
 }
 
+type SortColumn = {
+  empty: Uint8Array;
+  texts: string[];
+  values: Float64Array;
+  sign: number;
+};
+
+function sortColumn(rows: ResultRow[], sort: ResultSort, kind: ResultValueKind): SortColumn {
+  const empty = new Uint8Array(rows.length);
+  const texts = new Array<string>(rows.length);
+  const values = new Float64Array(rows.length).fill(Number.NaN);
+  for (let index = 0; index < rows.length; index++) {
+    const value = rows[index][sort.column];
+    if (isNullValue(value)) {
+      empty[index] = 1;
+      texts[index] = "";
+      continue;
+    }
+    const text = resultCellText(value);
+    texts[index] = text;
+    if (kind === "number") {
+      const parsed = Number(text);
+      if (Number.isFinite(parsed)) values[index] = parsed;
+    } else if (kind === "date") values[index] = Date.parse(text);
+  }
+  return { empty, texts, values, sign: sort.direction === "asc" ? 1 : -1 };
+}
+
+function compareAt(column: SortColumn, left: number, right: number): number {
+  const leftEmpty = column.empty[left];
+  const rightEmpty = column.empty[right];
+  if (leftEmpty || rightEmpty) return leftEmpty === rightEmpty ? 0 : leftEmpty ? 1 : -1;
+  const leftValue = column.values[left];
+  const rightValue = column.values[right];
+  const leftValid = !Number.isNaN(leftValue);
+  const rightValid = !Number.isNaN(rightValue);
+  let result: number;
+  if (leftValid && rightValid)
+    result = leftValue < rightValue ? -1 : leftValue > rightValue ? 1 : 0;
+  else if (leftValid || rightValid) result = leftValid ? -1 : 1;
+  else result = textCollator.compare(column.texts[left], column.texts[right]);
+  return result * column.sign;
+}
+
 export function sortResultRows(
   rows: ResultRow[],
   sorts: ResultSort[],
   kinds: Record<string, ResultValueKind> = {},
 ): ResultRow[] {
   if (sorts.length === 0) return rows;
+  const columns = sorts.map((sort) => sortColumn(rows, sort, kinds[sort.column] ?? "text"));
   return rows
-    .map((row, index) => ({ row, index }))
+    .map((_, index) => index)
     .sort((left, right) => {
-      for (const sort of sorts) {
-        const kind = kinds[sort.column] ?? "text";
-        const result = compareForSort(
-          left.row[sort.column],
-          right.row[sort.column],
-          kind,
-          sort.direction,
-        );
+      for (const column of columns) {
+        const result = compareAt(column, left, right);
         if (result !== 0) return result;
       }
-      return left.index - right.index;
+      return left - right;
     })
-    .map((entry) => entry.row);
+    .map((index) => rows[index]);
 }
 
 export function isFilterActive(filter: ResultFilter | undefined): boolean {

@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import relay from "../services/issue-relay/src/index.js";
+import relay, { limitKey } from "../services/issue-relay/src/index.js";
 import {
   createHandler,
   createLimiter,
@@ -110,7 +110,9 @@ test("self-hosted performance: 100k identities remain bounded, large uploads per
   const before = heapStats().heapSize;
   for (let index = 0; index < 100_000; index++) {
     const start = performance.now();
-    limiter.limit({ key: `ip-${index}` });
+    limiter.limit({
+      key: limitKey(`2001:db8:${(index >> 16).toString(16)}:${(index & 0xffff).toString(16)}::1`),
+    });
     durations.push(performance.now() - start);
   }
   expect(limiter.size).toBe(4096);

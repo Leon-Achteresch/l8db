@@ -5,6 +5,7 @@ import {
   findGridMatches,
   gridCellText,
   gridMatchKey,
+  rowsContainingText,
   runGridSearch,
   stepMatchIndex,
 } from "../src/lib/grid-search";
@@ -88,4 +89,27 @@ describe("runGridSearch", () => {
   test("behandelt Metazeichen im Textmodus als Literale", () => {
     expect(runGridSearch(rows, ["name"], "^ali", {}).matches).toEqual([]);
   });
+});
+
+test("rowsContainingText filters a full result quickly and keeps row identity", () => {
+  const columns = Array.from({ length: 20 }, (_, index) => `col_${index}`);
+  const big = Array.from({ length: 20_000 }, (_, row) =>
+    Object.fromEntries(
+      columns.map((column, index) => [
+        column,
+        index === 7 ? { nested: `wert ${row}` } : index % 3 ? `zeile ${row} spalte ${index}` : row,
+      ]),
+    ),
+  );
+  expect(rowsContainingText(big, columns, "wert 19999")).toEqual([big[19_999]]);
+  expect(rowsContainingText([{ a: null }], ["a"], "null")).toHaveLength(1);
+  const timings: number[] = [];
+  for (let run = 0; run < 7; run++) {
+    const started = performance.now();
+    rowsContainingText(big, columns, "kein treffer");
+    timings.push(performance.now() - started);
+  }
+  timings.sort((a, b) => a - b);
+  expect(timings[3]).toBeLessThan(250);
+  expect(timings[6]).toBeLessThan(500);
 });

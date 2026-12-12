@@ -40,6 +40,7 @@ function apply(store: Store, sql: string) {
 
 mock.module("@tauri-apps/api/core", () => ({
   invoke: async (command: string, args: Record<string, unknown> = {}) => {
+    if (command === "release_connection_pools") return undefined;
     calls.push({ command, sql: typeof args.sql === "string" ? args.sql : undefined });
     switch (command) {
       case "execute_query": {

@@ -14,16 +14,18 @@ use sha2::{Digest, Sha256};
 pub(crate) const GOOGLE_TOKEN_URI: &str = "https://oauth2.googleapis.com/token";
 const BIGQUERY_SCOPE: &str = "https://www.googleapis.com/auth/bigquery";
 
-pub(crate) fn http() -> &'static reqwest::Client {
+pub(crate) fn http() -> Result<&'static reqwest::Client, String> {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .timeout(Duration::from_secs(120))
-            .connect_timeout(super::execution::connection_duration())
-            .user_agent(concat!("l8db/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .expect("HTTP-Client")
-    })
+    if let Some(client) = CLIENT.get() {
+        return Ok(client);
+    }
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(120))
+        .connect_timeout(super::execution::connection_duration())
+        .user_agent(concat!("l8db/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(|e| format!("HTTP-Client konnte nicht erstellt werden: {e}"))?;
+    Ok(CLIENT.get_or_init(|| client))
 }
 
 const RETRIES: u32 = 3;
@@ -433,8 +435,8 @@ fn expand_home(path: &str) -> PathBuf {
     }
 }
 
-fn read_credentials(path: &std::path::Path) -> Result<String, String> {
-    std::fs::read_to_string(path).map_err(|e| {
+async fn read_credentials(path: &std::path::Path) -> Result<String, String> {
+    tokio::fs::read_to_string(path).await.map_err(|e| {
         format!(
             "Anmeldedatei {} konnte nicht gelesen werden: {e}",
             path.display()
@@ -455,9 +457,9 @@ pub(crate) async fn google_token(
             })
         }
         GoogleAuth::Json(text) => text.clone(),
-        GoogleAuth::File(path) => read_credentials(&expand_home(path))?,
+        GoogleAuth::File(path) => read_credentials(&expand_home(path)).await?,
         GoogleAuth::Adc => match adc_path() {
-            Some(path) => read_credentials(&path)?,
+            Some(path) => read_credentials(&path).await?,
             None if allow_anonymous => return Ok(GoogleToken::default()),
             None => return Err("Keine Application Default Credentials gefunden. Führe \"gcloud auth application-default login\" aus, setze GOOGLE_APPLICATION_CREDENTIALS oder hinterlege einen Service-Account-Schlüssel.".into()),
         },
@@ -528,7 +530,7 @@ pub(crate) async fn credentials_token(json: &str) -> Result<GoogleToken, String>
     let encoded = url::form_urlencoded::Serializer::new(String::new())
         .extend_pairs(form.iter().map(|(k, v)| (*k, v.as_str())))
         .finish();
-    let response = http()
+    let response = http()?
         .post(&token_uri)
         .header("Content-Type", "application/x-www-form-urlencoded")
         .body(encoded)

@@ -15,8 +15,11 @@ import {
   cellsToTsv,
   type GridCellRef,
   mergeSelectionCells,
+  selectionCellCount,
   selectionRange,
+  selectionToTsv,
   summarizeCells,
+  summarizeSelection,
 } from "@/lib/grid-selection";
 import { MasterSelectionContext, useMasterDetail } from "@/lib/master-detail";
 import type { TableRow } from "../data-table-types";
@@ -49,18 +52,26 @@ export function useGridSelection(
     [selection, visibleColumnIds],
   );
   const selectedCells = useMemo(
-    () => mergeSelectionCells(selectedRange, extraCells),
+    () => (extraCells.length === 0 ? null : mergeSelectionCells(selectedRange, extraCells)),
     [selectedRange, extraCells],
   );
-  const selectedCount = selectedCells.length;
-  const selectedByRow = useMemo(
-    () => (selectedCount > 1 ? cellsByRow(selectedCells) : NO_CELLS),
-    [selectedCount, selectedCells],
-  );
-  const selectionStats = useMemo(
-    () => (selectedCount > 1 ? summarizeCells(data, selectedCells) : null),
-    [selectedCount, data, selectedCells],
-  );
+  const selectedCount = selectedCells ? selectedCells.length : selectionCellCount(selectedRange);
+  const selectedByRow = useMemo(() => {
+    if (selectedCount <= 1) return NO_CELLS;
+    if (selectedCells) return cellsByRow(selectedCells);
+    const rows = new Map<number, Set<string>>();
+    if (!selectedRange) return rows;
+    const columns = new Set(selectedRange.columnIds);
+    for (let row = selectedRange.rowStart; row <= selectedRange.rowEnd; row += 1)
+      rows.set(row, columns);
+    return rows;
+  }, [selectedCount, selectedCells, selectedRange]);
+  const selectionStats = useMemo(() => {
+    if (selectedCount <= 1) return null;
+    return selectedCells
+      ? summarizeCells(data, selectedCells)
+      : summarizeSelection(data, selectedRange);
+  }, [selectedCount, data, selectedCells, selectedRange]);
 
   const selectionKey = useContext(MasterSelectionContext);
   const masterRows = useMemo(() => {
@@ -115,16 +126,22 @@ export function useGridSelection(
 
   const copySelection = useCallback(() => {
     if (selectedCount <= 1) return false;
-    const tsv = cellsToTsv(data, selectedCells, visibleColumnIds);
+    const tsv = selectedCells
+      ? cellsToTsv(data, selectedCells, visibleColumnIds)
+      : selectionToTsv(data, selectedRange);
     if (tsv === "") return false;
-    const rows = new Set(selectedCells.map((cell) => cell.rowIndex)).size;
+    const rows = selectedCells
+      ? new Set(selectedCells.map((cell) => cell.rowIndex)).size
+      : selectedRange
+        ? selectedRange.rowEnd - selectedRange.rowStart + 1
+        : 0;
     const loaded =
       totalCount != null && totalCount > data.length && rows === data.length
         ? ` (${data.length.toLocaleString("de-DE")} von ${totalCount.toLocaleString("de-DE")} Zeilen)`
         : "";
     void copyText(tsv, `${selectedCount} Zellen als TSV kopiert${loaded}.`);
     return true;
-  }, [selectedCells, selectedCount, data, visibleColumnIds, totalCount]);
+  }, [selectedCells, selectedRange, selectedCount, data, visibleColumnIds, totalCount]);
 
   return {
     setSelectionAnchor,

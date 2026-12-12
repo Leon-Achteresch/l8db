@@ -1173,14 +1173,28 @@ async fn run_statement(client: &mut MsClient, sql: &str) -> Result<QueryResult, 
 
 struct MssqlTx {
     client: MsClient,
+    aborted: bool,
 }
 
 #[async_trait]
 impl TxSession for MssqlTx {
     async fn execute(&mut self, sql: &str) -> Result<QueryResult, String> {
-        run_query(&mut self.client, sql).await
+        if self.aborted {
+            return Err(super::TX_ABORTED.into());
+        }
+        let result = run_query(&mut self.client, sql).await;
+        if let Err(error) = &result {
+            if open_transactions(&mut self.client).await == 0 {
+                self.aborted = true;
+                return Err(format!("{error}\n\n{}", super::TX_ABORTED));
+            }
+        }
+        result
     }
     async fn commit(&mut self) -> Result<(), String> {
+        if self.aborted {
+            return Err(super::TX_ABORTED.into());
+        }
         run_query(&mut self.client, "COMMIT").await.map(|_| ())
     }
     async fn rollback(&mut self) -> Result<(), String> {
@@ -1369,10 +1383,49 @@ impl DatabaseAdapter for MssqlAdapter {
             .unwrap_or(0))
     }
 
+    async fn count_rows_capped(
+        &self,
+        schema: &str,
+        table: &str,
+        filter: Option<&str>,
+        allow_raw_filter: bool,
+        cap: i64,
+    ) -> Result<super::RowCount, String> {
+        let kind = super::DatabaseKind::Mssql;
+        let where_sql = where_clause(filter, allow_raw_filter)?;
+        let target = Self::object(schema, table);
+        let sql = super::capped_count_query(kind, &target, &where_sql, cap).unwrap_or_default();
+        let count = self
+            .rows(&sql)
+            .await?
+            .first()
+            .map(|r| int(r, 0))
+            .unwrap_or(0);
+        let mut estimate = None;
+        if count > cap && where_sql.is_empty() {
+            if let Some(sql) = super::row_estimate_query(kind, schema, table, &target) {
+                estimate = self
+                    .rows(&sql)
+                    .await
+                    .ok()
+                    .and_then(|rows| rows.first().map(|r| int(r, 0)));
+            }
+        }
+        Ok(super::postgres::capped_count(
+            count,
+            estimate,
+            cap,
+            !where_sql.is_empty(),
+        ))
+    }
+
     async fn begin_transaction(&self) -> Result<Box<dyn TxSession>, String> {
         let mut client = self.dedicated().await?;
         run_query(&mut client, "BEGIN TRANSACTION").await?;
-        Ok(Box::new(MssqlTx { client }))
+        Ok(Box::new(MssqlTx {
+            client,
+            aborted: false,
+        }))
     }
 
     async fn execute_query(&self, sql: &str) -> Result<QueryResult, String> {
@@ -1819,6 +1872,77 @@ impl DatabaseAdapter for MssqlAdapter {
         ))
         .await
         .map(|_| ())
+    }
+
+    async fn get_er_schema(&self, schema: Option<&str>) -> Result<super::ERSchema, String> {
+        let filter = |column: &str| {
+            schema
+                .map(|s| format!(" WHERE {column} = {}", lit(s)))
+                .unwrap_or_default()
+        };
+        let columns = self
+            .rows(&format!(
+                "SELECT s.name, t.name, c.COLUMN_NAME, c.DATA_TYPE, c.IS_NULLABLE, \
+                 CASE WHEN pk.column_id IS NULL THEN 0 ELSE 1 END, \
+                 c.NUMERIC_PRECISION, c.NUMERIC_SCALE, c.DATETIME_PRECISION \
+                 FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id \
+                 JOIN INFORMATION_SCHEMA.COLUMNS c ON c.TABLE_SCHEMA = s.name AND c.TABLE_NAME = t.name \
+                 JOIN sys.columns sc ON sc.object_id = t.object_id AND sc.name = c.COLUMN_NAME \
+                 LEFT JOIN (SELECT ic.object_id, ic.column_id FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id WHERE i.is_primary_key = 1) pk \
+                 ON pk.object_id = sc.object_id AND pk.column_id = sc.column_id{} \
+                 ORDER BY s.name, t.name, c.ORDINAL_POSITION",
+                filter("s.name")
+            ))
+            .await?;
+        let keys = self
+            .rows(&format!(
+                "SELECT fk.name, ps.name, pt.name, pc.name, rs.name, rt.name, rc.name FROM sys.foreign_keys fk \
+                 JOIN sys.foreign_key_columns fkc ON fkc.constraint_object_id = fk.object_id \
+                 JOIN sys.tables pt ON pt.object_id = fk.parent_object_id JOIN sys.schemas ps ON ps.schema_id = pt.schema_id \
+                 JOIN sys.columns pc ON pc.object_id = fkc.parent_object_id AND pc.column_id = fkc.parent_column_id \
+                 JOIN sys.tables rt ON rt.object_id = fk.referenced_object_id JOIN sys.schemas rs ON rs.schema_id = rt.schema_id \
+                 JOIN sys.columns rc ON rc.object_id = fkc.referenced_object_id AND rc.column_id = fkc.referenced_column_id{} \
+                 ORDER BY ps.name, pt.name, fk.name, fkc.constraint_column_id",
+                filter("ps.name")
+            ))
+            .await?;
+        let mut tables: Vec<super::ERTable> = Vec::new();
+        for r in &columns {
+            let (owner, name) = (text(r, 0), text(r, 1));
+            if tables
+                .last()
+                .is_none_or(|table| table.schema != owner || table.name != name)
+            {
+                tables.push(super::ERTable {
+                    schema: owner,
+                    name,
+                    columns: Vec::new(),
+                });
+            }
+            if let Some(table) = tables.last_mut() {
+                table.columns.push(super::ERColumn {
+                    name: text(r, 2),
+                    data_type: sized_type(&text(r, 3), int(r, 6), int(r, 7), int(r, 8)),
+                    is_nullable: text(r, 4) == "YES",
+                    is_primary_key: int(r, 5) == 1,
+                });
+            }
+        }
+        Ok(super::ERSchema {
+            tables,
+            foreign_keys: keys
+                .iter()
+                .map(|r| ForeignKeyInfo {
+                    constraint_name: text(r, 0),
+                    from_schema: text(r, 1),
+                    from_table: text(r, 2),
+                    from_column: text(r, 3),
+                    to_schema: text(r, 4),
+                    to_table: text(r, 5),
+                    to_column: text(r, 6),
+                })
+                .collect(),
+        })
     }
 
     async fn list_foreign_keys(
@@ -3371,6 +3495,56 @@ mod tests {
             .unwrap();
         server
             .execute_query("DROP DATABASE l8db_leak")
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn live_aborted_transaction_refuses_further_statements() {
+        let adapter = MssqlAdapter::new(
+            &live_url(),
+            None,
+            crate::db::pool::create_pool_state(),
+            "tx-abort".into(),
+        )
+        .unwrap();
+        for sql in [
+            "IF OBJECT_ID('dbo.l8db_abort') IS NOT NULL DROP TABLE dbo.l8db_abort",
+            "CREATE TABLE dbo.l8db_abort (id INT PRIMARY KEY)",
+        ] {
+            adapter.execute_query(sql).await.unwrap();
+        }
+        let mut tx = adapter.begin_transaction().await.unwrap();
+        tx.execute("INSERT INTO dbo.l8db_abort VALUES (1)")
+            .await
+            .unwrap();
+        let kept = tx
+            .execute("INSERT INTO dbo.l8db_abort VALUES (1)")
+            .await
+            .unwrap_err();
+        assert!(!kept.contains(crate::db::TX_ABORTED), "{kept}");
+        tx.execute("SET XACT_ABORT ON").await.unwrap();
+        let lost = tx
+            .execute("INSERT INTO dbo.l8db_abort VALUES (1)")
+            .await
+            .unwrap_err();
+        assert!(lost.ends_with(crate::db::TX_ABORTED), "{lost}");
+        let later = tx
+            .execute("INSERT INTO dbo.l8db_abort VALUES (2)")
+            .await
+            .unwrap_err();
+        assert_eq!(later, crate::db::TX_ABORTED);
+        assert_eq!(tx.commit().await.unwrap_err(), crate::db::TX_ABORTED);
+        tx.rollback().await.unwrap();
+        let rows = adapter
+            .execute_query("SELECT COUNT(*) AS n FROM dbo.l8db_abort")
+            .await
+            .unwrap()
+            .rows;
+        assert_eq!(rows[0]["n"], 0);
+        adapter
+            .execute_query("DROP TABLE dbo.l8db_abort")
             .await
             .unwrap();
     }

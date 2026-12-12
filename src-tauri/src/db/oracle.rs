@@ -225,7 +225,7 @@ fn error_text(e: &oracle::Error) -> String {
     }
 }
 
-fn map_err(e: oracle::Error) -> String {
+pub(super) fn map_err(e: oracle::Error) -> String {
     if let Some(kind) = unsupported_type(&e) {
         return format!("Oracle: Der Spaltentyp {kind} wird nicht unterstützt.");
     }
@@ -935,44 +935,50 @@ fn order_column<'a>(columns: &'a [String], wanted: &str) -> Option<&'a str> {
     }
 }
 
+const TABLE_SCRIPT: &str = "DECLARE \
+  not_found EXCEPTION; PRAGMA EXCEPTION_INIT(not_found, -31608); \
+  o VARCHAR2(128) := :owner; n VARCHAR2(128) := :name; r CLOB; \
+  ws CONSTANT VARCHAR2(4) := ' ' || CHR(9) || CHR(10) || CHR(13); \
+  PROCEDURE add(piece CLOB) IS BEGIN r := r || CHR(10) || LTRIM(RTRIM(piece, ws), ws) || CHR(10); END; \
+  PROCEDURE dependent(kind VARCHAR2) IS BEGIN add(DBMS_METADATA.GET_DEPENDENT_DDL(kind, n, o)); EXCEPTION WHEN not_found THEN NULL; END; \
+BEGIN \
+  DBMS_METADATA.SET_TRANSFORM_PARAM(DBMS_METADATA.SESSION_TRANSFORM, 'SQLTERMINATOR', TRUE); \
+  BEGIN \
+    SELECT LTRIM(RTRIM(DBMS_METADATA.GET_DDL(CASE WHEN EXISTS (SELECT 1 FROM all_mviews WHERE owner = o AND mview_name = n) THEN 'MATERIALIZED_VIEW' ELSE 'TABLE' END, n, o), ws), ws) || CHR(10) INTO r FROM dual; \
+    FOR i IN (SELECT DBMS_METADATA.GET_DDL('INDEX', i.index_name, i.owner) ddl FROM all_indexes i \
+              WHERE i.table_owner = o AND i.table_name = n AND i.index_type <> 'LOB' \
+              AND NOT EXISTS (SELECT 1 FROM all_constraints c WHERE c.owner = i.table_owner AND c.table_name = i.table_name AND c.index_name = i.index_name) \
+              ORDER BY i.index_name) LOOP add(i.ddl); END LOOP; \
+    dependent('COMMENT'); dependent('TRIGGER'); dependent('OBJECT_GRANT'); \
+  EXCEPTION WHEN OTHERS THEN \
+    DBMS_METADATA.SET_TRANSFORM_PARAM(DBMS_METADATA.SESSION_TRANSFORM, 'DEFAULT', TRUE); :text := NULL; :ddl := NULL; RAISE; \
+  END; \
+  DBMS_METADATA.SET_TRANSFORM_PARAM(DBMS_METADATA.SESSION_TRANSFORM, 'DEFAULT', TRUE); \
+  IF DBMS_LOB.GETLENGTH(r) <= 8000 THEN :text := r; :ddl := NULL; ELSE :text := NULL; :ddl := r; END IF; \
+END;";
+
 fn table_script(c: &Connection, owner: &str, name: &str) -> Result<String, String> {
-    let mut ddl = fetch(
-        c,
-        &format!(
-            "SELECT DBMS_METADATA.GET_DDL(CASE WHEN EXISTS (SELECT 1 FROM all_mviews WHERE owner = {owner} AND mview_name = {name}) THEN 'MATERIALIZED_VIEW' ELSE 'TABLE' END, {name}, {owner}) FROM dual"
-        ),
-    )?
-    .first()
-    .map(|r| format!("{}\n", s(r, 0).trim()))
-    .ok_or_else(|| "Tabelle nicht gefunden".to_string())?;
-    let indexes = fetch(
-        c,
-        &format!(
-            "SELECT DBMS_METADATA.GET_DDL('INDEX', i.index_name, i.owner) FROM all_indexes i \
-             WHERE i.table_owner = {owner} AND i.table_name = {name} AND i.index_type <> 'LOB' \
-             AND NOT EXISTS (SELECT 1 FROM all_constraints c WHERE c.owner = i.table_owner AND c.table_name = i.table_name AND c.index_name = i.index_name) \
-             ORDER BY i.index_name"
-        ),
-    )?;
-    for r in &indexes {
-        ddl.push_str(&format!("\n{}\n", s(r, 0).trim()));
-    }
-    for kind in ["COMMENT", "TRIGGER", "OBJECT_GRANT"] {
-        let dependent = fetch(
-            c,
-            &format!("SELECT DBMS_METADATA.GET_DEPENDENT_DDL('{kind}', {name}, {owner}) FROM dual"),
-        );
-        match dependent {
-            Ok(rows) => {
-                for r in &rows {
-                    ddl.push_str(&format!("\n{}\n", s(r, 0).trim()));
-                }
-            }
-            Err(e) if e.contains("ORA-31608") => {}
-            Err(e) => return Err(e),
-        }
-    }
-    Ok(ddl)
+    super::sql_log::logged(
+        "execute",
+        TABLE_SCRIPT,
+        |_| None,
+        || {
+            let mut stmt = c.statement(TABLE_SCRIPT).build().map_err(map_err)?;
+            stmt.execute_named(&[
+                ("owner", &owner),
+                ("name", &name),
+                ("text", &OracleType::Varchar2(8000)),
+                ("ddl", &OracleType::CLOB),
+            ])
+            .map_err(map_err)?;
+            let text: Option<String> = stmt.bind_value("text").map_err(map_err)?;
+            let ddl = match text {
+                Some(text) => Some(text),
+                None => stmt.bind_value("ddl").map_err(map_err)?,
+            };
+            ddl.ok_or_else(|| "Tabelle nicht gefunden".to_string())
+        },
+    )
 }
 
 fn caller_label(owner: &str, name: &str, kind: &str) -> String {
@@ -995,6 +1001,92 @@ fn validate_rowid(rowid: &str) -> Result<&str, String> {
         Ok(rowid)
     } else {
         Err("Ungültige ROWID".to_string())
+    }
+}
+
+type RowKey = serde_json::Map<String, serde_json::Value>;
+
+const ROW_CHANGED: &str = "Zeile wurde seit dem Laden geändert oder gelöscht. Tabelle neu laden.";
+
+fn seal_row_ids(cols: &[String], rows: &mut [Vec<serde_json::Value>], keys: &[String]) {
+    let position = |name: &str| cols.iter().position(|col| col == name);
+    let (Some(id), Some(positions)) = (
+        position("__ctid__"),
+        keys.iter()
+            .map(|key| position(key))
+            .collect::<Option<Vec<_>>>(),
+    ) else {
+        return;
+    };
+    if positions.is_empty() {
+        return;
+    }
+    for row in rows {
+        let key: RowKey = keys
+            .iter()
+            .zip(&positions)
+            .map(|(key, at)| (key.clone(), row[*at].clone()))
+            .collect();
+        if let serde_json::Value::String(rowid) = &mut row[id] {
+            rowid.push_str(&serde_json::Value::Object(key).to_string());
+        }
+    }
+}
+
+fn split_row_id(id: &str) -> Result<(&str, Option<RowKey>), String> {
+    let id = id.trim();
+    let Some(at) = id.find('{') else {
+        return Ok((validate_rowid(id)?, None));
+    };
+    let key = serde_json::from_str::<RowKey>(&id[at..])
+        .ok()
+        .filter(|key| !key.is_empty() && key.keys().all(|col| !col.contains('"')))
+        .ok_or_else(|| "Ungültige ROWID".to_string())?;
+    Ok((validate_rowid(&id[..at])?, Some(key)))
+}
+
+fn read_row_key(
+    c: &Connection,
+    schema: &str,
+    table: &str,
+    rowid: &str,
+    columns: &RowKey,
+    lock: bool,
+) -> Result<Option<RowKey>, String> {
+    let sql = format!(
+        "SELECT {} FROM {}.{} WHERE ROWID = CHARTOROWID({}){}",
+        columns
+            .keys()
+            .map(|col| quote(col))
+            .collect::<Vec<_>>()
+            .join(", "),
+        quote(schema),
+        quote(table),
+        lit(rowid),
+        if lock { " FOR UPDATE" } else { "" }
+    );
+    let (cols, rows) = run_query(c, &sql)?;
+    Ok(rows
+        .into_iter()
+        .next()
+        .map(|row| cols.into_iter().zip(row).collect()))
+}
+
+fn check_loaded_row(
+    c: &Connection,
+    schema: &str,
+    table: &str,
+    rowid: &str,
+    key: Option<&RowKey>,
+    lock: bool,
+) -> Result<(), String> {
+    let Some(key) = key else {
+        return Ok(());
+    };
+    if read_row_key(c, schema, table, rowid, key, lock)?.as_ref() == Some(key) {
+        Ok(())
+    } else {
+        Err(ROW_CHANGED.to_string())
     }
 }
 
@@ -1045,7 +1137,7 @@ pub(crate) fn script_items(sql: &str) -> Vec<(bool, String)> {
 const OUTPUT_BATCH: i64 = 2000;
 const MAX_OUTPUT_LINES: usize = 100_000;
 
-const READ_OUTPUT: &str = "DECLARE l_lines DBMS_OUTPUT.CHARARR; l_count INTEGER := :count; l_out CLOB; BEGIN DBMS_OUTPUT.GET_LINES(l_lines, l_count); IF l_count > 0 THEN DBMS_LOB.CREATETEMPORARY(l_out, TRUE); FOR i IN 1 .. l_count LOOP IF l_lines(i) IS NOT NULL THEN DBMS_LOB.WRITEAPPEND(l_out, LENGTH(l_lines(i)), l_lines(i)); END IF; DBMS_LOB.WRITEAPPEND(l_out, 1, CHR(10)); END LOOP; END IF; :text := l_out; :count := l_count; END;";
+const READ_OUTPUT: &str = "DECLARE l_lines DBMS_OUTPUT.CHARARR; l_count INTEGER := :count; l_out CLOB; BEGIN DBMS_OUTPUT.GET_LINES(l_lines, l_count); IF l_count > 0 THEN DBMS_LOB.CREATETEMPORARY(l_out, TRUE); FOR i IN 1 .. l_count LOOP IF l_lines(i) IS NOT NULL THEN DBMS_LOB.WRITEAPPEND(l_out, LENGTH(l_lines(i)), l_lines(i)); END IF; DBMS_LOB.WRITEAPPEND(l_out, 1, CHR(10)); END LOOP; END IF; IF DBMS_LOB.GETLENGTH(l_out) <= 8000 THEN :short := l_out; :text := NULL; ELSE :short := NULL; :text := l_out; END IF; :count := l_count; END;";
 
 pub(crate) fn output_limit_note() -> String {
     format!("… Grenze von {MAX_OUTPUT_LINES} Zeilen erreicht, weitere Ausgabe verworfen.")
@@ -1067,8 +1159,12 @@ pub(crate) fn read_output(c: &Connection) -> Result<Vec<String>, String> {
     let mut lines = Vec::new();
     loop {
         let mut stmt = c.statement(READ_OUTPUT).build().map_err(map_err)?;
-        stmt.execute_named(&[("text", &OracleType::CLOB), ("count", &OUTPUT_BATCH)])
-            .map_err(map_err)?;
+        stmt.execute_named(&[
+            ("short", &OracleType::Varchar2(8000)),
+            ("text", &OracleType::CLOB),
+            ("count", &OUTPUT_BATCH),
+        ])
+        .map_err(map_err)?;
         let count: i64 = stmt.bind_value("count").map_err(map_err)?;
         if count <= 0 {
             return Ok(lines);
@@ -1082,8 +1178,14 @@ pub(crate) fn read_output(c: &Connection) -> Result<Vec<String>, String> {
             lines.push(output_limit_note());
             return Ok(lines);
         }
-        let text: Option<String> = stmt.bind_value("text").map_err(map_err)?;
-        let text = text.unwrap_or_default();
+        let short: Option<String> = stmt.bind_value("short").map_err(map_err)?;
+        let text = match short {
+            Some(short) => short,
+            None => stmt
+                .bind_value::<_, Option<String>>("text")
+                .map_err(map_err)?
+                .unwrap_or_default(),
+        };
         lines.extend(
             text.strip_suffix('\n')
                 .unwrap_or(&text)
@@ -1210,6 +1312,7 @@ fn query_named_grid(
     let mut stmt = conn
         .statement(sql)
         .fetch_array_size(limit.clamp(1, MAX_FETCH_ARRAY) as u32)
+        .prefetch_rows(limit.clamp(1, MAX_FETCH_ARRAY) as u32 + 1)
         .build()
         .map_err(|e| map_sql_err(e, sql))?;
     let error = match stmt.query_named(params) {
@@ -1225,6 +1328,7 @@ fn query_named_grid(
     let mut stmt = conn
         .statement(&wrapped)
         .fetch_array_size(limit.clamp(1, MAX_FETCH_ARRAY) as u32)
+        .prefetch_rows(limit.clamp(1, MAX_FETCH_ARRAY) as u32 + 1)
         .build()
         .map_err(|_| map_sql_err(error, sql))?;
     let rows = stmt.query_named(params).map_err(|e| map_sql_err(e, sql))?;
@@ -1309,7 +1413,22 @@ fn fetch_bound(
         "query",
         sql,
         |rows: &Vec<Row>| Some(rows.len() as u64),
-        || fetch_bound_rows(conn, sql, binds),
+        || fetch_bound_rows(conn, sql, binds, META_FETCH_ROWS),
+    )
+}
+
+const META_FETCH_ROWS: u32 = 1000;
+
+pub(crate) const CHECK_VC_TRUNCATED: i64 = 3997;
+
+const LIST_FETCH_ROWS: u32 = 5000;
+
+fn fetch_list(conn: &Connection, sql: &str) -> Result<Vec<Row>, String> {
+    super::sql_log::logged(
+        "query",
+        sql,
+        |rows: &Vec<Row>| Some(rows.len() as u64),
+        || fetch_bound_rows(conn, sql, &[], LIST_FETCH_ROWS),
     )
 }
 
@@ -1317,10 +1436,12 @@ fn fetch_bound_rows(
     conn: &Connection,
     sql: &str,
     binds: &[(String, String)],
+    array: u32,
 ) -> Result<Vec<Row>, String> {
     let mut stmt = conn
         .statement(sql)
-        .fetch_array_size(1000)
+        .fetch_array_size(array)
+        .prefetch_rows(array + 1)
         .build()
         .map_err(map_err)?;
     let params: Vec<(&str, &dyn oracle::sql_type::ToSql)> = binds
@@ -1448,6 +1569,44 @@ pub fn endpoint(value: &str) -> Result<super::endpoint::EndpointIdentity, String
         user: parsed.user,
         params: Vec::new(),
     })
+}
+
+type BrowseMetadataKey = (String, String, String, Option<String>, bool, bool);
+
+const BROWSE_METADATA_TTL: Duration = Duration::from_secs(30);
+const BROWSE_METADATA_ENTRIES: usize = 256;
+
+static BROWSE_METADATA: std::sync::LazyLock<
+    Mutex<std::collections::HashMap<BrowseMetadataKey, (Instant, Arc<BrowseMetadata>)>>,
+> = std::sync::LazyLock::new(Default::default);
+
+fn cached_browse_metadata(key: &BrowseMetadataKey) -> Option<Arc<BrowseMetadata>> {
+    let cache = BROWSE_METADATA.lock().ok()?;
+    let (loaded, metadata) = cache.get(key)?;
+    (loaded.elapsed() < BROWSE_METADATA_TTL).then(|| metadata.clone())
+}
+
+fn remember_browse_metadata(key: BrowseMetadataKey, metadata: Arc<BrowseMetadata>) {
+    if let Ok(mut cache) = BROWSE_METADATA.lock() {
+        if cache.len() >= BROWSE_METADATA_ENTRIES {
+            cache.retain(|_, (loaded, _)| loaded.elapsed() < BROWSE_METADATA_TTL);
+        }
+        if cache.len() < BROWSE_METADATA_ENTRIES {
+            cache.insert(key, (Instant::now(), metadata));
+        }
+    }
+}
+
+fn forget_browse_metadata(key: &BrowseMetadataKey) {
+    if let Ok(mut cache) = BROWSE_METADATA.lock() {
+        cache.remove(key);
+    }
+}
+
+fn browse_columns_match(metadata: &BrowseMetadata, cols: &[String]) -> bool {
+    cols.iter()
+        .filter(|col| *col != "__ctid__")
+        .eq(metadata.columns.iter())
 }
 
 #[derive(Default)]
@@ -1620,6 +1779,7 @@ impl OracleAdapter {
         let (schema, table) = (schema.to_string(), table.to_string());
         let order_by = order_by.map(str::to_string);
         let after = after.cloned();
+        let connection = self.key.clone();
         let (columns, cols, rows) = self
             .run_browse(move |c| {
                 let target = format!("{}.{}", quote(&schema), quote(&table));
@@ -1628,63 +1788,104 @@ impl OracleAdapter {
                     && where_sql.is_empty()
                     && offset >= 4096
                     && (1..=1000).contains(&limit);
-                let metadata = browse_metadata(
-                    c,
-                    &schema,
-                    &table,
-                    order_by.as_deref(),
+                let cache_key: BrowseMetadataKey = (
+                    connection.clone(),
+                    schema.clone(),
+                    table.clone(),
+                    order_by.clone(),
                     is_view,
                     deep && order_desc,
-                )?;
-                let order = order_by
-                    .as_deref()
-                    .and_then(|col| order_column(&metadata.columns, col))
-                    .map(|col| (col, order_desc));
-                if deep {
-                    if let Some(anchor) = after.as_ref() {
-                        if let Some((cols, rows)) =
-                            read_after(c, &target, &metadata, order, limit, anchor)?
-                        {
-                            return Ok((metadata.columns, cols, rows));
-                        }
-                    }
-                }
-                let page = |rowid: bool| {
-                    if rowid && metadata.reverse_index && metadata.keys.len() == 1 {
-                        if let (Some(col), Some(key)) = (&metadata.text_sort, &metadata.numeric_key)
-                        {
-                            return descending_text_jump(
-                                &target,
-                                &format!("t.{}", quote(col)),
-                                &format!("t.{}", quote(key)),
-                                offset,
-                                limit,
-                            );
-                        }
-                    }
-                    let mut terms = super::stable_order_terms(order, &metadata.keys, |col| {
-                        format!("t.{}", quote(col))
-                    });
-                    if metadata.keys.is_empty() && order.is_some() && rowid {
-                        terms.push("t.ROWID".to_string());
-                    }
-                    let order_sql = super::order_clause(&where_sql, &terms);
-                    browse_page_sql(
-                        &target,
-                        &where_sql,
-                        &order_sql,
-                        rowid,
-                        offset.max(0),
-                        limit.max(1),
-                        legacy,
+                );
+                let load = || {
+                    browse_metadata(
+                        c,
+                        &schema,
+                        &table,
+                        order_by.as_deref(),
+                        is_view,
+                        deep && order_desc,
                     )
+                    .map(Arc::new)
                 };
-                let (mut cols, mut rows) = match run_query(c, &page(!is_view)) {
-                    Err(e) if !is_view && e.contains("ORA-01410") => run_query(c, &page(false))?,
-                    result => result?,
+                let cached = (!deep)
+                    .then(|| cached_browse_metadata(&cache_key))
+                    .flatten();
+                let reused = cached.is_some();
+                let mut metadata = match cached {
+                    Some(metadata) => metadata,
+                    None => load()?,
                 };
+                let attempt = |metadata: &BrowseMetadata| -> Result<Grid, String> {
+                    let order = order_by
+                        .as_deref()
+                        .and_then(|col| order_column(&metadata.columns, col))
+                        .map(|col| (col, order_desc));
+                    if deep {
+                        if let Some(anchor) = after.as_ref() {
+                            if let Some(grid) =
+                                read_after(c, &target, metadata, order, limit, anchor)?
+                            {
+                                return Ok(grid);
+                            }
+                        }
+                    }
+                    let page = |rowid: bool| {
+                        if rowid && metadata.reverse_index && metadata.keys.len() == 1 {
+                            if let (Some(col), Some(key)) =
+                                (&metadata.text_sort, &metadata.numeric_key)
+                            {
+                                return descending_text_jump(
+                                    &target,
+                                    &format!("t.{}", quote(col)),
+                                    &format!("t.{}", quote(key)),
+                                    offset,
+                                    limit,
+                                );
+                            }
+                        }
+                        let mut terms = super::stable_order_terms(order, &metadata.keys, |col| {
+                            format!("t.{}", quote(col))
+                        });
+                        if metadata.keys.is_empty() && order.is_some() && rowid {
+                            terms.push("t.ROWID".to_string());
+                        }
+                        let order_sql = super::order_clause(&where_sql, &terms);
+                        browse_page_sql(
+                            &target,
+                            &where_sql,
+                            &order_sql,
+                            rowid,
+                            offset.max(0),
+                            limit.max(1),
+                            legacy,
+                        )
+                    };
+                    match run_query(c, &page(!is_view)) {
+                        Err(e) if !is_view && e.contains("ORA-01410") => run_query(c, &page(false)),
+                        result => result,
+                    }
+                };
+                let mut result = attempt(&metadata);
+                let stale = reused
+                    && match &result {
+                        Ok((cols, _)) => {
+                            let shown = cols.len() - usize::from(legacy && !cols.is_empty());
+                            !browse_columns_match(&metadata, &cols[..shown])
+                        }
+                        Err(e) => e.contains("ORA-00904"),
+                    };
+                if stale {
+                    forget_browse_metadata(&cache_key);
+                    metadata = load()?;
+                    result = attempt(&metadata);
+                }
+                let (mut cols, mut rows) = result?;
+                if !deep && !reused && !metadata.columns.is_empty() {
+                    remember_browse_metadata(cache_key, metadata.clone());
+                }
                 drop_page_column(legacy, &mut cols, &mut rows);
-                Ok((metadata.columns, cols, rows))
+                seal_row_ids(&cols, &mut rows, &metadata.keys);
+                Ok((metadata.columns.clone(), cols, rows))
             })
             .await?;
         Ok(TableData {
@@ -1960,12 +2161,52 @@ impl OracleAdapter {
         self.run_meta(move |c| fetch(c, &sql)).await
     }
 
+    async fn list_rows(&self, sql: String) -> Result<Vec<Row>, String> {
+        self.run_meta(move |c| fetch_list(c, &sql)).await
+    }
+
     async fn rows_bound(
         &self,
         sql: String,
         binds: Vec<(String, String)>,
     ) -> Result<Vec<Row>, String> {
         self.run_meta(move |c| fetch_bound(c, &sql, &binds)).await
+    }
+
+    async fn check_conditions(
+        &self,
+        schema: &str,
+        table: Option<&str>,
+    ) -> Result<std::collections::HashMap<(String, String), String>, String> {
+        let mut scope = vec![("owner".to_string(), schema.to_string())];
+        let only = match table {
+            Some(table) => {
+                scope.push(("tbl".to_string(), table.to_string()));
+                " AND table_name = :tbl"
+            }
+            None => "",
+        };
+        Ok(self
+            .rows_bound(
+                format!("SELECT table_name, constraint_name, search_condition FROM all_constraints WHERE owner = :owner{only} AND constraint_type = 'C'"),
+                scope,
+            )
+            .await?
+            .iter()
+            .map(|r| ((s(r, 0), s(r, 1)), s(r, 2)))
+            .collect())
+    }
+
+    async fn mview_definition(&self, schema: &str, view: &str) -> Result<String, String> {
+        self.rows(format!(
+            "SELECT DBMS_METADATA.GET_DDL('MATERIALIZED_VIEW', mview_name, owner) FROM all_mviews WHERE owner = {} AND mview_name = {}",
+            lit(schema),
+            lit(view)
+        ))
+        .await?
+        .first()
+        .map(|r| format!("{};\n", s(r, 0).trim()))
+        .ok_or_else(|| "View nicht gefunden".to_string())
     }
 
     async fn source_script(
@@ -2218,9 +2459,11 @@ impl OracleAdapter {
             sql.push_str(&format!(" AND c.table_name = {}", lit(t)));
         }
         sql.push_str(" ORDER BY c.owner, c.table_name, c.column_id");
-        Ok(self
-            .rows(sql)
-            .await?
+        let rows = match table {
+            Some(_) => self.rows(sql).await?,
+            None => self.list_rows(sql).await?,
+        };
+        Ok(rows
             .iter()
             .map(|r| ColumnInfo {
                 schema: s(r, 0),
@@ -2659,7 +2902,7 @@ impl DatabaseAdapter for OracleAdapter {
             Self::owner_filter(schema, "owner")
         );
         Ok(self
-            .rows(sql)
+            .list_rows(sql)
             .await?
             .iter()
             .map(|r| TableInfo {
@@ -2762,6 +3005,42 @@ impl DatabaseAdapter for OracleAdapter {
             .first()
             .map(|r| i(r, 0))
             .unwrap_or(0))
+    }
+
+    async fn count_rows_capped(
+        &self,
+        schema: &str,
+        table: &str,
+        filter: Option<&str>,
+        allow_raw_filter: bool,
+        cap: i64,
+    ) -> Result<super::RowCount, String> {
+        let kind = super::DatabaseKind::Oracle;
+        let where_sql = where_clause(filter, allow_raw_filter)?;
+        let target = format!("{}.{}", quote(schema), quote(table));
+        let sql = super::capped_count_query(kind, &target, &where_sql, cap).unwrap_or_default();
+        let count = self
+            .run_browse(move |c| fetch(c, &sql))
+            .await?
+            .first()
+            .map(|r| i(r, 0))
+            .unwrap_or(0);
+        let mut estimate = None;
+        if count > cap && where_sql.is_empty() {
+            if let Some(sql) = super::row_estimate_query(kind, schema, table, &target) {
+                estimate = self
+                    .run_browse(move |c| fetch(c, &sql))
+                    .await
+                    .ok()
+                    .and_then(|rows| rows.first().map(|r| i(r, 0)));
+            }
+        }
+        Ok(super::postgres::capped_count(
+            count,
+            estimate,
+            cap,
+            !where_sql.is_empty(),
+        ))
     }
 
     async fn execute_query(&self, sql: &str) -> Result<QueryResult, String> {
@@ -2969,42 +3248,68 @@ impl DatabaseAdapter for OracleAdapter {
 
     async fn get_view_definition(&self, schema: &str, view: &str) -> Result<String, String> {
         let filter = format!("owner = {} AND view_name = {}", lit(schema), lit(view));
-        let found = match self
+        let columns_sql = format!(
+            "SELECT column_name FROM all_tab_columns WHERE owner = {} AND table_name = {} ORDER BY column_id",
+            lit(schema),
+            lit(view)
+        );
+        let fast = self
             .rows(format!(
-                "SELECT text, bequeath FROM all_views WHERE {filter}"
-            ))
-            .await
-        {
-            Ok(rows) => rows.first().map(|r| (s(r, 0), s(r, 1))),
-            Err(_) => self
-                .rows(format!("SELECT text FROM all_views WHERE {filter}"))
-                .await?
-                .first()
-                .map(|r| (s(r, 0), String::new())),
-        };
-        let Some((text, bequeath)) = found else {
-            return self
-                .rows(format!(
-                    "SELECT DBMS_METADATA.GET_DDL('MATERIALIZED_VIEW', mview_name, owner) FROM all_mviews WHERE owner = {} AND mview_name = {}",
-                    lit(schema),
-                    lit(view)
-                ))
-                .await?
-                .first()
-                .map(|r| format!("{};\n", s(r, 0).trim()))
-                .ok_or_else(|| "View nicht gefunden".to_string());
-        };
-        let bequeath = Some(bequeath).filter(|b| !b.is_empty());
-        let columns: Vec<String> = self
-            .rows(format!(
-                "SELECT column_name FROM all_tab_columns WHERE owner = {} AND table_name = {} ORDER BY column_id",
+                "SELECT 0, text_vc, bequeath, CASE WHEN NVL(LENGTHB(text_vc), 0) >= NVL(text_length, 0) AND NVL(LENGTHB(text_vc), 0) < 3997 THEN 1 ELSE 0 END FROM all_views WHERE {filter} \
+                 UNION ALL SELECT column_id, column_name, NULL, NULL FROM all_tab_columns WHERE owner = {} AND table_name = {} ORDER BY 1",
                 lit(schema),
                 lit(view)
             ))
-            .await?
-            .iter()
-            .map(|r| s(r, 0))
-            .collect();
+            .await;
+        let (text, bequeath, columns) = match fast {
+            Ok(rows) => {
+                let Some((text, bequeath, complete)) = rows
+                    .first()
+                    .filter(|r| i(r, 0) == 0)
+                    .map(|r| (s(r, 1), s(r, 2), i(r, 3) == 1))
+                else {
+                    return self.mview_definition(schema, view).await;
+                };
+                let columns: Vec<String> = rows[1..].iter().map(|r| s(r, 1)).collect();
+                drop(rows);
+                let text = if complete {
+                    text
+                } else {
+                    self.rows(format!("SELECT text FROM all_views WHERE {filter}"))
+                        .await?
+                        .first()
+                        .map(|r| s(r, 0))
+                        .ok_or_else(|| "View nicht gefunden".to_string())?
+                };
+                (text, bequeath, columns)
+            }
+            Err(_) => {
+                let found = match self
+                    .rows(format!(
+                        "SELECT text, bequeath FROM all_views WHERE {filter}"
+                    ))
+                    .await
+                {
+                    Ok(rows) => rows.first().map(|r| (s(r, 0), s(r, 1))),
+                    Err(_) => self
+                        .rows(format!("SELECT text FROM all_views WHERE {filter}"))
+                        .await?
+                        .first()
+                        .map(|r| (s(r, 0), String::new())),
+                };
+                let Some((text, bequeath)) = found else {
+                    return self.mview_definition(schema, view).await;
+                };
+                let columns = self
+                    .rows(columns_sql)
+                    .await?
+                    .iter()
+                    .map(|r| s(r, 0))
+                    .collect();
+                (text, bequeath, columns)
+            }
+        };
+        let bequeath = Some(bequeath).filter(|b| !b.is_empty());
         Ok(view_create_script(
             schema,
             view,
@@ -3015,16 +3320,8 @@ impl DatabaseAdapter for OracleAdapter {
     }
 
     async fn get_table_ddl(&self, schema: &str, table: &str) -> Result<String, String> {
-        let (owner, name) = (lit(schema), lit(table));
-        self.run_meta(move |c| {
-            let terminator = "BEGIN DBMS_METADATA.SET_TRANSFORM_PARAM(DBMS_METADATA.SESSION_TRANSFORM, 'SQLTERMINATOR', TRUE); END;";
-            c.execute(terminator, &[]).map_err(map_err)?;
-            let ddl = table_script(c, &owner, &name);
-            let reset = "BEGIN DBMS_METADATA.SET_TRANSFORM_PARAM(DBMS_METADATA.SESSION_TRANSFORM, 'DEFAULT', TRUE); END;";
-            c.execute(reset, &[]).map_err(map_err)?;
-            ddl
-        })
-        .await
+        let (owner, name) = (schema.to_string(), table.to_string());
+        self.run_meta(move |c| table_script(c, &owner, &name)).await
     }
 
     async fn update_view_definition(
@@ -3059,7 +3356,7 @@ impl DatabaseAdapter for OracleAdapter {
     async fn list_functions(&self, schema: Option<&str>) -> Result<Vec<FunctionInfo>, String> {
         let sql = format!("SELECT owner, object_name, object_type, status FROM {} WHERE object_type IN ('FUNCTION', 'PACKAGE') ORDER BY object_name", self.objects_source(schema));
         Ok(self
-            .rows(sql)
+            .list_rows(sql)
             .await?
             .iter()
             .map(|r| FunctionInfo {
@@ -3085,7 +3382,7 @@ impl DatabaseAdapter for OracleAdapter {
             }
         );
         Ok(self
-            .rows(sql)
+            .list_rows(sql)
             .await?
             .iter()
             .map(|r| PackageMemberInfo {
@@ -3107,7 +3404,7 @@ impl DatabaseAdapter for OracleAdapter {
     async fn list_procedures(&self, schema: Option<&str>) -> Result<Vec<FunctionInfo>, String> {
         let sql = format!("SELECT owner, object_name, object_type, status FROM {} WHERE object_type = 'PROCEDURE' ORDER BY object_name", self.objects_source(schema));
         Ok(self
-            .rows(sql)
+            .list_rows(sql)
             .await?
             .iter()
             .map(|r| FunctionInfo {
@@ -3270,7 +3567,9 @@ impl DatabaseAdapter for OracleAdapter {
     async fn list_used_by(&self, schema: &str, name: &str) -> Result<Vec<DependencyInfo>, String> {
         let deps = self
             .rows(format!(
-                "SELECT h.owner, h.name, h.type, NVL(o.status, 'UNKNOWN'), h.lvl, h.via \
+                "SELECT h.owner, h.name, h.type, \
+                        NVL((SELECT o.status FROM all_objects o WHERE o.owner = h.owner AND o.object_name = h.name AND o.object_type = h.type AND ROWNUM = 1), 'UNKNOWN'), \
+                        h.lvl, h.via \
                  FROM (SELECT owner, name, type, LEVEL lvl, PRIOR owner || '.' || PRIOR name via, ROWNUM ord \
                        FROM all_dependencies \
                        WHERE ROWNUM <= {MAX_DEPENDENCY_ROWS} \
@@ -3278,7 +3577,6 @@ impl DatabaseAdapter for OracleAdapter {
                        CONNECT BY NOCYCLE PRIOR owner = referenced_owner AND PRIOR name = referenced_name \
                          AND PRIOR type = referenced_type AND (owner <> PRIOR owner OR name <> PRIOR name) \
                          AND LEVEL <= {MAX_DEPENDENCY_DEPTH}) h \
-                 LEFT JOIN all_objects o ON o.owner = h.owner AND o.object_name = h.name AND o.object_type = h.type \
                  ORDER BY h.ord",
                 lit(schema),
                 lit(name)
@@ -3752,11 +4050,7 @@ impl DatabaseAdapter for OracleAdapter {
         table: &str,
     ) -> Result<Vec<ForeignKeyInfo>, String> {
         let sql = String::from(
-            "SELECT c.constraint_name, c.owner, c.table_name, cc.column_name, r.owner, r.table_name, rc.column_name FROM all_constraints c \
-             JOIN all_cons_columns cc ON cc.owner = c.owner AND cc.constraint_name = c.constraint_name \
-             JOIN all_constraints r ON r.owner = c.r_owner AND r.constraint_name = c.r_constraint_name \
-             JOIN all_cons_columns rc ON rc.owner = r.owner AND rc.constraint_name = r.constraint_name AND rc.position = cc.position \
-             WHERE c.constraint_type = 'R' AND ((c.owner = :owner AND c.table_name = :tbl) OR (r.owner = :owner AND r.table_name = :tbl)) ORDER BY c.owner, c.table_name, c.constraint_name, cc.position",
+            "SELECT constraint_name, owner, table_name, column_name, r_owner, r_table_name, r_column_name FROM (SELECT c.constraint_name, c.owner, c.table_name, cc.column_name, rc.owner AS r_owner, rc.table_name AS r_table_name, rc.column_name AS r_column_name, cc.position FROM all_constraints c JOIN all_cons_columns cc ON cc.owner = c.owner AND cc.constraint_name = c.constraint_name AND cc.table_name = c.table_name JOIN all_cons_columns rc ON rc.owner = c.r_owner AND rc.constraint_name = c.r_constraint_name AND rc.position = cc.position WHERE c.constraint_type = 'R' AND c.owner = :owner AND c.table_name = :tbl UNION SELECT c.constraint_name, c.owner, c.table_name, cc.column_name, rc.owner, rc.table_name, rc.column_name, cc.position FROM all_constraints r JOIN all_constraints c ON c.r_owner = r.owner AND c.r_constraint_name = r.constraint_name AND c.constraint_type = 'R' JOIN all_cons_columns cc ON cc.owner = c.owner AND cc.constraint_name = c.constraint_name AND cc.table_name = c.table_name JOIN all_cons_columns rc ON rc.owner = r.owner AND rc.constraint_name = r.constraint_name AND rc.table_name = r.table_name AND rc.position = cc.position WHERE r.constraint_type IN ('P', 'U') AND r.owner = :owner AND r.table_name = :tbl) ORDER BY owner, table_name, constraint_name, position",
         );
         Ok(self
             .rows_bound(sql, binds(&[("owner", schema), ("tbl", table)]))
@@ -3774,38 +4068,108 @@ impl DatabaseAdapter for OracleAdapter {
             .collect())
     }
 
+    async fn get_er_schema(&self, schema: Option<&str>) -> Result<super::ERSchema, String> {
+        let columns = format!(
+            "SELECT c.owner, c.table_name, c.column_name, c.data_type || CASE WHEN c.data_type IN ('VARCHAR2', 'CHAR', 'NVARCHAR2', 'NCHAR') THEN '(' || c.char_length || ')' WHEN c.data_type = 'NUMBER' AND c.data_precision IS NOT NULL THEN '(' || c.data_precision || ',' || NVL(c.data_scale, 0) || ')' ELSE '' END, \
+             c.nullable, CASE WHEN pk.column_name IS NULL THEN 0 ELSE 1 END \
+             FROM all_tab_columns c JOIN (SELECT owner, table_name FROM all_tables WHERE {} AND {USER_TABLES}) t ON t.owner = c.owner AND t.table_name = c.table_name \
+             LEFT JOIN (SELECT DISTINCT k.owner, k.table_name, kc.column_name FROM all_constraints k JOIN all_cons_columns kc ON kc.owner = k.owner AND kc.constraint_name = k.constraint_name AND kc.table_name = k.table_name \
+             WHERE k.constraint_type = 'P' AND {}) pk ON pk.owner = c.owner AND pk.table_name = c.table_name AND pk.column_name = c.column_name \
+             ORDER BY c.table_name, c.owner, c.column_id",
+            Self::owner_filter(schema, "owner"),
+            Self::owner_filter(schema, "k.owner"),
+        );
+        let keys = format!(
+            "SELECT c.constraint_name, c.owner, c.table_name, cc.column_name, rc.owner, rc.table_name, rc.column_name \
+             FROM all_constraints c JOIN all_cons_columns cc ON cc.owner = c.owner AND cc.constraint_name = c.constraint_name AND cc.table_name = c.table_name \
+             JOIN all_cons_columns rc ON rc.owner = c.r_owner AND rc.constraint_name = c.r_constraint_name AND rc.position = cc.position \
+             WHERE c.constraint_type = 'R' AND ({} OR {}) ORDER BY c.owner, c.table_name, c.constraint_name, cc.position",
+            Self::owner_filter(schema, "c.owner"),
+            Self::owner_filter(schema, "c.r_owner"),
+        );
+        let (columns, keys) = tokio::try_join!(self.rows(columns), self.rows(keys))?;
+        let mut tables: Vec<super::ERTable> = Vec::new();
+        for r in &columns {
+            let (owner, name) = (s(r, 0), s(r, 1));
+            if tables
+                .last()
+                .is_none_or(|table| table.schema != owner || table.name != name)
+            {
+                tables.push(super::ERTable {
+                    schema: owner,
+                    name,
+                    columns: Vec::new(),
+                });
+            }
+            if let Some(table) = tables.last_mut() {
+                table.columns.push(super::ERColumn {
+                    name: s(r, 2),
+                    data_type: s(r, 3),
+                    is_nullable: s(r, 4) == "Y",
+                    is_primary_key: i(r, 5) > 0,
+                });
+            }
+        }
+        Ok(super::ERSchema {
+            tables,
+            foreign_keys: keys
+                .iter()
+                .map(|r| ForeignKeyInfo {
+                    constraint_name: s(r, 0),
+                    from_schema: s(r, 1),
+                    from_table: s(r, 2),
+                    from_column: s(r, 3),
+                    to_schema: s(r, 4),
+                    to_table: s(r, 5),
+                    to_column: s(r, 6),
+                })
+                .collect(),
+        })
+    }
+
     async fn list_triggers(&self, schema: &str, table: &str) -> Result<Vec<TriggerInfo>, String> {
-        let sql = String::from("SELECT trigger_name, trigger_type, triggering_event, status, trigger_body, owner FROM all_triggers WHERE table_owner = :owner AND table_name = :tbl ORDER BY trigger_name");
-        let rows: Vec<Vec<String>> = self
+        let sql = String::from(
+            "SELECT t.trigger_name, t.trigger_type, t.triggering_event, t.status, t.owner, s.line, s.text FROM all_triggers t \
+             LEFT JOIN all_source s ON s.owner = t.owner AND s.name = t.trigger_name AND s.type = 'TRIGGER' \
+             WHERE t.table_owner = :owner AND t.table_name = :tbl ORDER BY t.trigger_name, t.owner, s.line",
+        );
+        let mut rows: Vec<(Vec<String>, Option<String>)> = Vec::new();
+        for r in self
             .rows_bound(sql, binds(&[("owner", schema), ("tbl", table)]))
             .await?
-            .iter()
-            .map(|r| (0..6).map(|i| s(r, i)).collect())
-            .collect();
-        let mut sources: std::collections::HashMap<(String, String), String> =
+        {
+            let head: Vec<String> = (0..5).map(|i| s(&r, i)).collect();
+            let line = s_opt(&r, 5).map(|_| s(&r, 6));
+            match rows.last_mut() {
+                Some((last, source)) if last[0] == head[0] && last[4] == head[4] => {
+                    if let (Some(source), Some(line)) = (source.as_mut(), line) {
+                        source.push_str(&line);
+                    }
+                }
+                _ => rows.push((head, line)),
+            }
+        }
+        let mut bodies: std::collections::HashMap<(String, String), String> =
             std::collections::HashMap::new();
-        if !rows.is_empty() {
+        if rows.iter().any(|(_, source)| source.is_none()) {
             let sql = String::from(
-                "SELECT s.owner, s.name, s.text FROM all_source s JOIN all_triggers t ON t.owner = s.owner AND t.trigger_name = s.name \
-                 WHERE t.table_owner = :owner AND t.table_name = :tbl AND s.type = 'TRIGGER' ORDER BY s.owner, s.name, s.line",
+                "SELECT owner, trigger_name, trigger_body FROM all_triggers WHERE table_owner = :owner AND table_name = :tbl",
             );
             for r in self
                 .rows_bound(sql, binds(&[("owner", schema), ("tbl", table)]))
-                .await
-                .unwrap_or_default()
+                .await?
             {
-                sources
-                    .entry((s(&r, 0), s(&r, 1)))
-                    .or_default()
-                    .push_str(&s(&r, 2));
+                bodies.insert((s(&r, 0), s(&r, 1)), s(&r, 2));
             }
         }
         let mut out = Vec::with_capacity(rows.len());
-        for r in rows {
-            let definition = sources
-                .get(&(r[5].clone(), r[0].clone()))
-                .map(|source| create_script(&r[5], &r[0], "TRIGGER", source))
-                .unwrap_or_else(|| r[4].clone());
+        for (r, source) in rows {
+            let definition = match source {
+                Some(source) => create_script(&r[4], &r[0], "TRIGGER", &source),
+                None => bodies
+                    .remove(&(r[4].clone(), r[0].clone()))
+                    .unwrap_or_default(),
+            };
             let trigger_type = r[1].clone();
             out.push(TriggerInfo {
                 trigger_name: r[0].clone(),
@@ -3915,13 +4279,15 @@ impl DatabaseAdapter for OracleAdapter {
         table: &str,
     ) -> Result<Vec<ConstraintInfo>, String> {
         let sql = String::from(
-            "SELECT c.constraint_name, c.constraint_type, LISTAGG(cc.column_name, ',') WITHIN GROUP (ORDER BY cc.position), MAX(c.search_condition_vc) \
+            "SELECT c.constraint_name, c.constraint_type, LISTAGG(cc.column_name, ',') WITHIN GROUP (ORDER BY cc.position), MAX(c.search_condition_vc), MAX(LENGTHB(c.search_condition_vc)) \
              FROM all_constraints c LEFT JOIN all_cons_columns cc ON cc.owner = c.owner AND cc.constraint_name = c.constraint_name \
              WHERE c.owner = :owner AND c.table_name = :tbl GROUP BY c.constraint_name, c.constraint_type ORDER BY c.constraint_type, c.constraint_name"
         );
-        Ok(self
+        let rows = self
             .rows_bound(sql, binds(&[("owner", schema), ("tbl", table)]))
-            .await?
+            .await?;
+        let truncated = rows.iter().any(|r| i(r, 4) >= CHECK_VC_TRUNCATED);
+        let mut constraints: Vec<ConstraintInfo> = rows
             .iter()
             .map(|r| {
                 let constraint_type = match s(r, 1).as_str() {
@@ -3945,7 +4311,17 @@ impl DatabaseAdapter for OracleAdapter {
                     definition,
                 }
             })
-            .collect())
+            .collect();
+        drop(rows);
+        if truncated {
+            let checks = self.check_conditions(schema, Some(table)).await?;
+            for constraint in &mut constraints {
+                if let Some(check) = checks.get(&(table.to_string(), constraint.name.clone())) {
+                    constraint.definition = format!("CHECK ({check})");
+                }
+            }
+        }
+        Ok(constraints)
     }
 
     async fn list_sequences(&self, schema: Option<&str>) -> Result<Vec<SequenceInfo>, String> {
@@ -4032,6 +4408,7 @@ impl DatabaseAdapter for OracleAdapter {
             let mut stmt = c
                 .statement(&sql)
                 .fetch_array_size(MAX_FETCH_ARRAY as u32)
+                .prefetch_rows(MAX_FETCH_ARRAY as u32 + 1)
                 .lob_locator()
                 .build()
                 .map_err(|e| map_sql_err(e, &sql))?;
@@ -4356,7 +4733,7 @@ impl CallGuard {
                 .map_err(map_err)?;
         }
         let stop = AtomicU8::new(RUNNING);
-        let (done, finished) = std::sync::mpsc::channel::<()>();
+        let (done, finished) = std::sync::mpsc::sync_channel::<()>(0);
         let result = std::thread::scope(|scope| {
             scope.spawn(|| self.watch(conn, &stop, finished));
             let result = f(conn);
@@ -4580,15 +4957,24 @@ fn remembered_client_lib(file: &Path) -> Option<PathBuf> {
     (!dir.is_empty()).then(|| PathBuf::from(dir))
 }
 
-#[cfg_attr(test, allow(dead_code))]
+#[cfg_attr(
+    test,
+    allow(
+        dead_code,
+        reason = "the production caller is compiled out in test builds"
+    )
+)]
 fn remember_client_lib(file: &Path, dir: &Path) {
     if remembered_client_lib(file).as_deref() == Some(dir) {
         return;
     }
-    if let Some(parent) = file.parent() {
-        let _ = std::fs::create_dir_all(parent);
+    let saved = file
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(file, dir.to_string_lossy().as_bytes()));
+    if let Err(error) = saved {
+        log::warn!("Oracle-Client-Pfad nicht gespeichert: {error}");
     }
-    let _ = std::fs::write(file, dir.to_string_lossy().as_bytes());
 }
 
 #[cfg(target_os = "linux")]
@@ -6358,10 +6744,7 @@ mod tests {
             corporate.connect_string,
             "//db01.example.com:1521/smtest.example.com"
         );
-        assert_eq!(
-            corporate.tcp,
-            Some(("db01.example.com".to_string(), 1521))
-        );
+        assert_eq!(corporate.tcp, Some(("db01.example.com".to_string(), 1521)));
         assert!(is_query("  with x as (select 1 from dual) select * from x"));
     }
 
@@ -6682,7 +7065,14 @@ pub fn tx_fetch_rows(
     c: &Connection,
     request: &super::transaction::TransactionTableRead,
 ) -> Result<TableData, String> {
-    let columns = table_columns(c, &request.schema, &request.table, false)?;
+    let BrowseMetadata { columns, keys, .. } = browse_metadata(
+        c,
+        &request.schema,
+        &request.table,
+        None,
+        request.is_view,
+        false,
+    )?;
     let legacy = legacy_paging(c);
     let sort = request
         .order_by
@@ -6706,6 +7096,7 @@ pub fn tx_fetch_rows(
     );
     let (mut cols, mut rows) = run_query(c, &sql)?;
     drop_page_column(legacy, &mut cols, &mut rows);
+    seal_row_ids(&cols, &mut rows, &keys);
     Ok(TableData {
         columns: if columns.is_empty() {
             cols.clone()
@@ -6772,6 +7163,7 @@ pub fn execute_binds(
     let mut stmt = c
         .statement(&statement)
         .fetch_array_size(limit.clamp(1, MAX_FETCH_ARRAY) as u32)
+        .prefetch_rows(limit.clamp(1, MAX_FETCH_ARRAY) as u32 + 1)
         .build()
         .map_err(|e| map_sql_err(e, &statement))?;
     let mut used: Vec<(String, OracleType)> = Vec::new();
@@ -7007,7 +7399,7 @@ pub fn tx_change_sql(
     use super::transaction::RowChange;
     Ok(match change {
         RowChange::Update { ctid, updates } => {
-            tx_update_sql(c, schema, table, validate_rowid(ctid)?, updates)?
+            tx_update_sql(c, schema, table, split_row_id(ctid)?.0, updates)?
                 .map(|(sql, long)| (sql, describe_long(&long)))
         }
         RowChange::Insert { values } => {
@@ -7015,7 +7407,7 @@ pub fn tx_change_sql(
             Some((sql, describe_long(&long)))
         }
         RowChange::Delete { ctid } => Some((
-            tx_delete_sql(schema, table, validate_rowid(ctid)?),
+            tx_delete_sql(schema, table, split_row_id(ctid)?.0),
             Vec::new(),
         )),
     })
@@ -7028,10 +7420,12 @@ pub fn tx_update_row(
     rowid: &str,
     updates: &std::collections::HashMap<String, Option<String>>,
 ) -> Result<String, String> {
-    let rowid = validate_rowid(rowid)?;
+    let loaded = rowid;
+    let (rowid, key) = split_row_id(rowid)?;
     let Some((sql, long)) = tx_update_sql(c, schema, table, rowid, updates)? else {
-        return Ok(rowid.to_string());
+        return Ok(loaded.to_string());
     };
+    check_loaded_row(c, schema, table, rowid, key.as_ref(), true)?;
     let names = long_names(&long);
     let boxed = long_params(&names, &long);
     let out = OracleType::Varchar2(4000);
@@ -7044,10 +7438,20 @@ pub fn tx_update_row(
         return Err("Zeile nicht gefunden".to_string());
     }
     let moved: Vec<String> = stmt.returned_values("l8db_rid").map_err(map_err)?;
-    Ok(moved
+    let mut moved = moved
         .into_iter()
         .next()
-        .unwrap_or_else(|| rowid.to_string()))
+        .unwrap_or_else(|| rowid.to_string());
+    let key = match key {
+        Some(key) if key.keys().any(|col| updates.contains_key(col)) => {
+            read_row_key(c, schema, table, &moved, &key, false)?
+        }
+        key => key,
+    };
+    if let Some(key) = key {
+        moved.push_str(&serde_json::Value::Object(key).to_string());
+    }
+    Ok(moved)
 }
 
 pub fn tx_insert_row(
@@ -7080,8 +7484,9 @@ pub fn tx_duplicate_row(
     table: &str,
     rowid: &str,
 ) -> Result<serde_json::Value, String> {
-    let rowid = validate_rowid(rowid)?;
+    let (rowid, key) = split_row_id(rowid)?;
     let insertable = table_columns(c, schema, table, true)?;
+    check_loaded_row(c, schema, table, rowid, key.as_ref(), false)?;
     let source = row_by_rowid(c, schema, table, rowid)?;
     let values = source
         .as_object()
@@ -7103,7 +7508,9 @@ pub fn tx_duplicate_row(
 }
 
 pub fn tx_delete_row(c: &Connection, schema: &str, table: &str, rowid: &str) -> Result<(), String> {
-    let sql = tx_delete_sql(schema, table, validate_rowid(rowid)?);
+    let (rowid, key) = split_row_id(rowid)?;
+    check_loaded_row(c, schema, table, rowid, key.as_ref(), true)?;
+    let sql = tx_delete_sql(schema, table, rowid);
     let affected = c
         .execute(&sql, &[])
         .map_err(map_err)
@@ -7327,6 +7734,61 @@ mod batch_tests {
         let mut rows = vec![vec![serde_json::json!(1), serde_json::json!(21)]];
         drop_page_column(true, &mut cols, &mut rows);
         assert_eq!((cols.len(), rows[0].len()), (1, 1));
+    }
+}
+
+#[cfg(test)]
+mod row_id_tests {
+    use super::*;
+    use serde_json::json;
+
+    const ROWID: &str = "AAAR3sAAEAAAACXAAA";
+
+    #[test]
+    fn row_ids_carry_the_loaded_key_values() {
+        let cols: Vec<String> = ["__ctid__", "ID", "NAME"].map(String::from).to_vec();
+        let page = || vec![vec![json!(ROWID), json!("42"), json!("a{b")]];
+        let mut rows = page();
+        seal_row_ids(&cols, &mut rows, &["ID".to_string()]);
+        let sealed = rows[0][0].as_str().unwrap().to_string();
+        assert_eq!(sealed, format!(r#"{ROWID}{{"ID":"42"}}"#));
+        let (rowid, key) = split_row_id(&sealed).unwrap();
+        assert_eq!(rowid, ROWID);
+        assert_eq!(json!(key), json!({ "ID": "42" }));
+        assert_eq!(split_row_id(&format!(" {ROWID} ")).unwrap(), (ROWID, None));
+        for keys in [vec![], vec!["HIDDEN".to_string()]] {
+            let mut rows = page();
+            seal_row_ids(&cols, &mut rows, &keys);
+            assert_eq!(rows, page());
+        }
+        for broken in [
+            format!("{ROWID}{{"),
+            format!("{ROWID}{{}}"),
+            format!(r#"{ROWID}{{"A\"B":1}}"#),
+            r#"A'A{"ID":1}"#.to_string(),
+        ] {
+            assert!(split_row_id(&broken).is_err(), "{broken}");
+        }
+    }
+
+    #[test]
+    fn sealing_row_ids_stays_within_the_page_budget() {
+        let cols: Vec<String> = ["__ctid__", "ID", "REGION", "NAME"]
+            .map(String::from)
+            .to_vec();
+        let keys = ["ID".to_string(), "REGION".to_string()];
+        let mut rows: Vec<Vec<serde_json::Value>> = (0..100_000)
+            .map(|n| vec![json!(ROWID), json!(n.to_string()), json!("EU"), json!("x")])
+            .collect();
+        let started = Instant::now();
+        seal_row_ids(&cols, &mut rows, &keys);
+        let elapsed = started.elapsed();
+        eprintln!("seal_row_ids: 100000 Zeilen in {elapsed:?}");
+        assert!(rows[99_999][0]
+            .as_str()
+            .unwrap()
+            .ends_with(r#""REGION":"EU"}"#));
+        assert!(elapsed < Duration::from_millis(1500), "{elapsed:?}");
     }
 }
 

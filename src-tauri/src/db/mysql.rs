@@ -839,7 +839,11 @@ impl MysqlAdapter {
             None => self.open_conn().await?,
         };
         let result = run_query(&mut conn, sql).await;
-        if result.is_ok() || conn.ping().await.is_ok() {
+        if result.is_ok()
+            || tokio::time::timeout(super::execution::connection_duration(), conn.ping())
+                .await
+                .is_ok_and(|ping| ping.is_ok())
+        {
             let mut map = sessions.lock().unwrap_or_else(|e| e.into_inner());
             if map.len() < SESSION_MAX || map.contains_key(session) {
                 map.insert(session.to_string(), (conn, std::time::Instant::now()));
@@ -972,8 +976,81 @@ impl MysqlAdapter {
     }
 }
 
+fn stopped_message(timed_out: bool, duration: std::time::Duration, confirmed: bool) -> String {
+    let stopped = if timed_out {
+        format!("Query-Timeout nach {} Sekunden", duration.as_secs())
+    } else {
+        "Abfrage abgebrochen".to_string()
+    };
+    if confirmed {
+        format!(
+            "{stopped}: Abfrage auf dem Server beendet (KILL QUERY). Transaktionszustand prüfen."
+        )
+    } else {
+        format!("{stopped}. Der Serverabschluss ist nicht bestätigt.")
+    }
+}
+
+const KILL_MATCH_CHARS: usize = 64;
+
+fn runs_statement(info: &str, sql: &str) -> bool {
+    let prefix: String = sql.trim().chars().take(KILL_MATCH_CHARS).collect();
+    !prefix.is_empty() && info.trim_start().starts_with(&prefix)
+}
+
+async fn kill_query(id: u32, opts: Opts, sql: &str) -> Result<(), String> {
+    super::execution::connect(async {
+        let mut conn = Conn::new(opts).await.map_err(map_err)?;
+        let info: Option<Option<String>> = conn
+            .exec_first(
+                "SELECT INFO FROM information_schema.PROCESSLIST WHERE ID = ?",
+                (id,),
+            )
+            .await
+            .map_err(map_err)?;
+        let result = if info.flatten().is_some_and(|info| runs_statement(&info, sql)) {
+            conn.query_drop(format!("KILL QUERY {id}"))
+                .await
+                .map_err(map_err)
+        } else {
+            Err("Die Sitzung führt die Abfrage auf diesem Server nicht mehr aus; KILL wurde nicht gesendet.".into())
+        };
+        let _ = conn.disconnect().await;
+        result
+    })
+    .await
+}
+
+async fn killable<T, F, K>(future: F, kill: K) -> Result<Result<T, mysql_async::Error>, String>
+where
+    F: std::future::Future<Output = Result<T, mysql_async::Error>>,
+    K: std::future::Future<Output = Result<(), String>>,
+{
+    let cancel = super::execution::cancellation_token();
+    let duration = super::execution::query_duration();
+    tokio::pin!(future);
+    let timed_out = tokio::select! {
+        biased;
+        result = &mut future => return Ok(result),
+        _ = cancel.cancelled() => false,
+        _ = tokio::time::sleep(duration) => true,
+    };
+    let killed = kill.await;
+    let finished = tokio::time::timeout(super::execution::connection_duration(), &mut future).await;
+    match (finished, killed) {
+        (Ok(Ok(value)), _) => Ok(Ok(value)),
+        (Ok(Err(_)), Ok(())) => Err(stopped_message(timed_out, duration, true)),
+        (_, Err(error)) => Err(format!(
+            "{} Abbruch auf dem Server fehlgeschlagen: {error}",
+            stopped_message(timed_out, duration, false)
+        )),
+        (Err(_), Ok(())) => Err(stopped_message(timed_out, duration, false)),
+    }
+}
+
 async fn run_query(conn: &mut Conn, sql: &str) -> Result<QueryResult, String> {
-    let outcome = timed(async { Ok(read_query(conn, sql).await) }).await?;
+    let kill = kill_query(conn.id(), conn.opts().clone(), sql);
+    let outcome = killable(read_query(conn, sql), kill).await?;
     let failed = match &outcome {
         Ok(_) if conn.get_warnings() > 0 => Some(None),
         Err(mysql_async::Error::Server(error)) => Some(Some(error.code)),
@@ -1038,11 +1115,10 @@ async fn read_query(conn: &mut Conn, sql: &str) -> Result<QueryResult, mysql_asy
         let data: Vec<Vec<serde_json::Value>> = rows
             .into_iter()
             .map(|row| {
-                let values = row.unwrap();
-                values
+                row.unwrap_raw()
                     .into_iter()
                     .zip(columns_meta.iter())
-                    .map(|(v, c)| value_to_json(v, c))
+                    .map(|(v, c)| value_to_json(v.unwrap_or(Value::NULL), c))
                     .collect()
             })
             .collect();
@@ -1062,7 +1138,11 @@ async fn read_snapshot(conn: &mut Conn, sql: &str, max_rows: usize) -> Result<Ta
     let columns: Vec<String> = meta.iter().map(|c| c.name_str().into_owned()).collect();
     let mut collector = super::snapshot::Collector::new(max_rows);
     while let Some(row) = result.next().await.map_err(map_err)? {
-        let values = row.unwrap().into_iter().zip(&meta);
+        let values = row
+            .unwrap_raw()
+            .into_iter()
+            .map(|value| value.unwrap_or(Value::NULL))
+            .zip(&meta);
         collector.push(
             columns
                 .iter()
@@ -1086,14 +1166,49 @@ async fn read_snapshot(conn: &mut Conn, sql: &str, max_rows: usize) -> Result<Ta
 
 struct MysqlTx {
     conn: Conn,
+    aborted: bool,
+}
+
+fn error_code(message: &str) -> Option<u16> {
+    let rest = message
+        .strip_prefix("MySQL ")
+        .or_else(|| message.strip_prefix("MariaDB "))?;
+    rest.split_once(':')?.0.parse().ok()
+}
+
+async fn transaction_lost(conn: &mut Conn, message: &str) -> bool {
+    match error_code(message) {
+        Some(1213) => true,
+        Some(1205) => {
+            conn.query_first::<i64, _>("SELECT @@innodb_rollback_on_timeout")
+                .await
+                .ok()
+                .flatten()
+                == Some(1)
+        }
+        _ => false,
+    }
 }
 
 #[async_trait]
 impl TxSession for MysqlTx {
     async fn execute(&mut self, sql: &str) -> Result<QueryResult, String> {
-        run_query(&mut self.conn, sql).await
+        if self.aborted {
+            return Err(super::TX_ABORTED.into());
+        }
+        let result = run_query(&mut self.conn, sql).await;
+        if let Err(error) = &result {
+            if transaction_lost(&mut self.conn, error).await {
+                self.aborted = true;
+                return Err(format!("{error}\n\n{}", super::TX_ABORTED));
+            }
+        }
+        result
     }
     async fn commit(&mut self) -> Result<(), String> {
+        if self.aborted {
+            return Err(super::TX_ABORTED.into());
+        }
         self.conn.query_drop("COMMIT").await.map_err(map_err)
     }
     async fn rollback(&mut self) -> Result<(), String> {
@@ -1248,12 +1363,52 @@ impl DatabaseAdapter for MysqlAdapter {
             .unwrap_or(0))
     }
 
+    async fn count_rows_capped(
+        &self,
+        schema: &str,
+        table: &str,
+        filter: Option<&str>,
+        allow_raw_filter: bool,
+        cap: i64,
+    ) -> Result<super::RowCount, String> {
+        let kind = super::DatabaseKind::Mysql;
+        let where_sql = where_clause(filter, allow_raw_filter)?;
+        let target = format!("{}.{}", quote(schema), quote(table));
+        let sql = super::capped_count_query(kind, &target, &where_sql, cap).unwrap_or_default();
+        let count = self
+            .rows(&sql)
+            .await
+            .map_err(|e| filter_error(filter, e))?
+            .first()
+            .map(|r| cell_i64(r, 0))
+            .unwrap_or(0);
+        let mut estimate = None;
+        if count > cap && where_sql.is_empty() {
+            if let Some(sql) = super::row_estimate_query(kind, schema, table, &target) {
+                estimate = self
+                    .rows(&sql)
+                    .await
+                    .ok()
+                    .and_then(|rows| rows.first().map(|r| cell_i64(r, 0)));
+            }
+        }
+        Ok(super::postgres::capped_count(
+            count,
+            estimate,
+            cap,
+            !where_sql.is_empty(),
+        ))
+    }
+
     async fn begin_transaction(&self) -> Result<Box<dyn TxSession>, String> {
         let mut conn = self.open_conn().await?;
         conn.query_drop("START TRANSACTION")
             .await
             .map_err(map_err)?;
-        Ok(Box::new(MysqlTx { conn }))
+        Ok(Box::new(MysqlTx {
+            conn,
+            aborted: false,
+        }))
     }
 
     async fn execute_query(&self, sql: &str) -> Result<QueryResult, String> {
@@ -1467,6 +1622,60 @@ impl DatabaseAdapter for MysqlAdapter {
         .await
     }
 
+    async fn get_er_schema(&self, schema: Option<&str>) -> Result<super::ERSchema, String> {
+        let owner = schema.map(lit).unwrap_or_else(|| "DATABASE()".to_string());
+        let columns = self
+            .rows(&format!(
+                "SELECT c.table_schema, c.table_name, c.column_name, c.column_type, c.is_nullable, c.column_key FROM information_schema.columns c \
+                 JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name \
+                 WHERE t.table_type IN {TABLE_TYPES} AND c.table_schema = {owner} ORDER BY c.table_schema, c.table_name, c.ordinal_position"
+            ))
+            .await?;
+        let keys = self
+            .rows(&format!(
+                "SELECT constraint_name, table_schema, table_name, column_name, referenced_table_schema, referenced_table_name, referenced_column_name FROM information_schema.key_column_usage \
+                 WHERE referenced_table_name IS NOT NULL AND table_schema = {owner} ORDER BY table_schema, table_name, constraint_name, ordinal_position"
+            ))
+            .await?;
+        let mut tables: Vec<super::ERTable> = Vec::new();
+        for r in &columns {
+            let (owner, name) = (cell(r, 0), cell(r, 1));
+            if tables
+                .last()
+                .is_none_or(|table| table.schema != owner || table.name != name)
+            {
+                tables.push(super::ERTable {
+                    schema: owner,
+                    name,
+                    columns: Vec::new(),
+                });
+            }
+            if let Some(table) = tables.last_mut() {
+                table.columns.push(super::ERColumn {
+                    name: cell(r, 2),
+                    data_type: catalog::normalize_type(&cell(r, 3)),
+                    is_nullable: cell(r, 4) == "YES",
+                    is_primary_key: cell(r, 5) == "PRI",
+                });
+            }
+        }
+        Ok(super::ERSchema {
+            tables,
+            foreign_keys: keys
+                .iter()
+                .map(|r| ForeignKeyInfo {
+                    constraint_name: cell(r, 0),
+                    from_schema: cell(r, 1),
+                    from_table: cell(r, 2),
+                    from_column: cell(r, 3),
+                    to_schema: cell(r, 4),
+                    to_table: cell(r, 5),
+                    to_column: cell(r, 6),
+                })
+                .collect(),
+        })
+    }
+
     async fn list_foreign_keys(
         &self,
         schema: &str,
@@ -1653,14 +1862,17 @@ impl DatabaseAdapter for MysqlAdapter {
                 sql.trim()
             )
         };
-        let rows: Vec<Row> =
-            match timed(async { conn.exec(statement.as_str(), ()).await.map_err(map_err) }).await {
-                Ok(rows) => rows,
-                Err(e) if super::split_statements(sql).len() > 1 => {
-                    return Err(format!("{MULTI_STATEMENT_EXPLAIN} ({e})"))
-                }
-                Err(e) => return Err(flavored(mariadb, e)),
-            };
+        let kill = kill_query(conn.id(), conn.opts().clone(), &statement);
+        let rows: Vec<Row> = match killable(conn.exec(statement.as_str(), ()), kill)
+            .await
+            .and_then(|rows| rows.map_err(map_err))
+        {
+            Ok(rows) => rows,
+            Err(e) if super::split_statements(sql).len() > 1 => {
+                return Err(format!("{MULTI_STATEMENT_EXPLAIN} ({e})"))
+            }
+            Err(e) => return Err(flavored(mariadb, e)),
+        };
         let text: Vec<String> = rows.iter().map(|r| cell(r, 0)).collect();
         if analyze {
             return Ok(serde_json::Value::String(plan_text(&rows)));
@@ -2256,6 +2468,168 @@ mod tests {
                 "Verbindung zu 127.0.0.1:{port} abgelehnt. Läuft der Server und stimmt der Port?"
             )
         );
+    }
+
+    #[tokio::test]
+    async fn killable_kills_on_cancel_and_reports_failed_kills() {
+        use crate::db::execution::{cancel, run, ExecutionOptions};
+        let options = |id: &str| {
+            Some(ExecutionOptions {
+                job_id: Some(id.into()),
+                connection_timeout: Some(3),
+                ..Default::default()
+            })
+        };
+        let stop = std::sync::Arc::new(tokio::sync::Notify::new());
+        let query = {
+            let stop = stop.clone();
+            async move {
+                stop.notified().await;
+                Err::<u8, _>(mysql_async::Error::from(std::io::Error::other(
+                    "interrupted",
+                )))
+            }
+        };
+        let kill = async {
+            stop.notify_one();
+            Ok(())
+        };
+        let cancelled = async {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            assert!(cancel("mysql-kill-test").unwrap());
+        };
+        let (result, _) = tokio::join!(
+            run(options("mysql-kill-test"), true, killable(query, kill)),
+            cancelled
+        );
+        let message = result.unwrap_err();
+        assert!(message.contains("KILL QUERY"), "{message}");
+        let refused = run(
+            options("mysql-kill-refused"),
+            true,
+            killable(
+                std::future::pending::<Result<u8, mysql_async::Error>>(),
+                async { Err("Zugriff verweigert".to_string()) },
+            ),
+        );
+        let cancelled = async {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            assert!(cancel("mysql-kill-refused").unwrap());
+        };
+        let (result, _) = tokio::join!(refused, cancelled);
+        let message = result.unwrap_err();
+        assert!(message.contains("nicht bestätigt"), "{message}");
+        assert!(message.contains("Zugriff verweigert"), "{message}");
+        let quick = killable(async { Ok::<_, mysql_async::Error>(7) }, async {
+            panic!("kein Abbruch nötig")
+        });
+        assert_eq!(quick.await.unwrap().unwrap(), 7);
+        let finished = run(
+            options("mysql-kill-late"),
+            true,
+            killable(
+                async {
+                    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                    Ok::<_, mysql_async::Error>(9)
+                },
+                async { Err("nicht mehr aktiv".to_string()) },
+            ),
+        );
+        let cancelled = async {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            assert!(cancel("mysql-kill-late").unwrap());
+        };
+        let (result, _) = tokio::join!(finished, cancelled);
+        assert_eq!(result.unwrap().unwrap(), 9);
+        let long = format!("SELECT {} FROM t", "a, ".repeat(40));
+        assert!(runs_statement(&long[..70], &format!("  {long}\n")));
+        assert!(runs_statement("UPDATE t SET n = 1;", "UPDATE t SET n = 1;"));
+        assert!(!runs_statement("SELECT 1", "UPDATE t SET n = 1"));
+        assert!(!runs_statement("SELECT 1", "   "));
+    }
+
+    #[tokio::test]
+    async fn killable_adds_no_work_to_finished_queries() {
+        let kills = std::sync::atomic::AtomicUsize::new(0);
+        let mut samples = Vec::new();
+        for _ in 0..200 {
+            let started = std::time::Instant::now();
+            for _ in 0..100 {
+                let kill = async {
+                    kills.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    Ok(())
+                };
+                let value = killable(async { Ok::<_, mysql_async::Error>(1) }, kill).await;
+                assert_eq!(value.unwrap().unwrap(), 1);
+            }
+            samples.push(started.elapsed().as_secs_f64() * 10_000.0);
+        }
+        samples.sort_by(f64::total_cmp);
+        eprintln!(
+            "mysql killable: 20000 finished queries, overhead per query median {:.3} µs p95 {:.3} µs, 0 kill connections, no timer left running",
+            samples[100], samples[190]
+        );
+        assert_eq!(kills.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert!(samples[190] < 50.0, "p95 {} µs", samples[190]);
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn live_timeout_kills_the_statement_instead_of_leaving_it_running() {
+        use crate::db::execution::{run_query, ExecutionOptions};
+        if live_urls().is_empty() {
+            eprintln!("übersprungen: L8DB_SMOKE_MYSQL_URL und L8DB_SMOKE_MARIADB_URL fehlen");
+        }
+        for url in live_urls() {
+            let adapter = MysqlAdapter::new(&url, None, create_pool_state(), url.clone()).unwrap();
+            adapter
+                .execute_query("DROP TABLE IF EXISTS l8db_fix_kill")
+                .await
+                .unwrap();
+            adapter
+                .execute_query("CREATE TABLE l8db_fix_kill (id INT PRIMARY KEY, n INT NOT NULL)")
+                .await
+                .unwrap();
+            adapter
+                .execute_query("INSERT INTO l8db_fix_kill VALUES (1, 0)")
+                .await
+                .unwrap();
+            let options = ExecutionOptions {
+                query_timeout: Some(5),
+                ..Default::default()
+            };
+            let started = std::time::Instant::now();
+            let error = run_query(
+                Some(options),
+                true,
+                adapter.execute_query(
+                    "UPDATE l8db_fix_kill SET n = n + 1 WHERE id = 1 AND SLEEP(12) = 0",
+                ),
+            )
+            .await
+            .unwrap_err();
+            let elapsed = started.elapsed();
+            assert!(error.contains("Query-Timeout nach 5 Sekunden"), "{error}");
+            assert!(error.contains("KILL QUERY"), "{error}");
+            assert!(elapsed < std::time::Duration::from_secs(9), "{elapsed:?}");
+            let running = live_scalar(
+                &adapter,
+                "SELECT COUNT(*) FROM information_schema.processlist WHERE info LIKE 'UPDATE l8db_fix_kill%'",
+            )
+            .await;
+            assert_eq!(running, "0");
+            tokio::time::sleep(std::time::Duration::from_secs(8)).await;
+            let value = live_scalar(&adapter, "SELECT n FROM l8db_fix_kill WHERE id = 1").await;
+            assert_eq!(value, "0");
+            eprintln!(
+                "{url_kind}: timeout after {elapsed:?}, statement killed, row unchanged, 1 extra connection for KILL",
+                url_kind = if url.contains("maria") { "mariadb" } else { "mysql" }
+            );
+            adapter
+                .execute_query("DROP TABLE l8db_fix_kill")
+                .await
+                .unwrap();
+        }
     }
 
     #[tokio::test]
@@ -3378,6 +3752,71 @@ mod tests {
                 .unwrap();
             adapter
                 .execute_query("DROP DATABASE l8db_rv2_b")
+                .await
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn server_error_codes_are_read_from_messages() {
+        assert_eq!(error_code("MySQL 1213: Deadlock found"), Some(1213));
+        assert_eq!(error_code("MariaDB 1205: Lock wait timeout"), Some(1205));
+        assert_eq!(error_code("MySQL: Verbindung getrennt"), None);
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn live_deadlock_victim_refuses_further_statements() {
+        for url in live_urls() {
+            let adapter = MysqlAdapter::new(&url, None, create_pool_state(), url.clone()).unwrap();
+            for sql in [
+                "DROP TABLE IF EXISTS l8db_deadlock",
+                "CREATE TABLE l8db_deadlock (id INT PRIMARY KEY, v INT) ENGINE=InnoDB",
+                "INSERT INTO l8db_deadlock VALUES (1, 0), (2, 0)",
+            ] {
+                adapter.execute_query(sql).await.unwrap();
+            }
+            let mut a = adapter.begin_transaction().await.unwrap();
+            let mut b = adapter.begin_transaction().await.unwrap();
+            a.execute("UPDATE l8db_deadlock SET v = 1 WHERE id = 1")
+                .await
+                .unwrap();
+            b.execute("UPDATE l8db_deadlock SET v = 2 WHERE id = 2")
+                .await
+                .unwrap();
+            let (first, second) = tokio::join!(
+                a.execute("UPDATE l8db_deadlock SET v = 1 WHERE id = 2"),
+                async {
+                    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                    b.execute("UPDATE l8db_deadlock SET v = 2 WHERE id = 1")
+                        .await
+                }
+            );
+            let (victim, survivor, error) = match (first, second) {
+                (Err(error), Ok(_)) => (&mut a, &mut b, error),
+                (Ok(_), Err(error)) => (&mut b, &mut a, error),
+                _ => panic!("kein Deadlock ausgelöst"),
+            };
+            assert!(error.contains(" 1213: "), "{error}");
+            assert!(error.ends_with(crate::db::TX_ABORTED), "{error}");
+            let later = victim
+                .execute("INSERT INTO l8db_deadlock VALUES (3, 3)")
+                .await
+                .unwrap_err();
+            assert_eq!(later, crate::db::TX_ABORTED);
+            assert_eq!(victim.commit().await.unwrap_err(), crate::db::TX_ABORTED);
+            victim.rollback().await.unwrap();
+            survivor
+                .execute("INSERT INTO l8db_deadlock VALUES (4, 4)")
+                .await
+                .unwrap();
+            survivor.rollback().await.unwrap();
+            assert_eq!(
+                live_scalar(&adapter, "SELECT COUNT(*) FROM l8db_deadlock WHERE id > 2").await,
+                "0"
+            );
+            adapter
+                .execute_query("DROP TABLE l8db_deadlock")
                 .await
                 .unwrap();
         }

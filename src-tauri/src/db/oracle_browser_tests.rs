@@ -17,6 +17,7 @@ const _: () = assert!(
 );
 
 fn st<T: Send + Sync + 'static>(value: &T) -> tauri::State<'_, T> {
+    // SAFETY: tauri::State is a single-field wrapper around &T (size asserted above), so the copied reference keeps the borrow of value.
     unsafe { std::mem::transmute_copy::<&T, tauri::State<'_, T>>(&value) }
 }
 
@@ -274,6 +275,69 @@ async fn dispatch(
             a(x, "database")?,
             a(x, "schema")?,
             a(x, "table")?,
+            st(&pool),
+            a(x, "options")?,
+        )
+        .await
+        .map(|v| json!(v)),
+        "fetch_table_rows" => crate::db::commands::fetch_table_rows(
+            a(x, "kind")?,
+            a(x, "connectionString")?,
+            a(x, "database")?,
+            a(x, "schema")?,
+            a(x, "table")?,
+            a(x, "filter")?,
+            a(x, "limit")?,
+            a(x, "offset")?,
+            a(x, "orderBy")?,
+            a(x, "orderDesc")?,
+            a(x, "isView")?,
+            a(x, "allowRaw")?,
+            a(x, "txId")?,
+            a(x, "after")?,
+            st(&tx),
+            st(&pool),
+            a(x, "options")?,
+        )
+        .await
+        .map(|v| json!(v)),
+        "count_table_rows" => crate::db::commands::count_table_rows(
+            a(x, "kind")?,
+            a(x, "connectionString")?,
+            a(x, "database")?,
+            a(x, "schema")?,
+            a(x, "table")?,
+            a(x, "filter")?,
+            a(x, "allowRaw")?,
+            a(x, "txId")?,
+            st(&tx),
+            st(&pool),
+            a(x, "options")?,
+        )
+        .await
+        .map(|v| json!(v)),
+        "count_table_rows_capped" => crate::db::commands::count_table_rows_capped(
+            a(x, "kind")?,
+            a(x, "connectionString")?,
+            a(x, "database")?,
+            a(x, "schema")?,
+            a(x, "table")?,
+            a(x, "filter")?,
+            a(x, "allowRaw")?,
+            a(x, "cap")?,
+            a(x, "txId")?,
+            st(&tx),
+            st(&pool),
+            a(x, "options")?,
+        )
+        .await
+        .map(|v| json!(v)),
+        "execute_query_with_params" => crate::db::commands::execute_query_with_params(
+            a(x, "kind")?,
+            a(x, "connectionString")?,
+            a(x, "database")?,
+            a(x, "sql")?,
+            a(x, "params")?,
             st(&pool),
             a(x, "options")?,
         )

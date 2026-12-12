@@ -57,9 +57,22 @@ import "monaco-editor/language/json/monaco.contribution";
 import type * as monaco from "monaco-editor/editor/editor.api";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import JsonWorker from "monaco-editor/language/json/json.worker?worker";
+import { BrowserClipboardService } from "monaco-editor/platform/clipboard/browser/clipboardService";
 
 SuggestWidget.NO_SUGGESTIONS_MESSAGE = "Keine Vorschläge";
 SuggestWidget.LOADING_MESSAGE = "Lädt …";
+
+const pendingWebKitWrites = new WeakMap<object, { p: Promise<unknown> }>();
+Object.defineProperty(BrowserClipboardService.prototype, "webKitPendingClipboardWritePromise", {
+  configurable: true,
+  get() {
+    return pendingWebKitWrites.get(this);
+  },
+  set(write: { p: Promise<unknown> }) {
+    write.p.catch(() => undefined);
+    pendingWebKitWrites.set(this, write);
+  },
+});
 
 const globalScope = self as unknown as {
   MonacoEnvironment?: monaco.Environment;

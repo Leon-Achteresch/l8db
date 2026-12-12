@@ -57,6 +57,24 @@ async function measure(name: string, page: Page, run: () => Promise<void>): Prom
   return sample;
 }
 
+function largeScrollersWithOwnBackground(page: Page) {
+  return page.evaluate(() => {
+    if (!CSS.supports("font", "-apple-system-body")) return [];
+    const quarter = (innerWidth * innerHeight) / 4;
+    return [...document.querySelectorAll<HTMLElement>("*")]
+      .filter((element) => {
+        const style = getComputedStyle(element);
+        const box = element.getBoundingClientRect();
+        return (
+          /(auto|scroll)/.test(style.overflowX + style.overflowY) &&
+          box.width * box.height > quarter &&
+          (style.backgroundColor !== "rgba(0, 0, 0, 0)" || style.backgroundImage !== "none")
+        );
+      })
+      .map((element) => String(element.className).slice(0, 80));
+  });
+}
+
 async function wheel(page: Page, x: number, y: number, steps: number, distance: number) {
   await page.mouse.move(x, y);
   for (let step = 0; step < steps; step++) {
@@ -159,6 +177,7 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
       expect(dom.overviewRows).toBeGreaterThan(0);
       expect(dom.overviewRows).toBeLessThanOrEqual(180);
       expect(dom.nodes).toBeLessThan(6000);
+      expect(await largeScrollersWithOwnBackground(app.page)).toEqual([]);
       await app.page
         .locator('button[data-tour="sidebar-connection"] span[aria-hidden] svg')
         .waitFor();
@@ -368,7 +387,7 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
       await app.page.reload();
       await app.page.getByRole("button", { name: "Weitere Monitor-Aktionen" }).click();
       await app.page.getByRole("menuitem", { name: "Query-Verlauf" }).click();
-      await app.page.locator('[data-slot="chart"]').waitFor();
+      await app.page.locator("svg.chart-surface").first().waitFor();
       expect(
         await app.page.evaluate(() =>
           performance
@@ -394,7 +413,7 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
       await app.page.goto(app.page.url().replace(/\/$/, "/monitor"));
       await app.page.getByText("Aktive Sessions (1000)").waitFor({ timeout: 30000 });
       const ready = Date.now() - started;
-      await app.page.locator('[data-slot="chart"]').waitFor({ timeout: 20000 });
+      await app.page.locator("svg.chart-surface").first().waitFor({ timeout: 20000 });
       const before = await app.page.evaluate(
         () => (window as unknown as { __liveMetricsCalls?: number }).__liveMetricsCalls ?? 0,
       );
@@ -486,6 +505,261 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
     }
   },
   90000,
+);
+
+test.skipIf(!process.env.L8DB_PERF_APP)(
+  "Startansicht im Leerlauf: keine Abfrageschleifen, Lichter pausieren im inaktiven Fenster",
+  async () => {
+    const app = await open("/", 'a[data-name="table_0000"]', undefined, 8, {
+      setup: async (page) => {
+        await page.clock.setFixedTime(new Date(2026, 11, 9, 12));
+        await page.addInitScript(() => {
+          Object.defineProperty(navigator, "webdriver", { get: () => false });
+          const state = window as unknown as {
+            __idle: {
+              timers: number;
+              calls: string[];
+              listeners: Record<string, number>;
+              detector: { pending: Set<number>; fired: number };
+            };
+            __TAURI_INTERNALS__: {
+              invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown>;
+            };
+          };
+          const idle = {
+            timers: 0,
+            calls: [] as string[],
+            listeners: {} as Record<string, number>,
+            detector: { pending: new Set<number>(), fired: 0 },
+          };
+          state.__idle = idle;
+          const count =
+            (schedule: typeof window.setTimeout) =>
+            (handler: TimerHandler, ms?: number, ...rest: unknown[]) => {
+              const detector =
+                typeof handler === "function" && String(handler).includes("data-user-idle");
+              const id: number = schedule(
+                typeof handler === "function"
+                  ? (...args: unknown[]) => {
+                      idle.timers++;
+                      if (detector) {
+                        idle.detector.fired++;
+                        idle.detector.pending.delete(id);
+                      }
+                      (handler as (...values: unknown[]) => void)(...args);
+                    }
+                  : handler,
+                ms,
+                ...rest,
+              );
+              if (detector) idle.detector.pending.add(id);
+              return id;
+            };
+          const clearTimeout = window.clearTimeout;
+          window.setTimeout = count(window.setTimeout) as typeof window.setTimeout;
+          window.setInterval = count(window.setInterval) as typeof window.setInterval;
+          window.clearTimeout = (id?: number) => {
+            if (id !== undefined) idle.detector.pending.delete(id);
+            clearTimeout(id);
+          };
+          const invoke = state.__TAURI_INTERNALS__.invoke;
+          state.__TAURI_INTERNALS__.invoke = (command, args) => {
+            if (command === "plugin:event|listen")
+              idle.listeners[String(args?.event)] = Number(args?.handler);
+            else idle.calls.push(command);
+            return invoke(command, args);
+          };
+        });
+      },
+    });
+    try {
+      const page = app.page;
+      await page.locator('[data-seasonal="lights"]').waitFor();
+      const POLLED = ["mcp_take_open_requests", "mcp_dashboards", "automation_ai_activity"];
+      const window10s = async () => {
+        await page.evaluate(() => {
+          const idle = (window as unknown as { __idle: { timers: number; calls: string[] } })
+            .__idle;
+          idle.timers = 0;
+          idle.calls.length = 0;
+        });
+        await page.waitForTimeout(10000);
+        return page.evaluate(
+          () => (window as unknown as { __idle: { timers: number; calls: string[] } }).__idle,
+        );
+      };
+      const lights = () =>
+        page.evaluate(() =>
+          document
+            .getAnimations()
+            .filter((animation) =>
+              ((animation.effect as KeyframeEffect | null)?.target as Element | null)?.closest(
+                '[data-seasonal="lights"]',
+              ),
+            )
+            .map((animation) => animation.playState),
+        );
+      const setActivity = (hidden: boolean, focused: boolean) =>
+        page.evaluate(
+          ([hidden, focused]) => {
+            Object.defineProperty(document, "hidden", { get: () => hidden, configurable: true });
+            Object.defineProperty(document, "visibilityState", {
+              get: () => (hidden ? "hidden" : "visible"),
+              configurable: true,
+            });
+            Object.defineProperty(document, "hasFocus", {
+              value: () => focused,
+              configurable: true,
+            });
+            document.dispatchEvent(new Event("visibilitychange"));
+            window.dispatchEvent(new Event(focused ? "focus" : "blur"));
+          },
+          [hidden, focused] as const,
+        );
+      const emit = (event: string) =>
+        page.evaluate((event) => {
+          const state = window as unknown as {
+            __idle: { listeners: Record<string, number> };
+          } & Record<string, (message: unknown) => void>;
+          state[`_${state.__idle.listeners[event]}`]({ event, id: 1, payload: null });
+        }, event);
+      const takeLatency = async () => {
+        const started = Date.now();
+        await emit("mcp-open-requests");
+        await page.waitForFunction(() =>
+          (window as unknown as { __idle: { calls: string[] } }).__idle.calls.includes(
+            "mcp_take_open_requests",
+          ),
+        );
+        return Date.now() - started;
+      };
+
+      await page.waitForFunction(() =>
+        ["check_update", "cli_status"].every((command) =>
+          (window as unknown as { __idle: { calls: string[] } }).__idle.calls.includes(command),
+        ),
+      );
+      await setActivity(false, true);
+      const focusedLights = await lights();
+      const visible = await window10s();
+      const latencies: number[] = [];
+      for (let round = 0; round < 5; round++) {
+        await page.evaluate(() => {
+          (window as unknown as { __idle: { calls: string[] } }).__idle.calls.length = 0;
+        });
+        latencies.push(await takeLatency());
+      }
+      latencies.sort((a, b) => a - b);
+      await setActivity(false, false);
+      const blurredLights = await lights();
+      await setActivity(true, false);
+      const hiddenLights = await lights();
+      const hidden = await window10s();
+      await emit("mcp-dashboards-changed");
+      await emit("automation-ai-activity");
+      await page.waitForTimeout(200);
+      const hiddenEventCalls = await page.evaluate(
+        (polled) =>
+          (window as unknown as { __idle: { calls: string[] } }).__idle.calls.filter((command) =>
+            polled.includes(command),
+          ).length,
+        POLLED,
+      );
+      await setActivity(false, true);
+      await page.waitForFunction(
+        (polled) =>
+          polled
+            .slice(1)
+            .every((command) =>
+              (window as unknown as { __idle: { calls: string[] } }).__idle.calls.includes(command),
+            ),
+        POLLED,
+      );
+      const running = () =>
+        page.evaluate(
+          () =>
+            document.getAnimations().filter((animation) => animation.playState === "running")
+              .length,
+        );
+      const detector = () =>
+        page.evaluate(() => {
+          const { pending, fired } = (
+            window as unknown as { __idle: { detector: { pending: Set<number>; fired: number } } }
+          ).__idle.detector;
+          return { pending: pending.size, fired };
+        });
+      const runningBeforeIdle = await running();
+      const detectorBeforeIdle = await detector();
+      await page.waitForFunction(
+        () => document.documentElement.hasAttribute("data-user-idle"),
+        null,
+        {
+          timeout: 40000,
+        },
+      );
+      const idleRunning = await running();
+      const idleLights = await lights();
+      const detectorAtIdle = await detector();
+      const userIdle = await window10s();
+      const detectorAfterIdle = await detector();
+      await page.mouse.move(40, 40);
+      await page.waitForFunction(() => !document.documentElement.hasAttribute("data-user-idle"));
+      const resumedLights = await lights();
+
+      const limits = { timersPer10s: 6, invokesPer10s: 1, takeMedianMs: 100, takeP95Ms: 250 };
+      const result = {
+        visible: { timers: visible.timers, invokes: visible.calls.length },
+        hidden: { timers: hidden.timers, invokes: hidden.calls.length },
+        polledVisible: visible.calls.filter((command) => POLLED.includes(command)).length,
+        polledHidden: hidden.calls.filter((command) => POLLED.includes(command)).length,
+        hiddenEventCalls,
+        takeMedianMs: latencies[2],
+        takeP95Ms: latencies[4],
+        lights: { focused: focusedLights, blurred: blurredLights, hidden: hiddenLights },
+        userIdle: {
+          runningBefore: runningBeforeIdle,
+          running: idleRunning,
+          timers: userIdle.timers,
+          detector: {
+            before: detectorBeforeIdle,
+            atIdle: detectorAtIdle,
+            after: detectorAfterIdle,
+          },
+          lights: idleLights,
+          resumed: resumedLights,
+        },
+        limits,
+      };
+      console.log(`performance idle-home: ${JSON.stringify(result)}`);
+      await reportScenario(`idle-home-${process.env.L8DB_PERF_ENGINE ?? "chromium"}`, result);
+      expect(result.polledVisible).toBe(0);
+      expect(result.polledHidden).toBe(0);
+      expect(result.hiddenEventCalls).toBe(0);
+      expect(result.visible.timers).toBeLessThanOrEqual(limits.timersPer10s);
+      expect(result.hidden.timers).toBeLessThanOrEqual(limits.timersPer10s);
+      expect(result.visible.invokes).toBeLessThanOrEqual(limits.invokesPer10s);
+      expect(result.hidden.invokes).toBeLessThanOrEqual(limits.invokesPer10s);
+      expect(result.takeMedianMs).toBeLessThan(limits.takeMedianMs);
+      expect(result.takeP95Ms).toBeLessThan(limits.takeP95Ms);
+      expect(focusedLights.length).toBeGreaterThan(0);
+      expect(focusedLights.every((state) => state === "running")).toBe(true);
+      expect(blurredLights.every((state) => state === "paused")).toBe(true);
+      expect(hiddenLights.every((state) => state === "paused")).toBe(true);
+      expect(runningBeforeIdle).toBeGreaterThan(0);
+      expect(idleRunning).toBe(0);
+      expect(idleLights.every((state) => state === "paused")).toBe(true);
+      expect(userIdle.timers).toBeLessThanOrEqual(limits.timersPer10s);
+      expect(detectorBeforeIdle.pending).toBe(1);
+      expect(detectorAtIdle.pending).toBe(0);
+      expect(detectorAfterIdle).toEqual(detectorAtIdle);
+      expect(resumedLights.length).toBeGreaterThan(0);
+      expect(resumedLights.every((state) => state === "running")).toBe(true);
+      expect(app.errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  },
+  150000,
 );
 
 test.skipIf(!process.env.L8DB_PERF_APP)(
@@ -639,6 +913,7 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
       columns: 120,
     });
     try {
+      expect(await largeScrollersWithOwnBackground(app.page)).toEqual([]);
       const sample = await measure("workspace-table-scroll", app.page, async () => {
         await app.page.evaluate(async () => {
           let scroller = document.querySelector("tbody")?.parentElement ?? null;
@@ -1316,4 +1591,134 @@ test.skipIf(!process.env.L8DB_PERF_APP || process.env.L8DB_PERF_ENGINE === "webk
     }
   },
   120000,
+);
+
+test.skipIf(!process.env.L8DB_PERF_APP || process.env.L8DB_PERF_ENGINE === "webkit")(
+  "Geschlossener SQL-Tab gibt ein großes Ergebnis ohne weiteren Tastendruck frei",
+  async () => {
+    const app = await open("/", '[data-tour="sidebar-search"]', undefined, 8, {
+      setup: (page) =>
+        page.addInitScript(() => {
+          const internals = (
+            window as unknown as {
+              __TAURI_INTERNALS__: {
+                invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown>;
+              };
+            }
+          ).__TAURI_INTERNALS__;
+          const invoke = internals.invoke;
+          internals.invoke = async (command, args) => {
+            if (command !== "execute_query" || !String(args?.sql ?? "").includes("perf big"))
+              return invoke(command, args);
+            const columns = Array.from({ length: 12 }, (_, i) => (i === 0 ? "id" : `c${i}`));
+            return {
+              columns,
+              rows: Array.from({ length: 100_000 }, (_, row) =>
+                Object.fromEntries(
+                  columns.map((column) => [column, column === "id" ? row : `v${row}-${column}`]),
+                ),
+              ),
+              rows_affected: 100_000,
+              execution_time_ms: 9,
+            };
+          };
+        }),
+    });
+    try {
+      const page = app.page;
+      const session = await page.context().newCDPSession(page);
+      await session.send("Performance.enable");
+      const read = async () => {
+        await page.waitForTimeout(1000);
+        await session.send("HeapProfiler.collectGarbage");
+        await session.send("HeapProfiler.collectGarbage");
+        const { usedSize } = await session.send("Runtime.getHeapUsage");
+        const { metrics } = await session.send("Performance.getMetrics");
+        return {
+          heapMb: usedSize / 1024 / 1024,
+          nodes: metrics.find((metric) => metric.name === "Nodes")?.value ?? 0,
+        };
+      };
+      const runAndClose = async (sql: string) => {
+        await page.locator('nav[aria-label="Bereiche"] a[aria-label="SQL-Arbeitsplatz"]').click();
+        await page.locator(".monaco-editor .view-lines").first().click();
+        await page.keyboard.press("ControlOrMeta+A");
+        await page.keyboard.type(sql);
+        await page
+          .getByRole("button", { name: "Statement ausführen", exact: true })
+          .first()
+          .click();
+        await page.locator('tbody tr[data-index="0"]').first().waitFor();
+        const opened = await read();
+        await page.locator('[aria-label="Geöffnete Objekte"] [role="tab"]').first().click({
+          button: "right",
+        });
+        await page.getByRole("menuitem", { name: "Alle schließen" }).click();
+        await page.locator('nav[aria-label="Bereiche"] a[aria-label="Übersicht"]').click();
+        await page.locator('.monaco-editor[role="code"]').first().waitFor({ state: "detached" });
+        return { opened, closed: await read() };
+      };
+      const small = await runAndClose("select 'perf'");
+      const large = await runAndClose("select 'perf big'");
+      const result = {
+        cells: 100_000 * 12,
+        resultMb: large.opened.heapMb - small.opened.heapMb,
+        smallClosedMb: small.closed.heapMb,
+        largeClosedMb: large.closed.heapMb,
+        retainedMb: large.closed.heapMb - small.closed.heapMb,
+        retainedNodes: large.closed.nodes - small.closed.nodes,
+      };
+      console.log(`perf closed-result-retention ${JSON.stringify(result)}`);
+      await reportScenario("closed-result-retention-chromium", result);
+      expect(result.resultMb).toBeGreaterThan(20);
+      expect(result.retainedMb).toBeLessThan(5);
+      expect(result.retainedNodes).toBeLessThan(200);
+      expect(app.errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  },
+  120000,
+);
+
+test.skipIf(!process.env.L8DB_PERF_APP || process.env.L8DB_PERF_ENGINE === "webkit")(
+  "Illustrationen schweben ohne Stilberechnung pro Bild",
+  async () => {
+    const app = await open("/sessions", "img.illustration");
+    try {
+      const session = await app.page.context().newCDPSession(app.page);
+      await session.send("Performance.enable");
+      const read = async () => {
+        const { metrics } = await session.send("Performance.getMetrics");
+        const value = (name: string) => metrics.find((metric) => metric.name === name)?.value ?? 0;
+        return { styles: value("RecalcStyleCount"), taskMs: value("TaskDuration") * 1000 };
+      };
+      const before = await read();
+      await app.page.waitForTimeout(3000);
+      const after = await read();
+      const drifting = await app.page.evaluate(() =>
+        document
+          .getAnimations()
+          .some(
+            (animation) =>
+              animation.playState === "running" &&
+              (animation as CSSAnimation).animationName === "illustration-drift",
+          ),
+      );
+      const result = {
+        windowMs: 3000,
+        styles: after.styles - before.styles,
+        taskMs: after.taskMs - before.taskMs,
+      };
+      console.log(`perf illustration-drift ${JSON.stringify(result)}`);
+      await reportScenario("illustration-drift-chromium", result);
+      expect(drifting).toBe(true);
+      expect(result.styles).toBeLessThan(90);
+      expect(result.taskMs).toBeLessThan(200);
+      expect(app.errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  },
+  60000,
 );

@@ -2,6 +2,7 @@ import { temporal } from "zundo";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { createBufferedJsonStorage } from "@/lib/buffered-storage";
+import { sameTeamServer } from "@/lib/team/same-server";
 import { groupRapidEdits, HISTORY_LIMIT } from "@/lib/undo-history";
 import { syncAcrossWindows } from "@/lib/window-sync";
 import type { Dashboard, Dataset } from "./model";
@@ -33,6 +34,9 @@ const VOLATILE = [
   "mcpId",
   "mcpStamp",
   "sharedId",
+  "teamId",
+  "teamRev",
+  "teamServer",
 ] as const;
 
 type Volatile = Pick<Dashboard, (typeof VOLATILE)[number]>;
@@ -152,7 +156,15 @@ export const useDashboardsStore = create<DashboardsState>()(
           const source = get().dashboards.find((d) => d.id === id);
           if (!source) return id;
           return get().importDashboard(
-            { ...source, mcpId: null, sharedId: null, name: `${source.name} (Kopie)` },
+            {
+              ...source,
+              mcpId: null,
+              sharedId: null,
+              teamId: null,
+              teamRev: null,
+              teamServer: null,
+              name: `${source.name} (Kopie)`,
+            },
             source.connectionId,
             source.database,
           );
@@ -164,6 +176,10 @@ export const useDashboardsStore = create<DashboardsState>()(
             (d) =>
               d.connectionId === connectionId &&
               ((dashboard.filePath && d.filePath === dashboard.filePath) ||
+                (dashboard.teamId &&
+                  d.teamId === dashboard.teamId &&
+                  sameTeamServer(d.teamServer, dashboard.teamServer) &&
+                  d.database === database) ||
                 (dashboard.sharedId &&
                   d.sharedId === dashboard.sharedId &&
                   d.database === database)),

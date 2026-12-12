@@ -28,7 +28,7 @@ export function ConnectionProviderStep({
         selected={provider}
         onSelect={selectProvider}
         onPaste={pasteConnectionString}
-        hiddenIds={["supabase"]}
+        hiddenIds={["supabase", "convex"]}
         extras={BAAS_AS_DATABASE.map((item) => ({
           id: item.id,
           name: BAAS_PROVIDERS.find((provider) => provider.id === item.id)?.name ?? item.id,

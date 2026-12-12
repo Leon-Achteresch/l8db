@@ -4,13 +4,14 @@ const MAX_BODY = 60_000;
 const PNG_PREFIX = "iVBORw0KGgo";
 const LABELS = ["bug", "ai-report"];
 const AUTO_LABELS = ["bug", "ai-auto"];
+const IDEA_LABELS = ["enhancement", "ai-auto"];
 
 export default {
   async fetch(request, env) {
     if (request.method !== "POST" || new URL(request.url).pathname !== "/issues")
       return reply({ error: "Nicht gefunden." }, 404);
     const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
-    if (!(await env.LIMITER.limit({ key: ip })).success)
+    if (!(await env.LIMITER.limit({ key: limitKey(ip) })).success)
       return reply({ error: "Zu viele Berichte. Bitte in einer Minute erneut versuchen." }, 429);
     if (Number(request.headers.get("content-length") ?? MAX_REQUEST_BYTES + 1) > MAX_REQUEST_BYTES)
       return reply({ error: "Bericht ist zu groß." }, 413);
@@ -19,8 +20,14 @@ export default {
     if (problem) return reply({ error: problem }, 400);
     try {
       const token = await installationToken(env, request.signal);
-      const auto = report.auto === true;
-      const body = `${quiet(report.body)}\n\n_${auto ? "Von der KI ohne Bestätigung gemeldet" : "Automatisch aus l8db gemeldet"}._`;
+      const idea = report.kind === "improvement";
+      const auto = report.auto === true || idea;
+      const footer = idea
+        ? "Von der KI als Verbesserung vorgeschlagen"
+        : auto
+          ? "Von der KI ohne Bestätigung gemeldet"
+          : "Automatisch aus l8db gemeldet";
+      const body = `${quiet(report.body)}\n\n_${footer}._`;
       const issue = await github(
         token,
         `/repos/${env.REPOSITORY}/issues`,
@@ -29,7 +36,7 @@ export default {
           body: JSON.stringify({
             title: quiet(report.title.trim()),
             body,
-            labels: auto ? AUTO_LABELS : LABELS,
+            labels: idea ? IDEA_LABELS : auto ? AUTO_LABELS : LABELS,
           }),
         },
         request.signal,
@@ -73,8 +80,9 @@ function decodeScreenshot(base64) {
 
 export function invalid(report) {
   if (!report || typeof report !== "object") return "Ungültiger Bericht.";
-  const { title, body, screenshot, auto } = report;
+  const { title, body, screenshot, auto, kind } = report;
   if (auto != null && typeof auto !== "boolean") return "Ungültiger Bericht.";
+  if (kind != null && kind !== "bug" && kind !== "improvement") return "Ungültiger Bericht.";
   if (typeof title !== "string" || !title.trim() || [...title].length > MAX_TITLE)
     return `Titel fehlt oder ist länger als ${MAX_TITLE} Zeichen.`;
   if (typeof body !== "string" || !body.trim() || [...body].length > MAX_BODY)
@@ -88,6 +96,29 @@ export function invalid(report) {
   )
     return "Screenshot muss ein PNG sein.";
   return null;
+}
+
+export function limitKey(ip) {
+  const address = ip.split("%")[0];
+  if (!address.includes(":")) return address;
+  const words = (part) =>
+    part
+      ? part.split(":").flatMap((group) => {
+          if (!group.includes(".")) return [Number.parseInt(group, 16) || 0];
+          const [a, b, c, d] = group.split(".").map(Number);
+          return [(a << 8) | b, (c << 8) | d];
+        })
+      : [];
+  const [head, tail] = address.split("::");
+  const left = words(head);
+  const right = words(tail);
+  const full = [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill(0), ...right];
+  if (full.slice(0, 5).every((word) => word === 0) && full[5] === 0xffff)
+    return [full[6] >> 8, full[6] & 255, full[7] >> 8, full[7] & 255].join(".");
+  return `${full
+    .slice(0, 4)
+    .map((word) => word.toString(16))
+    .join(":")}::/64`;
 }
 
 export function quiet(text) {

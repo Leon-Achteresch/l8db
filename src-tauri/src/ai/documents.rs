@@ -176,7 +176,9 @@ pub async fn extract_isolated(name: &str, bytes: &[u8]) -> Result<Extracted, Str
         return Err(failed());
     };
     let write = async move {
-        let _ = input.write_all(bytes).await;
+        if let Err(error) = input.write_all(bytes).await {
+            log::warn!("Dokument-Worker: Eingabe konnte nicht übergeben werden: {error}");
+        }
     };
     let read = async move {
         let mut buffer = Vec::new();

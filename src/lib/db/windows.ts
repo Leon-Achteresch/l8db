@@ -9,6 +9,29 @@ export function openAppWindow(connectionId?: string): Promise<void> {
   return invoke<void>("open_app_window", { connection: connectionId ?? null });
 }
 
+export interface TabWindow {
+  label: string;
+  connection: string | null;
+  key: string;
+}
+
+export function openTabWindow(
+  connection: string | null,
+  key: string,
+  path: string,
+  title: string,
+): Promise<void> {
+  return invoke<void>("open_tab_window", { connection, key, path, title });
+}
+
+export function closeTabWindow(connection: string | null, key: string): Promise<void> {
+  return invoke<void>("close_tab_window", { connection, key });
+}
+
+export function listTabWindows(): Promise<TabWindow[]> {
+  return invoke<TabWindow[]>("tab_windows");
+}
+
 export function setDockRecents(recents: DockEntry[]): Promise<void> {
   return invoke<void>("set_dock_recents", { recents });
 }
@@ -19,6 +42,10 @@ export function reportStartup(navigation: number, shell: number, ready: number):
 
 export function setWindowConnection(id: string | null): Promise<void> {
   return invoke<void>("set_window_connection", { id });
+}
+
+export function claimWindowConnection(id: string): Promise<void> {
+  return invoke<void>("claim_window_connection", { id });
 }
 
 export function connectionInOtherWindow(id: string): Promise<boolean> {

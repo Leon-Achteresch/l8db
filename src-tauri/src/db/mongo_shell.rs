@@ -1,4 +1,4 @@
-use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use mongodb::bson::{doc, Bson, Document};
 use serde_json::{json, Value};
 
@@ -221,7 +221,7 @@ fn parse_call_chain(rest: &str) -> Result<(String, Vec<(String, Vec<Bson>)>), St
 
 fn build(coll: &str, calls: Vec<(String, Vec<Bson>)>) -> Result<Document, String> {
     let mut calls = calls.into_iter();
-    let (method, args) = calls.next().unwrap();
+    let (method, args) = calls.next().ok_or(SHAPE)?;
     let arg = |n: usize| args.get(n).cloned();
     let filter = || arg(0).unwrap_or(Bson::Document(Document::new()));
     let mut command = match method.as_str() {
@@ -319,7 +319,7 @@ fn parse_args(src: &str) -> Result<Vec<Bson>, String> {
         .map_err(|e| format!("Ungültige Argumente: {e}"))?;
     match Bson::try_from(value).map_err(|e| format!("Ungültige Argumente: {e}"))? {
         Bson::Array(values) => Ok(values),
-        _ => unreachable!(),
+        _ => Err("Ungültige Argumente.".into()),
     }
 }
 
@@ -398,7 +398,7 @@ fn js_to_json(src: &str) -> Result<String, String> {
             } else {
                 raw.replace("\\'", "'")
             };
-            out.push_str(&serde_json::to_string(&text).unwrap());
+            out.push_str(&serde_json::to_string(&text).map_err(|e| e.to_string())?);
             i = end + 1;
         } else if c == '/' && regex_position(&out) && skip_regex(&chars, i) > i {
             let end = skip_regex(&chars, i);
@@ -444,7 +444,7 @@ fn js_to_json(src: &str) -> Result<String, String> {
                 continue;
             }
             match next_significant(&chars, i) {
-                Some(':') => out.push_str(&serde_json::to_string(&ident).unwrap()),
+                Some(':') => out.push_str(&serde_json::to_string(&ident).map_err(|e| e.to_string())?),
                 Some('(') => {
                     while chars[i] != '(' {
                         i += 1;
@@ -550,7 +550,7 @@ fn parse_date(s: &str) -> Result<i64, String> {
         return Ok(d.and_utc().timestamp_millis());
     }
     NaiveDate::parse_from_str(s, "%Y-%m-%d")
-        .map(|d| d.and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp_millis())
+        .map(|d| d.and_time(NaiveTime::MIN).and_utc().timestamp_millis())
         .map_err(|_| format!("Ungültiges Datum: {s}"))
 }
 

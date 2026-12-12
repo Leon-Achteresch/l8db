@@ -68,6 +68,11 @@ const PaletteClipPreview = lazy(() =>
     ({ PaletteClipPreview }) => ({ default: PaletteClipPreview }),
   ),
 );
+const ReportIssueDialog = lazy(() =>
+  import("@/features/settings/report-issue-dialog").then(({ ReportIssueDialog }) => ({
+    default: ReportIssueDialog,
+  })),
+);
 const ShortcutsDialog = lazy(() =>
   import("@/features/shell/shortcuts-dialog").then(({ ShortcutsDialog }) => ({
     default: ShortcutsDialog,
@@ -99,6 +104,9 @@ export function AppHeaderSearch() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const objectSearchMounted = useRef(false);
   const shortcutsMounted = useRef(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const reportMounted = useRef(false);
+  if (reportOpen) reportMounted.current = true;
   if (objectSearchOpen) objectSearchMounted.current = true;
   if (shortcutsOpen) shortcutsMounted.current = true;
   const studio = useStudioPalette((state) => state.entry);
@@ -125,6 +133,7 @@ export function AppHeaderSearch() {
   const quickOpenHotkey = useResolvedHotkey("palette.quickOpen");
   const shortcutsHotkey = useResolvedHotkey("shortcuts.open");
   const focusSearchHotkey = useResolvedHotkey("app.focusSearch");
+  const reportHotkey = useResolvedHotkey("issue.report");
 
   useEffect(() => {
     if (!open || builders) return;
@@ -169,6 +178,11 @@ export function AppHeaderSearch() {
         options: { ignoreInputs: false },
       },
       {
+        hotkey: reportHotkey,
+        callback: () => setReportOpen(true),
+        options: { ignoreInputs: false },
+      },
+      {
         hotkey: focusSearchHotkey,
         callback: () => searchButtonRef.current?.focus(),
         options: { ignoreInputs: false },
@@ -186,6 +200,7 @@ export function AppHeaderSearch() {
   useEffect(() => onHotkeyAction("objects.search", () => setObjectSearchOpen(true)), []);
   useEffect(() => onHotkeyAction("app.focusSearch", () => openSearch()), [openSearch]);
   useEffect(() => onHotkeyAction("shortcuts.open", () => setShortcutsOpen(true)), []);
+  useEffect(() => onHotkeyAction("issue.report", () => setReportOpen(true)), []);
 
   const onSelectConnection = useCallback(
     async (id: string) => {
@@ -515,6 +530,11 @@ export function AppHeaderSearch() {
       {objectSearchMounted.current && (
         <Suspense fallback={null}>
           <ObjectSearchDialog open={objectSearchOpen} onOpenChange={setObjectSearchOpen} />
+        </Suspense>
+      )}
+      {reportMounted.current && (
+        <Suspense fallback={null}>
+          <ReportIssueDialog open={reportOpen} onOpenChange={setReportOpen} />
         </Suspense>
       )}
       {shortcutsMounted.current && (

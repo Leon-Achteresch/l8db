@@ -135,11 +135,11 @@ export function TableViewsPanel({
           <PopoverTrigger asChild>
             <Button
               variant="ghost"
-              size="icon-sm"
-              className="ml-1 shrink-0"
+              size="icon-xs"
+              className="shrink-0"
               title="Filter, Sortierung und Spalten als Ansicht speichern"
             >
-              <BookmarkPlusIcon className="size-4" />
+              <BookmarkPlusIcon className="size-3.5" />
             </Button>
           </PopoverTrigger>
           <PopoverContent className="w-64 gap-0 p-3" align="start">

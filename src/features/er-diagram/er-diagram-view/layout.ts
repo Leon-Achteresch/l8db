@@ -1,12 +1,10 @@
-import ELK, { type ElkNode } from "elkjs/lib/elk-api.js";
-import elkWorkerUrl from "elkjs/lib/elk-worker.min.js?url";
+import type { ElkNode } from "elkjs/lib/elk-api.js";
 import { NODE_WIDTH } from "@/features/er-diagram/er-diagram-view/constants";
 import { estimateNodeHeight } from "@/features/er-diagram/er-diagram-view/node-dimensions";
 import type { ERTable, ForeignKeyInfo } from "@/lib/db";
+import { layoutElk } from "@/lib/elk";
 import { erForeignKeyKey } from "@/lib/er-clusters";
 import { erTableKey } from "@/lib/er-focus";
-
-const elk = new ELK({ workerUrl: elkWorkerUrl });
 
 export async function computeElkLayout(
   tables: ERTable[],
@@ -49,7 +47,7 @@ export async function computeElkLayout(
     }),
   };
 
-  const laid = await elk.layout(elkGraph);
+  const laid = await layoutElk(elkGraph);
   const positions = new Map<string, { x: number; y: number }>();
   for (const child of laid.children ?? []) {
     positions.set(child.id, { x: child.x ?? 0, y: child.y ?? 0 });

@@ -246,6 +246,7 @@ fn split_inner(sql: &str, dialect: Dialect, go_only: bool) -> (Vec<String>, Vec<
     };
     let mut delimiter = String::from(";");
     let mut go_from = 0;
+    let mut executable = false;
     let mut i = 0;
     while i < bytes.len() {
         let c = bytes[i];
@@ -264,6 +265,22 @@ fn split_inner(sql: &str, dialect: Dialect, go_only: bool) -> (Vec<String>, Vec<
         if bytes[i..].starts_with(b"--") || (mysql && c == b'#') {
             i = sql[i..].find('\n').map_or(bytes.len(), |n| i + n + 1);
             continue;
+        }
+        if executable && bytes[i..].starts_with(b"*/") {
+            executable = false;
+            i += 2;
+            continue;
+        }
+        if mysql && bytes[i..].starts_with(b"/*") {
+            let marker = i + 2 + usize::from(matches!(bytes.get(i + 2), Some(b'M' | b'm')));
+            if bytes.get(marker) == Some(&b'!') {
+                executable = true;
+                i = marker + 1;
+                while bytes.get(i).is_some_and(u8::is_ascii_digit) {
+                    i += 1;
+                }
+                continue;
+            }
         }
         if bytes[i..].starts_with(b"/*") {
             let mut depth = 1;
@@ -500,6 +517,23 @@ pub(crate) mod tests {
             .unwrap_or(rest)
             .trim_end()
             .to_string()
+    }
+
+    #[test]
+    fn mysql_executable_comments_are_statements() {
+        let sql = "SELECT 1; /*!50000 DROP TABLE customers */; /*M! SET @a = 2 */*3; /* note; */";
+        let parts = split_dialect(sql, Dialect::Mysql);
+        assert_eq!(parts.len(), 3, "{parts:?}");
+        assert!(parts[1].contains("DROP TABLE customers"));
+        assert!(parts[2].ends_with("*3"));
+        assert_eq!(
+            split_postgres("SELECT 1; /*!50000 DROP TABLE customers */;").len(),
+            1
+        );
+        assert_eq!(
+            split_dialect("/*!50000 */; /*! */", Dialect::Mysql).len(),
+            0
+        );
     }
 
     #[test]

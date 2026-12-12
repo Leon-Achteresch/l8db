@@ -214,7 +214,9 @@ export function buildRoutedEdges(
       style: {
         ...edge.style,
         strokeWidth: highlighted && !exporting ? 2.5 : 1.4,
-        opacity: selected.size === 0 || highlighted || exporting ? 0.8 : 0.2,
+        ...(selected.size === 0 || highlighted || exporting
+          ? { strokeOpacity: 0.8 }
+          : { opacity: 0.2 }),
         vectorEffect: "non-scaling-stroke",
       },
       selectable: false,

@@ -9,6 +9,7 @@ import { compileObject } from "@/lib/db";
 import { useActiveCapabilities, useActiveDatabase } from "@/lib/db-selection";
 import { compileArgForInvalidType, filterInvalidByTypes } from "@/lib/invalid-objects";
 import { useInvalidObjectsQuery } from "@/lib/queries";
+import { resultToast } from "@/lib/result-toast";
 import { effectiveConnectionString } from "@/lib/ssh";
 import { cn } from "@/lib/utils";
 
@@ -41,7 +42,7 @@ export function CompileInvalidButton({ types }: { types: string[] }) {
       }
       const bad = items.length - ok;
       if (bad === 0) {
-        toast.success(`${ok} Objekte kompiliert`, {
+        resultToast(`${ok} Objekte kompiliert`, {
           description: "Alle INVALID-Objekte dieser Gruppe sind jetzt VALID",
         });
       } else {

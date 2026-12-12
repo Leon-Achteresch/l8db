@@ -104,33 +104,74 @@ fn team_tips(value: Option<Value>) -> Vec<Value> {
         .collect()
 }
 
-#[tauri::command(async)]
-pub fn team_connections() -> Result<Value, String> {
+pub fn local_connections() -> Result<Value, String> {
     let path = team_file().ok_or("Benutzerordner konnte nicht ermittelt werden.")?;
     let organization = crate::organization::current(true)?;
-    combine(read_team_file(&path), organization.as_ref())
+    combine(read_team_file(&path), organization.as_ref(), Vec::new())
+}
+
+#[tauri::command]
+pub async fn team_connections(
+    server: Option<String>,
+    cached: Option<bool>,
+) -> Result<Value, String> {
+    let server = server.unwrap_or_default();
+    let network = cached != Some(true);
+    let base = crate::team_server::resolve(&server).ok().flatten();
+    let cache = crate::team_server::policy::cache_file();
+    let (pulled, ()) = tokio::join!(crate::team_server::pull(&server, network), async {
+        if network {
+            crate::team_server::policy::refresh(base.as_ref(), &cache).await
+        }
+    });
+    let mut file = tokio::task::spawn_blocking(move || {
+        let path = team_file().ok_or("Benutzerordner konnte nicht ermittelt werden.")?;
+        let organization = crate::organization::current(true)?;
+        combine(
+            read_team_file(&path),
+            organization.as_ref(),
+            pulled.connections,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    file["server"] = pulled.status;
+    Ok(file)
 }
 
 fn combine(
     user: Result<Value, String>,
     organization: &crate::organization::Status,
+    server: Vec<Value>,
 ) -> Result<Value, String> {
+    let protected = !organization.policy.connections.is_empty();
     let mut file = match user {
         Ok(file) => file,
-        Err(error) if !organization.policy.connections.is_empty() => {
-            json!({"path": organization.path, "exists": true, "connections": [], "warnings": [error]})
+        Err(error) if protected || !server.is_empty() => {
+            json!({"path": organization.path, "exists": true, "unreadable": true, "connections": [], "warnings": [error]})
         }
         Err(error) => return Err(error),
     };
-    if !organization.policy.connections.is_empty() {
+    if protected || !server.is_empty() {
         if file["exists"] == false {
+            file["missing"] = json!(true);
+        }
+        if file["exists"] == false && protected {
             file["path"] = json!(organization.path);
         }
         file["exists"] = json!(true);
         file["connections"]
             .as_array_mut()
             .ok_or("Team-Datei ungültig")?
-            .splice(0..0, organization.policy.connections.iter().cloned());
+            .splice(
+                0..0,
+                organization
+                    .policy
+                    .connections
+                    .iter()
+                    .cloned()
+                    .chain(server),
+            );
     }
     file["organization"] = serde_json::to_value(organization).map_err(|e| e.to_string())?;
     Ok(file)
@@ -149,12 +190,19 @@ mod tests {
                 connections: vec![json!({"id":"shared","name":"Policy"})],
                 ..Default::default()
             },
+            ..Default::default()
         };
         let user =
             json!({"path":"c.json","exists":true,"connections":[{"id":"shared","name":"Eigene"}]});
-        let file = combine(Ok(user), &status).unwrap();
+        let file = combine(
+            Ok(user),
+            &status,
+            vec![json!({"id":"shared","name":"Server"})],
+        )
+        .unwrap();
+        assert_eq!(file["connections"][2]["name"], "Eigene");
         assert_eq!(file["connections"][0]["name"], "Policy");
-        assert_eq!(file["connections"][1]["name"], "Eigene");
+        assert_eq!(file["connections"][1]["name"], "Server");
     }
 
     #[test]
@@ -166,18 +214,59 @@ mod tests {
                 connections: vec![json!({"id":"protected"})],
                 ..Default::default()
             },
+            ..Default::default()
         };
-        let file = combine(Err("Ungültige Benutzerdatei".into()), &status).unwrap();
+        let file = combine(Err("Ungültige Benutzerdatei".into()), &status, Vec::new()).unwrap();
         assert_eq!(file["connections"][0]["id"], "protected");
         assert_eq!(file["warnings"][0], "Ungültige Benutzerdatei");
+        assert_eq!(file["unreadable"], true);
+        let unmanaged = crate::organization::Status {
+            policy: Default::default(),
+            ..status
+        };
         assert!(combine(
             Err("Ungültige Benutzerdatei".into()),
-            &crate::organization::Status {
-                policy: Default::default(),
-                ..status
-            }
+            &unmanaged,
+            Vec::new()
         )
         .is_err());
+        let server = combine(
+            Err("Ungültige Benutzerdatei".into()),
+            &unmanaged,
+            vec![json!({"id":"vom-server"})],
+        )
+        .unwrap();
+        assert_eq!(server["connections"][0]["id"], "vom-server");
+        assert_eq!(server["exists"], true);
+        assert_eq!(server["unreadable"], true);
+    }
+
+    #[test]
+    fn a_missing_personal_file_stays_visible_next_to_policy_or_server_connections() {
+        let absent = || json!({"path":"c.json","exists":false,"connections":[],"tips":[]});
+        let status = crate::organization::Status {
+            path: "policy.json".into(),
+            managed: true,
+            policy: crate::organization::Policy {
+                connections: vec![json!({"id":"protected"})],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let file = combine(Ok(absent()), &status, Vec::new()).unwrap();
+        assert_eq!(file["exists"], true);
+        assert_eq!(file["missing"], true);
+        let unmanaged = crate::organization::Status {
+            policy: Default::default(),
+            ..status.clone()
+        };
+        let server = combine(Ok(absent()), &unmanaged, vec![json!({"id":"vom-server"})]).unwrap();
+        assert_eq!(server["exists"], true);
+        assert_eq!(server["missing"], true);
+        let plain = combine(Ok(absent()), &unmanaged, Vec::new()).unwrap();
+        assert_eq!(plain["exists"], false);
+        let present = json!({"path":"c.json","exists":true,"connections":[]});
+        assert!(combine(Ok(present), &status, Vec::new()).unwrap()["missing"].is_null());
     }
 
     #[test]

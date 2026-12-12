@@ -77,6 +77,7 @@ export interface CsvImportRequest {
   table: string;
   columns: string[];
   rows: (string | null)[][];
+  decimal_comma?: boolean;
 }
 
 export interface CsvImportOutcome {

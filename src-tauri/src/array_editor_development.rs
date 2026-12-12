@@ -210,16 +210,23 @@ pub(crate) fn development_url(candidate: &str, entry: &str) -> Result<url::Url, 
     Ok(url)
 }
 
-pub fn run(mut context: tauri::Context<tauri::Wry>) -> Result<(), Box<dyn std::error::Error>> {
-    let url = development_url(&std::env::var("L8DB_A01_EDITOR_DEV_URL")?, LABEL)?;
+pub fn run(mut context: tauri::Context<tauri::Wry>) -> Result<(), String> {
+    let dev_url = std::env::var("L8DB_A01_EDITOR_DEV_URL")
+        .map_err(|e| format!("L8DB_A01_EDITOR_DEV_URL: {e}"))?;
+    let url = development_url(&dev_url, LABEL)?;
     let fixture = tauri::async_runtime::block_on(Fixture::open())?;
     let directory = tempfile::Builder::new()
         .prefix("l8db-array-editor-")
-        .tempdir_in(&fixture.directory)?;
+        .tempdir_in(&fixture.directory)
+        .map_err(|e| e.to_string())?;
     context.config_mut().app.windows.clear();
     context.config_mut().identifier = format!(
         "com.leon.l8db.arrayeditor.{}",
-        directory.path().file_name().unwrap().to_string_lossy()
+        directory
+            .path()
+            .file_name()
+            .ok_or("Sitzungsverzeichnis ohne Namen.")?
+            .to_string_lossy()
     );
     context.config_mut().build.dev_url = Some(url.clone());
     let data_directory = directory.path().join("webview");
@@ -238,9 +245,10 @@ pub fn run(mut context: tauri::Context<tauri::Wry>) -> Result<(), Box<dyn std::e
             if matches!(event, tauri::WindowEvent::Destroyed) { window.app_handle().exit(0); }
         })
         .invoke_handler(tauri::generate_handler![array_editor_development_context, array_editor_development_read, update_row])
-        .build(context)?.run_return(|_, _| {});
-    directory.close()?;
-    Ok(())
+        .build(context)
+        .map_err(|e| e.to_string())?
+        .run_return(|_, _| {});
+    directory.close().map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

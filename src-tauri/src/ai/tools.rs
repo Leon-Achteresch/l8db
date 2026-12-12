@@ -53,13 +53,7 @@ impl Catalog {
                     .any(|entry| entry.kind.capabilities().health_advisor),
                 _ => true,
             })
-            .map(|tool| {
-                if config.auto_issues {
-                    crate::issues::automatic(tool)
-                } else {
-                    tool
-                }
-            })
+            .map(|tool| crate::issues::adapt(tool, config))
             .collect();
         available.extend_from_slice(external);
         let functions: Vec<String> = available

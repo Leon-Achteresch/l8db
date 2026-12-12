@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { persist, type StorageValue } from "zustand/middleware";
 import { createBufferedJsonStorage } from "@/lib/buffered-storage";
 import { useConnectionsStore } from "@/lib/connections";
 import {
@@ -7,13 +7,63 @@ import {
   LEGACY_SCHEMA_COMPARE_ID,
   schemaCompareIds,
 } from "@/lib/schema-compare/persistence";
-import { syncAcrossWindows } from "@/lib/window-sync";
+import { popoutTabKey } from "@/lib/window-role";
+import { mergeOwnChanges, syncAcrossWindows } from "@/lib/window-sync";
 import { createCloseActions } from "./close-actions";
+import { MAX_RECENTLY_CLOSED } from "./helpers";
 import { createOpenActions } from "./open-actions";
 import { createQueryActions } from "./query-actions";
 import { withoutRepeatedSql } from "./query-tabs";
 import { keyForConnection, readPersistedActiveConnectionId, tabKey } from "./tab-keys";
-import type { Tab, TableTab, TabsState } from "./types";
+import type { ClosedTab, Tab, TableTab, TabsState } from "./types";
+
+type PersistedTabs = Partial<Pick<TabsState, "tabs" | "tabsByConnection" | "recentlyClosed">>;
+
+let flushed: Record<string, Tab[]> = {};
+let flushedClosed: ClosedTab[] = [];
+let shared: { key: string; tabs: Tab[] } | undefined;
+let sharedClosed: ClosedTab[] | undefined;
+
+const persistable = (tabs: Tab[]) =>
+  tabs.filter((tab) => !(tab.kind === "tool" && tab.tool === "workbench")).map(withoutRepeatedSql);
+
+const mergeTabs = (theirs: Tab[], before: Tab[], mine: Tab[]) =>
+  mergeOwnChanges(theirs, before, mine, tabKey, true);
+
+const closedId = (tab: ClosedTab) => tab.recoveryId ?? tabKey(tab);
+
+function mergeClosed(theirs: ClosedTab[], before: ClosedTab[], mine: ClosedTab[]): ClosedTab[] {
+  const known = new Set(before.map(closedId));
+  const fresh = mine.filter((tab) => !known.has(closedId(tab)));
+  const ids = new Set(fresh.map(closedId));
+  return [
+    ...fresh,
+    ...mergeOwnChanges(theirs, before, mine, closedId).filter((tab) => !ids.has(closedId(tab))),
+  ].slice(0, MAX_RECENTLY_CLOSED);
+}
+
+function withSharedTabs(value: StorageValue<PersistedTabs>): StorageValue<PersistedTabs> {
+  const current = useTableTabs.getState();
+  const before = flushed;
+  const beforeClosed = flushedClosed;
+  flushed = current.tabsByConnection;
+  flushedClosed = current.recentlyClosed;
+  let state = value.state;
+  if (sharedClosed) {
+    sharedClosed = mergeClosed(sharedClosed, beforeClosed, current.recentlyClosed);
+    state = { ...state, recentlyClosed: sharedClosed.map(withoutRepeatedSql) };
+  }
+  if (shared) {
+    const { key } = shared;
+    shared.tabs = mergeTabs(shared.tabs, before[key] ?? [], current.tabsByConnection[key] ?? []);
+    if (shared.tabs.length > 0 || key in current.tabsByConnection)
+      state = {
+        ...state,
+        tabsByConnection: { ...state.tabsByConnection, [key]: persistable(shared.tabs) },
+      };
+  }
+  return state === value.state ? value : { ...value, state };
+}
 
 const isSchemaCompare = (tab: Tab) => tab.kind === "tool" && tab.tool === "schema-compare";
 
@@ -21,6 +71,16 @@ function withSchemaCompareId<T extends Tab>(tab: T): T {
   return tab.kind === "tool" && tab.tool === "schema-compare" && !tab.id
     ? { ...tab, id: LEGACY_SCHEMA_COMPARE_ID }
     : tab;
+}
+
+const tabsStorage = createBufferedJsonStorage<PersistedTabs>(
+  () => window.localStorage,
+  250,
+  withSharedTabs,
+);
+
+export function flushTabs() {
+  tabsStorage.flush();
 }
 
 export const useTableTabs = create<TabsState>()(
@@ -36,7 +96,7 @@ export const useTableTabs = create<TabsState>()(
     }),
     {
       name: "l8db.table-tabs",
-      storage: createBufferedJsonStorage(() => window.localStorage),
+      storage: tabsStorage,
       version: 4,
       migrate: (persistedState: unknown, version: number) => {
         if (version === 0) {
@@ -72,16 +132,11 @@ export const useTableTabs = create<TabsState>()(
             tabsByConnection: activeId ? { [activeId]: tabs } : {},
           };
         }
-        return persistedState;
+        return persistedState as PersistedTabs;
       },
-      partialize: (state) => ({
+      partialize: (state): PersistedTabs => ({
         tabsByConnection: Object.fromEntries(
-          Object.entries(state.tabsByConnection).map(([key, tabs]) => [
-            key,
-            tabs
-              .filter((tab) => !(tab.kind === "tool" && tab.tool === "workbench"))
-              .map(withoutRepeatedSql),
-          ]),
+          Object.entries(state.tabsByConnection).map(([key, tabs]) => [key, persistable(tabs)]),
         ),
         recentlyClosed: state.recentlyClosed.map(withoutRepeatedSql),
       }),
@@ -105,26 +160,33 @@ export const useTableTabs = create<TabsState>()(
   ),
 );
 
+flushed = useTableTabs.getState().tabsByConnection;
+flushedClosed = useTableTabs.getState().recentlyClosed;
+
 useConnectionsStore.subscribe((state, previous) => {
   if (state.activeId === previous.activeId) return;
   const current = useTableTabs.getState();
   const key = keyForConnection(state.activeId);
+  const left = keyForConnection(previous.activeId);
   const next = current.tabsByConnection[key] ?? [];
   const carried = current.tabs.filter(isSchemaCompare);
+  let leftTabs =
+    carried.length === 0
+      ? current.tabsByConnection[left]
+      : current.tabs.filter((tab) => !isSchemaCompare(tab));
+  if (shared?.key === left) leftTabs = mergeTabs(shared.tabs, flushed[left] ?? [], leftTabs ?? []);
+  shared = undefined;
+  const byConnection =
+    leftTabs === current.tabsByConnection[left] || leftTabs === undefined
+      ? current.tabsByConnection
+      : { ...current.tabsByConnection, [left]: leftTabs };
   if (carried.length === 0) {
-    useTableTabs.setState({ tabs: next });
+    useTableTabs.setState({ tabs: next, tabsByConnection: byConnection });
     return;
   }
   const keys = new Set(next.map(tabKey));
   const tabs = [...next, ...carried.filter((tab) => !keys.has(tabKey(tab)))];
-  useTableTabs.setState({
-    tabs,
-    tabsByConnection: {
-      ...current.tabsByConnection,
-      [keyForConnection(previous.activeId)]: current.tabs.filter((tab) => !isSchemaCompare(tab)),
-      [key]: tabs,
-    },
-  });
+  useTableTabs.setState({ tabs, tabsByConnection: { ...byConnection, [key]: tabs } });
 });
 
 let syncing = false;
@@ -146,6 +208,50 @@ useTableTabs.subscribe((state, previous) => {
   for (const id of schemaCompareIds(all(previous))) if (!kept.has(id)) void forgetSchemaCompare(id);
 });
 
+export function popoutWindowTabs(stored: Tab[], current: Tab[], own: string): Tab[] {
+  const mine = current.find((tab) => tabKey(tab) === own);
+  return mine ? stored.map((tab) => (tabKey(tab) === own ? mine : tab)) : stored;
+}
+
+export function storedTabKeys(connectionId: string | null): Set<string> {
+  try {
+    const raw = window.localStorage.getItem("l8db.table-tabs");
+    const state = (JSON.parse(raw ?? "null") as { state?: PersistedTabs } | null)?.state;
+    return new Set((state?.tabsByConnection?.[keyForConnection(connectionId)] ?? []).map(tabKey));
+  } catch {
+    return new Set();
+  }
+}
+
+const returning = new Map<string, Tab | undefined>();
+
+function adoptShared(own: string): Tab | undefined {
+  const key = keyForConnection(useConnectionsStore.getState().activeId);
+  const theirs = shared?.key === key ? shared.tabs.find((tab) => tabKey(tab) === own) : undefined;
+  const { tabs, tabsByConnection } = useTableTabs.getState();
+  const mine = tabs.find((tab) => tabKey(tab) === own);
+  if (!theirs || !mine || JSON.stringify(theirs) === JSON.stringify(mine)) return mine;
+  const swap = (list: Tab[]) => list.map((tab) => (tabKey(tab) === own ? theirs : tab));
+  useTableTabs.setState({
+    tabs: swap(tabs),
+    tabsByConnection: { ...tabsByConnection, [key]: swap(tabsByConnection[key] ?? tabs) },
+  });
+  return theirs;
+}
+
+export function adoptStoredTab(own: string) {
+  returning.set(own, adoptShared(own));
+  setTimeout(() => returning.delete(own), 10_000);
+}
+
+function adoptReturningTabs() {
+  for (const [own, seen] of returning) {
+    const mine = useTableTabs.getState().tabs.find((tab) => tabKey(tab) === own);
+    if (mine !== seen) returning.delete(own);
+    else returning.set(own, adoptShared(own));
+  }
+}
+
 export function mergeWindowTabs(
   stored: Record<string, Tab[]>,
   current: Record<string, Tab[]>,
@@ -155,25 +261,33 @@ export function mergeWindowTabs(
 }
 
 syncAcrossWindows("l8db.table-tabs", (value) => {
-  let stored: Record<string, Tab[]> | undefined;
+  let state: Partial<PersistedTabs> | undefined;
   try {
-    stored = (JSON.parse(value ?? "null") as { state?: Partial<TabsState> } | null)?.state
-      ?.tabsByConnection;
+    state = (JSON.parse(value ?? "null") as { state?: Partial<PersistedTabs> } | null)?.state;
   } catch {
     return;
   }
+  const stored = state?.tabsByConnection;
   if (!stored) return;
   const current = useTableTabs.getState().tabsByConnection;
-  const next = mergeWindowTabs(
-    stored,
-    current,
-    keyForConnection(useConnectionsStore.getState().activeId),
-  );
-  if (JSON.stringify(next) === JSON.stringify(current)) return;
-  syncing = true;
-  try {
-    useTableTabs.setState({ tabsByConnection: next });
-  } finally {
-    syncing = false;
+  const key = keyForConnection(useConnectionsStore.getState().activeId);
+  const next = mergeWindowTabs(stored, current, key);
+  shared = { key, tabs: stored[key] ?? [] };
+  if (!current[key]) delete next[key];
+  else if (popoutTabKey !== null && stored[key])
+    next[key] = popoutWindowTabs(stored[key], current[key], popoutTabKey);
+  if (Array.isArray(state?.recentlyClosed)) sharedClosed = state.recentlyClosed;
+  if (JSON.stringify(next) !== JSON.stringify(current)) {
+    syncing = true;
+    try {
+      useTableTabs.setState(
+        popoutTabKey !== null && next[key]
+          ? { tabsByConnection: next, tabs: next[key] }
+          : { tabsByConnection: next },
+      );
+    } finally {
+      syncing = false;
+    }
   }
+  if (popoutTabKey === null) adoptReturningTabs();
 });

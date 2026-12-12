@@ -111,7 +111,7 @@ export function ConnectionBulkEditDialog({ open, group, onOpenChange }: Props) {
               value={host}
               onChange={(event) => setHost(event.target.value)}
               className="h-8 font-mono text-xs"
-              placeholder="SMTEST oder SMTEST:1521"
+              placeholder="ORCL oder ORCL:1521"
               autoComplete="off"
               spellCheck={false}
             />

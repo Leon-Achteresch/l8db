@@ -2,12 +2,20 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::future::Future;
 
 use futures_util::future::try_join_all;
-use oracle::Row;
+use oracle::Connection;
 
-use super::{binds, create_script, fetch, lit, quote, s, view_create_script, OracleAdapter};
+use super::{
+    binds, create_script, lit, map_err, quote, view_create_script, OracleAdapter, META_FETCH_ROWS,
+};
 use crate::db::schema_catalog::{attach_dependencies, CatalogObject, DependencyEdge};
 
-const PLAIN_TABLE: &str = "table_name NOT LIKE 'MLOG$\\_%' ESCAPE '\\' AND table_name NOT IN (SELECT table_name FROM all_nested_tables WHERE owner = :owner)";
+fn plain_table(table: Option<&str>) -> &'static str {
+    if table.is_some() {
+        "table_name NOT LIKE 'MLOG$\\_%' ESCAPE '\\' AND table_name NOT IN (SELECT table_name FROM all_nested_tables WHERE owner = :owner)"
+    } else {
+        "table_name NOT LIKE 'MLOG$\\_%' ESCAPE '\\'"
+    }
+}
 
 const SYSTEM_TYPE_OWNERS: [&str; 6] = ["SYS", "PUBLIC", "MDSYS", "XDB", "CTXSYS", "ORDSYS"];
 
@@ -29,6 +37,58 @@ fn dependency_type(oracle_type: &str) -> String {
 }
 
 type Objects = Result<Vec<CatalogObject>, String>;
+
+const SOURCE_FETCH_ROWS: u32 = 5000;
+
+type Line = Vec<String>;
+
+fn s(row: &[String], index: usize) -> String {
+    row.get(index).cloned().unwrap_or_default()
+}
+
+fn i(row: &[String], index: usize) -> i64 {
+    s(row, index).trim().parse().unwrap_or(0)
+}
+
+fn fetch_lines(
+    conn: &Connection,
+    sql: &str,
+    binds: &[(String, String)],
+    array: u32,
+) -> Result<Vec<Line>, String> {
+    crate::db::sql_log::logged(
+        "query",
+        sql,
+        |rows: &Vec<Line>| Some(rows.len() as u64),
+        || {
+            let mut stmt = conn
+                .statement(sql)
+                .fetch_array_size(array)
+                .prefetch_rows(array + 1)
+                .build()
+                .map_err(map_err)?;
+            let params: Vec<(&str, &dyn oracle::sql_type::ToSql)> = binds
+                .iter()
+                .map(|(name, value)| (name.as_str(), value as &dyn oracle::sql_type::ToSql))
+                .collect();
+            let mut out = Vec::new();
+            for row in stmt.query_named(&params).map_err(map_err)? {
+                let row = row.map_err(map_err)?;
+                out.push(
+                    (0..row.sql_values().len())
+                        .map(|index| {
+                            row.get::<usize, Option<String>>(index)
+                                .ok()
+                                .flatten()
+                                .unwrap_or_default()
+                        })
+                        .collect(),
+                );
+            }
+            Ok(out)
+        },
+    )
+}
 
 async fn when(enabled: bool, load: impl Future<Output = Objects>) -> Objects {
     if enabled {
@@ -157,7 +217,40 @@ fn scope(schema: &str, table: Option<&str>) -> Vec<(String, String)> {
     binds(&values)
 }
 
-pub(super) fn table_ddl(schema: &str, meta: &Row, lines: &[String]) -> String {
+fn apply_nested_tables(objects: Vec<CatalogObject>, nested: &[Line]) -> Vec<CatalogObject> {
+    let storage: HashSet<String> = nested.iter().map(|r| s(r, 2)).collect();
+    let mut out: Vec<CatalogObject> = objects
+        .into_iter()
+        .filter(|object| {
+            let on_storage = object
+                .parent
+                .as_ref()
+                .is_some_and(|table| storage.contains(table));
+            !(on_storage
+                && (object.object_type == "index"
+                    || object.ddl.starts_with("COMMENT ON TABLE ")
+                    || object.ddl.starts_with("COMMENT ON COLUMN ")))
+        })
+        .collect();
+    let positions: HashMap<String, usize> = out
+        .iter()
+        .enumerate()
+        .filter(|(_, object)| object.object_type == "table")
+        .map(|(index, object)| (object.name.clone(), index))
+        .collect();
+    for row in nested {
+        if let Some(&index) = positions.get(&s(row, 0)) {
+            out[index].ddl.push_str(&format!(
+                "\nNESTED TABLE {} STORE AS {}",
+                quote(&s(row, 1)),
+                quote(&s(row, 2))
+            ));
+        }
+    }
+    out
+}
+
+pub(super) fn table_ddl(schema: &str, meta: &[String], lines: &[String]) -> String {
     let temporary = s(meta, 1) == "Y";
     let mut ddl = format!(
         "CREATE {}TABLE {}.{}\n(\n  {}\n)",
@@ -189,7 +282,7 @@ fn columns_list(columns: &[String]) -> String {
 
 fn table_objects(
     schema: &str,
-    meta: &[Row],
+    meta: &[Line],
     columns: &[CatalogObject],
     primary_keys: &HashMap<String, String>,
 ) -> Vec<CatalogObject> {
@@ -226,6 +319,15 @@ fn table_objects(
 }
 
 impl OracleAdapter {
+    async fn lines(&self, sql: String, binds: Vec<(String, String)>) -> Result<Vec<Line>, String> {
+        self.run_meta(move |c| fetch_lines(c, &sql, &binds, META_FETCH_ROWS))
+            .await
+    }
+
+    async fn plain_lines(&self, sql: String) -> Result<Vec<Line>, String> {
+        self.lines(sql, Vec::new()).await
+    }
+
     pub(super) async fn schema_catalog_impl(&self, schema: &str, types: &[String]) -> Objects {
         let want = |kind: &str| types.iter().any(|item| item == kind);
         let code: Vec<(&str, &str)> = [
@@ -241,7 +343,18 @@ impl OracleAdapter {
         .filter(|(_, kind)| want(kind))
         .collect();
         let dependent = DEPENDENT_TYPES.iter().any(|kind| want(kind));
-        let (relations, views, mviews, sequences, source, synonyms, comments, grants, edges) = tokio::try_join!(
+        let (
+            relations,
+            views,
+            mviews,
+            sequences,
+            source,
+            synonyms,
+            comments,
+            grants,
+            edges,
+            nested,
+        ) = tokio::try_join!(
             self.catalog_relations(schema, want("table"), want("constraint"), want("index")),
             when(want("view"), self.catalog_views(schema)),
             when(want("materialized_view"), self.catalog_mviews(schema)),
@@ -251,13 +364,28 @@ impl OracleAdapter {
             when(want("comment"), self.catalog_comments(schema, None)),
             when(want("grant"), self.catalog_grants(schema)),
             self.catalog_dependencies(schema, dependent),
+            async {
+                if !(want("table") || want("index") || want("comment")) {
+                    return Ok(Vec::new());
+                }
+                self.lines(
+                    "SELECT parent_table_name, parent_table_column, table_name FROM all_nested_tables \
+                     WHERE owner = :owner ORDER BY parent_table_name, table_name"
+                        .to_string(),
+                    scope(schema, None),
+                )
+                .await
+            },
         )?;
-        let mut out: Vec<CatalogObject> = [
-            relations, views, mviews, sequences, source, synonyms, comments, grants,
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
+        let mut out = apply_nested_tables(
+            [
+                relations, views, mviews, sequences, source, synonyms, comments, grants,
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
+            &nested,
+        );
         if dependent {
             attach_dependencies(&mut out, &DEPENDENT_TYPES, edges);
         }
@@ -273,7 +401,7 @@ impl OracleAdapter {
             return Ok(Vec::new());
         }
         let rows = self
-            .rows_bound(
+            .lines(
                 "SELECT type, name, referenced_type, referenced_name FROM all_dependencies \
                  WHERE owner = :owner AND referenced_owner = :owner"
                     .to_string(),
@@ -320,7 +448,7 @@ impl OracleAdapter {
                 let rows = c
                     .execute(&setup, &[])
                     .map_err(|e| e.to_string())
-                    .and_then(|_| fetch(c, &sql));
+                    .and_then(|_| fetch_lines(c, &sql, &[], META_FETCH_ROWS));
                 let reset = format!("BEGIN {} END;", set("DEFAULT", "TRUE"));
                 c.execute(&reset, &[]).map_err(|e| e.to_string())?;
                 Ok(rows?
@@ -347,23 +475,11 @@ impl OracleAdapter {
         if !(tables_wanted || constraints_wanted || indexes_wanted) {
             return Ok(Vec::new());
         }
-        let (meta, (mut constraints, backing), mut columns, mut indexes, nested) = tokio::try_join!(
+        let (meta, (mut constraints, backing), mut columns, mut indexes) = tokio::try_join!(
             self.catalog_table_meta(schema, None),
             self.catalog_constraints(schema, None),
             when(tables_wanted, self.catalog_columns(schema, None)),
             when(indexes_wanted, self.catalog_indexes(schema, None)),
-            async {
-                if !tables_wanted {
-                    return Ok(Vec::new());
-                }
-                self.rows_bound(
-                    "SELECT parent_table_name, parent_table_column, table_name FROM all_nested_tables \
-                     WHERE owner = :owner ORDER BY parent_table_name, table_name"
-                        .to_string(),
-                    scope(schema, None),
-                )
-                .await
-            },
         )?;
         let tables: HashSet<String> = meta.iter().map(|r| s(r, 0)).collect();
         let in_tables = |object: &CatalogObject| {
@@ -386,17 +502,7 @@ impl OracleAdapter {
                     Some((table, c.ddl.strip_prefix(&prefix)?.to_string()))
                 })
                 .collect();
-            let mut tables = table_objects(schema, &meta, &columns, &primary_keys);
-            for row in &nested {
-                if let Some(table) = tables.iter_mut().find(|t| t.name == s(row, 0)) {
-                    table.ddl.push_str(&format!(
-                        "\nNESTED TABLE {} STORE AS {}",
-                        quote(&s(row, 1)),
-                        quote(&s(row, 2))
-                    ));
-                }
-            }
-            out.extend(tables);
+            out.extend(table_objects(schema, &meta, &columns, &primary_keys));
             out.extend(columns);
         }
         if constraints_wanted {
@@ -410,12 +516,12 @@ impl OracleAdapter {
         &self,
         schema: &str,
         table: Option<&str>,
-    ) -> Result<Vec<Row>, String> {
+    ) -> Result<Vec<Line>, String> {
         let owner = ":owner";
         let tables = only_table("table_name", table);
         let containers = only_table("container_name", table);
         let rows = self
-            .rows_bound(format!(
+            .lines(format!(
                 "SELECT table_name, temporary, duration, partitioned, iot_type, 'T', tablespace_name FROM all_tables \
                  WHERE owner = {owner}{tables} AND nested = 'NO' AND secondary = 'N' AND dropped = 'NO' \
                  AND (iot_type IS NULL OR iot_type = 'IOT') \
@@ -438,7 +544,7 @@ impl OracleAdapter {
 
     pub(super) async fn catalog_columns(&self, schema: &str, table: Option<&str>) -> Objects {
         let rows = self
-            .rows_bound(
+            .lines(
                 format!(
                     "SELECT c.table_name, c.column_name, c.data_type, c.data_type_owner, c.data_length, c.data_precision, \
                         c.data_scale, c.char_length, c.char_used, c.nullable, c.data_default, c.virtual_column, \
@@ -520,17 +626,18 @@ impl OracleAdapter {
     ) -> Result<(Vec<CatalogObject>, HashSet<String>), String> {
         let owner = ":owner";
         let only = only_table("table_name", table);
+        let plain = plain_table(table);
         let (mut columns, rows) = tokio::try_join!(
-            self.rows_bound(format!(
+            self.lines(format!(
                 "SELECT owner, constraint_name, table_name, column_name FROM all_cons_columns \
                  WHERE owner = {owner}{only} ORDER BY constraint_name, position"
             ), scope(schema, table)),
-            self.rows_bound(format!(
+            self.lines(format!(
                 "SELECT table_name, constraint_name, constraint_type, search_condition_vc, r_owner, r_constraint_name, \
-                        delete_rule, status, deferrable, deferred, generated, validated, index_owner, index_name \
+                        delete_rule, status, deferrable, deferred, generated, validated, index_owner, index_name, LENGTHB(search_condition_vc) \
                  FROM all_constraints \
                  WHERE owner = {owner}{only} AND constraint_type IN ('P', 'U', 'R', 'C') AND table_name NOT LIKE 'BIN$%' \
-                 AND {PLAIN_TABLE} ORDER BY table_name, constraint_name"
+                 AND {plain} ORDER BY table_name, constraint_name"
             ), scope(schema, table)),
         )?;
         let loaded: HashSet<(String, String)> =
@@ -543,7 +650,7 @@ impl OracleAdapter {
             .into_iter()
             .collect();
         for chunk in try_join_all(foreign.chunks(500).map(|chunk| {
-            self.rows(format!(
+            self.plain_lines(format!(
                 "SELECT owner, constraint_name, table_name, column_name FROM all_cons_columns \
                  WHERE (owner, constraint_name) IN ({}) ORDER BY constraint_name, position",
                 chunk.join(", ")
@@ -553,6 +660,11 @@ impl OracleAdapter {
         {
             columns.extend(chunk);
         }
+        let checks = if rows.iter().any(|r| i(r, 14) >= super::CHECK_VC_TRUNCATED) {
+            self.check_conditions(schema, table).await?
+        } else {
+            HashMap::new()
+        };
         let mut cols: HashMap<(String, String), (String, Vec<String>)> = HashMap::new();
         for r in &columns {
             cols.entry((s(r, 0), s(r, 1)))
@@ -613,7 +725,10 @@ impl OracleAdapter {
                     body
                 }
                 _ => {
-                    let condition = s(r, 3);
+                    let condition = checks
+                        .get(&(table.clone(), name.clone()))
+                        .cloned()
+                        .unwrap_or_else(|| s(r, 3));
                     if is_not_null_check(&condition) {
                         continue;
                     }
@@ -660,21 +775,22 @@ impl OracleAdapter {
     pub(super) async fn catalog_indexes(&self, schema: &str, table: Option<&str>) -> Objects {
         let owner = ":owner";
         let only = only_table("table_name", table);
+        let plain = plain_table(table);
         let (expressions, columns, rows) = tokio::try_join!(
-            self.rows_bound(format!(
+            self.lines(format!(
                 "SELECT index_name, column_position, column_expression FROM all_ind_expressions WHERE index_owner = {owner}{only}"
             ), scope(schema, table)),
-            self.rows_bound(format!(
+            self.lines(format!(
                 "SELECT index_name, column_name, descend, column_position FROM all_ind_columns \
                  WHERE index_owner = {owner}{only} ORDER BY index_name, column_position"
             ), scope(schema, table)),
-            self.rows_bound(format!(
+            self.lines(format!(
                 "SELECT index_name, table_name, index_type, uniqueness, generated, ityp_owner, ityp_name, \
                         parameters, partitioned, tablespace_name, visibility \
                  FROM all_indexes \
                  WHERE owner = {owner} AND table_owner = {owner}{only} AND index_type NOT IN ('LOB', 'IOT - TOP', 'CLUSTER') \
                  AND table_name NOT LIKE 'BIN$%' AND index_name NOT LIKE 'BIN$%' AND table_type = 'TABLE' \
-                 AND index_name NOT LIKE 'I\\_SNAP$\\_%' ESCAPE '\\' AND {PLAIN_TABLE} \
+                 AND index_name NOT LIKE 'I\\_SNAP$\\_%' ESCAPE '\\' AND {plain} \
                  ORDER BY index_name"
             ), scope(schema, table)),
         )?;
@@ -747,12 +863,12 @@ impl OracleAdapter {
     async fn catalog_views(&self, schema: &str) -> Objects {
         let owner = lit(schema);
         let (columns, rows) = tokio::try_join!(
-            self.rows(format!(
+            self.plain_lines(format!(
                 "SELECT c.table_name, c.column_name FROM all_tab_columns c \
                  WHERE c.owner = {owner} AND c.table_name IN (SELECT view_name FROM all_views WHERE owner = {owner}) \
                  ORDER BY c.table_name, c.column_id"
             )),
-            self.rows(format!(
+            self.plain_lines(format!(
                 "SELECT view_name, text FROM all_views WHERE owner = {owner} AND view_name NOT LIKE 'BIN$%' ORDER BY view_name"
             )),
         )?;
@@ -774,7 +890,7 @@ impl OracleAdapter {
     async fn catalog_mviews(&self, schema: &str) -> Objects {
         let mut out = Vec::new();
         let rows = self
-            .rows(format!(
+            .plain_lines(format!(
                 "SELECT mview_name, query, refresh_mode, refresh_method, build_mode, rewrite_enabled \
                  FROM all_mviews WHERE owner = {} ORDER BY mview_name",
                 lit(schema)
@@ -817,8 +933,8 @@ impl OracleAdapter {
         if names.is_some_and(<[String]>::is_empty) {
             return Ok(out);
         }
-        let rows: Vec<Row> = self
-            .rows_bound(
+        let rows: Vec<Line> = self
+            .lines(
                 "SELECT sequence_name, TO_CHAR(min_value), TO_CHAR(max_value), TO_CHAR(increment_by), cycle_flag, \
                         order_flag, TO_CHAR(cache_size), TO_CHAR(last_number) \
                  FROM all_sequences WHERE sequence_owner = :owner AND sequence_name NOT LIKE 'ISEQ$$\\_%' ESCAPE '\\' \
@@ -873,7 +989,7 @@ impl OracleAdapter {
             .join(", ");
         let triggers: HashMap<String, (String, String)> =
             if kinds.iter().any(|(_, k)| *k == "trigger") {
-                self.rows(format!(
+                self.plain_lines(format!(
                 "SELECT trigger_name, table_name, status FROM all_triggers WHERE owner = {owner}"
             ))
                 .await?
@@ -883,12 +999,13 @@ impl OracleAdapter {
             } else {
                 HashMap::new()
             };
-        let rows = self
-            .rows(format!(
+        let sql = format!(
                 "SELECT name, type, text FROM all_source WHERE owner = {owner} AND type IN ({list}) \
                  AND name NOT LIKE 'BIN$%' AND name NOT LIKE 'SYS\\_PLSQL\\_%' ESCAPE '\\' AND name NOT LIKE 'SYSTP%' \
                  ORDER BY type, name, line"
-            ))
+            );
+        let rows = self
+            .run_meta(move |c| fetch_lines(c, &sql, &[], SOURCE_FETCH_ROWS))
             .await?;
         let mut current: Option<(String, String, String)> = None;
         let flush = |entry: Option<(String, String, String)>, out: &mut Vec<CatalogObject>| {
@@ -929,7 +1046,7 @@ impl OracleAdapter {
     async fn catalog_synonyms(&self, schema: &str) -> Objects {
         let mut out = Vec::new();
         let rows = self
-            .rows(format!(
+            .plain_lines(format!(
                 "SELECT synonym_name, table_owner, table_name, db_link FROM all_synonyms WHERE owner = {} ORDER BY synonym_name",
                 lit(schema)
             ))
@@ -961,11 +1078,12 @@ impl OracleAdapter {
         let mut out = Vec::new();
         let owner = ":owner";
         let only = only_table("table_name", table);
+        let plain = plain_table(table);
         let mviews = only_table("mview_name", table);
         let tables = self
-            .rows_bound(format!(
+            .lines(format!(
                 "SELECT table_name, comments, 'TABLE' FROM all_tab_comments \
-                 WHERE owner = {owner}{only} AND comments IS NOT NULL AND table_name NOT LIKE 'BIN$%' AND {PLAIN_TABLE} \
+                 WHERE owner = {owner}{only} AND comments IS NOT NULL AND table_name NOT LIKE 'BIN$%' AND {plain} \
                  AND table_name NOT IN (SELECT mview_name FROM all_mviews WHERE owner = {owner}) \
                  UNION ALL SELECT mview_name, comments, 'MATERIALIZED VIEW' FROM all_mview_comments \
                  WHERE owner = {owner}{mviews} AND comments IS NOT NULL ORDER BY 1"
@@ -988,9 +1106,9 @@ impl OracleAdapter {
             ));
         }
         let columns = self
-            .rows_bound(format!(
+            .lines(format!(
                 "SELECT table_name, column_name, comments FROM all_col_comments \
-                 WHERE owner = {owner}{only} AND comments IS NOT NULL AND table_name NOT LIKE 'BIN$%' AND {PLAIN_TABLE} ORDER BY table_name, column_name"
+                 WHERE owner = {owner}{only} AND comments IS NOT NULL AND table_name NOT LIKE 'BIN$%' AND {plain} ORDER BY table_name, column_name"
             ), scope(schema, table))
             .await?;
         for r in &columns {
@@ -1023,10 +1141,11 @@ impl OracleAdapter {
                  ORDER BY table_name, grantee, privilege"
             )
         };
-        let rows = match self.rows(query("dba_tab_privs", "owner")).await {
+        let rows = match self.plain_lines(query("dba_tab_privs", "owner")).await {
             Ok(rows) => rows,
             Err(e) if e.contains("ORA-00942") || e.contains("ORA-01031") => {
-                self.rows(query("all_tab_privs", "table_schema")).await?
+                self.plain_lines(query("all_tab_privs", "table_schema"))
+                    .await?
             }
             Err(e) => return Err(e),
         };
@@ -1060,8 +1179,86 @@ impl OracleAdapter {
 #[cfg(test)]
 mod tests {
     use super::{
-        column_type, dependency_type, is_not_null_check, partition_clause, DEPENDENT_TYPES,
+        apply_nested_tables, column_type, dependency_type, is_not_null_check, partition_clause,
+        DEPENDENT_TYPES,
     };
+    use crate::db::schema_catalog::CatalogObject;
+
+    #[test]
+    fn hides_nested_storage_objects_and_appends_storage_clause() {
+        let objects = vec![
+            CatalogObject::new(
+                "table",
+                "CUSTOMER",
+                None,
+                "CREATE TABLE \"A\".\"CUSTOMER\" (X)",
+            ),
+            CatalogObject::new("table", "MV", None, "CREATE TABLE \"A\".\"MV\" (X)"),
+            CatalogObject::new("index", "PHONES_IX", Some("PHONES".into()), "CREATE INDEX"),
+            CatalogObject::new(
+                "index",
+                "CUSTOMER_IX",
+                Some("CUSTOMER".into()),
+                "CREATE INDEX",
+            ),
+            CatalogObject::new(
+                "comment",
+                "PHONES",
+                Some("PHONES".into()),
+                "COMMENT ON TABLE \"A\".\"PHONES\" IS 'x'",
+            ),
+            CatalogObject::new(
+                "comment",
+                "PHONES.COLUMN_VALUE",
+                Some("PHONES".into()),
+                "COMMENT ON COLUMN \"A\".\"PHONES\".\"COLUMN_VALUE\" IS 'x'",
+            ),
+            CatalogObject::new(
+                "comment",
+                "PHONES",
+                Some("PHONES".into()),
+                "COMMENT ON MATERIALIZED VIEW \"A\".\"PHONES\" IS 'x'",
+            ),
+            CatalogObject::new(
+                "trigger",
+                "PHONES_TRG",
+                Some("PHONES".into()),
+                "CREATE TRIGGER",
+            ),
+        ];
+        let nested = vec![
+            vec![
+                "CUSTOMER".to_string(),
+                "PHONES".to_string(),
+                "PHONES".to_string(),
+            ],
+            vec![
+                "CUSTOMER".to_string(),
+                "MAILS".to_string(),
+                "MAILS".to_string(),
+            ],
+        ];
+        let out = apply_nested_tables(objects, &nested);
+        let names: Vec<_> = out
+            .iter()
+            .map(|object| format!("{}:{}", object.object_type, object.name))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "table:CUSTOMER",
+                "table:MV",
+                "index:CUSTOMER_IX",
+                "comment:PHONES",
+                "trigger:PHONES_TRG"
+            ]
+        );
+        assert_eq!(
+            out[0].ddl,
+            "CREATE TABLE \"A\".\"CUSTOMER\" (X)\nNESTED TABLE \"PHONES\" STORE AS \"PHONES\"\nNESTED TABLE \"MAILS\" STORE AS \"MAILS\""
+        );
+        assert_eq!(out[1].ddl, "CREATE TABLE \"A\".\"MV\" (X)");
+    }
 
     #[test]
     fn extracts_partition_clause() {

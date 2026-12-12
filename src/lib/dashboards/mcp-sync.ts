@@ -34,7 +34,6 @@ export interface McpDashboardFile extends Omit<Content, "design"> {
 }
 
 const WRITE_DELAY_MS = 400;
-const POLL_MS = 2000;
 const synced = new Map<string, string>();
 const pending = new Map<string, ReturnType<typeof setTimeout>>();
 const dropping = new Set<string>();
@@ -203,6 +202,9 @@ export function initMcpDashboardSync(): void {
     if (document.visibilityState === "visible") void pollMcpDashboards();
   };
   poll();
-  setInterval(poll, POLL_MS);
   window.addEventListener("focus", poll);
+  document.addEventListener("visibilitychange", poll);
+  void import("@tauri-apps/api/event")
+    .then(({ listen }) => listen("mcp-dashboards-changed", poll))
+    .catch(() => undefined);
 }

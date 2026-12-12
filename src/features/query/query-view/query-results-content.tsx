@@ -1,4 +1,3 @@
-import { EyeIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { Collapse } from "@/components/motion/collapse";
@@ -64,7 +63,10 @@ export function QueryResultsContent({
 }: QueryResultsContentProps) {
   const { result, isRunning, error, statementError, viewSource, scriptEntries } = exec;
   const statusDetails = result ? queryTimingDescription(result) : undefined;
-  const [classic, setClassic] = useTabState(tabStateKey(exec.scope, "classic"), false);
+  const [classicRun, setClassicRun] = useTabState<string | null>(
+    tabStateKey(exec.scope, "classicRun"),
+    null,
+  );
   const [snapshotCompare, setSnapshotCompare] = useTabState<string | null>(
     tabStateKey(exec.scope, "snapshotCompare"),
     null,
@@ -72,7 +74,7 @@ export function QueryResultsContent({
   const [snapshotsOpen, setSnapshotsOpen] = useState(false);
   const viewable =
     viewSource !== null && !scriptEntries && result !== null && result.columns.length > 0;
-  const showView = viewable && !classic && !isRunning;
+  const showView = viewable && !isRunning && classicRun !== viewSource.runId;
   const showCompare =
     (compareOpen || snapshotCompare) &&
     !isRunning &&
@@ -112,7 +114,6 @@ export function QueryResultsContent({
         database={database}
         onCompare={(baseline, name) => {
           exec.setRuns({ baseline, latest: snapshotRun, pinned: true });
-          setClassic(true);
           setSnapshotCompare(name);
         }}
       />
@@ -199,10 +200,12 @@ export function QueryResultsContent({
             tables={tables}
             statusText={statusText}
             statusDetails={statusDetails}
-            actions={resultActions}
+            actions={actions}
+            menuItems={moreItems}
+            chart={previousResult ? undefined : chart}
             maximized={maximized}
             onToggleMaximized={onToggleMaximized}
-            onShowClassic={() => setClassic(true)}
+            onShowClassic={() => setClassicRun(viewSource.runId)}
           />
         ) : (
           <QueryResultWorkbench
@@ -214,25 +217,7 @@ export function QueryResultsContent({
             kind={kind}
             statusText={statusText}
             statusDetails={statusDetails}
-            actions={
-              viewable && !isRunning ? (
-                <>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-7 gap-1.5 px-2 text-xs"
-                    title="Ergebnis als temporäre View anzeigen"
-                    onClick={() => setClassic(false)}
-                  >
-                    <EyeIcon className="size-3.5" />
-                    Als View
-                  </Button>
-                  {actions}
-                </>
-              ) : (
-                actions
-              )
-            }
+            actions={actions}
             menuItems={moreItems}
             chart={previousResult ? undefined : chart}
             previous={previousResult}

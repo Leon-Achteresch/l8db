@@ -7,6 +7,7 @@ use sysinfo::{MemoryRefreshKind, Pid, ProcessRefreshKind, ProcessesToUpdate, Sys
 #[serde(rename_all = "camelCase")]
 pub struct ProcessStats {
     pub memory_bytes: u64,
+    pub footprint_bytes: Option<u64>,
     pub cpu_percent: Option<f32>,
     pub processes: u32,
     pub total_memory_bytes: u64,
@@ -65,17 +66,22 @@ pub fn sample() -> Result<ProcessStats, String> {
         }
     }
     let mut memory_bytes = 0;
+    let mut footprint_bytes = Some(0);
     let mut cpu = 0.0;
     let mut processes = 0;
     for pid in &members {
         if let Some(process) = system.process(*pid) {
             memory_bytes += process.memory();
+            footprint_bytes = footprint_bytes
+                .zip(footprint(pid.as_u32()))
+                .map(|(sum, bytes)| sum + bytes);
             cpu += process.cpu_usage();
             processes += 1;
         }
     }
     Ok(ProcessStats {
         memory_bytes,
+        footprint_bytes,
         cpu_percent: (!first).then_some(cpu),
         processes,
         total_memory_bytes: system.total_memory(),
@@ -88,20 +94,49 @@ pub fn sample() -> Result<ProcessStats, String> {
 #[cfg(target_os = "macos")]
 fn responsible_for(pid: u32) -> Option<u32> {
     use std::sync::OnceLock;
+    // SAFETY: matches the libSystem prototype pid_t responsibility_get_pid_responsible_for_pid(pid_t)
     type Responsible = unsafe extern "C" fn(libc::pid_t) -> libc::pid_t;
     static FUNCTION: OnceLock<Option<Responsible>> = OnceLock::new();
     let function = FUNCTION.get_or_init(|| {
+        // SAFETY: RTLD_DEFAULT plus a NUL-terminated C string literal is a valid dlsym lookup
         let symbol = unsafe {
             libc::dlsym(
                 libc::RTLD_DEFAULT,
                 c"responsibility_get_pid_responsible_for_pid".as_ptr(),
             )
         };
-        (!symbol.is_null())
-            .then(|| unsafe { std::mem::transmute::<*mut libc::c_void, Responsible>(symbol) })
+        if symbol.is_null() {
+            return None;
+        }
+        // SAFETY: symbol is the non-null address of the libSystem function typed as Responsible
+        Some(unsafe { std::mem::transmute::<*mut libc::c_void, Responsible>(symbol) })
     });
+    // SAFETY: the function only takes a pid by value and returns a pid, no caller memory is touched
     let responsible = unsafe { function.as_ref()?(pid as libc::pid_t) };
     (responsible > 0).then_some(responsible as u32)
+}
+
+#[cfg(target_os = "macos")]
+fn footprint(pid: u32) -> Option<u64> {
+    let mut info = std::mem::MaybeUninit::<libc::rusage_info_v2>::zeroed();
+    // SAFETY: info is a writable rusage_info_v2 buffer, the size RUSAGE_INFO_V2 tells the kernel to fill
+    let result = unsafe {
+        libc::proc_pid_rusage(
+            pid as libc::c_int,
+            libc::RUSAGE_INFO_V2,
+            info.as_mut_ptr().cast::<libc::rusage_info_t>(),
+        )
+    };
+    if result != 0 {
+        return None;
+    }
+    // SAFETY: info started zeroed (a valid all-integer value) and proc_pid_rusage returned 0
+    Some(unsafe { info.assume_init() }.ri_phys_footprint)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn footprint(_pid: u32) -> Option<u64> {
+    None
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -118,6 +153,12 @@ mod tests {
     fn samples_own_process_tree_quickly() {
         let first = sample().unwrap();
         assert!(first.memory_bytes > 0);
+        #[cfg(target_os = "macos")]
+        assert!(first
+            .footprint_bytes
+            .is_some_and(|bytes| bytes > 0 && bytes <= first.total_memory_bytes));
+        #[cfg(not(target_os = "macos"))]
+        assert!(first.footprint_bytes.is_none());
         assert!(first.processes >= 1);
         assert!(first.cpu_percent.is_none());
         assert!(first.total_memory_bytes >= first.memory_bytes);

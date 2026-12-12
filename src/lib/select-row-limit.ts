@@ -33,6 +33,7 @@ export function applySelectRowLimit(
       "odbc",
       "jdbc",
       "workspace",
+      "convex",
     ].includes(dialect)
   )
     return sql;

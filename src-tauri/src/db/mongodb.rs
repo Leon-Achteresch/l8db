@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use futures_util::TryStreamExt;
+use futures_util::{StreamExt, TryStreamExt};
 use mongodb::bson::{doc, Bson, Document};
 use mongodb::Client;
 
@@ -17,6 +17,7 @@ pub struct MongoAdapter {
 }
 
 pub const FIELD_SAMPLE: usize = 1000;
+const SAMPLE_CONCURRENCY: usize = 4;
 
 static CLIENTS: std::sync::Mutex<Option<Vec<Client>>> = std::sync::Mutex::new(None);
 
@@ -625,9 +626,17 @@ impl DatabaseAdapter for MongoAdapter {
             }],
             None => self.list_tables(schema).await?,
         };
+        let sampled: Vec<_> = futures_util::stream::iter(tables)
+            .map(|t| async move {
+                let columns = self.sample_columns(&t.schema, &t.name).await?;
+                Ok::<_, String>((t, columns))
+            })
+            .buffered(SAMPLE_CONCURRENCY)
+            .try_collect()
+            .await?;
         let mut out = Vec::new();
-        for t in tables {
-            for (name, data_type, _) in self.sample_columns(&t.schema, &t.name).await? {
+        for (t, columns) in sampled {
+            for (name, data_type, _) in columns {
                 out.push(ColumnInfo {
                     schema: t.schema.clone(),
                     table: t.name.clone(),
@@ -745,6 +754,33 @@ impl DatabaseAdapter for MongoAdapter {
                     .map(|n| n as i64)
                     .map_err(map_err)
             }
+        })
+        .await
+    }
+
+    async fn count_rows_capped(
+        &self,
+        schema: &str,
+        table: &str,
+        filter: Option<&str>,
+        allow_raw_filter: bool,
+        cap: i64,
+    ) -> Result<super::RowCount, String> {
+        let query = parse_document(filter.unwrap_or(""), "Der Filter")?;
+        if query.is_empty() {
+            return self
+                .count_rows(schema, table, filter, allow_raw_filter)
+                .await
+                .map(super::RowCount::exact);
+        }
+        let client = self.client().await?;
+        let coll = client.database(schema).collection::<Document>(table);
+        timed(async {
+            coll.count_documents(query)
+                .limit(cap.saturating_add(1) as u64)
+                .await
+                .map(|n| super::postgres::capped_count(n as i64, None, cap, true))
+                .map_err(map_err)
         })
         .await
     }

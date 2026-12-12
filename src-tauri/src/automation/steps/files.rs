@@ -14,7 +14,7 @@ pub async fn file_copy(ctx: &mut StepContext<'_>, config: &Action) -> Result<Ste
     else {
         return Err("Ungültige Schrittkonfiguration.".into());
     };
-    transfer_step(ctx, from, to, *overwrite, false)
+    transfer_step(ctx, from, to, *overwrite, false).await
 }
 
 pub async fn file_move(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOutcome, String> {
@@ -26,10 +26,20 @@ pub async fn file_move(ctx: &mut StepContext<'_>, config: &Action) -> Result<Ste
     else {
         return Err("Ungültige Schrittkonfiguration.".into());
     };
-    transfer_step(ctx, from, to, *overwrite, true)
+    transfer_step(ctx, from, to, *overwrite, true).await
 }
 
-fn transfer_step(
+async fn blocking<T, F>(work: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|e| format!("Dateioperation abgebrochen: {e}"))?
+}
+
+async fn transfer_step(
     ctx: &mut StepContext<'_>,
     from: &str,
     to: &str,
@@ -40,7 +50,8 @@ fn transfer_step(
     let rendered_to = ctx.vars.render(to)?;
     let target = output::path(ctx, to)?;
     let into_dir = rendered_to.trim_end().ends_with(['/', '\\']);
-    let count = transfer_files(&source, &target, into_dir, overwrite, remove)?;
+    let count =
+        blocking(move || transfer_files(&source, &target, into_dir, overwrite, remove)).await?;
     Ok(StepOutcome {
         rows: Some(count),
         ..Default::default()
@@ -55,7 +66,10 @@ pub async fn file_delete(
         return Err("Ungültige Schrittkonfiguration.".into());
     };
     let path = output::path(ctx, path)?;
-    let count = delete_files(&path)?;
+    let count = {
+        let path = path.clone();
+        blocking(move || delete_files(&path)).await?
+    };
     if count == 0 {
         (ctx.log)(
             LogLevel::Info,
@@ -73,7 +87,8 @@ pub async fn mkdir(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOut
         return Err("Ungültige Schrittkonfiguration.".into());
     };
     let path = output::path(ctx, path)?;
-    std::fs::create_dir_all(&path)
+    tokio::fs::create_dir_all(&path)
+        .await
         .map_err(|e| format!("Ordner {} kann nicht angelegt werden: {e}", path.display()))?;
     Ok(StepOutcome::default())
 }
@@ -91,7 +106,10 @@ pub async fn file_exists(
         return Err("Ungültige Schrittkonfiguration.".into());
     };
     let path = output::path(ctx, path)?;
-    let found = !matches(&path, false)?.is_empty();
+    let found = {
+        let path = path.clone();
+        !blocking(move || matches(&path, false)).await?.is_empty()
+    };
     if !found && *fail_if_missing {
         return Err(format!("Datei nicht gefunden: {}", path.display()));
     }
@@ -115,20 +133,30 @@ pub async fn zip(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOutco
     else {
         return Err("Ungültige Schrittkonfiguration.".into());
     };
-    let mut files = Vec::new();
-    for source in sources {
-        let path = output::path(ctx, source)?;
-        let found = matches(&path, false)?;
-        if found.is_empty() {
-            return Err(format!("Keine Datei gefunden: {}", path.display()));
+    let paths = sources
+        .iter()
+        .map(|source| output::path(ctx, source))
+        .collect::<Result<Vec<_>, _>>()?;
+    let files = blocking(move || {
+        let mut files = Vec::new();
+        for path in paths {
+            let found = matches(&path, false)?;
+            if found.is_empty() {
+                return Err(format!("Keine Datei gefunden: {}", path.display()));
+            }
+            files.extend(found);
         }
-        files.extend(found);
-    }
+        Ok(files)
+    })
+    .await?;
     let mut plain = spec.clone();
     plain.zip = false;
     let target = output::target_path(ctx, &plain, "zip")?;
-    let count = output::zip_files(&files, &target)?;
-    let outputs = output::finish(ctx, &plain, target, "zip")?;
+    let count = {
+        let target = target.clone();
+        blocking(move || output::zip_files(&files, &target)).await?
+    };
+    let outputs = output::finish(ctx, &plain, target, "zip").await?;
     Ok(StepOutcome {
         rows: Some(count),
         outputs,
@@ -147,7 +175,8 @@ pub async fn unzip(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOut
     };
     let archive = output::path(ctx, archive)?;
     let target = output::path(ctx, target)?;
-    let count = unzip_archive(&archive, &target, *overwrite)?;
+    let overwrite = *overwrite;
+    let count = blocking(move || unzip_archive(&archive, &target, overwrite)).await?;
     Ok(StepOutcome {
         rows: Some(count),
         ..Default::default()
@@ -168,7 +197,8 @@ pub async fn cleanup(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepO
     if pattern.contains(['/', '\\']) {
         return Err("Das Muster darf keinen Ordner enthalten.".into());
     }
-    let deleted = output::cleanup_dir(&dir, &pattern, cleanup, None)?;
+    let cleanup = cleanup.clone();
+    let deleted = blocking(move || output::cleanup_dir(&dir, &pattern, &cleanup, None)).await?;
     Ok(StepOutcome {
         rows: Some(deleted),
         ..Default::default()
@@ -196,7 +226,7 @@ pub fn matches(path: &Path, files_only: bool) -> Result<Vec<PathBuf>, String> {
     if output::has_wildcard(&parent.to_string_lossy()) {
         return Err("Platzhalter (* ?) sind nur im Dateinamen erlaubt.".into());
     }
-    let matcher = output::wildcard(&name);
+    let matcher = output::wildcard(&name)?;
     let entries = match std::fs::read_dir(parent) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),

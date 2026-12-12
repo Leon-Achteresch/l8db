@@ -1,14 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { QueryNotificationToggle } from "../../src/features/query/query-notification-toggle";
 import { QueryResultsContent } from "../../src/features/query/query-view/query-results-content";
 import { useEditorCursorState } from "../../src/features/query/query-view/use-editor-cursor-state";
 import { useQueryExecutionState } from "../../src/features/query/query-view/use-query-execution-state";
 import { useRunSql } from "../../src/features/query/query-view/use-run-sql";
 import { useConnectionsStore } from "../../src/lib/connections";
 import { capabilitiesFor } from "../../src/lib/providers";
-import { queryTabScope, tabStateKey, writeTabState } from "../../src/lib/tab-state";
 import { useTableTabs } from "../../src/lib/table-tabs";
 import "../../src/index.css";
 
@@ -24,7 +22,6 @@ useTableTabs.setState({
   tabs: [{ kind: "query", id: "qol", title: "QoL", sql: "SELECT * FROM example" }],
   tabsByConnection: {},
 });
-writeTabState(tabStateKey(queryTabScope("qol"), "classic"), true);
 
 function QueryQolFixture() {
   const [sql, setSql] = useState("SELECT * FROM example");
@@ -53,7 +50,6 @@ function QueryQolFixture() {
     >
       <div className="flex flex-wrap items-center gap-2 border-b p-3">
         <h1 className="mr-auto text-sm font-semibold">SQL-Ergebnisse</h1>
-        <QueryNotificationToggle />
         <button
           type="button"
           onClick={() => {

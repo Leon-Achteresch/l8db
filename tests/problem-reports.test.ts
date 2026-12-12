@@ -7,6 +7,7 @@ import {
   buildProblemPayload,
   type DescribableElement,
   describeElement,
+  describeSplit,
   isDatabaseError,
   parseProblemVerdict,
   scrubProblemError,
@@ -18,6 +19,13 @@ import {
   RAGE_CLICKS,
   REACTION_MS,
 } from "../src/lib/problem-reports/detector";
+import {
+  buildManualAttachment,
+  buildManualPayload,
+  draftManualReport,
+  fallbackManualDraft,
+  MANUAL_SENTENCE_LIMIT,
+} from "../src/lib/problem-reports/manual";
 import {
   problemReportBase,
   problemReportModelLabel,
@@ -35,6 +43,13 @@ import {
   type ProblemReportEntry,
   useProblemReports,
 } from "../src/lib/problem-reports/settings";
+
+import {
+  clearProblemSteps,
+  problemSteps,
+  recordProblemStep,
+  STEP_LIMIT,
+} from "../src/lib/problem-reports/steps";
 
 function element(
   attributes: Record<string, string>,
@@ -358,6 +373,129 @@ test("problem report performance: 200k interaction events stay constant in time 
     historyEntries: PROBLEM_HISTORY_LIMIT,
     aiRequestsPer10000Signals: 1,
     aiConcurrency: 1,
+    idleObservers: 0,
+    databaseRequests: 0,
+  });
+});
+
+test("manual report: one sentence becomes a draft, context is attached without labels", async () => {
+  const context = {
+    route: "/_app/tables/$name",
+    split: describeSplit({
+      panes: ["a", "b", "c"],
+      paneTabs: [["a", "x"], ["b"], ["c"]],
+      layout: { dir: "row", children: [null, { dir: "column", children: [null, null] }] },
+      focusedPane: 1,
+      masters: [null, 0, null],
+      away: false,
+    }),
+    steps: [{ at: 1000, text: 'Klick button "Kundenliste" icon=columns-2 in toolbar' }],
+    errors: ["grid: boom"],
+    system: "l8db 1.0.0 · macOS · Fenster 1200x800",
+    now: 3000,
+  };
+  expect(context.split).toBe(
+    "3 Bereiche, Layout row[·,column[·,·]], Tabs je Bereich 2/1/1, Fokus 2, 1 Master-Detail",
+  );
+  expect(
+    describeSplit({
+      panes: ["a"],
+      paneTabs: [["a"]],
+      layout: null,
+      focusedPane: 0,
+      masters: [],
+      away: false,
+    }),
+  ).toBe("");
+
+  const payload = buildManualPayload("Splitview springt zurück", context);
+  expect(payload).toContain("Meldung des Nutzers: Splitview springt zurück");
+  expect(payload).toContain("Splitview: 3 Bereiche");
+  expect(payload).toContain('"Kundenliste"');
+  const attachment = buildManualAttachment(context);
+  expect(attachment).not.toContain("Kundenliste");
+  expect(attachment).toContain("Klick button icon=columns-2 in toolbar");
+  expect(buildManualPayload("x".repeat(50_000), context).length).toBeLessThanOrEqual(
+    MANUAL_SENTENCE_LIMIT + PROBLEM_PAYLOAD_LIMIT,
+  );
+
+  let calls = 0;
+  const drafted = await draftManualReport("Splitview springt zurück", context, async (sent) => {
+    calls++;
+    expect(sent).toBe(payload);
+    return '{"report": true, "title": "Splitview: Fokus springt", "body": "### Beschreibung\\nx"}';
+  });
+  expect(drafted).toEqual({ title: "Splitview: Fokus springt", body: "### Beschreibung\nx" });
+  expect(calls).toBe(1);
+
+  const fallback = {
+    title: "Splitview springt zurück",
+    body: "### Beschreibung\nSplitview springt zurück",
+  };
+  expect(await draftManualReport(" Splitview springt zurück ", context, null)).toEqual(fallback);
+  expect(
+    await draftManualReport("Splitview springt zurück", context, async () => {
+      throw new Error("offline");
+    }),
+  ).toEqual(fallback);
+  expect(
+    await draftManualReport("Splitview springt zurück", context, async () => "kaputt"),
+  ).toEqual(fallback);
+  expect(fallbackManualDraft("a".repeat(200)).title.length).toBe(80);
+});
+
+test("manual report performance: 200k recorded steps stay bounded and constant in time", async () => {
+  clearProblemSteps();
+  const samples: number[] = [];
+  let peak = 0;
+  for (let batch = 0; batch < 200; batch++) {
+    const start = performance.now();
+    for (let index = 0; index < 1000; index++) {
+      recordProblemStep(
+        `Klick button icon=${(batch * 1000 + index) % 37} ${"x".repeat(400)}`,
+        index,
+      );
+      peak = Math.max(peak, problemSteps().length);
+    }
+    samples.push(performance.now() - start);
+  }
+  samples.sort((a, b) => a - b);
+  const medianMs = samples[100];
+  const p95Ms = samples[190];
+  const steps = problemSteps();
+  expect(peak).toBe(STEP_LIMIT);
+  expect(steps.every((step) => step.text.length <= 160)).toBe(true);
+  expect(medianMs).toBeLessThan(5);
+  expect(p95Ms).toBeLessThan(20);
+  recordProblemStep("Ansicht /a", 1);
+  recordProblemStep("Ansicht /a", 2);
+  expect(problemSteps().filter((step) => step.text === "Ansicht /a")).toEqual([
+    { at: 2, text: "Ansicht /a" },
+  ]);
+  const start = performance.now();
+  for (let index = 0; index < 1000; index++)
+    buildManualAttachment({
+      route: "/_app/query",
+      split: "",
+      steps: problemSteps(),
+      errors: ["e".repeat(5000)],
+      system: "s",
+      now: 10,
+    });
+  const attachmentMs = (performance.now() - start) / 1000;
+  expect(attachmentMs).toBeLessThan(1);
+  clearProblemSteps();
+  expect(problemSteps().length).toBe(0);
+
+  await reportScenario("problem-reports-manual", {
+    steps: 200_000,
+    batchOf1000MedianMs: medianMs,
+    batchOf1000P95Ms: p95Ms,
+    retainedSteps: STEP_LIMIT,
+    retainedStepChars: 160,
+    attachmentBuildMs: attachmentMs,
+    aiRequestsPerReport: 1,
+    idleTimers: 0,
     idleObservers: 0,
     databaseRequests: 0,
   });

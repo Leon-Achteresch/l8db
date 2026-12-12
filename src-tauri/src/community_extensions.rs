@@ -163,12 +163,8 @@ fn read_installed(root: &Path, id: &str) -> Result<Installed, String> {
 fn import_directory(path: &Path) -> Result<Value, String> {
     let root = path.canonicalize().map_err(|e| e.to_string())?;
     let mut manifest = read_json(&root.join("l8db-extension.json"), 65536)?;
-    let main = manifest["main"]
-        .as_str()
-        .ok_or("Missing main")?
-        .strip_prefix("./")
-        .unwrap_or(manifest["main"].as_str().unwrap())
-        .to_owned();
+    let main = manifest["main"].as_str().ok_or("Missing main")?;
+    let main = main.strip_prefix("./").unwrap_or(main).to_owned();
     if !safe_path(&main) {
         return Err("Ungültiger Einstiegspfad (main).".into());
     }

@@ -82,7 +82,10 @@ async fn forward(State(state): State<Forward>, request: Request<HttpBody>) -> Re
     let guard = Active(metrics.clone());
     let body = axum::body::to_bytes(body, 128 * 1024).await.unwrap();
     let url = state.base.join(&parts.uri.to_string()).unwrap();
-    let mut upstream = cloud_http::client().request(parts.method, url).body(body);
+    let mut upstream = cloud_http::client()
+        .unwrap()
+        .request(parts.method, url)
+        .body(body);
     for name in ["authorization", "content-type", "accept"] {
         if let Some(value) = parts.headers.get(name) {
             upstream = upstream.header(name, value);

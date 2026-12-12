@@ -25,6 +25,7 @@ import { cancelTask, isTaskActive } from "@/lib/tasks";
 import { CsvConflictOptions } from "./csv-conflict-options";
 import { CsvFileCheck } from "./csv-file-check";
 import { CsvParseOptions } from "./csv-import-panel/csv-parse-options";
+import { DecimalSeparatorSelect } from "./csv-import-panel/decimal-separator-select";
 import { StructuredParseOptions } from "./csv-import-panel/structured-parse-options";
 import type { CsvImportState } from "./csv-import-panel/use-csv-import";
 import { CsvImportValidation } from "./csv-import-validation";
@@ -60,6 +61,8 @@ export function CsvImportPanel({
     emptyField,
     nullText,
     setNullText,
+    decimalSeparator,
+    setDecimalSeparator,
     fileError,
     fileName,
     filePath,
@@ -160,6 +163,12 @@ export function CsvImportPanel({
               setEmptyField={setEmptyField}
               nullText={nullText}
               setNullText={setNullText}
+            />
+          )}
+          {parsed && (
+            <DecimalSeparatorSelect
+              decimalSeparator={decimalSeparator}
+              setDecimalSeparator={setDecimalSeparator}
             />
           )}
         </div>

@@ -1,8 +1,10 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { Update } from "@tauri-apps/plugin-updater";
+import { toast } from "sonner";
 import { flushAppStorage } from "@/lib/app-storage";
 import { checkUpdate } from "@/lib/db/updates";
+import { resultToast } from "@/lib/result-toast";
 import { type UpdateChannel, useSettingsStore } from "@/lib/settings";
 
 export const UPDATE_CHECK_TIMEOUT_MS = 20_000;
@@ -113,6 +115,14 @@ export async function checkAndPresentUpdate(): Promise<Update | null> {
     presentUpdate(update);
   }
   return update;
+}
+
+export async function checkUpdatesFromMenu(): Promise<void> {
+  try {
+    if (!(await checkAndPresentUpdate())) resultToast("l8db ist auf dem neuesten Stand");
+  } catch {
+    toast.error("Update-Prüfung fehlgeschlagen");
+  }
 }
 
 export function switchUpdateChannel(channel: UpdateChannel): Promise<Update | null> {

@@ -18,6 +18,7 @@ import {
 
 const SUITES = {
   core: [
+    "tests/perf-elk-worker.test.ts",
     "tests/perf-csv-development.test.ts",
     "tests/perf-number-display.test.ts",
     "tests/perf-low-end.test.ts",

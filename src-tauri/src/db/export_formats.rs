@@ -260,7 +260,7 @@ fn parquet_value(
                 let date =
                     chrono::NaiveDate::parse_from_str(plain.get(..10).unwrap_or(""), "%Y-%m-%d")
                         .map_err(|_| mismatch())?;
-                let epoch = chrono::NaiveDate::from_ymd_opt(1970, 1, 1).expect("epoch");
+                let epoch = chrono::DateTime::UNIX_EPOCH.date_naive();
                 ParquetValue::Date(((date - epoch).num_days() + shift) as i32)
             }
         },

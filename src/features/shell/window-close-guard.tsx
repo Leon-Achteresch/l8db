@@ -1,5 +1,5 @@
 import { isTauri } from "@tauri-apps/api/core";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getAllWindows, getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -14,24 +14,30 @@ import {
 import { flushAppStorage } from "@/lib/app-storage";
 import { useConnectionsStore } from "@/lib/connections";
 import { saveQueryTabFile } from "@/lib/hooks/use-query-file";
+import { releaseTemporaryConnections } from "@/lib/ssh";
 import { commitStagedTable, isUserCancel, useStagedEdits } from "@/lib/staged-edits";
 import { type Tab, useTableTabs } from "@/lib/table-tabs";
 import { dirtyQueryFiles } from "@/lib/table-tabs-dirty-files";
 import { isOwnTask, isTaskActive, useTasksStore } from "@/lib/tasks";
 import { useTransactionStore } from "@/lib/transactions";
+import { popoutTabKey } from "@/lib/window-role";
 
 const NO_TABS: Tab[] = [];
 const NO_GROUPS: Record<string, Tab[]> = {};
+const NO_TRANSACTIONS: ReturnType<typeof useTransactionStore.getState>["transactions"] = [];
+
+let lastWindow = popoutTabKey === null;
 
 function hasCloseBlockers() {
   const state = useTableTabs.getState();
   return (
-    dirtyQueryFiles(
-      state.tabs,
-      state.tabsByConnection,
-      useConnectionsStore.getState().activeId ?? null,
-    ).length > 0 ||
-    useTransactionStore.getState().transactions.length > 0 ||
+    (popoutTabKey === null &&
+      dirtyQueryFiles(
+        state.tabs,
+        state.tabsByConnection,
+        useConnectionsStore.getState().activeId ?? null,
+      ).length > 0) ||
+    (lastWindow && useTransactionStore.getState().transactions.length > 0) ||
     Object.keys(useStagedEdits.getState().tables).length > 0 ||
     useTasksStore.getState().tasks.some((task) => isOwnTask(task) && isTaskActive(task))
   );
@@ -41,15 +47,18 @@ export function WindowCloseGuard() {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const allowClose = useRef(false);
-  const tabs = useTableTabs((state) => (open ? state.tabs : NO_TABS));
-  const groups = useTableTabs((state) => (open ? state.tabsByConnection : NO_GROUPS));
+  const listFiles = open && popoutTabKey === null;
+  const tabs = useTableTabs((state) => (listFiles ? state.tabs : NO_TABS));
+  const groups = useTableTabs((state) => (listFiles ? state.tabsByConnection : NO_GROUPS));
   const connections = useConnectionsStore((state) => state.connections);
   const activeId = useConnectionsStore((state) => state.activeId ?? null);
   const files = dirtyQueryFiles(tabs, groups, activeId);
   const dirty = files.filter((file) => file.active);
   const connectionName = (id: string | null) =>
     connections.find((connection) => connection.id === id)?.name ?? "Ohne Verbindung";
-  const transactions = useTransactionStore((state) => state.transactions);
+  const transactions = useTransactionStore((state) =>
+    lastWindow ? state.transactions : NO_TRANSACTIONS,
+  );
   const stagedTables = useStagedEdits((state) => state.tables);
   const stagedCount = Object.values(stagedTables).reduce(
     (sum, entry) => sum + entry.changes.length,
@@ -64,8 +73,14 @@ export function WindowCloseGuard() {
     let unlisten: (() => void) | undefined;
     void getCurrentWindow()
       .onCloseRequested(async (event) => {
+        if (popoutTabKey !== null)
+          lastWindow = await getAllWindows().then(
+            (windows) => windows.length <= 1,
+            () => true,
+          );
         if (allowClose.current || !hasCloseBlockers()) {
-          await flushAppStorage();
+          window.dispatchEvent(new Event("pagehide"));
+          await Promise.all([flushAppStorage(), releaseTemporaryConnections()]);
           return;
         }
         event.preventDefault();

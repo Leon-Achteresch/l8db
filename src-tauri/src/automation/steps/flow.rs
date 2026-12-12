@@ -73,7 +73,7 @@ pub async fn set_variable(
         Some(query) => {
             let (resolved, adapter) =
                 open(ctx, &query.connection, query.database.as_deref()).await?;
-            let sql = ctx.vars.render_sql(&query.sql, resolved.kind)?;
+            let sql = ctx.vars.render_sql(&query.sql, resolved.sql_target())?;
             let data = adapter
                 .execute_query(&sql)
                 .await
@@ -171,7 +171,7 @@ async fn loop_items(ctx: &mut StepContext<'_>, over: &LoopSource) -> Result<Vec<
             sql,
         } => {
             let (resolved, adapter) = open(ctx, connection, database.as_deref()).await?;
-            let sql = ctx.vars.render_sql(sql, resolved.kind)?;
+            let sql = ctx.vars.render_sql(sql, resolved.sql_target())?;
             let data = adapter
                 .execute_query(&sql)
                 .await

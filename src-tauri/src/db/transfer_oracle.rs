@@ -18,6 +18,7 @@ use super::{Endpoint, Need, SchemaPair, TableMeta, TransferTable, PLAN_CANCELLED
 
 const BATCH_ROWS: usize = 500;
 const BATCH_BYTES: usize = 16 << 20;
+const SIDE_BATCHES: usize = 8;
 const TSTZ_FORMAT: &str = "SYYYY-MM-DD HH24:MI:SS.FF9 TZR TZD";
 
 type Shared = Arc<Mutex<Connection>>;
@@ -130,12 +131,16 @@ impl ToSql for Typed<'_> {
 }
 
 impl Cell {
-    fn empty_lob(&self, kind: &OracleType) -> Option<&'static str> {
+    fn empty_lob(&self, kind: &OracleType, present: bool) -> Option<&'static str> {
         match (kind, self) {
-            (OracleType::CLOB | OracleType::NCLOB, Cell::Text(Some(text))) if text.is_empty() => {
+            (OracleType::CLOB | OracleType::NCLOB, Cell::Text(text))
+                if text.as_ref().map_or(present, String::is_empty) =>
+            {
                 Some("EMPTY_CLOB()")
             }
-            (OracleType::BLOB, Cell::Bytes(Some(bytes))) if bytes.is_empty() => {
+            (OracleType::BLOB, Cell::Bytes(bytes))
+                if bytes.as_ref().map_or(present, Vec::is_empty) =>
+            {
                 Some("EMPTY_BLOB()")
             }
             _ => None,
@@ -206,6 +211,10 @@ pub fn unsupported(data_type: &str) -> bool {
     ) || base.starts_with("REF ")
 }
 
+fn lob(data_type: &str) -> bool {
+    matches!(kind_of(data_type).as_str(), "CLOB" | "NCLOB" | "BLOB")
+}
+
 fn wrapped(data_type: &str) -> bool {
     matches!(kind_of(data_type).as_str(), "XMLTYPE" | "JSON")
 }
@@ -255,6 +264,12 @@ where
         .map_err(|e| format!("Oracle-Task fehlgeschlagen: {e}"))?
 }
 
+fn report_progress(progress: &tokio::sync::watch::Sender<u64>, copied: u64) -> Result<(), String> {
+    progress
+        .send(copied)
+        .map_err(|_| "Transfer vom Benutzer abgebrochen.".to_string())
+}
+
 fn lock(conn: &Shared) -> Result<std::sync::MutexGuard<'_, Connection>, String> {
     conn.lock()
         .map_err(|_| "Oracle-Verbindung ist blockiert".to_string())
@@ -265,17 +280,27 @@ fn copy_rows(
     target: &Connection,
     table: &TransferTable,
     cancel: &CancellationToken,
-    progress: &tokio::sync::mpsc::UnboundedSender<u64>,
+    progress: &tokio::sync::watch::Sender<u64>,
 ) -> Result<u64, String> {
     let d = Dialect::Oracle;
+    let mut flags: Vec<Option<usize>> = vec![None; table.columns.len()];
+    let mut selected: Vec<String> = table
+        .columns
+        .iter()
+        .map(|c| select_expr(&c.source, &c.source_type))
+        .collect();
+    for (index, column) in table.columns.iter().enumerate() {
+        if lob(&column.source_type) {
+            flags[index] = Some(selected.len());
+            selected.push(format!(
+                "CASE WHEN {} IS NOT NULL THEN 1 END",
+                d.quote(&column.source)
+            ));
+        }
+    }
     let select = format!(
         "SELECT {} FROM {}",
-        table
-            .columns
-            .iter()
-            .map(|c| select_expr(&c.source, &c.source_type))
-            .collect::<Vec<_>>()
-            .join(", "),
+        selected.join(", "),
         d.target(&table.source_schema, &table.source_name)
     );
     let into = format!(
@@ -316,6 +341,7 @@ fn copy_rows(
     let kinds: Vec<OracleType> = rows
         .column_info()
         .iter()
+        .take(table.columns.len())
         .map(|info| info.oracle_type().clone())
         .collect();
     let remap = Remap {
@@ -343,9 +369,22 @@ fn copy_rows(
     }
     let mut copied = 0u64;
     let mut pending = (0usize, 0usize);
+    let mut side: HashMap<Vec<bool>, (oracle::Batch, String, usize, usize)> = HashMap::new();
     for row in rows {
         if cancel.is_cancelled() {
             return Err("Transfer vom Benutzer abgebrochen.".into());
+        }
+        if side.len() > SIDE_BATCHES
+            || pending.1 + side.values().map(|entry| entry.3).sum::<usize>() >= BATCH_BYTES
+        {
+            batch.execute().map_err(write_error)?;
+            copied += pending.0 as u64;
+            pending = (0, 0);
+            for (_, (mut rest, _, rows, _)) in side.drain() {
+                rest.execute().map_err(write_error)?;
+                copied += rows as u64;
+            }
+            report_progress(progress, copied)?;
         }
         let row = row.map_err(read_error)?;
         let cells = kinds
@@ -354,32 +393,66 @@ fn copy_rows(
             .map(|(i, kind)| Ok(cell!(remap, kind, row.get(i))))
             .collect::<oracle::Result<Vec<_>>>()
             .map_err(read_error)?;
-        let empty: Vec<Option<&str>> = cells
-            .iter()
-            .zip(&kinds)
-            .map(|(cell, kind)| cell.empty_lob(kind))
-            .collect();
+        let mut empty: Vec<Option<&str>> = Vec::with_capacity(cells.len());
+        for (index, cell) in cells.iter().enumerate() {
+            let present = match (flags[index], cell) {
+                (Some(flag), Cell::Text(None) | Cell::Bytes(None)) => row
+                    .get::<_, Option<i32>>(flag)
+                    .map_err(read_error)?
+                    .is_some(),
+                _ => false,
+            };
+            empty.push(cell.empty_lob(&kinds[index], present));
+        }
         if empty.iter().any(Option::is_some) {
-            let mut exprs = Vec::new();
-            let mut params = Vec::new();
-            for (index, column) in table.columns.iter().enumerate() {
-                if let Some(expr) = empty[index] {
-                    exprs.push(expr.to_string());
-                    continue;
+            let key: Vec<bool> = empty.iter().map(Option::is_some).collect();
+            if !side.contains_key(&key) {
+                let mut exprs = Vec::new();
+                let mut types = Vec::new();
+                for (index, column) in table.columns.iter().enumerate() {
+                    match empty[index] {
+                        Some(expr) => exprs.push(expr.to_string()),
+                        None => {
+                            types.push(binds[index].clone());
+                            exprs.push(insert_expr(types.len(), &column.target_type));
+                        }
+                    }
                 }
-                exprs.push(insert_expr(params.len() + 1, &column.target_type));
-                let value = cells[index].sql();
-                let kind = match &binds[index] {
-                    Some(kind) => kind.clone(),
-                    None => value.oratype(target).map_err(write_error)?,
-                };
-                params.push(Typed(value, kind));
+                let sql = format!("{into} ({})", exprs.join(", "));
+                let mut created = target
+                    .batch(&sql, BATCH_ROWS)
+                    .build()
+                    .map_err(write_error)?;
+                for (position, bind) in types.iter().enumerate() {
+                    if let Some(bind) = bind {
+                        created.set_type(position + 1, bind).map_err(write_error)?;
+                    }
+                }
+                side.insert(key.clone(), (created, sql, 0usize, 0usize));
             }
-            let values: Vec<&dyn ToSql> = params.iter().map(|p| p as &dyn ToSql).collect();
-            target
-                .execute(&format!("{into} ({})", exprs.join(", ")), &values)
-                .map_err(write_error)?;
-            copied += 1;
+            let Some((rest, sql, rows, bytes)) = side.get_mut(&key) else {
+                continue;
+            };
+            let values: Vec<&dyn ToSql> = cells
+                .iter()
+                .zip(&empty)
+                .filter(|(_, expr)| expr.is_none())
+                .map(|(cell, _)| cell.sql())
+                .collect();
+            if values.is_empty() {
+                target.execute(sql, &[]).map_err(write_error)?;
+                copied += 1;
+                continue;
+            }
+            rest.append_row(&values).map_err(write_error)?;
+            *rows += 1;
+            *bytes += cells.iter().map(Cell::size).sum::<usize>();
+            if *rows >= BATCH_ROWS || *bytes >= BATCH_BYTES {
+                rest.execute().map_err(write_error)?;
+                copied += *rows as u64;
+                (*rows, *bytes) = (0, 0);
+                report_progress(progress, copied)?;
+            }
             continue;
         }
         let values: Vec<&dyn ToSql> = cells.iter().map(Cell::sql).collect();
@@ -390,12 +463,16 @@ fn copy_rows(
             batch.execute().map_err(write_error)?;
             copied += pending.0 as u64;
             pending = (0, 0);
-            let _ = progress.send(copied);
+            report_progress(progress, copied)?;
         }
     }
     batch.execute().map_err(write_error)?;
     copied += pending.0 as u64;
-    let _ = progress.send(copied);
+    for (_, (mut rest, _, rows, _)) in side {
+        rest.execute().map_err(write_error)?;
+        copied += rows as u64;
+    }
+    report_progress(progress, copied)?;
     Ok(copied)
 }
 
@@ -600,7 +677,7 @@ const CATALOG_FOREIGN_KEYS: &str = "SELECT c.table_name, c.constraint_name, cc.c
 
 fn catalog_constraints(primary_only: bool) -> String {
     format!(
-        "SELECT c.table_name, c.constraint_name, c.constraint_type, cc.column_name, c.search_condition_vc \
+        "SELECT c.table_name, c.constraint_name, c.constraint_type, cc.column_name, c.search_condition_vc, LENGTHB(c.search_condition_vc) \
          FROM all_constraints c LEFT JOIN all_cons_columns cc ON cc.owner = c.owner AND cc.constraint_name = c.constraint_name \
          WHERE c.owner = :owner{} ORDER BY c.table_name, c.constraint_type, c.constraint_name, cc.position",
         if primary_only { " AND c.constraint_type = 'P'" } else { "" }
@@ -701,6 +778,7 @@ fn read_catalog(
             Ok(())
         })?;
     }
+    let mut truncated = false;
     scan(
         conn,
         &catalog_constraints(!need.details),
@@ -733,6 +811,8 @@ fn read_catalog(
             }
             .to_string();
             let check: Option<String> = row.get(4)?;
+            truncated |=
+                row.get::<_, Option<i64>>(5)?.unwrap_or(0) >= crate::db::oracle::CHECK_VC_TRUNCATED;
             constraints.push(ConstraintInfo {
                 name,
                 definition: check
@@ -744,6 +824,29 @@ fn read_catalog(
             Ok(())
         },
     )?;
+    if truncated {
+        let mut checks = HashMap::new();
+        scan(
+            conn,
+            "SELECT table_name, constraint_name, search_condition FROM all_constraints WHERE owner = :owner AND constraint_type = 'C'",
+            owner,
+            cancel,
+            |row| {
+                checks.insert(
+                    (row.get::<_, String>(0)?, row.get::<_, String>(1)?),
+                    row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                );
+                Ok(())
+            },
+        )?;
+        for meta in &mut metas {
+            for constraint in &mut meta.constraints {
+                if let Some(check) = checks.get(&(meta.name.clone(), constraint.name.clone())) {
+                    constraint.definition = format!("CHECK ({check})");
+                }
+            }
+        }
+    }
     for meta in &mut metas {
         for constraint in &mut meta.constraints {
             if constraint.definition.is_empty() {
@@ -889,6 +992,72 @@ pub(super) async fn trigger_switches(
     Ok((disable, enable))
 }
 
+pub(super) async fn foreign_key_switches(
+    adapter: &dyn DatabaseAdapter,
+    tables: &[TransferTable],
+) -> Result<(Vec<super::Statement>, Vec<super::Statement>), String> {
+    let d = Dialect::Oracle;
+    let planned: HashMap<(&str, &str), usize> = tables
+        .iter()
+        .enumerate()
+        .map(|(index, table)| {
+            (
+                (table.target_schema.as_str(), table.target_name.as_str()),
+                index,
+            )
+        })
+        .collect();
+    let mut schemas: Vec<&str> = planned.keys().map(|(schema, _)| *schema).collect();
+    schemas.sort_unstable();
+    schemas.dedup();
+    let (mut disable, mut enable) = (Vec::new(), Vec::new());
+    for schema in schemas {
+        let result = adapter
+            .execute_query(&format!(
+                "SELECT c.table_name AS t, c.constraint_name AS n, c.validated AS v, r.owner AS ro, r.table_name AS rt \
+                 FROM all_constraints c JOIN all_constraints r ON r.owner = c.r_owner AND r.constraint_name = c.r_constraint_name \
+                 WHERE c.owner = {owner} AND c.constraint_type = 'R' AND c.status = 'ENABLED' \
+                 UNION ALL \
+                 SELECT table_name, constraint_name, validated, owner, table_name FROM all_constraints \
+                 WHERE owner = {owner} AND constraint_type = 'C' AND status = 'ENABLED' AND validated = 'NOT VALIDATED' \
+                 ORDER BY 1, 2",
+                owner = super::super::quote_literal(schema)
+            ))
+            .await?;
+        for row in &result.rows {
+            let text = |key: &str| {
+                row.get(key)
+                    .and_then(super::super::export::value_text)
+                    .unwrap_or_default()
+            };
+            let (table, parent_schema, parent) = (text("T"), text("RO"), text("RT"));
+            let (Some(child), Some(referenced)) = (
+                planned.get(&(schema, table.as_str())),
+                planned.get(&(parent_schema.as_str(), parent.as_str())),
+            ) else {
+                continue;
+            };
+            if referenced < child {
+                continue;
+            }
+            let target = d.target(schema, &table);
+            let name = d.quote(&text("N"));
+            let state = if text("V") == "VALIDATED" {
+                "ENABLE"
+            } else {
+                "ENABLE NOVALIDATE"
+            };
+            disable.push(super::Statement::plain(format!(
+                "ALTER TABLE {target} DISABLE CONSTRAINT {name}"
+            )));
+            enable.push(super::Statement::plain(format!(
+                "ALTER TABLE {target} {state} CONSTRAINT {name}"
+            )));
+        }
+    }
+    Ok((disable, enable))
+}
+
 pub async fn container_id(adapter: &dyn DatabaseAdapter) -> Result<String, String> {
     let result = adapter
         .execute_query("SELECT SYS_CONTEXT('USERENV', 'CON_DBID') || '/' || SYS_CONTEXT('USERENV', 'DB_UNIQUE_NAME') AS ID FROM DUAL")
@@ -928,7 +1097,7 @@ impl Copier {
         let (source, target) = (self.source.clone(), self.target.clone());
         let cancel = super::super::execution::cancellation_token();
         let job = table.clone();
-        let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+        let (sender, mut receiver) = tokio::sync::watch::channel(0u64);
         let task = tokio::task::spawn_blocking(move || {
             let source = lock(&source)?;
             let target = lock(&target)?;
@@ -961,7 +1130,8 @@ impl Copier {
             }
             result
         });
-        while let Some(rows) = receiver.recv().await {
+        while receiver.changed().await.is_ok() {
+            let rows = *receiver.borrow_and_update();
             report(rows);
         }
         task.await

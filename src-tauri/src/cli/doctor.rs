@@ -33,7 +33,7 @@ pub fn report(test_keychain: bool) -> Vec<Value> {
         )),
         Err(error) => rows.push(row("IT-Richtlinie", "error", error)),
     }
-    match crate::team::team_connections() {
+    match crate::team::local_connections() {
         Ok(file) => rows.push(row(
             "Team-Verbindungen",
             "ok",

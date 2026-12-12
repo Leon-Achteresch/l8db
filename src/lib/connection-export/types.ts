@@ -17,6 +17,7 @@ const KIND_SET: Record<DatabaseKind, true> = {
   jdbc: true,
   workspace: true,
   spacetimedb: true,
+  convex: true,
   postgres: true,
   mysql: true,
   sqlite: true,

@@ -6,7 +6,7 @@ These components are isolated to the AI workspace. Global application primitives
 
 | BeUI component     | Registry source                                                                                                          | Actual workspace use                                 |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
-| message-bubble     | https://beui.dev/r/message-bubble.json                                                                                   | AiTranscript user messages                           |
+| message-bubble     | https://beui.dev/r/message-bubble.json                                                                                   | Removed, unused                                      |
 | message            | https://beui.dev/r/message.json                                                                                          | AiTranscript transcript entries                      |
 | message-scroller   | https://beui.dev/r/message-scroller.json                                                                                 | AiTranscript scroll container                        |
 | prompt-input       | https://beui.dev/r/prompt-input.json                                                                                     | AiView composer                                      |

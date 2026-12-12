@@ -536,6 +536,12 @@ body[data-onboarding-active]
 .workspace-canvas {
   background: var(--background);
 }
+@supports (font: -apple-system-body) {
+  .workspace-canvas,
+  [data-grid-scroll] {
+    background: none;
+  }
+}
 .connection-empty {
   background-image: radial-gradient(
     color-mix(in oklch, var(--primary) 18%, transparent) 0.7px,
@@ -852,6 +858,21 @@ body[data-onboarding-active]
 
 [data-tour-wait="true"] {
   animation: tour-pulse 1.4s ease-in-out infinite;
+}
+
+:root[data-user-idle]
+  :is(
+    .animate-seasonal-twinkle,
+    .idle-pause,
+    .tour-mascot-body,
+    .tour-mascot-shadow,
+    .tour-mascot-blink,
+    .tour-mascot-glow,
+    .studio-ghost-card,
+    .studio-ghost-pointer,
+    .studio-drag-dot
+  ) {
+  animation-play-state: paused;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1417,7 +1438,8 @@ table[data-grid-layout] > * > tr > th[colspan] {
 @keyframes illustration-in {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.94);
+    translate: 0 10px;
+    scale: 0.94;
   }
 }
 

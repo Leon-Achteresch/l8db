@@ -11,11 +11,13 @@ const LABELS: Record<CloudAuthMode, string> = {
   password: "Passwort",
   aws_iam: "AWS IAM",
   entra: "Entra ID",
+  supabase: "Supabase",
 };
 
 const TITLES: Partial<Record<CloudAuthMode, string>> = {
   aws_iam: "Kurzlebiges Token aus dem AWS-Profil statt Passwort (RDS, Aurora)",
   entra: "Token über Microsoft Entra ID statt Passwort (Azure)",
+  supabase: "Temporäre Rolle über den Supabase-Zugang statt Passwort",
 };
 
 export function ConnectionCloudAuthFields({
@@ -26,7 +28,9 @@ export function ConnectionCloudAuthFields({
   draft: CloudAuthDraft;
 }) {
   const feature = useNewFeatureVisibility<HTMLDivElement>("connections.editor.cloud-auth");
-  const modes = cloudAuthModes(kind);
+  const modes = cloudAuthModes(kind).filter(
+    (value) => value !== "supabase" || draft.mode === "supabase",
+  );
   if (!modes.length) return null;
   const mode = modes.includes(draft.mode) ? draft.mode : "password";
   return (
@@ -72,7 +76,9 @@ export function ConnectionCloudAuthFields({
         <p className="text-[11px] text-muted-foreground">
           {mode === "aws_iam"
             ? "Erzeugt bei jedem Verbindungsaufbau ein RDS-Token (15 Min.) aus deinen AWS-Anmeldedaten. TLS ist dabei Pflicht."
-            : "Holt ein Zugriffstoken über die Azure CLI (az login erforderlich). TLS ist dabei Pflicht."}
+            : mode === "supabase"
+              ? "Holt bei jedem Verbindungsaufbau eine temporäre Rolle über deinen Supabase-Zugang. TLS ist dabei Pflicht."
+              : "Holt ein Zugriffstoken über die Azure CLI (az login erforderlich). TLS ist dabei Pflicht."}
         </p>
       )}
     </div>

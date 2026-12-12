@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 import type { ServerGroup } from "@/lib/connection-groups";
 import type { SavedConnection } from "@/lib/connections";
-import { ConnectionGroupNav } from "../connection-group-nav";
+import { type CloudGroup, ConnectionGroupNav } from "../connection-group-nav";
 
 export function ConnectionsGroupedLayout({
   groups,
+  cloudGroups,
   effectiveKey,
   filtered,
   favoriteServerKeys,
@@ -15,6 +16,7 @@ export function ConnectionsGroupedLayout({
   extra,
 }: {
   groups: ServerGroup[];
+  cloudGroups: CloudGroup[];
   effectiveKey: string;
   filtered: SavedConnection[];
   favoriteServerKeys: string[];
@@ -29,6 +31,7 @@ export function ConnectionsGroupedLayout({
       <aside className="hidden w-64 shrink-0 overflow-y-auto border-r border-border/70 bg-muted/15 p-3 md:block xl:w-72">
         <ConnectionGroupNav
           groups={groups}
+          cloudGroups={cloudGroups}
           selectedKey={effectiveKey}
           allCount={filtered.length}
           favoriteKeys={favoriteServerKeys}
@@ -40,6 +43,7 @@ export function ConnectionsGroupedLayout({
         <div className="mb-4 md:hidden">
           <ConnectionGroupNav
             groups={groups}
+            cloudGroups={cloudGroups}
             selectedKey={effectiveKey}
             allCount={filtered.length}
             favoriteKeys={favoriteServerKeys}
@@ -49,7 +53,7 @@ export function ConnectionsGroupedLayout({
         </div>
         <div className="flex flex-col gap-8">
           {displayGroups.map(renderGroup)}
-          {effectiveKey === "all" && extra}
+          {(effectiveKey === "all" || effectiveKey.startsWith("cloud|")) && extra}
         </div>
       </div>
     </div>

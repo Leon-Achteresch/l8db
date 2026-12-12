@@ -452,7 +452,7 @@ impl BigqueryAdapter {
     ) -> Result<Value, String> {
         let token = google_token(&self.auth, self.custom_endpoint).await?;
         let idempotent = method == reqwest::Method::GET;
-        let mut request = warehouse_auth::http()
+        let mut request = warehouse_auth::http()?
             .request(method, self.url(segments)?)
             .query(query);
         if let Some(token) = &token.token {

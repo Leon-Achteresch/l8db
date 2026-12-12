@@ -1,5 +1,5 @@
 use std::any::Any;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -8,7 +8,7 @@ use bb8_postgres::PostgresConnectionManager;
 use postgres_native_tls::MakeTlsConnector;
 use tokio::sync::{Mutex, OnceCell};
 
-use super::connection::tls_connector;
+use super::connection::{connection_base, connection_key, tls_connector};
 
 pub type PgPool = Pool<PostgresConnectionManager<MakeTlsConnector>>;
 
@@ -24,7 +24,31 @@ type SharedEntry = Arc<OnceCell<Arc<dyn Any + Send + Sync>>>;
 pub struct PoolManager {
     pools: Mutex<HashMap<(String, PoolUse, u64, u16), PoolEntry>>,
     shared: Mutex<HashMap<String, SharedEntry>>,
+    ports: std::sync::Mutex<HashMap<u16, HashSet<String>>>,
+    sources: std::sync::Mutex<HashMap<String, HashSet<String>>>,
     seal_files: bool,
+}
+
+fn port_tokens(connection_string: &str) -> impl Iterator<Item = u16> + '_ {
+    connection_string
+        .match_indices([':', '='])
+        .filter_map(|(at, _)| {
+            let rest = &connection_string[at + 1..];
+            let end = rest
+                .find(|c: char| !c.is_ascii_digit())
+                .unwrap_or(rest.len());
+            rest[..end].parse::<u16>().ok()
+        })
+        .filter(|port| *port >= 1024)
+}
+
+fn remember(index: &std::sync::Mutex<HashMap<String, HashSet<String>>>, at: String, base: &str) {
+    if let Ok(mut index) = index.lock() {
+        let bases = index.entry(at).or_default();
+        if !bases.contains(base) {
+            bases.insert(base.to_string());
+        }
+    }
 }
 
 impl Default for PoolManager {
@@ -38,6 +62,8 @@ impl PoolManager {
         Self {
             pools: Mutex::new(HashMap::new()),
             shared: Mutex::new(HashMap::new()),
+            ports: std::sync::Mutex::new(HashMap::new()),
+            sources: std::sync::Mutex::new(HashMap::new()),
             seal_files: false,
         }
     }
@@ -144,6 +170,69 @@ impl PoolManager {
             .ok()
     }
 
+    pub fn track(&self, connection_string: &str, pool_key: &str) {
+        let base = connection_base(pool_key);
+        remember(&self.sources, connection_key(connection_string, None), base);
+        let Ok(mut ports) = self.ports.lock() else {
+            return;
+        };
+        for port in port_tokens(connection_string) {
+            let bases = ports.entry(port).or_default();
+            if !bases.contains(base) {
+                bases.insert(base.to_string());
+            }
+        }
+    }
+
+    pub async fn remove_source(&self, connection_string: &str) {
+        let source = connection_key(connection_string, None);
+        let bases = self
+            .sources
+            .lock()
+            .ok()
+            .and_then(|mut sources| sources.remove(&source))
+            .unwrap_or_default();
+        for base in bases {
+            self.remove_connection(&base).await;
+        }
+    }
+
+    pub async fn remove_connection(&self, connection_key: &str) {
+        let base = connection_base(connection_key);
+        self.pools
+            .lock()
+            .await
+            .retain(|(key, _, _, _), _| !key.starts_with(base));
+        self.shared
+            .lock()
+            .await
+            .retain(|key, _| !key.starts_with(base));
+        if let Ok(mut ports) = self.ports.lock() {
+            ports.retain(|_, bases| {
+                bases.remove(base);
+                !bases.is_empty()
+            });
+        }
+        if let Ok(mut sources) = self.sources.lock() {
+            sources.retain(|_, bases| {
+                bases.remove(base);
+                !bases.is_empty()
+            });
+        }
+    }
+
+    pub async fn remove_port(&self, port: u16) {
+        let bases = self
+            .ports
+            .lock()
+            .ok()
+            .and_then(|mut ports| ports.remove(&port))
+            .unwrap_or_default();
+        for base in bases {
+            self.remove_connection(&base).await;
+        }
+    }
+
     pub async fn remove_pool(&self, connection_key: &str) {
         self.pools
             .lock()
@@ -235,6 +324,119 @@ pub fn create_sealed_pool_state() -> PoolState {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    async fn open(pools: &PoolManager, url: &str, database: Option<&str>) -> Arc<String> {
+        let key = super::super::connection::connection_key(url, database);
+        pools.track(url, &key);
+        let session = pools
+            .shared(&format!("{key}#session"), || async {
+                Ok::<_, String>(url.to_string())
+            })
+            .await
+            .unwrap();
+        pools
+            .shared(&key, || async { Ok::<_, String>(url.to_string()) })
+            .await
+            .unwrap();
+        session
+    }
+
+    #[tokio::test]
+    async fn closing_a_tunnel_port_or_connection_drops_its_sessions() {
+        let pools = PoolManager::new();
+        let tunneled = "mysql://app:pw51000@db.example.com:50123/shop";
+        let hostaddr = "postgres://app@db.example.com:50123/shop?hostaddr=127.0.0.1";
+        let direct = "mysql://app:pw@db.example.com:3306/shop";
+        let first = open(&pools, tunneled, None).await;
+        let second = open(&pools, tunneled, Some("reports")).await;
+        let third = open(&pools, hostaddr, None).await;
+        let kept = open(&pools, direct, None).await;
+        assert_eq!(pools.shared.lock().await.len(), 8);
+        assert!(!pools.ports.lock().unwrap().contains_key(&51000));
+        pools.remove_port(50123).await;
+        assert_eq!(pools.shared.lock().await.len(), 2);
+        assert_eq!(Arc::strong_count(&first), 1);
+        assert_eq!(Arc::strong_count(&second), 1);
+        assert_eq!(Arc::strong_count(&third), 1);
+        assert_eq!(Arc::strong_count(&kept), 2);
+        assert_eq!(pools.ports.lock().unwrap().len(), 1);
+        pools.remove_port(50123).await;
+        let key = super::super::connection::connection_key(direct, Some("other"));
+        pools.remove_connection(&key).await;
+        assert_eq!(Arc::strong_count(&kept), 1);
+        assert!(pools.shared.lock().await.is_empty());
+        assert!(pools.ports.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn releasing_a_source_drops_pools_of_every_resolved_token() {
+        let pools = PoolManager::new();
+        let raw = "postgres://app@db.example.com:5432/shop?auth=cloud";
+        let mut sessions = Vec::new();
+        for token in ["token-1", "token-2"] {
+            let key = connection_key(&format!("{raw}&password={token}"), None);
+            pools.track(raw, &key);
+            sessions.push(
+                pools
+                    .shared(&key, || async { Ok::<_, String>(token) })
+                    .await
+                    .unwrap(),
+            );
+        }
+        let other = open(&pools, "postgres://app@db.example.com:5432/other", None).await;
+        pools.remove_source(raw).await;
+        assert!(sessions.iter().all(|s| Arc::strong_count(s) == 1));
+        assert_eq!(Arc::strong_count(&other), 2);
+        assert_eq!(pools.sources.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn tracking_and_release_stay_bounded_with_many_connections() {
+        const CONNECTIONS: usize = 2_000;
+        let pools = PoolManager::new();
+        let urls: Vec<String> = (0..CONNECTIONS)
+            .map(|index| {
+                let name: String = index
+                    .to_string()
+                    .bytes()
+                    .map(|digit| (digit + 49) as char)
+                    .collect();
+                format!(
+                    "mysql://app:pw@{name}.example.com:{}/shop",
+                    40_000 + index % 500
+                )
+            })
+            .collect();
+        for url in &urls {
+            open(&pools, url, None).await;
+        }
+        let key = super::super::connection::connection_key(&urls[0], None);
+        let mut hot = Vec::new();
+        for _ in 0..200 {
+            let started = std::time::Instant::now();
+            for _ in 0..100 {
+                pools.track(&urls[0], &key);
+            }
+            hot.push(started.elapsed().as_secs_f64() * 10_000.0);
+        }
+        assert_eq!(pools.ports.lock().unwrap().len(), 500);
+        let mut closes = Vec::new();
+        for port in 40_000..40_500u16 {
+            let started = std::time::Instant::now();
+            pools.remove_port(port).await;
+            closes.push(started.elapsed().as_secs_f64() * 1000.0);
+        }
+        hot.sort_by(f64::total_cmp);
+        closes.sort_by(f64::total_cmp);
+        eprintln!(
+            "pool release: {CONNECTIONS} connections on 500 ports; track per adapter median {:.3} µs p95 {:.3} µs; closing one port (4 connections) median {:.3} ms p95 {:.3} ms; nothing retained afterwards",
+            hot[100], hot[190], closes[250], closes[475]
+        );
+        assert!(pools.shared.lock().await.is_empty());
+        assert!(pools.ports.lock().unwrap().is_empty());
+        assert!(hot[190] < 20.0, "track p95 {} µs", hot[190]);
+        assert!(closes[475] < 20.0, "close p95 {} ms", closes[475]);
+    }
 
     #[tokio::test]
     async fn blocking_pool_limits_concurrency_and_reuses_connections() {

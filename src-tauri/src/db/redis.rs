@@ -736,8 +736,9 @@ impl RedisAdapter {
             .query_async(conn)
             .await
             .map_err(map_err)?;
-        let small = total.max(0) as usize <= SORTED_KEY_LIMIT;
-        if !small && pattern == "*" {
+        let total = total.max(0) as usize;
+        let small = total <= SORTED_KEY_LIMIT;
+        if !small && (pattern == "*" || total > SORTED_SCAN_CALLS * SCAN_COUNT_MAX) {
             return Ok(None);
         }
         let count = if pattern == "*" {

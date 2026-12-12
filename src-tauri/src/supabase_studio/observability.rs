@@ -405,7 +405,7 @@ pub(crate) fn logs_sql(
 }
 
 async fn management_request(path: &str, query: &[(&str, String)]) -> Result<Value, String> {
-    let response = client()
+    let response = client()?
         .get(format!("https://api.supabase.com/v1/{path}"))
         .bearer_auth(token().await?)
         .query(query)

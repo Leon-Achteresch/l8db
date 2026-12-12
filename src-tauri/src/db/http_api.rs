@@ -1,16 +1,18 @@
 use std::sync::OnceLock;
 
-pub(crate) fn client(insecure: bool) -> &'static reqwest::Client {
-    static SECURE: OnceLock<reqwest::Client> = OnceLock::new();
-    static INSECURE: OnceLock<reqwest::Client> = OnceLock::new();
+pub(crate) fn client(insecure: bool) -> Result<&'static reqwest::Client, String> {
+    static SECURE: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    static INSECURE: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
     let cell = if insecure { &INSECURE } else { &SECURE };
     cell.get_or_init(|| {
         reqwest::Client::builder()
             .connect_timeout(super::execution::connection_duration())
             .tls_danger_accept_invalid_certs(insecure)
             .build()
-            .expect("HTTP-Client")
+            .map_err(|e| e.to_string())
     })
+    .as_ref()
+    .map_err(Clone::clone)
 }
 
 pub(crate) struct Reply {
@@ -355,7 +357,9 @@ mod tests {
             false,
             super::send(
                 "libSQL",
-                super::client(false).get(format!("http://127.0.0.1:{port}/x")),
+                super::client(false)
+                    .unwrap()
+                    .get(format!("http://127.0.0.1:{port}/x")),
             ),
         )
         .await
@@ -380,7 +384,9 @@ mod tests {
                 .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
                 .await;
         });
-        let request = super::client(false).get(format!("https://127.0.0.1:{port}/"));
+        let request = super::client(false)
+            .unwrap()
+            .get(format!("https://127.0.0.1:{port}/"));
         let Err(error) = super::send("Elasticsearch", request).await else {
             panic!("HTTPS gegen HTTP darf nicht gelingen");
         };

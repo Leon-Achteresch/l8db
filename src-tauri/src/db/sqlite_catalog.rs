@@ -10,17 +10,19 @@ type ForeignKeyGroups = BTreeMap<i64, (String, String, String, Vec<String>, Vec<
 
 const NAME: &str = r#"(?:"(?:[^"]|"")+"|\[[^\]]+\]|`[^`]+`|[^\s(."]+)"#;
 
-static HEADER: LazyLock<regex::Regex> = LazyLock::new(|| {
+static HEADER: LazyLock<Result<regex::Regex, String>> = LazyLock::new(|| {
     regex::Regex::new(&format!(
         r"(?is)^\s*CREATE\s+(?:TEMP\s+|TEMPORARY\s+)?(UNIQUE\s+)?(TABLE|INDEX|VIEW|TRIGGER)\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:{NAME}\s*\.\s*)?{NAME}"
     ))
-    .unwrap()
+    .map_err(|e| e.to_string())
 });
-static COLLATE: LazyLock<regex::Regex> =
-    LazyLock::new(|| regex::Regex::new(r#"(?i)\bCOLLATE\s+("[^"]+"|\w+)"#).unwrap());
+static COLLATE: LazyLock<Result<regex::Regex, String>> = LazyLock::new(|| {
+    regex::Regex::new(r#"(?i)\bCOLLATE\s+("[^"]+"|\w+)"#).map_err(|e| e.to_string())
+});
 
-pub(super) fn normalize_header(sql: &str, schema: &str, name: &str) -> String {
-    match HEADER.captures(sql) {
+pub(super) fn normalize_header(sql: &str, schema: &str, name: &str) -> Result<String, String> {
+    let header = HEADER.as_ref().map_err(Clone::clone)?;
+    Ok(match header.captures(sql) {
         Some(caps) => format!(
             "CREATE {}{} {}.{}{}",
             if caps.get(1).is_some() { "UNIQUE " } else { "" },
@@ -30,7 +32,7 @@ pub(super) fn normalize_header(sql: &str, schema: &str, name: &str) -> String {
             sql[caps[0].len()..].trim_end().trim_end_matches(';')
         ),
         None => sql.trim().to_string(),
-    }
+    })
 }
 
 fn skip_quoted(bytes: &[u8], index: usize) -> usize {
@@ -280,7 +282,11 @@ fn collect_table(
         } else if !row[4].is_null() {
             object = object.attr("default", text(&row[4]));
         }
-        if let Some(caps) = COLLATE.captures(&definition) {
+        if let Some(caps) = COLLATE
+            .as_ref()
+            .map_err(Clone::clone)?
+            .captures(&definition)
+        {
             object = object.attr("collation", unquote(&caps[1]).to_ascii_uppercase());
         }
         if definition.to_ascii_uppercase().contains("AUTOINCREMENT") {
@@ -293,7 +299,7 @@ fn collect_table(
             "table",
             name.to_string(),
             None,
-            normalize_header(sql, schema, name),
+            normalize_header(sql, schema, name)?,
         ));
     }
     if !want_constraint {
@@ -452,19 +458,19 @@ fn catalog(
                 "index",
                 name.clone(),
                 Some(parent),
-                normalize_header(&sql, schema, &name),
+                normalize_header(&sql, schema, &name)?,
             )),
             "trigger" if want("trigger") => out.push(CatalogObject::new(
                 "trigger",
                 name.clone(),
                 Some(parent),
-                normalize_header(&sql, schema, &name),
+                normalize_header(&sql, schema, &name)?,
             )),
             "view" if want("view") => out.push(CatalogObject::new(
                 "view",
                 name.clone(),
                 None,
-                normalize_header(&sql, schema, &name),
+                normalize_header(&sql, schema, &name)?,
             )),
             _ => {}
         }
@@ -496,11 +502,12 @@ mod tests {
                 "CREATE UNIQUE INDEX IF NOT EXISTS main.\"a b\" ON t(x)",
                 "main",
                 "a b"
-            ),
+            )
+            .unwrap(),
             "CREATE UNIQUE INDEX \"main\".\"a b\" ON t(x)"
         );
         assert_eq!(
-            normalize_header("create table [t](x)", "main", "t"),
+            normalize_header("create table [t](x)", "main", "t").unwrap(),
             "CREATE TABLE \"main\".\"t\"(x)"
         );
         let sql = "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT NOT NULL CHECK (length(name) > 0), \"a,b\" TEXT DEFAULT 'x,y', total REAL GENERATED ALWAYS AS (id * 2) STORED, CONSTRAINT pos CHECK (id > 0), UNIQUE (name))";

@@ -7,4 +7,12 @@ export {
 } from "./classify";
 export { statementCountLabel } from "./count-label";
 export type { SqlSplitOptions, SqlSplitResult, SqlStatement } from "./split";
-export { runsOneStatementPerCall, splitSqlStatements, sqlToRun, statementAtOffset } from "./split";
+export {
+  BACKSLASH_DIALECTS,
+  executableCommentStart,
+  FLAT_COMMENT_DIALECTS,
+  runsOneStatementPerCall,
+  splitSqlStatements,
+  sqlToRun,
+  statementAtOffset,
+} from "./split";

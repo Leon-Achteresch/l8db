@@ -293,7 +293,12 @@ pub async fn locate(tool: &'static str, custom: Option<&str>, dirs: &[PathBuf]) 
             }
             vec![path]
         }
-        None => find_candidates(tool, dirs),
+        None => {
+            let dirs = dirs.to_vec();
+            tokio::task::spawn_blocking(move || find_candidates(tool, &dirs))
+                .await
+                .unwrap_or_default()
+        }
     };
     let mut best: Option<(Vec<u64>, PathBuf, String, Option<String>)> = None;
     for path in paths {
@@ -328,7 +333,9 @@ pub async fn locate(tool: &'static str, custom: Option<&str>, dirs: &[PathBuf]) 
 }
 
 pub async fn locate_all(kind: DatabaseKind, custom: &HashMap<String, String>) -> Vec<ToolInfo> {
-    let dirs = search_dirs();
+    let dirs = tokio::task::spawn_blocking(search_dirs)
+        .await
+        .unwrap_or_default();
     let mut tools = Vec::new();
     for tool in tool_names(kind) {
         tools.push(locate(tool, custom.get(*tool).map(String::as_str), &dirs).await);
@@ -340,7 +347,10 @@ pub async fn locate_one(
     tool: &'static str,
     custom: &HashMap<String, String>,
 ) -> Result<ToolInfo, String> {
-    let info = locate(tool, custom.get(tool).map(String::as_str), &search_dirs()).await;
+    let dirs = tokio::task::spawn_blocking(search_dirs)
+        .await
+        .map_err(|e| e.to_string())?;
+    let info = locate(tool, custom.get(tool).map(String::as_str), &dirs).await;
     if info.path.is_some() {
         return Ok(info);
     }

@@ -149,6 +149,7 @@ impl Fixture {
 }
 
 fn alive(pid: u32) -> bool {
+    // SAFETY: kill with signal 0 only checks that the pid exists and sends nothing
     pid != 0 && unsafe { libc::kill(pid as i32, 0) } == 0
 }
 

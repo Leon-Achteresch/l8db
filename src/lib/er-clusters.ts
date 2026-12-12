@@ -36,12 +36,14 @@ export function buildErClusters(schema: ERSchema): {
         tables.has(erTableKey(fk.from_schema, fk.from_table)) &&
         tables.has(erTableKey(fk.to_schema, fk.to_table)),
     )
+    .map((fk) => ({ fk, key: erForeignKeyKey(fk) }))
     .sort(
       (a, b) =>
-        erForeignKeyKey(a).localeCompare(erForeignKeyKey(b)) ||
-        a.from_column.localeCompare(b.from_column) ||
-        a.to_column.localeCompare(b.to_column),
-    );
+        a.key.localeCompare(b.key) ||
+        a.fk.from_column.localeCompare(b.fk.from_column) ||
+        a.fk.to_column.localeCompare(b.fk.to_column),
+    )
+    .map((entry) => entry.fk);
   const seenConstraints = new Set<string>();
   const linked = new Set<string>();
   for (const fk of foreignKeys) {
@@ -158,8 +160,9 @@ export function buildErClusters(schema: ERSchema): {
         erTableKeyOf(a).localeCompare(erTableKeyOf(b)),
     );
     const isolated = members.every((table) => !linked.has(erTableKeyOf(table)));
+    const first = members.map(erTableKeyOf).sort()[0];
     return {
-      id: `cluster:${JSON.stringify(members.map(erTableKeyOf).sort())}`,
+      id: `cluster:${first}`,
       label: createErClusterLabel(members, degree, index, isolated),
       tables: members,
       foreignKeys: [],

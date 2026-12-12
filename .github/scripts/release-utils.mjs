@@ -63,8 +63,18 @@ const REWRITTEN = JSON.parse(
   readFileSync(new URL("../rewritten-commits.json", import.meta.url), "utf8"),
 );
 
+function exists(commit) {
+  try {
+    execFileSync("git", ["cat-file", "-e", `${commit}^{commit}`], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function tagCommit(tag) {
-  return REWRITTEN[git("rev-parse", `${tag}^{commit}`)] ?? tag;
+  const rewritten = REWRITTEN[git("rev-parse", `${tag}^{commit}`)];
+  return rewritten && exists(rewritten) ? rewritten : tag;
 }
 
 const BUILD_NEUTRAL = [

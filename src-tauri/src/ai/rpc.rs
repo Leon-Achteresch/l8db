@@ -85,7 +85,9 @@ impl Rpc {
                         } else {
                             Ok(value["result"].clone())
                         };
-                        let _ = reply.send(result);
+                        if reply.send(result).is_err() {
+                            log::debug!("KI-RPC: Antwort {key} kam nach dem Abbruch der Anfrage");
+                        }
                         continue;
                     }
                 }
@@ -98,7 +100,11 @@ impl Rpc {
             }
         });
         let stderr = tokio::spawn(async move {
-            let _ = tokio::io::copy(&mut BufReader::new(errors), &mut tokio::io::sink()).await;
+            if let Err(error) =
+                tokio::io::copy(&mut BufReader::new(errors), &mut tokio::io::sink()).await
+            {
+                log::debug!("KI-RPC: Fehlerausgabe nicht lesbar: {error}");
+            }
         });
         Ok(Self {
             child,
@@ -174,6 +180,7 @@ impl Drop for Rpc {
         self.stderr.abort();
         #[cfg(unix)]
         if let Some(pid) = self.child.id() {
+            // SAFETY: kill(2) only takes plain integers and touches no Rust memory; a negative pid targets the child's own process group
             unsafe {
                 libc::kill(-(pid as libc::pid_t), libc::SIGKILL);
             }

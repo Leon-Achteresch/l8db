@@ -745,7 +745,7 @@ async fn rest_request(
     }
     let write = method != reqwest::Method::GET;
     let request = project_api_auth(
-        client().request(method, url),
+        client()?.request(method, url),
         &project_secret_key(reference).await?,
     )
     .header("Accept-Profile", schema);
@@ -777,7 +777,7 @@ async fn openapi_info(
         introspected: false,
     };
     let response = project_api_auth(
-        client().get(project_url(reference, "rest/v1/").await?),
+        client()?.get(project_url(reference, "rest/v1/").await?),
         &project_secret_key(reference).await?,
     )
     .header("Accept-Profile", schema)

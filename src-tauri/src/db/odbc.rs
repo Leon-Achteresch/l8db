@@ -67,6 +67,7 @@ fn environment() -> Result<&'static Environment, String> {
     static ENV: OnceLock<Result<Environment, String>> = OnceLock::new();
     ENV.get_or_init(|| {
         configure_system_ini();
+        // SAFETY: runs once inside OnceLock before the only Environment and any connection exist
         unsafe {
             Environment::set_connection_pooling(odbc_api::sys::AttrConnectionPooling::DriverAware)
                 .ok();
@@ -523,10 +524,12 @@ impl DatabaseAdapter for OdbcAdapter {
     async fn execute_query(&self, sql: &str) -> Result<QueryResult, String> {
         let start = std::time::Instant::now();
         let sql = sql.trim().to_string();
+        let timeout = super::execution::query_duration().as_secs() as usize;
         let (outcome, messages) = self
             .run(move |conn| {
                 Ok(super::server_output::capture_driver_log(|| {
                     let mut statement = conn.preallocate().map_err(map_err)?;
+                    statement.set_query_timeout_sec(timeout).map_err(map_err)?;
                     let fetched = match statement.execute(&sql, ()).map_err(map_err)? {
                         Some(cursor) => Some(read_cursor(cursor, Some(10_000))?),
                         None => None,

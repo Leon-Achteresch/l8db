@@ -2,7 +2,6 @@ import { create } from "zustand";
 import { type AiActivity, listAiActivity, onAutomationEvent } from "@/lib/db/automation";
 import { useAutomationStore } from "./store";
 
-const POLL_MS = 2000;
 const FLASH_MS = 2400;
 
 interface AiFlashState {
@@ -94,8 +93,11 @@ export function initAiActivity(): void {
     if (document.visibilityState === "visible") void poll().catch(() => undefined);
   };
   tick();
-  setInterval(tick, POLL_MS);
   window.addEventListener("focus", tick);
+  document.addEventListener("visibilitychange", tick);
+  void import("@tauri-apps/api/event")
+    .then(({ listen }) => listen("automation-ai-activity", tick))
+    .catch(() => undefined);
   void onAutomationEvent((event) => {
     if (event.event === "tasks_changed") tick();
   }).catch(() => undefined);

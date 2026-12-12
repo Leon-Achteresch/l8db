@@ -11,6 +11,20 @@ export function gridCellText(value: unknown): string {
   return String(value);
 }
 
+export function rowsContainingText<Row extends Record<string, unknown>>(
+  rows: Row[],
+  columns: string[],
+  term: string,
+): Row[] {
+  return rows.filter((row) =>
+    columns.some((column) =>
+      gridCellText(row[column] ?? "NULL")
+        .toLowerCase()
+        .includes(term),
+    ),
+  );
+}
+
 export function gridMatchKey(rowIndex: number, columnId: string): string {
   return `${rowIndex}:${columnId}`;
 }

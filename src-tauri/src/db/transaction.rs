@@ -215,6 +215,7 @@ enum TransactionEntry {
     Oracle(OracleConn),
     Generic(Generic),
     Dynamo(Box<super::dynamodb::DynamoTx>),
+    Convex(Box<super::convex::ConvexTx>),
 }
 
 struct Generic {
@@ -374,6 +375,28 @@ impl Generic {
         self.session.lock().await.execute(sql).await
     }
 
+    async fn single_row(&self, schema: &str, table: &str, key: &Key) -> Result<(), String> {
+        if !key.values().any(serde_json::Value::is_null) {
+            return Ok(());
+        }
+        let sql = format!(
+            "SELECT COUNT(*) AS n FROM {} WHERE {}",
+            self.target(schema, table),
+            self.where_key(schema, table, key).await?
+        );
+        let matches = self.execute(&sql).await?.rows.first().and_then(|row| {
+            let n = row.get("n")?;
+            n.as_i64().or_else(|| n.as_str()?.parse().ok())
+        });
+        if matches.is_some_and(|n| n > 1) {
+            return Err(
+                "Zeile ist nicht eindeutig: Der Primärschlüssel enthält NULL und trifft mehrere Zeilen."
+                    .to_string(),
+            );
+        }
+        Ok(())
+    }
+
     async fn binary_columns(
         &self,
         schema: &str,
@@ -501,6 +524,7 @@ impl Generic {
         if updates.is_empty() {
             return Ok(ctid.to_string());
         }
+        self.single_row(schema, table, &key).await?;
         let sql = self.update_sql(schema, table, &key, updates).await?;
         if self.execute(&sql).await?.rows_affected == Some(0) {
             return Err("Zeile nicht gefunden".to_string());
@@ -595,6 +619,7 @@ impl Generic {
 
     async fn delete_row(&self, schema: &str, table: &str, ctid: &str) -> Result<(), String> {
         let key = parse_key(ctid)?;
+        self.single_row(schema, table, &key).await?;
         let sql = self.delete_sql(schema, table, &key).await?;
         let res = self.execute(&sql).await?;
         if res.rows_affected == Some(0) {
@@ -664,7 +689,9 @@ impl TransactionManager {
     pub async fn supports_cancel(&self, tx_id: &str) -> bool {
         match self.entry(tx_id).await.as_deref() {
             Ok(TransactionEntry::Pg(..) | TransactionEntry::Oracle(..)) => true,
-            Ok(TransactionEntry::Generic(g)) => g.kind == DatabaseKind::Sqlite,
+            Ok(TransactionEntry::Generic(g)) => {
+                matches!(g.kind, DatabaseKind::Sqlite | DatabaseKind::Mysql)
+            }
             _ => false,
         }
     }
@@ -730,6 +757,11 @@ impl TransactionManager {
                 let key = super::connection::connection_key(connection_string, database);
                 let tx = Box::new(super::dynamodb::DynamoTx::new(connection_string, key)?);
                 return Ok(TransactionEntry::Dynamo(tx));
+            }
+            DatabaseKind::Convex => {
+                return Ok(TransactionEntry::Convex(Box::new(
+                    super::convex::ConvexTx::new(connection_string)?,
+                )));
             }
             kind => {
                 let adapter = super::create_adapter_from_string(
@@ -877,6 +909,7 @@ impl TransactionManager {
             }
             TransactionEntry::Generic(g) => return g.execute(sql).await,
             TransactionEntry::Dynamo(d) => return d.execute(sql).await,
+            TransactionEntry::Convex(c) => return c.execute(sql).await,
         };
         let conn = session.lock().await?;
         let outcome = super::execution::postgres(
@@ -916,6 +949,7 @@ impl TransactionManager {
                 return g.update_row(schema, table, ctid, updates).await
             }
             TransactionEntry::Dynamo(d) => return d.update_row(table, ctid, updates).await,
+            TransactionEntry::Convex(c) => return c.update(table, ctid, updates).await,
         };
 
         let row_id = PgRowId::parse(ctid)?;
@@ -965,6 +999,9 @@ impl TransactionManager {
             }
             TransactionEntry::Generic(g) => return g.insert_row(schema, table, values).await,
             TransactionEntry::Dynamo(d) => return d.insert_row(table, values).await,
+            TransactionEntry::Convex(c) => {
+                return c.wrote(c.adapter().insert_row(table, values).await)
+            }
         };
         let conn = conn.lock().await?;
         let target = format!("{}.{}", quote_ident(schema), quote_ident(table));
@@ -1021,6 +1058,9 @@ impl TransactionManager {
             TransactionEntry::Generic(g) => return g.duplicate_row(schema, table, ctid).await,
             TransactionEntry::Dynamo(_) => {
                 return Err("DynamoDB-Zeilen lassen sich nur mit neuem Schlüssel duplizieren. Nutze Zeile einfügen.".to_string())
+            }
+            TransactionEntry::Convex(c) => {
+                return c.wrote(c.adapter().duplicate_row(table, ctid).await)
             }
         };
 
@@ -1112,6 +1152,7 @@ impl TransactionManager {
             }
             TransactionEntry::Generic(g) => return g.delete_row(schema, table, ctid).await,
             TransactionEntry::Dynamo(d) => return d.delete_row(table, ctid).await,
+            TransactionEntry::Convex(c) => return c.delete(table, ctid).await,
         };
 
         let row_id = PgRowId::parse(ctid)?;
@@ -1211,6 +1252,9 @@ impl TransactionManager {
             TransactionEntry::Dynamo(_) => {
                 Err("Für DynamoDB gibt es keine SQL-Vorschau.".to_string())
             }
+            TransactionEntry::Convex(_) => {
+                Err("Für Convex gibt es keine SQL-Vorschau.".to_string())
+            }
         }
     }
 
@@ -1269,6 +1313,7 @@ impl TransactionManager {
             TransactionEntry::Oracle(c) => ora(c.clone(), |c| oracle::tx_finish(c, true)).await,
             TransactionEntry::Generic(g) => g.session.lock().await.commit().await,
             TransactionEntry::Dynamo(d) => d.commit().await,
+            TransactionEntry::Convex(c) => c.commit().await,
         };
         if outcome.is_ok() {
             self.transactions.lock().await.remove(tx_id);
@@ -1288,8 +1333,9 @@ impl TransactionManager {
             TransactionEntry::Oracle(c) => ora(c.clone(), |c| oracle::tx_finish(c, false)).await,
             TransactionEntry::Generic(g) => g.session.lock().await.rollback().await,
             TransactionEntry::Dynamo(d) => d.rollback().await,
+            TransactionEntry::Convex(c) => c.rollback().await,
         };
-        if outcome.is_ok() {
+        if outcome.is_ok() || matches!(&*entry, TransactionEntry::Convex(_)) {
             self.transactions.lock().await.remove(tx_id);
         }
         outcome
@@ -1384,6 +1430,67 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["id"], "0102");
         assert_eq!(rows[0]["note"], "changed");
+        tx.rollback(&id).await.unwrap();
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[tokio::test]
+    async fn sqlite_null_primary_keys_never_edit_several_rows() {
+        let path =
+            std::env::temp_dir().join(format!("l8db-null-key-{}.sqlite", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let url = format!("sqlite://{}?mode=rwc", path.display());
+        let pool = super::super::pool::create_pool_state();
+        let adapter = super::super::create_adapter_from_string(
+            DatabaseKind::Sqlite,
+            &url,
+            None,
+            pool.clone(),
+        )
+        .unwrap();
+        for sql in [
+            "CREATE TABLE t (id TEXT PRIMARY KEY, note TEXT)",
+            "INSERT INTO t VALUES (NULL, 'a'), (NULL, 'b'), ('k', 'c')",
+        ] {
+            adapter.execute_query(sql).await.unwrap();
+        }
+        let tx = create_transaction_state();
+        let id = tx
+            .begin(DatabaseKind::Sqlite, &url, None, &pool)
+            .await
+            .unwrap();
+        let updates = HashMap::from([("note".to_string(), Some("changed".to_string()))]);
+        let key = r#"{"id":null}"#;
+        let error = tx
+            .update_row(&id, "main", "t", key, &updates)
+            .await
+            .unwrap_err();
+        assert!(error.contains("nicht eindeutig"), "{error}");
+        let error = tx.delete_row(&id, "main", "t", key).await.unwrap_err();
+        assert!(error.contains("nicht eindeutig"), "{error}");
+        let notes = |rows: Vec<serde_json::Value>| -> Vec<String> {
+            rows.iter()
+                .map(|row| row["note"].as_str().unwrap().to_string())
+                .collect()
+        };
+        let rows = tx
+            .execute(&id, "SELECT note FROM t ORDER BY note")
+            .await
+            .unwrap()
+            .rows;
+        assert_eq!(notes(rows), ["a", "b", "c"]);
+        tx.execute(&id, "DELETE FROM t WHERE note = 'b'")
+            .await
+            .unwrap();
+        tx.update_row(&id, "main", "t", key, &updates)
+            .await
+            .unwrap();
+        let rows = tx
+            .execute(&id, "SELECT note FROM t ORDER BY note")
+            .await
+            .unwrap()
+            .rows;
+        assert_eq!(notes(rows), ["c", "changed"]);
         tx.rollback(&id).await.unwrap();
         let _ = std::fs::remove_file(&path);
     }

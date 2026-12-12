@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 import type { CatalogObject } from "../src/lib/db";
+import { compareCatalogs } from "../src/lib/schema-compare/diff";
+import { DEFAULT_COMPARE_OPTIONS } from "../src/lib/schema-compare/types";
 import {
   nativeScript,
   objectKey,
@@ -19,6 +21,128 @@ function object(
 }
 
 describe("nativeScript", () => {
+  test("orders oracle objects by what they call and qualifies trigger tables", () => {
+    const script = nativeScript("oracle", "APP", "ZIEL", [
+      object(
+        "table",
+        "RECHNUNG",
+        'CREATE TABLE "APP"."RECHNUNG" (\n  "NETTO" NUMBER,\n  "STEUER" NUMBER GENERATED ALWAYS AS ("APP"."MWST"("NETTO")) VIRTUAL\n)',
+      ),
+      object("table", "AUFTRAG", 'CREATE TABLE "APP"."AUFTRAG" (\n  "BETRAG" NUMBER\n)'),
+      object(
+        "index",
+        "AUFTRAG_MWST_IX",
+        'CREATE INDEX "APP"."AUFTRAG_MWST_IX" ON "APP"."AUFTRAG" ("APP"."RECHNE"."DOPPELT"("BETRAG"))',
+        "AUFTRAG",
+      ),
+      object(
+        "index",
+        "AUFTRAG_BETRAG_IX",
+        'CREATE INDEX "APP"."AUFTRAG_BETRAG_IX" ON "APP"."AUFTRAG" ("BETRAG")',
+        "AUFTRAG",
+      ),
+      object(
+        "materialized_view",
+        "MV_STEUER",
+        'CREATE MATERIALIZED VIEW "APP"."MV_STEUER" AS SELECT SUM(RECHNE.DOPPELT(BETRAG)) AS S FROM AUFTRAG',
+      ),
+      {
+        ...object(
+          "materialized_view",
+          "MV_OBEN",
+          'CREATE MATERIALIZED VIEW "APP"."MV_OBEN" AS SELECT S FROM MV_STEUER',
+        ),
+        depends_on: ["materialized_view:MV_STEUER"],
+      },
+      object(
+        "materialized_view",
+        "MV_FREI",
+        'CREATE MATERIALIZED VIEW "APP"."MV_FREI" AS SELECT COUNT(*) AS N FROM AUFTRAG',
+      ),
+      object(
+        "index",
+        "MV_STEUER_IX",
+        'CREATE INDEX "APP"."MV_STEUER_IX" ON "APP"."MV_STEUER" ("S")',
+        "MV_STEUER",
+      ),
+      object(
+        "function",
+        "MWST",
+        'CREATE OR REPLACE FUNCTION "APP"."MWST"(P NUMBER) RETURN NUMBER DETERMINISTIC IS BEGIN RETURN P; END;',
+      ),
+      object(
+        "package",
+        "RECHNE",
+        'CREATE OR REPLACE PACKAGE "APP"."RECHNE" AS FUNCTION DOPPELT(P NUMBER) RETURN NUMBER DETERMINISTIC; END;',
+      ),
+      object(
+        "package_body",
+        "RECHNE",
+        'CREATE OR REPLACE PACKAGE BODY "APP"."RECHNE" AS FUNCTION DOPPELT(P NUMBER) RETURN NUMBER DETERMINISTIC IS BEGIN RETURN P * 2; END; END;',
+      ),
+      object(
+        "trigger",
+        "AUFTRAG_BI",
+        'CREATE OR REPLACE TRIGGER "APP"."AUFTRAG_BI" BEFORE INSERT ON AUFTRAG FOR EACH ROW BEGIN NULL; END;',
+        "AUFTRAG",
+      ),
+      object(
+        "trigger",
+        "AUFTRAG_BU",
+        'CREATE OR REPLACE TRIGGER "APP"."AUFTRAG_BU" BEFORE UPDATE ON APP.AUFTRAG FOR EACH ROW BEGIN NULL; END;',
+        "AUFTRAG",
+      ),
+    ]);
+    const pre = script.preData.map((statement) => statement.sql);
+    const post = script.postData.map((statement) => statement.sql);
+    const at = (list: string[], text: string) => list.findIndex((sql) => sql.includes(text));
+    expect(at(pre, 'FUNCTION "ZIEL"."MWST"')).toBeGreaterThanOrEqual(0);
+    expect(at(pre, 'FUNCTION "ZIEL"."MWST"')).toBeLessThan(at(pre, 'TABLE "ZIEL"."RECHNUNG"'));
+    const body = at(post, "PACKAGE BODY");
+    expect(at(post, '"AUFTRAG_BETRAG_IX"')).toBeLessThan(body);
+    expect(at(post, '"MV_FREI"')).toBeLessThan(body);
+    expect(at(post, '"AUFTRAG_MWST_IX"')).toBeGreaterThan(body);
+    expect(at(post, 'VIEW "ZIEL"."MV_STEUER"')).toBeGreaterThan(body);
+    expect(at(post, 'VIEW "ZIEL"."MV_OBEN"')).toBeGreaterThan(at(post, 'VIEW "ZIEL"."MV_STEUER"'));
+    expect(at(post, '"MV_STEUER_IX"')).toBeGreaterThan(at(post, 'VIEW "ZIEL"."MV_OBEN"'));
+    expect(post).toContain(
+      'CREATE OR REPLACE TRIGGER "ZIEL"."AUFTRAG_BI" BEFORE INSERT ON "ZIEL".AUFTRAG FOR EACH ROW BEGIN NULL; END;',
+    );
+    expect(at(post, "BEFORE UPDATE ON ZIEL.AUFTRAG FOR EACH ROW")).toBeGreaterThanOrEqual(0);
+    const trigger = object(
+      "trigger",
+      "AUFTRAG_BI",
+      'CREATE OR REPLACE TRIGGER "APP"."AUFTRAG_BI" BEFORE INSERT ON AUFTRAG FOR EACH ROW BEGIN NULL; END;',
+      "AUFTRAG",
+    );
+    const compared = compareCatalogs(
+      [trigger],
+      [{ ...trigger, ddl: post[at(post, '"AUFTRAG_BI"')] }],
+      {
+        kind: "oracle",
+        sourceSchema: "APP",
+        targetSchema: "ZIEL",
+        options: DEFAULT_COMPARE_OPTIONS,
+      },
+    );
+    expect(compared.map((item) => item.status)).toEqual(["identical"]);
+  });
+
+  test("leaves trigger tables alone when a comment mentions them or they are qualified", () => {
+    const ddl = (header: string) =>
+      `CREATE OR REPLACE TRIGGER "APP"."T_BI" ${header} FOR EACH ROW BEGIN NULL; END;`;
+    const created = (header: string) =>
+      nativeScript("oracle", "APP", "ZIEL", [
+        object("table", "T", 'CREATE TABLE "APP"."T" (\n  "ID" NUMBER\n)'),
+        object("trigger", "T_BI", ddl(header), "T"),
+      ]).postData.map((statement) => statement.sql)[0];
+    expect(created("/* fires on T */ BEFORE INSERT ON t")).toContain(
+      '/* fires on T */ BEFORE INSERT ON "ZIEL".t FOR EACH ROW',
+    );
+    expect(created("BEFORE INSERT ON OTHER.T")).toContain("BEFORE INSERT ON OTHER.T FOR EACH ROW");
+    expect(created('BEFORE INSERT ON "T"')).toContain('BEFORE INSERT ON "ZIEL"."T" FOR EACH ROW');
+  });
+
   test("splits postgres structure into pre-data and post-data around the load", () => {
     const script = nativeScript("postgres", "app", "copy", [
       object("sequence", "kunde_seq", "CREATE SEQUENCE app.kunde_seq START WITH 1"),

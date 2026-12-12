@@ -48,14 +48,17 @@ impl S3Adapter {
 }
 
 fn prefix_filter(filter: Option<&str>) -> Result<String, String> {
-    static CONDITION: OnceLock<Regex> = OnceLock::new();
+    static CONDITION: OnceLock<Result<Regex, String>> = OnceLock::new();
     let prefix = filter
         .map(|f| f.trim().trim_matches(|c| c == '\'' || c == '"').to_string())
         .unwrap_or_default();
-    let condition = CONDITION.get_or_init(|| {
-        Regex::new(r"(?i)^\w+\s*(<>|!=|<=|>=|<|>)|^\w+\s+(=|like|in|is|between)\s")
-            .expect("Bedingungsmuster")
-    });
+    let condition = CONDITION
+        .get_or_init(|| {
+            Regex::new(r"(?i)^\w+\s*(<>|!=|<=|>=|<|>)|^\w+\s+(=|like|in|is|between)\s")
+                .map_err(|e| e.to_string())
+        })
+        .as_ref()
+        .map_err(Clone::clone)?;
     if condition.is_match(&prefix) {
         return Err(format!(
             "Bei Objektspeicher ist der Filter ein Schlüssel-Präfix (z. B. logs/2026/), keine Bedingung: {prefix}"

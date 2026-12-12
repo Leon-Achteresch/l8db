@@ -12,7 +12,7 @@ Using only cargo-audit would miss this native-source gap. OpenSSL 4.0.3 includes
 those fixes and is available as an official openssl-src crate. It remains statically
 built; Windows uses Strawberry Perl selected by the shared toolchain action.
 
-Validate with unfiltered cargo audit, native compilation, warehouse_auth/rsa_security
+Validate with unfiltered `scripts/cargo-audit.sh`, native compilation, warehouse_auth/rsa_security
 and SSH integration tests. The license generator includes the bundled OpenSSL
 license separately from the Rust wrapper. See the measured results in
 [performance.md](../../../docs/performance.md). Remove this manifest-only fork when

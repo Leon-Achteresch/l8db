@@ -99,24 +99,43 @@ export function redisReadableValue(type: string, value: unknown): unknown {
   return value;
 }
 
+export const REDIS_READ_LIMIT = 1000;
+
 export function redisReadCommand(key: string, type: string): string | null {
   const k = quoteRedisArgument(key);
+  const n = REDIS_READ_LIMIT;
   switch (type) {
     case "string":
       return `GET ${k}`;
     case "hash":
-      return `HGETALL ${k}`;
+      return `HLEN ${k}\nHSCAN ${k} 0 COUNT ${n}`;
     case "list":
-      return `LRANGE ${k} 0 -1`;
+      return `LLEN ${k}\nLRANGE ${k} 0 ${n - 1}`;
     case "set":
-      return `SMEMBERS ${k}`;
+      return `SCARD ${k}\nSSCAN ${k} 0 COUNT ${n}`;
     case "zset":
-      return `ZRANGE ${k} 0 -1 WITHSCORES`;
+      return `ZCARD ${k}\nZRANGE ${k} 0 ${n - 1} WITHSCORES`;
     case "stream":
-      return `XRANGE ${k} - +`;
+      return `XLEN ${k}\nXRANGE ${k} - + COUNT ${n}`;
     default:
       return null;
   }
+}
+
+export function redisReadResult(type: string, results: unknown[]): Record<string, unknown> {
+  if (results.length < 2) return { value: results[0] ?? null };
+  const [size, raw] = results;
+  const page =
+    (type === "hash" || type === "set") && Array.isArray(raw) && Array.isArray(raw[1])
+      ? raw[1]
+      : raw;
+  const value = redisReadableValue(type, page);
+  const shown = Array.isArray(value)
+    ? value.length
+    : value && typeof value === "object"
+      ? Object.keys(value).length
+      : 0;
+  return { value, size, truncated: Number(size) > shown };
 }
 
 export const REDIS_KEY_FILTER_OPERATORS = [

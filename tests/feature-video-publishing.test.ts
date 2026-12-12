@@ -60,6 +60,7 @@ test("publisher handles delayed draft listings, avoids republishing and limits d
       "mcp-open",
       "ai-issue-report",
       "split-dnd",
+      "report-issue",
     ]);
     state = JSON.parse(readFileSync(statePath, "utf8"));
     expect(state.assets).toHaveLength(3);
@@ -90,6 +91,7 @@ test("publisher handles delayed draft listings, avoids republishing and limits d
       "mcp-open",
       "ai-issue-report",
       "split-dnd",
+      "report-issue",
     ]);
     state.media.body = "invalid";
     writeFileSync(statePath, JSON.stringify(state));

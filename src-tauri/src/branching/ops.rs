@@ -1129,12 +1129,12 @@ async fn take_snapshot(
     let manifest = match written {
         Ok(manifest) => manifest,
         Err(error) => {
-            let _ = std::fs::remove_dir_all(&dir);
+            discard(&dir).await;
             return Err(error);
         }
     };
-    if let Err(error) = std::fs::rename(&dir, vault.snapshot_dir(&id)?) {
-        let _ = std::fs::remove_dir_all(&dir);
+    if let Err(error) = tokio::fs::rename(&dir, vault.snapshot_dir(&id)?).await {
+        discard(&dir).await;
         return Err(format!("Sicherung konnte nicht abgelegt werden: {error}"));
     }
     let pruned = if request.scheduled {
@@ -1143,6 +1143,7 @@ async fn take_snapshot(
             &manifest,
             policy.schedule.map(|schedule| schedule.keep).unwrap_or(0),
         )
+        .await
     } else {
         Vec::new()
     };
@@ -1155,11 +1156,21 @@ async fn take_snapshot(
     }))
 }
 
-fn prune(vault: &Vault, latest: &Manifest, keep: u32) -> Vec<String> {
+async fn discard(dir: &Path) {
+    if let Err(error) = tokio::fs::remove_dir_all(dir).await {
+        log::warn!(
+            "Temporärer Sicherungsordner {} nicht entfernt: {error}",
+            dir.display()
+        );
+    }
+}
+
+async fn prune(vault: &Vault, latest: &Manifest, keep: u32) -> Vec<String> {
     if keep == 0 {
         return Vec::new();
     }
-    snapshots(vault)
+    let mut pruned = Vec::new();
+    for snapshot in snapshots(vault)
         .into_iter()
         .filter(|snapshot| {
             snapshot.problem.is_none()
@@ -1169,11 +1180,15 @@ fn prune(vault: &Vault, latest: &Manifest, keep: u32) -> Vec<String> {
                 && !snapshot.protected
         })
         .skip(keep as usize)
-        .filter_map(|snapshot| {
-            std::fs::remove_dir_all(vault.snapshot_dir(&snapshot.id).ok()?).ok()?;
-            Some(snapshot.id)
-        })
-        .collect()
+    {
+        let Ok(dir) = vault.snapshot_dir(&snapshot.id) else {
+            continue;
+        };
+        if tokio::fs::remove_dir_all(dir).await.is_ok() {
+            pruned.push(snapshot.id);
+        }
+    }
+    pruned
 }
 
 async fn create_branch(
@@ -1723,22 +1738,28 @@ async fn sweep(ctx: &Context, job: &Job, vault: &Vault, server: &Server) -> Resu
         if snapshot.problem.is_none() && !snapshot.protected && past(snapshot.expires_at.as_deref())
         {
             if let Ok(dir) = vault.snapshot_dir(&snapshot.id) {
-                if std::fs::remove_dir_all(dir).is_ok() {
+                if tokio::fs::remove_dir_all(dir).await.is_ok() {
                     snapshots_removed.push(snapshot.id);
                 }
             }
         }
     }
-    if let Ok(entries) = std::fs::read_dir(snapshots_dir(vault)) {
-        for entry in entries.filter_map(Result::ok) {
+    if let Ok(mut entries) = tokio::fs::read_dir(snapshots_dir(vault)).await {
+        loop {
+            let entry = match entries.next_entry().await {
+                Ok(Some(entry)) => entry,
+                Ok(None) => break,
+                Err(_) => continue,
+            };
             let stale = entry
                 .metadata()
+                .await
                 .and_then(|meta| meta.modified())
                 .ok()
                 .and_then(|time| time.elapsed().ok())
                 .is_some_and(|age| age.as_secs() > 24 * 60 * 60);
             if entry.file_name().to_string_lossy().starts_with(".tmp-") && stale {
-                let _ = std::fs::remove_dir_all(entry.path());
+                discard(&entry.path()).await;
             }
         }
     }
@@ -2246,7 +2267,8 @@ pub async fn local(root: &Path, request: Local) -> Result<(), String> {
                         json!({ "problem": clip(&problem, 300) }),
                     ),
                 };
-                std::fs::remove_dir_all(dir)
+                tokio::fs::remove_dir_all(dir)
+                    .await
                     .map_err(|error| format!("Sicherung konnte nicht gelöscht werden: {error}"))?;
                 ("snapshot.delete", database, Some(id.clone()), detail)
             }
@@ -2278,7 +2300,7 @@ pub async fn local(root: &Path, request: Local) -> Result<(), String> {
                     json!({ "masking": policy.masking.len(), "fingerprint": fingerprint(&policy.masking) }),
                 )
             }
-            Local::ScheduleSkipped { .. } => unreachable!(),
+            Local::ScheduleSkipped { .. } => return Err("Unerwartete Anfrage".into()),
         }
     };
     audit::append(

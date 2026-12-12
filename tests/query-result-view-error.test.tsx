@@ -3,12 +3,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 const tabState = await import("../src/lib/tab-state");
+const states = new Map<string, unknown>();
 mock.module("../src/lib/tab-state", () => ({
   ...tabState,
   useTabState: <T,>(key: string, initial: T) =>
     [
-      tabState.readTabState<T>(key) ?? initial,
-      (value: T) => tabState.writeTabState(key, value),
+      states.has(key) ? (states.get(key) as T) : initial,
+      (value: T) => states.set(key, value),
     ] as const,
 }));
 mock.module("../src/features/query/query-result-view/query-result-view", () => ({
@@ -84,4 +85,16 @@ test("shows only the error when no previous result exists", () => {
   const markup = render({ error: "ORA-00942", result: null });
   expect(markup).toContain("data-error=");
   expect(markup).not.toContain("data-view");
+});
+
+test("falls back to the classic grid only for the run whose view failed", () => {
+  states.set(tabState.tabStateKey("query:style-test", "classicRun"), "run-1");
+  const fallback = render({});
+  expect(fallback).toContain("data-workbench");
+  expect(fallback).not.toContain("data-view");
+
+  const next = render({ viewSource: { text: "SELECT * FROM t", runId: "run-2" } });
+  expect(next).toContain('data-view="run-2"');
+  expect(next).not.toContain("data-workbench");
+  states.clear();
 });

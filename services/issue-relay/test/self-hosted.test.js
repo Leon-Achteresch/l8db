@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createRelayServer } from "../src/http.js";
+import relay, { limitKey } from "../src/index.js";
 import { createHandler, createLimiter, createStorage } from "../src/self-hosted.js";
 
 const key = (number) => `${number}-00000000-0000-4000-8000-000000000000.png`;
@@ -175,12 +176,37 @@ test("early rate-limit responses survive HTTP transport cleanup", async (t) => {
   assert.equal(handler.active, 0);
 });
 
+test("rotating addresses inside one IPv6 /64 share one limit", async () => {
+  const env = { LIMITER: createLimiter({ now: () => 0 }) };
+  const send = async (ip) =>
+    (
+      await relay.fetch(
+        new Request("https://relay.test/issues", {
+          method: "POST",
+          body: "{}",
+          headers: { "content-length": "2", "cf-connecting-ip": ip },
+        }),
+        env,
+      )
+    ).status;
+  const rotated = [];
+  for (let host = 1; host <= 5; host++)
+    rotated.push(await send(`2001:db8:1:2::${host.toString(16)}`));
+  assert.deepEqual(rotated, [400, 400, 400, 429, 429]);
+  assert.equal(await send("2001:db8:1:3::1"), 400);
+  assert.equal(await send("::ffff:198.51.100.4"), 400);
+  assert.equal(await send("::ffff:198.51.100.5"), 400);
+  assert.equal(env.LIMITER.size, 4);
+});
+
 test("Node performance: bounded identities and eight complete large synthetic reports at four-way concurrency", async (t) => {
   const limiter = createLimiter({ capacity: 4096, now: () => 0 });
   const samples = [];
   for (let index = 0; index < 100_000; index++) {
     const start = performance.now();
-    limiter.limit({ key: `ip-${index}` });
+    limiter.limit({
+      key: limitKey(`2001:db8:${(index >> 16).toString(16)}:${(index & 0xffff).toString(16)}::1`),
+    });
     samples.push(performance.now() - start);
   }
   samples.sort((a, b) => a - b);
@@ -332,10 +358,14 @@ test("unconfirmed AI reports get their own label, no screenshot and two GitHub r
     assert.equal((await post({ ...report, auto: true })).status, 201);
     assert.equal((await post({ title: "Synthetic", body: "No real data" })).status, 201);
     assert.equal((await post({ ...report, auto: "yes" })).status, 400);
+    assert.equal((await post({ title: "Idea", body: "No real data", kind: "improvement" })).status, 201);
+    assert.equal((await post({ ...report, kind: "wish" })).status, 400);
   } finally {
     globalThis.fetch = realFetch;
   }
-  assert.equal(sent.length, 2);
+  assert.equal(sent.length, 3);
+  assert.deepEqual(sent[2].labels, ["enhancement", "ai-auto"]);
+  assert.match(sent[2].body, /als Verbesserung vorgeschlagen/);
   assert.deepEqual(sent[0].labels, ["bug", "ai-auto"]);
   assert.match(sent[0].body, /ohne Bestätigung/);
   assert.deepEqual(sent[1].labels, ["bug", "ai-report"]);

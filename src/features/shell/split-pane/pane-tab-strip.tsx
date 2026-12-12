@@ -150,7 +150,7 @@ export function PaneTabStrip({ index, focused }: { index: number; focused: boole
           className="no-scrollbar min-w-0 overflow-x-auto"
         >
           <div ref={trackRef} className="relative flex w-max items-center gap-0.5 px-0.5">
-            <AnimatePresence initial={false} mode="popLayout">
+            <AnimatePresence initial={false}>
               {tabs.map((tab, position) => {
                 const key = tabKey(tab);
                 const connectionId =

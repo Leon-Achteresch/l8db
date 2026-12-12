@@ -331,7 +331,7 @@ export function TableTabs() {
             onKeyDown={tabListKeyDown}
             className="relative flex w-max items-center gap-1 px-1"
           >
-            <AnimatePresence initial={false} mode="popLayout">
+            <AnimatePresence initial={false}>
               {tabs.map((tab, index) => {
                 const key = tabKey(tab);
                 return (

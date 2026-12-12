@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use serde::Serialize;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -82,7 +82,7 @@ fn registry() -> &'static Mutex<Registry> {
 }
 
 pub fn messages(key: &str) -> Messages {
-    let mut reg = registry().lock().expect("server output registry");
+    let mut reg = registry().lock().unwrap_or_else(PoisonError::into_inner);
     reg.buffers.entry(key.to_string()).or_default().clone()
 }
 
@@ -156,7 +156,7 @@ pub fn peek_pg_session(key: &str) -> Option<Arc<super::execution::PgSession>> {
 }
 
 pub fn set_enabled(key: &str, enabled: bool) {
-    let mut reg = registry().lock().expect("server output registry");
+    let mut reg = registry().lock().unwrap_or_else(PoisonError::into_inner);
     if enabled {
         reg.enabled.insert(key.to_string());
     } else {
@@ -171,7 +171,7 @@ pub fn set_enabled(key: &str, enabled: bool) {
 pub fn take(key: &str) -> Vec<ServerMessage> {
     let buffer = registry()
         .lock()
-        .expect("server output registry")
+        .unwrap_or_else(PoisonError::into_inner)
         .buffers
         .get(key)
         .cloned();
@@ -211,14 +211,14 @@ pub async fn pg_session(
         return Ok(None);
     }
     let existing = {
-        let reg = registry().lock().expect("server output registry");
+        let reg = registry().lock().unwrap_or_else(PoisonError::into_inner);
         reg.sessions.get(key).cloned()
     };
     if let Some(client) = existing {
         if client.available().await {
             return Ok(Some(client));
         }
-        let mut reg = registry().lock().expect("server output registry");
+        let mut reg = registry().lock().unwrap_or_else(PoisonError::into_inner);
         reg.sessions.remove(key);
     }
 
@@ -229,7 +229,7 @@ pub async fn pg_session(
     .await
     .map_err(|e| format!("Verbindung für Server-Ausgabe fehlgeschlagen: {e}"))?;
     let client = Arc::new(super::execution::PgSession::new(client));
-    let mut reg = registry().lock().expect("server output registry");
+    let mut reg = registry().lock().unwrap_or_else(PoisonError::into_inner);
     reg.sessions.insert(key.to_string(), client.clone());
     Ok(Some(client))
 }

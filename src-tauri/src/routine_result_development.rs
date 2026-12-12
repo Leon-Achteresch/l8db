@@ -104,7 +104,11 @@ pub(crate) fn run(
     context.config_mut().app.windows.clear();
     context.config_mut().identifier = format!(
         "com.leon.l8db.routineresult.{}",
-        directory.path().file_name().unwrap().to_string_lossy()
+        directory
+            .path()
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
     );
     context.config_mut().build.dev_url = Some(url.clone());
     let data_directory = directory.path().join("webview");

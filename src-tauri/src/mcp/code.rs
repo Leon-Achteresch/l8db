@@ -621,7 +621,10 @@ impl Server {
         render(config, code, outcome, &session, started)
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "config, session and limits are borrowed separately so they stay usable beside &mut self"
+    )]
     async fn drive(
         &mut self,
         config: &McpConfig,
@@ -657,7 +660,8 @@ impl Server {
         }))
         .map_err(|e| e.to_string())?;
         init.push(b'\n');
-        let _ = tx.send(init);
+        tx.send(init)
+            .map_err(|_| "Sandbox ohne Eingabe".to_string())?;
         let mut buf = Vec::new();
         let mut chunk = [0u8; 512];
         let mut running: FuturesUnordered<BoxFuture<'static, Finished>> = FuturesUnordered::new();
@@ -799,7 +803,10 @@ impl Server {
             .map(Value::String)
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "config, session and limits are borrowed separately so they stay usable beside &mut self"
+    )]
     async fn step(
         &mut self,
         config: &McpConfig,

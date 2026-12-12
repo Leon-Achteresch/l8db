@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 export interface ProcessStats {
   memoryBytes: number;
+  footprintBytes: number | null;
   cpuPercent: number | null;
   processes: number;
   totalMemoryBytes: number;

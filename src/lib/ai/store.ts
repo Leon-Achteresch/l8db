@@ -12,6 +12,7 @@ export const AI_PROVIDERS: { id: AiProvider; name: string; binary: string; cli: 
   { id: "gemini-cli", name: "Gemini CLI", binary: "gemini", cli: true },
   { id: "opencode", name: "OpenCode", binary: "opencode", cli: true },
   { id: "copilot", name: "GitHub Copilot", binary: "copilot", cli: true },
+  { id: "t3", name: "T3 Code", binary: "", cli: true },
   { id: "openai", name: "OpenAI · API", binary: "", cli: false },
   { id: "anthropic", name: "Anthropic · API", binary: "", cli: false },
   { id: "google", name: "Google · API", binary: "", cli: false },

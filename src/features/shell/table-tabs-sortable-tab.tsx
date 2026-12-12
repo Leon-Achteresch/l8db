@@ -6,6 +6,7 @@ import {
   LoaderCircleIcon,
   PackageIcon,
   PanelRightIcon,
+  SquareArrowOutUpRightIcon,
   SquareTerminalIcon,
   TableIcon,
   UsersIcon,
@@ -18,6 +19,7 @@ import { memo, type Ref, type RefObject, useCallback } from "react";
 import { toast } from "sonner";
 import { CopyAsMenu } from "@/components/copy-as-menu";
 import { HotkeyMenuShortcut } from "@/components/hotkey-menu-shortcut";
+import { NewBadge } from "@/components/new-badge";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -28,7 +30,8 @@ import {
 import { AiFlash } from "@/features/automation/ai-flash";
 import { TabStatusMarkers } from "@/features/shell/table-tabs/tab-status-markers";
 import type { ConnectionEnvironment } from "@/lib/connections";
-import { SPRING_PRESS, SPRING_TAB } from "@/lib/ease";
+import { EASE_OUT, SPRING_PRESS, SPRING_TAB } from "@/lib/ease";
+import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { focusNeighborTab } from "@/lib/keyboard-nav";
 import { useSavedTabsStore } from "@/lib/saved-tabs";
 import { useSettingsStore } from "@/lib/settings";
@@ -39,6 +42,7 @@ import { useStagedEdits } from "@/lib/staged-edits";
 import { underPointer } from "@/lib/tab-drop";
 import { tabLabel } from "@/lib/tab-navigation";
 import { tabHasStagedChanges, tabHasTransaction } from "@/lib/tab-transactions";
+import { canPopOut, popOutTab, returnTab, useTabPoppedOut } from "@/lib/tab-windows";
 import { isQueryTabDirty, type Tab, tabKey } from "@/lib/table-tabs";
 import { TOOL_TABS } from "@/lib/tool-tabs";
 import { useTransactionStore } from "@/lib/transactions";
@@ -153,6 +157,9 @@ export const TableTabsSortableTab = memo(function TableTabsSortableTab({
   );
   const staged = useStagedEdits((state) => tabHasStagedChanges(tab, connectionId, state.tables));
   const { Icon, iconColor } = tabVisual(tab);
+  const poppedOut = useTabPoppedOut(tabKey(tab));
+  const popoutFeature = useNewFeatureVisibility<HTMLDivElement>("workspace.tab-popout");
+  const windowFailed = (error: unknown) => toast.error(`Fenster: ${String(error)}`);
 
   const label = tabLabel(tab);
   const defaultContent = (
@@ -170,6 +177,12 @@ export const TableTabsSortableTab = memo(function TableTabsSortableTab({
         )}
       </span>
       <span className="truncate font-medium">{label}</span>
+      {poppedOut && (
+        <SquareArrowOutUpRightIcon
+          aria-label="In eigenem Fenster"
+          className="size-3 shrink-0 text-muted-foreground"
+        />
+      )}
       <TabStatusMarkers
         environment={environment}
         transaction={transaction}
@@ -209,7 +222,14 @@ export const TableTabsSortableTab = memo(function TableTabsSortableTab({
           exit={
             reduceMotion
               ? { opacity: 0, transition: { duration: 0 } }
-              : { opacity: 0, scale: 0.9, transition: { duration: 0.14, ease: "easeOut" } }
+              : {
+                  opacity: 0,
+                  width: 0,
+                  paddingLeft: 0,
+                  paddingRight: 0,
+                  marginRight: pane === null ? -4 : -2,
+                  transition: { duration: 0.22, ease: EASE_OUT, opacity: { duration: 0.12 } },
+                }
           }
           transition={{ layout: SPRING_TAB, default: SPRING_TAB }}
           onAuxClick={(event) => {
@@ -228,7 +248,7 @@ export const TableTabsSortableTab = memo(function TableTabsSortableTab({
               ? "text-foreground"
               : "text-muted-foreground hover:bg-card/70 hover:text-foreground",
             isDragging && "z-10 cursor-grabbing opacity-90 shadow-md ring-1 ring-ring/40",
-            !isPresent && "pointer-events-none",
+            !isPresent && "pointer-events-none overflow-hidden [&>*]:shrink-0",
           )}
         >
           <AiFlash id={`tab:${tabKey(tab)}`} neon />
@@ -362,6 +382,23 @@ export const TableTabsSortableTab = memo(function TableTabsSortableTab({
                 Aus geteilter Ansicht lösen
               </ContextMenuItem>
             )}
+          </>
+        )}
+        {pane === null && canPopOut(tab) && (
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuItem
+              ref={popoutFeature.ref}
+              disabled={!poppedOut && (transaction || staged)}
+              onSelect={() =>
+                void (poppedOut ? returnTab(tabKey(tab)) : popOutTab(tab)).catch(windowFailed)
+              }
+            >
+              <span className="flex-1">
+                {poppedOut ? "Zurück ins Hauptfenster" : "In eigenem Fenster öffnen"}
+              </span>
+              {popoutFeature.isNew && <NewBadge />}
+            </ContextMenuItem>
           </>
         )}
         {(tab.kind === "table" || tab.kind === "query") && (

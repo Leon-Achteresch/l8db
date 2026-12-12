@@ -7,7 +7,6 @@ const enabled = Boolean(process.env.L8DB_CONVEX_STUDIO_BROWSER);
 const appUrl = process.env.L8DB_CONVEX_STUDIO_URL ?? "http://localhost:1420";
 const OPEN_BUDGET_MS = Number(process.env.L8DB_CONVEX_STUDIO_OPEN_MS ?? 8000);
 const SECTIONS = [
-  "Übersicht",
   "Daten",
   "Funktionen",
   "Logs",
@@ -20,33 +19,19 @@ let browser: Browser;
 
 type CountingWindow = {
   __invokes: string[];
-  __orders: string[];
   __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => unknown };
 };
 
-async function openStudio(section: string, width = 1440, sorting = false) {
+async function openStudio(section: string, width = 1440) {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await seedConvexStudio(page);
-  if (sorting)
-    await page.addInitScript(() => {
-      localStorage.setItem(
-        "l8db.settings",
-        JSON.stringify({
-          state: { tourFinished: true, onboardingDone: true, filterBarSorting: true },
-          version: 1,
-        }),
-      );
-    });
   await page.addInitScript(() => {
     const state = window as unknown as CountingWindow;
     state.__invokes = [];
-    state.__orders = [];
     const invoke = state.__TAURI_INTERNALS__.invoke;
     state.__TAURI_INTERNALS__.invoke = (command, args) => {
-      if (command === "convex_studio_data_documents")
-        state.__orders.push(String((args?.filter as { order?: string } | null)?.order ?? ""));
       state.__invokes.push(command);
       return invoke(command, args);
     };
@@ -62,14 +47,6 @@ async function invokes(page: Page) {
 
 function count(list: string[], command: string) {
   return list.filter((entry) => entry === command).length;
-}
-
-async function eventually(read: () => Promise<unknown>, expected: unknown) {
-  for (let attempt = 0; attempt < 80; attempt++) {
-    if ((await read()) === expected) return;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  expect(await read()).toBe(expected);
 }
 
 beforeAll(async () => {
@@ -89,7 +66,7 @@ test.skipIf(!enabled)(
       const main = page.locator("section[aria-label='Übersicht']");
       const insights = main.getByRole("region", { name: "Auffälligkeiten" });
       await insights.getByText("3×").waitFor();
-      await main.getByRole("region", { name: "Kennzahlen" }).getByText("59.897").waitFor();
+      await main.locator("header").getByText("59.897").waitFor();
       samples.push(performance.now() - started);
       await page.locator("[data-baas-studio] > aside").getByText("Produktion").waitFor();
       await page.waitForTimeout(500);
@@ -130,11 +107,6 @@ test.skipIf(!enabled)(
         expect(box && frame && box.x >= frame.x && box.x + box.width <= frame.x + frame.width).toBe(
           true,
         );
-        expect(
-          await tab
-            .locator("span.truncate")
-            .evaluate((node) => node.scrollWidth <= node.clientWidth),
-        ).toBe(true);
       }
       expect(errors).toEqual([]);
       await page.close();
@@ -144,18 +116,17 @@ test.skipIf(!enabled)(
 );
 
 test.skipIf(!enabled)(
-  "Daten und Funktionen öffnen ohne Zwischenschritt den ersten Eintrag",
+  "Daten führt in den Arbeitsbereich, Funktionen öffnen ohne Zwischenschritt den ersten Eintrag",
   async () => {
-    const data = await openStudio("data");
+    const data = await openStudio("overview");
     await data.page
-      .getByText(/^Nachricht 1 im/)
-      .first()
-      .waitFor();
-    await data.page.waitForTimeout(500);
+      .getByRole("navigation", { name: "Convex Studio" })
+      .getByRole("tab", { name: "Daten", exact: true })
+      .click();
+    await data.page.waitForURL((url) => url.pathname === "/");
     const dataCalls = await invokes(data.page);
     expect(data.errors).toEqual([]);
-    expect(count(dataCalls, "convex_studio_data_tables")).toBe(1);
-    expect(count(dataCalls, "convex_studio_data_documents")).toBeLessThanOrEqual(2);
+    expect(dataCalls.filter((entry) => entry.startsWith("convex_studio_data_doc"))).toEqual([]);
     await data.page.close();
 
     const functions = await openStudio("functions");
@@ -172,7 +143,7 @@ test.skipIf(!enabled)(
 );
 
 test.skipIf(!enabled)(
-  "eine Auffälligkeit öffnet die Logs der Funktion, die Tabellenliste öffnet die Daten",
+  "eine Auffälligkeit öffnet die Logs der Funktion, der Tabellen-Atlas öffnet die Tabelle im Arbeitsbereich",
   async () => {
     const { page, errors } = await openStudio("overview");
     const main = page.locator("section[aria-label='Übersicht']");
@@ -182,55 +153,13 @@ test.skipIf(!enabled)(
     const logs = page.locator("section[aria-label='Logs']");
     await logs.getByText("Uncaught Error").first().waitFor();
     expect(await logs.getByText("messages.js:send").count()).toBe(0);
-    await page
-      .locator("[data-baas-studio] [data-baas-context]")
-      .getByRole("button", { name: /^users/ })
-      .click();
-    await page.waitForURL(/studio=data.*table=users|table=users.*studio=data/);
-    await page.getByText("anna0@acme.io").first().waitFor();
+    await page.goBack();
+    const find = page.getByRole("searchbox", { name: "Tabelle finden" });
+    await find.fill("users");
+    await find.press("Enter");
+    await page.waitForURL((url) => url.pathname === "/tables/convex/users");
     expect(errors).toEqual([]);
     await page.close();
   },
   60_000,
-);
-
-test.skipIf(!enabled)(
-  "die Sortierung steht neben dem Filter, sobald die Einstellung aktiv ist",
-  async () => {
-    const orders = (page: Page) =>
-      page.evaluate(() => (window as unknown as CountingWindow).__orders);
-
-    const off = await openStudio("data&table=messages");
-    await off.page.getByRole("button", { name: /^Filter/ }).waitFor();
-    await off.page.waitForTimeout(300);
-    expect(await off.page.locator('[data-filter-token="sort"]').count()).toBe(0);
-    expect(off.errors).toEqual([]);
-    await off.page.close();
-
-    const { page, errors } = await openStudio("data&table=messages", 1440, true);
-    const flip = page.getByRole("button", {
-      name: "Absteigend nach _creationTime – aufsteigend sortieren",
-    });
-    await flip.waitFor();
-    await flip.click();
-    await page
-      .getByRole("button", { name: "Aufsteigend nach _creationTime – absteigend sortieren" })
-      .waitFor();
-    await eventually(async () => (await orders(page)).at(-1), "asc");
-
-    await page.getByRole("button", { name: "Sortierung ändern: _creationTime" }).click();
-    await page.getByRole("combobox", { name: "Sortierspalte" }).click();
-    expect(await page.getByRole("option").allTextContents()).toEqual(["_creationTime"]);
-    await page.keyboard.press("Escape");
-    await page.keyboard.press("Escape");
-
-    await page.getByRole("button", { name: "Sortierung entfernen: _creationTime" }).click();
-    await page
-      .getByRole("button", { name: "Absteigend nach _creationTime – aufsteigend sortieren" })
-      .waitFor();
-    await eventually(async () => (await orders(page)).at(-1), "");
-    expect(errors).toEqual([]);
-    await page.close();
-  },
-  90_000,
 );

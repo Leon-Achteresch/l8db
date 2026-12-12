@@ -47,6 +47,9 @@ export function filterOperatorsForKind(kind?: FilterKind): OperatorDef[] {
   if (kind === "redis") {
     return OPERATORS.filter((op) => ["eq", "contains", "startsWith", "endsWith"].includes(op.key));
   }
+  if (kind === "convex") {
+    return OPERATORS.filter((op) => !["contains", "startsWith", "endsWith"].includes(op.key));
+  }
   if (kind === "dynamodb") {
     return OPERATORS.filter((op) => !["in", "notIn", "endsWith"].includes(op.key));
   }
@@ -88,7 +91,7 @@ export function filterOperatorLabel(key: string, translated = true, kind?: Filte
 }
 
 export function filterSupportsOr(kind?: FilterKind): boolean {
-  return kind !== "cassandra" && kind !== "redis";
+  return kind !== "cassandra" && kind !== "redis" && kind !== "convex";
 }
 
 export function combineFilterConditions(
@@ -97,6 +100,15 @@ export function combineFilterConditions(
   kind?: FilterKind,
 ): string {
   if (!parts.length) return "";
+  if (kind === "convex") {
+    const merged: Record<string, Record<string, unknown>> = {};
+    for (const part of parts) {
+      for (const [field, ops] of Object.entries(JSON.parse(part))) {
+        merged[field] = { ...merged[field], ...(ops as Record<string, unknown>) };
+      }
+    }
+    return JSON.stringify(merged);
+  }
   if (kind === "mongodb") {
     return parts.length === 1
       ? parts[0]

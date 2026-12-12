@@ -110,7 +110,7 @@ pub async fn schema_partition_ddl(
     .await
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "schema_compare_live_tests.rs"]
 mod live_tests;
 

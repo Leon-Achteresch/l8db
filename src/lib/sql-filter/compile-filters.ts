@@ -1,5 +1,5 @@
 import { compileConditionExpression } from "./compile";
-import { compileMongoCondition } from "./mongo";
+import { compileConvexCondition, compileMongoCondition } from "./mongo";
 import { combineFilterConditions, type FilterKind, operatorNeedsValue } from "./operators";
 import { quoteIdent } from "./quote";
 
@@ -13,6 +13,7 @@ export function compileSingleCondition(
   if (!column) return null;
   if (operatorNeedsValue(operator) && value === "") return null;
   if (kind === "mongodb") return compileMongoCondition(column, operator, value, dataType);
+  if (kind === "convex") return compileConvexCondition(column, operator, value, dataType);
   return compileConditionExpression(quoteIdent(column, kind), operator, value, kind, dataType);
 }
 

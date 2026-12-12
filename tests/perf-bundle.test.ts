@@ -47,3 +47,67 @@ test.skipIf(!process.env.L8DB_PERF_BROWSER)(
     console.log(`start package: ${(bytes / 1_000_000).toFixed(2)} MB, ${visited.size} chunks`);
   },
 );
+
+test.skipIf(!process.env.L8DB_PERF_BROWSER)(
+  "PDF export and crash reporting only ship the code they use",
+  async () => {
+    const assets = resolve(import.meta.dir, "../dist/assets");
+    const files = await readdir(assets);
+    const size = async (prefix: string) => {
+      const matches = files.filter((name) => name.startsWith(`${prefix}-`) && name.endsWith(".js"));
+      expect(matches.length).toBeGreaterThan(0);
+      let bytes = 0;
+      for (const name of matches) bytes += (await stat(resolve(assets, name))).size;
+      return bytes;
+    };
+    const er = await size("er-diagram-view");
+    const sentry = await size("sentry");
+    expect(er).toBeLessThan(100_000);
+    expect(sentry).toBeLessThan(250_000);
+    console.log(
+      `er-diagram-view: ${(er / 1000).toFixed(0)} kB, sentry: ${(sentry / 1000).toFixed(0)} kB`,
+    );
+  },
+);
+
+test.skipIf(!process.env.L8DB_PERF_BROWSER)(
+  "monitor, live and log charts reuse the dashboard SVG charts without recharts",
+  async () => {
+    const root = resolve(import.meta.dir, "..");
+    const assets = resolve(root, "dist/assets");
+    const files = (await readdir(assets)).filter((name) => name.endsWith(".js"));
+    const manifest = JSON.parse(await readFile(resolve(root, "package.json"), "utf8"));
+    expect(manifest.dependencies.recharts).toBeUndefined();
+    for (const name of files)
+      expect(await readFile(resolve(assets, name), "utf8")).not.toContain("recharts-");
+    const chunk = async (prefix: string) => {
+      const name = files.find((file) => file.startsWith(`${prefix}-`));
+      expect(name).toBeDefined();
+      return (await stat(resolve(assets, name as string))).size;
+    };
+    const charts = (await chunk("area-stacked")) + (await chunk("columns"));
+    expect(charts).toBeLessThan(20_000);
+    console.log(`area-stacked + columns: ${(charts / 1000).toFixed(1)} kB, recharts: 0 chunks`);
+  },
+);
+
+test.skipIf(!process.env.L8DB_PERF_BROWSER)(
+  "every script and worker chunk stays ASCII so WebKit runs it without a decoded copy",
+  async () => {
+    const assets = resolve(import.meta.dir, "../dist/assets");
+    const files = (await readdir(assets)).filter((name) => name.endsWith(".js"));
+    let characters = 0;
+    const wide: string[] = [];
+    for (const name of files) {
+      const source = await readFile(resolve(assets, name), "utf8");
+      characters += source.length;
+      if (/[\u0080-\uffff]/.test(source)) wide.push(name);
+    }
+    expect(files.length).toBeGreaterThan(100);
+    expect(files.some((name) => name.startsWith("sql-format-worker-"))).toBe(true);
+    expect(wide).toEqual([]);
+    console.log(
+      `${files.length} chunks, ${(characters / 1_000_000).toFixed(1)} M characters, 0 non-ASCII`,
+    );
+  },
+);

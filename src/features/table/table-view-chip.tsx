@@ -32,7 +32,7 @@ export function TableViewChip({
   return (
     <div
       className={cn(
-        "group flex shrink-0 items-center rounded-full px-1 text-sm",
+        "group flex h-6 shrink-0 items-center rounded-full px-0.5 text-xs",
         active ? "border bg-background shadow-xs" : "text-muted-foreground hover:bg-muted/60",
       )}
     >
@@ -41,12 +41,12 @@ export function TableViewChip({
         onClick={onSelect}
         aria-pressed={active}
         title={[filter, sort].filter(Boolean).join(" · ") || undefined}
-        className="flex items-center gap-1.5 rounded-full px-2 py-1 focus-visible:outline-2"
+        className="flex h-full items-center gap-1.5 rounded-full px-2 focus-visible:outline-2"
       >
         <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: color }} />
         <span>{label}</span>
         {count.data !== undefined && (
-          <span className="text-xs text-muted-foreground">{shortRowCount(count.data)}</span>
+          <span className="text-muted-foreground tabular-nums">{shortRowCount(count.data)}</span>
         )}
       </button>
       {onRemove && (

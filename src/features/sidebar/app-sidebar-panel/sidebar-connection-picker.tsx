@@ -2,7 +2,16 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Check, Plus, Search, Settings, Unplug, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ConnectionStatusIndicator } from "@/components/connection-status-indicator";
 import { FeatureEmptyState } from "@/components/feature-empty-state/feature-empty-state";
 import { ProviderLogo } from "@/components/provider-logo";
@@ -40,6 +49,8 @@ interface Props {
   isSwitching: boolean;
   switchTarget: SavedConnection | undefined;
   onSelect: (id: string) => void;
+  current?: { id: string; name: string; providerId: string };
+  actions?: { label: string; icon: ReactNode; onSelect: () => void }[];
 }
 
 export function SidebarConnectionPicker({
@@ -48,7 +59,10 @@ export function SidebarConnectionPicker({
   isSwitching,
   switchTarget,
   onSelect,
+  current,
+  actions,
 }: Props) {
+  const activeId = current?.id ?? activeConnection?.id;
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const reduceMotion = useReducedMotion();
@@ -146,11 +160,10 @@ export function SidebarConnectionPicker({
     return [...rows, ...baasRows]
       .filter((row) => !matches || matches(row.searchText))
       .sort((a, b) => {
-        const priority = (row: PickerRow) =>
-          row.id === activeConnection?.id ? 0 : row.favorite ? 1 : 2;
+        const priority = (row: PickerRow) => (row.id === activeId ? 0 : row.favorite ? 1 : 2);
         return priority(a) - priority(b);
       });
-  }, [activeConnection?.id, baasRows, query, regexEnabled, rows]);
+  }, [activeId, baasRows, query, regexEnabled, rows]);
 
   useLayoutEffect(() => {
     if (!open || !panelRef.current) return;
@@ -193,12 +206,13 @@ export function SidebarConnectionPicker({
   function select(row: PickerRow) {
     if (isSwitching) return;
     closeAndFocus();
+    if (row.id === activeId) return;
     if (row.baas) {
       void navigate({
         to: "/baas",
         search: { provider: row.baas.provider, id: row.baas.id || undefined },
       });
-    } else if (row.id !== activeConnection?.id) onSelect(row.id);
+    } else onSelect(row.id);
   }
 
   function onSearchKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
@@ -254,11 +268,18 @@ export function SidebarConnectionPicker({
               onClick={() => setOpen(true)}
               className="flex h-10 w-full min-w-0 items-center gap-2 px-3 text-left text-xs hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none"
             >
-              <SidebarConnectionTriggerContent
-                isSwitching={isSwitching}
-                switchTarget={switchTarget}
-                activeConnection={activeConnection}
-              />
+              {current && !isSwitching ? (
+                <>
+                  <ProviderLogo providerId={current.providerId} className="size-4" />
+                  <span className="min-w-0 flex-1 truncate">{current.name}</span>
+                </>
+              ) : (
+                <SidebarConnectionTriggerContent
+                  isSwitching={isSwitching}
+                  switchTarget={switchTarget}
+                  activeConnection={activeConnection}
+                />
+              )}
             </motion.button>
           ) : (
             <motion.div
@@ -338,11 +359,11 @@ export function SidebarConnectionPicker({
                   </p>
                 ) : (
                   visible.map((row, index) => {
-                    const active = row.id === activeConnection?.id;
+                    const active = row.id === activeId;
                     const previous = visible[index - 1];
                     const group = active ? "Aktuell" : row.favorite ? "Favoriten" : "Weitere";
                     const previousGroup = previous
-                      ? previous.id === activeConnection?.id
+                      ? previous.id === activeId
                         ? "Aktuell"
                         : previous.favorite
                           ? "Favoriten"
@@ -418,7 +439,20 @@ export function SidebarConnectionPicker({
                 )}
               </div>
               <div className="border-t border-border/70 px-1 py-1">
-                {activeConnection && (
+                {actions?.map((action) => (
+                  <button
+                    key={action.label}
+                    type="button"
+                    onClick={() => {
+                      close();
+                      action.onSelect();
+                    }}
+                    className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-xs hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-3.5 [&_svg]:text-muted-foreground"
+                  >
+                    {action.icon} {action.label}
+                  </button>
+                ))}
+                {activeConnection && !current && (
                   <button
                     type="button"
                     disabled={isSwitching}

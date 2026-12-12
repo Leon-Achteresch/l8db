@@ -32,6 +32,7 @@ fn live_pids() -> &'static StdMutex<HashSet<u32>> {
 
 fn kill_pid(pid: u32) {
     #[cfg(unix)]
+    // SAFETY: kill(2) only takes plain integers and touches no Rust memory; the child runs in its own process group
     unsafe {
         libc::kill(-(pid as i32), libc::SIGTERM);
         libc::kill(pid as i32, libc::SIGTERM);

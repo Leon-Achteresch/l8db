@@ -147,6 +147,30 @@ for (const engine of process.env.L8DB_MOTION_ENGINE === "chromium"
             .locator('[data-slot="change-surface"]')
             .evaluate((node) => node.getBoundingClientRect().width),
         ).toBeGreaterThan(1000);
+        for (const name of ["Transaktionen im Vollbild", "Transaktionen verkleinern"]) {
+          await page.getByRole("button", { name, exact: true }).click();
+          const morph = await page.evaluate(
+            () =>
+              new Promise<{ widths: number[]; scales: number[] }>((resolve) => {
+                const panel = document.querySelector<HTMLElement>('[data-tour="tx-panel"]')!;
+                const widths: number[] = [];
+                const scales: number[] = [];
+                const sample = () => {
+                  widths.push(panel.offsetWidth);
+                  scales.push(new DOMMatrix(getComputedStyle(panel).transform).a);
+                  if (widths.length < 40) requestAnimationFrame(sample);
+                  else resolve({ widths, scales });
+                };
+                requestAnimationFrame(sample);
+              }),
+          );
+          expect(morph.scales.every((scale) => Math.abs(scale - 1) < 0.02)).toBe(true);
+          expect(new Set(morph.widths).size).toBeGreaterThan(3);
+        }
+        await page.waitForFunction(() => {
+          const panel = document.querySelector('[data-tour="tx-panel"]');
+          return panel && Math.abs(panel.getBoundingClientRect().width - 380) < 0.5;
+        });
         await page.evaluate(() => window.workspaceMotion.panel(false));
         expect(await page.locator('[data-tour="tx-panel"]').getAttribute("inert")).not.toBeNull();
         await page.locator('[data-tour="tx-panel"]').waitFor({ state: "detached" });

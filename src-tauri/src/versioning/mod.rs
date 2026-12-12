@@ -172,7 +172,11 @@ fn write(path: &Path, content: &str, expected: Option<&str>) -> Result<(), Strin
         file.sync_all().map_err(|e| e.to_string())?;
         fs::rename(&temp, path).map_err(|e| e.to_string())
     })();
-    let _ = fs::remove_file(temp);
+    if let Err(error) = fs::remove_file(&temp) {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            log::warn!("{}: {error}", temp.display());
+        }
+    }
     result
 }
 
@@ -835,7 +839,9 @@ pub async fn handle(request: Request) -> Result<Value, String> {
                 Ok(json!({"content":content,"conflicts":code != 0}))
             }
             .await;
-            let _ = fs::remove_dir_all(dir);
+            if let Err(error) = tokio::fs::remove_dir_all(&dir).await {
+                log::warn!("{}: {error}", dir.display());
+            }
             result
         }
         "local-read" | "local-write" | "targets-write" => {

@@ -53,7 +53,7 @@ const TEAM_FIELDS = {
   cloudAuth: (value: unknown) =>
     value === null ||
     (isRecord(value) &&
-      oneOf(["aws_iam", "entra"])(value.mode) &&
+      oneOf(["aws_iam", "entra", "supabase"])(value.mode) &&
       ["awsProfile", "awsRegion", "tenant"].every(
         (key) => value[key] == null || isString(value[key]),
       )),

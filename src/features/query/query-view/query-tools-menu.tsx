@@ -2,6 +2,7 @@ import {
   AlignLeftIcon,
   ArrowDownToLineIcon,
   ArrowUpToLineIcon,
+  BellIcon,
   BinaryIcon,
   BookmarkCheckIcon,
   BookmarkIcon,
@@ -11,9 +12,11 @@ import {
   EraserIcon,
   FileCodeIcon,
   FolderOpenIcon,
+  GaugeIcon,
   GitCompareArrowsIcon,
   HistoryIcon,
   LibraryIcon,
+  ListRestartIcon,
   MoreHorizontalIcon,
   PackageSearchIcon,
   RefreshCwIcon,
@@ -27,6 +30,7 @@ import {
 import { type RefObject, useRef, useState } from "react";
 import {
   IconMenu,
+  IconMenuCheckboxItem,
   IconMenuContent,
   IconMenuItem,
   IconMenuSeparator,
@@ -42,6 +46,7 @@ import type { SavedConnection } from "@/lib/connections";
 import { readDuckdbFilePathContext } from "@/lib/db/duckdb-path-context";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { hasNewFeatures, useSeenNewFeatures } from "@/lib/new-features";
+import { useQueryQolSettings } from "@/lib/query-qol-settings";
 import { effectiveConnectionString } from "@/lib/ssh";
 
 import { EDITOR_ACTIONS } from "./constants";
@@ -88,6 +93,8 @@ interface QueryToolsMenuProps {
   fileRequiresUtf8Copy: boolean;
   isRunning: boolean;
   onOpenHistory: () => void;
+  onOpenSqlStates?: () => void;
+  onOpenAnalysis?: () => void;
   onOpenOutput: () => void;
   onOpenSave: () => void;
   onOpenSnippets: () => void;
@@ -116,6 +123,8 @@ export function QueryToolsMenu({
   fileRequiresUtf8Copy,
   isRunning,
   onOpenHistory,
+  onOpenSqlStates,
+  onOpenAnalysis,
   onOpenOutput,
   onOpenSave,
   onOpenSnippets,
@@ -136,6 +145,10 @@ export function QueryToolsMenu({
   const transactionContext = useNewFeatureVisibility<HTMLDivElement>(
     "query.tools.postgres-transaction-context",
   );
+  const sqlStates = useNewFeatureVisibility<HTMLDivElement>("query.editor.checkpoints");
+  const notifications = useNewFeatureVisibility<HTMLDivElement>("query.notifications");
+  const notify = useQueryQolSettings((state) => state.notifications);
+  const setNotify = useQueryQolSettings((state) => state.setNotifications);
   const trigger = useRef<HTMLButtonElement>(null);
   const pendingHelp = useRef<"pgvector" | "duckdb" | "postgres-transaction" | null>(null);
   const [referenceOpen, setReferenceOpen] = useState(false);
@@ -156,7 +169,10 @@ export function QueryToolsMenu({
       : []),
   ];
   const visibleToolsSeen = hiddenNewTools.length ? new Set([...seen, ...hiddenNewTools]) : seen;
-  const toolsNew = hasNewFeatures("query.tools", visibleToolsSeen) && isSql;
+  const toolsNew =
+    (hasNewFeatures("query.tools", visibleToolsSeen) && isSql) ||
+    (Boolean(onOpenSqlStates) && sqlStates.isNew) ||
+    notifications.isNew;
   const pendingAction = useRef<string | null>(null);
   return (
     <IconMenu modal={false}>
@@ -168,7 +184,7 @@ export function QueryToolsMenu({
           variant="ghost"
           className="relative"
           aria-label="Weitere Werkzeuge"
-          title="Verlauf, Server-Ausgabe, Datei und Bearbeiten"
+          title="Verlauf, SQL-Stände, Analyse, Meldungen, Datei und Bearbeiten"
         >
           <MoreHorizontalIcon className="size-3.5" />
           {toolsNew && <NewBadge className="absolute -right-1 -top-1 px-1 text-[8px]" />}
@@ -211,6 +227,17 @@ export function QueryToolsMenu({
           data-hotkey="query.history"
           onSelect={onOpenHistory}
         />
+        {onOpenSqlStates && (
+          <IconMenuItem
+            ref={sqlStates.ref}
+            data-feature="query.editor.checkpoints"
+            icon={<ListRestartIcon />}
+            label="SQL-Stände"
+            onSelect={onOpenSqlStates}
+          >
+            {sqlStates.isNew && <NewBadge className="absolute -right-1 -top-1 px-1 text-[8px]" />}
+          </IconMenuItem>
+        )}
         {serverOutput && (
           <IconMenuItem
             icon={<TerminalIcon />}
@@ -219,6 +246,22 @@ export function QueryToolsMenu({
             disabled={!connected}
           />
         )}
+        {onOpenAnalysis && (
+          <IconMenuItem
+            data-feature="explain"
+            icon={<GaugeIcon />}
+            label="Analyse"
+            onSelect={onOpenAnalysis}
+          />
+        )}
+        <IconMenuCheckboxItem
+          ref={notifications.ref}
+          data-feature="query.notifications"
+          icon={<BellIcon />}
+          label="Desktop-Meldungen für lange Abfragen"
+          checked={notify}
+          onCheckedChange={(checked) => setNotify(checked === true)}
+        />
         <IconMenuSeparator />
         <DropdownMenuSub>
           <IconMenuSubTrigger icon={<LibraryIcon />} label="Bibliothek" />

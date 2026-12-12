@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, HashMap},
     path::{Path, PathBuf},
-    sync::{Mutex, OnceLock},
+    sync::{Mutex, OnceLock, PoisonError},
     time::Duration,
 };
 use url::Url;
@@ -862,13 +862,16 @@ impl Client {
                     )
                     .await?;
                 } else if event == "request_changes" {
-                    let _ = self
+                    if let Err(error) = self
                         .send(
                             Method::POST,
                             self.repo(&["merge_requests", &id, "unapprove"])?,
                             Some(json!({})),
                         )
-                        .await;
+                        .await
+                    {
+                        log::warn!("GitLab-Freigabe nicht zurückgezogen: {error}");
+                    }
                 }
                 if !body.trim().is_empty() {
                     let note = if event == "request_changes" {
@@ -1632,7 +1635,9 @@ fn azure_pull(value: &Value, web: &str) -> Pull {
 }
 
 async fn repository(repo: &str) -> Result<(PathBuf, Remote), String> {
-    let directory = std::fs::canonicalize(repo).map_err(|e| e.to_string())?;
+    let directory = tokio::fs::canonicalize(repo)
+        .await
+        .map_err(|e| e.to_string())?;
     let root = PathBuf::from(
         super::git(&directory, &["rev-parse", "--show-toplevel"])
             .await?
@@ -1655,7 +1660,12 @@ pub async fn evidence(root: &Path, commit: &str, branch: &str) -> Result<Option<
         .map_err(|_| "Das Repository hat keinen Remote „origin“.")?;
     let remote = parse_remote(url.trim())?;
     let key = format!("{}\0{}\0{commit}\0{branch}", remote.host, remote.path);
-    if let Some(found) = evidence_cache().lock().unwrap().get(&key).cloned() {
+    if let Some(found) = evidence_cache()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&key)
+        .cloned()
+    {
         return Ok(Some(found));
     }
     let client = Client::connected(remote)
@@ -1663,7 +1673,10 @@ pub async fn evidence(root: &Path, commit: &str, branch: &str) -> Result<Option<
         .map_err(|error| format!("Review-Nachweis nicht prüfbar: {error}"))?;
     let found = client.evidence(commit, branch).await?;
     if let Some(found) = &found {
-        evidence_cache().lock().unwrap().insert(key, found.clone());
+        evidence_cache()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key, found.clone());
     }
     Ok(found)
 }

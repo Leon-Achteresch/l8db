@@ -343,3 +343,97 @@ test.skipIf(!process.env.L8DB_TAB_BROWSER)(
   },
   90000,
 );
+
+test.skipIf(!process.env.L8DB_TAB_BROWSER)(
+  "closing a tab collapses it in place without overlap or overshoot",
+  async () => {
+    const server = Bun.serve({
+      port: 0,
+      fetch: async (request) => {
+        const pathname = new URL(request.url).pathname;
+        const file = Bun.file(resolve("dist", pathname.replace(/^\//, "")));
+        return new Response(
+          pathname !== "/" && (await file.exists()) ? file : Bun.file("dist/index.html"),
+        );
+      },
+    });
+    const engine = process.env.L8DB_TAB_BROWSER === "webkit" ? webkit : chromium;
+    const browser = await engine.launch({ headless: true });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1400, height: 800 } });
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await seedApp(page, 45, { rows: 20, columns: 4 });
+      await page.addInitScript(() => {
+        const tabs = Array.from({ length: 40 }, (_, i) => ({
+          kind: "table",
+          schema: "public",
+          table: `table_${String(i).padStart(4, "0")}`,
+        }));
+        localStorage.setItem(
+          "l8db.table-tabs",
+          JSON.stringify({ version: 4, state: { tabsByConnection: { perf: tabs } } }),
+        );
+      });
+      await page.goto(`http://localhost:${server.port}/tables/public/table_0002`);
+      await page.locator("tbody tr[data-index]").first().waitFor();
+      await page.waitForTimeout(500);
+      await page.evaluate(() => {
+        const rect = (key: string) =>
+          document.querySelector(`[data-tab-key="table:public.${key}"]`)?.getBoundingClientRect();
+        const samples: { closing: number | null; next: number; dt: number }[] = [];
+        let last = performance.now();
+        const tick = (now: number) => {
+          const closing = rect("table_0001");
+          samples.push({
+            closing: closing ? closing.right : null,
+            next: rect("table_0002")?.left ?? 0,
+            dt: now - last,
+          });
+          last = now;
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+        (window as unknown as { __close: typeof samples }).__close = samples;
+      });
+      const close = page.locator(
+        '[data-tab-key="table:public.table_0001"] button[aria-label$="schließen"]',
+      );
+      await close.hover();
+      await close.click();
+      await page.waitForTimeout(700);
+      const samples = await page.evaluate(
+        () =>
+          (
+            window as unknown as {
+              __close: { closing: number | null; next: number; dt: number }[];
+            }
+          ).__close,
+      );
+      const start = samples[0].next;
+      const end = samples[samples.length - 1].next;
+      const moving = samples.filter((sample) => sample.next < start - 0.5 && sample.closing);
+      const frames = moving.map((sample) => sample.dt).sort((a, b) => a - b);
+      const p95 = frames[Math.floor(frames.length * 0.95)] ?? 0;
+      console.log(
+        `tab close with 40 tabs: ${moving.length} frames, ${Math.round(start - end)} px, p95 ${p95.toFixed(1)} ms`,
+      );
+      expect(samples[samples.length - 1].closing).toBeNull();
+      expect(start - end).toBeGreaterThan(40);
+      expect(moving.length).toBeGreaterThan(3);
+      expect(samples.filter((sample) => sample.closing && sample.next < sample.closing)).toEqual(
+        [],
+      );
+      expect(samples.filter((sample) => sample.next < end - 0.5)).toEqual([]);
+      expect(
+        samples.filter((sample, index) => index > 0 && sample.next > samples[index - 1].next + 0.5),
+      ).toEqual([]);
+      if (!process.env.CI) expect(p95).toBeLessThanOrEqual(50);
+      expect(errors).toEqual([]);
+    } finally {
+      await browser.close();
+      server.stop(true);
+    }
+  },
+  60000,
+);

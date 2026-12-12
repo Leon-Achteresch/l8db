@@ -68,8 +68,8 @@ pub fn validate_seed(sql: &str, schema: &str, kind: DatabaseKind) -> Result<Vec<
         while let Some(ch) = chars.next() {
             if ch == '\'' {
                 value.push(ch);
-                if quoted && chars.peek() == Some(&'\'') {
-                    value.push(chars.next().unwrap());
+                if let Some(escaped) = chars.next_if(|&next| quoted && next == '\'') {
+                    value.push(escaped);
                 } else {
                     quoted = !quoted;
                 }

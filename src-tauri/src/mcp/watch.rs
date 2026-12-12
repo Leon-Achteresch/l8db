@@ -158,7 +158,9 @@ fn registry() -> &'static Watches {
         Watches::new(
             Arc::new(|message: Value| {
                 let mut out = std::io::stdout();
-                let _ = writeln!(out, "{message}").and_then(|()| out.flush());
+                if let Err(error) = writeln!(out, "{message}").and_then(|()| out.flush()) {
+                    log::warn!("Watch-Nachricht nicht gesendet: {error}");
+                }
             }),
             TIMING,
             Arc::new(current_settings),

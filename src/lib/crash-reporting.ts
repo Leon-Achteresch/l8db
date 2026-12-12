@@ -9,7 +9,7 @@ const SENTRY_DSN =
 
 const TRACES_SAMPLE_RATE = 0.2;
 
-type SentryModule = typeof import("@sentry/browser");
+type SentryModule = typeof import("@/lib/sentry");
 
 let sentry: SentryModule | null = null;
 let queue = Promise.resolve();
@@ -43,7 +43,7 @@ function apply(crashReports: boolean, usageMetrics: boolean): void {
       )
         return;
       if (!crashReports && !usageMetrics) return;
-      sentry ??= await import("@sentry/browser");
+      sentry ??= await import("@/lib/sentry");
       sentry.init({
         dsn: SENTRY_DSN,
         release: `l8db@${await getVersion().catch(() => "unknown")}`,

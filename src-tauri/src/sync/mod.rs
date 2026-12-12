@@ -148,7 +148,7 @@ impl Provider {
         match (self.webdav(), self.gist()) {
             (Some(dav), _) => dav.test(client).await,
             (_, Some(gist)) => gist.test(client).await,
-            _ => unreachable!(),
+            _ => Err("Synchronisationsziel ist unvollständig.".into()),
         }
     }
 
@@ -157,7 +157,7 @@ impl Provider {
         match (self.webdav(), self.gist()) {
             (Some(dav), _) => dav.fetch(client).await,
             (_, Some(gist)) => gist.fetch(client).await,
-            _ => unreachable!(),
+            _ => Err("Synchronisationsziel ist unvollständig.".into()),
         }
     }
 
@@ -170,7 +170,7 @@ impl Provider {
         match (self.webdav(), self.gist()) {
             (Some(dav), _) => dav.store(client, content, precondition).await,
             (_, Some(gist)) => gist.store(client, content, precondition).await,
-            _ => unreachable!(),
+            _ => Err("Synchronisationsziel ist unvollständig.".into()),
         }
     }
 }
@@ -262,7 +262,10 @@ pub async fn sync_decrypt(envelope: String) -> Result<String, crypto::OpenError>
 }
 
 #[tauri::command]
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Tauri commands receive each frontend argument as its own parameter"
+)]
 pub async fn sync_merge_secrets<R: Runtime>(
     app: AppHandle<R>,
     envelope: Option<String>,
@@ -433,8 +436,15 @@ fn list_backups_in(dir: &std::path::Path) -> Result<Vec<BackupInfo>, String> {
 
 fn prune_backups(dir: &std::path::Path) -> Result<(), String> {
     for old in list_backups_in(dir)?.into_iter().skip(BACKUP_LIMIT) {
-        let _ = std::fs::remove_file(dir.join(format!("{}.json", old.id)));
-        let _ = std::fs::remove_file(dir.join(format!("{}.secrets", old.id)));
+        for extension in ["json", "secrets"] {
+            let path = dir.join(format!("{}.{extension}", old.id));
+            match std::fs::remove_file(&path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    log::warn!("Alte Sicherung {} nicht gelöscht: {e}", path.display());
+                }
+                _ => {}
+            }
+        }
     }
     Ok(())
 }

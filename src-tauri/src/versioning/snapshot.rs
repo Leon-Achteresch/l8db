@@ -287,15 +287,13 @@ pub async fn definition(
                         .ok_or("Constraint-Metadaten unvollständig")?;
                     let mut definition = value(constraint, "definition");
                     if constraint["constraint_type"] == "FOREIGN KEY" {
-                        for key in [
-                            "referenced_schema",
-                            "referenced_table",
-                            "referenced_columns",
-                        ] {
-                            if row[key].as_str().is_none_or(str::is_empty) {
-                                return Err("Fremdschlüssel-Ziel nicht lesbar".into());
-                            }
-                        }
+                        let (Some(schema), Some(table), Some(referenced)) = (
+                            row["referenced_schema"].as_str().filter(|v| !v.is_empty()),
+                            row["referenced_table"].as_str().filter(|v| !v.is_empty()),
+                            row["referenced_columns"].as_str().filter(|v| !v.is_empty()),
+                        ) else {
+                            return Err("Fremdschlüssel-Ziel nicht lesbar".into());
+                        };
                         definition = format!(
                             "FOREIGN KEY ({}) REFERENCES {}.{} ({}) ON DELETE {}",
                             columns(constraint)
@@ -303,11 +301,9 @@ pub async fn definition(
                                 .map(|v| quote(v))
                                 .collect::<Vec<_>>()
                                 .join(", "),
-                            quote(row["referenced_schema"].as_str().unwrap()),
-                            quote(row["referenced_table"].as_str().unwrap()),
-                            row["referenced_columns"]
-                                .as_str()
-                                .unwrap()
+                            quote(schema),
+                            quote(table),
+                            referenced
                                 .split(',')
                                 .map(quote)
                                 .collect::<Vec<_>>()

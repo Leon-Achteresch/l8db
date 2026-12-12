@@ -109,6 +109,8 @@ pub struct McpConfig {
     pub test_views: bool,
     #[serde(default, rename = "autoIssueReports")]
     pub auto_issues: bool,
+    #[serde(default, rename = "autoImprovementReports")]
+    pub auto_improvements: bool,
 }
 
 fn yes() -> bool {
@@ -228,6 +230,7 @@ impl Default for McpConfig {
             workflows: false,
             test_views: false,
             auto_issues: false,
+            auto_improvements: false,
         }
     }
 }
@@ -310,6 +313,7 @@ pub fn for_url(kind: DatabaseKind, url: &str, database: Option<String>) -> McpCo
             database,
         }],
         auto_issues: read().auto_issues,
+        auto_improvements: read().auto_improvements,
         ..McpConfig::default()
     }
 }
@@ -399,7 +403,9 @@ pub fn restrict(path: &std::path::Path) {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+        if let Err(error) = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)) {
+            log::warn!("Rechte von {} nicht eingeschränkt: {error}", path.display());
+        }
     }
     #[cfg(not(unix))]
     let _ = path;
@@ -632,6 +638,7 @@ mod tests {
                     allow_mcp_writes,
                     ..Policy::default()
                 },
+                ..Default::default()
             }))
         };
         assert!(!writes_locked(status(true)));

@@ -72,6 +72,7 @@ export interface ProblemStep {
 export interface ProblemContext {
   signal: ProblemSignal<string>;
   route: string;
+  split?: string;
   steps: ProblemStep[];
   errors: string[];
   system: string;
@@ -88,11 +89,35 @@ const SIGNAL_TEXT = {
 
 const seconds = (ms: number) => `${(Math.max(0, ms) / 1000).toFixed(1).replace(".", ",")} s`;
 
-export function buildProblemPayload(context: ProblemContext): string {
-  const { signal } = context;
-  const lines = [`Signal: ${SIGNAL_TEXT[signal.kind](signal)}`];
-  if (signal.target) lines.push(`Bedienelement: ${signal.target}`);
-  lines.push(`Ansicht: ${context.route || "unbekannt"}`);
+type SplitShape = { dir: string; children: SplitShape[] } | null;
+
+const splitShape = (tree: SplitShape): string =>
+  tree ? `${tree.dir}[${tree.children.map(splitShape).join(",")}]` : "·";
+
+export function describeSplit(state: {
+  panes: unknown[];
+  paneTabs: unknown[][];
+  layout: SplitShape;
+  focusedPane: number;
+  masters: (number | null)[];
+  away: boolean;
+}): string {
+  if (state.panes.length < 2) return "";
+  const parts = [
+    `${state.panes.length} Bereiche`,
+    `Layout ${splitShape(state.layout)}`,
+    `Tabs je Bereich ${state.panes.map((_, index) => state.paneTabs[index]?.length ?? 0).join("/")}`,
+    `Fokus ${state.focusedPane + 1}`,
+  ];
+  const links = state.masters.filter((master) => master !== null).length;
+  if (links) parts.push(`${links} Master-Detail`);
+  if (state.away) parts.push("ausgeblendet");
+  return parts.join(", ");
+}
+
+export function problemContextLines(context: Omit<ProblemContext, "signal">): string[] {
+  const lines = [`Ansicht: ${context.route || "unbekannt"}`];
+  if (context.split) lines.push(`Splitview: ${context.split}`);
   if (context.steps.length) {
     lines.push("Letzte Schritte (älteste zuerst):");
     for (const step of context.steps)
@@ -103,6 +128,14 @@ export function buildProblemPayload(context: ProblemContext): string {
     for (const error of context.errors.slice(0, 5)) lines.push(`- ${error.slice(0, 300)}`);
   }
   lines.push(`Umgebung: ${context.system}`);
+  return lines;
+}
+
+export function buildProblemPayload(context: ProblemContext): string {
+  const { signal } = context;
+  const lines = [`Signal: ${SIGNAL_TEXT[signal.kind](signal)}`];
+  if (signal.target) lines.push(`Bedienelement: ${signal.target}`);
+  lines.push(...problemContextLines(context));
   return lines.join("\n").slice(0, PROBLEM_PAYLOAD_LIMIT);
 }
 

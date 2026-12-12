@@ -12,6 +12,7 @@ use super::{
 
 const MAX_BATCH_BYTES: usize = 2 * 1024 * 1024;
 const ORACLE_LITERAL_CHUNK: usize = 1000;
+const BULK_TEXT_BYTES: usize = 4000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dialect {
@@ -69,6 +70,13 @@ impl Dialect {
                 "ROLLBACK TRANSACTION l8db_import",
             )),
             _ => None,
+        }
+    }
+
+    pub fn bulk_rows(self) -> usize {
+        match self {
+            Dialect::Postgres => 10_000,
+            _ => 2000,
         }
     }
 
@@ -244,6 +252,74 @@ fn decimal_comma(value: &str) -> Option<String> {
     .then(|| format!("{}.{fraction}", whole.replace('.', "")))
 }
 
+fn ambiguous_comma(value: &str) -> bool {
+    let trimmed = value.trim();
+    let digits = trimmed.strip_prefix(['+', '-']).unwrap_or(trimmed);
+    digits.split_once(',').is_some_and(|(whole, fraction)| {
+        (1..=3).contains(&whole.len())
+            && !whole.starts_with('0')
+            && fraction.len() == 3
+            && whole
+                .bytes()
+                .chain(fraction.bytes())
+                .all(|byte| byte.is_ascii_digit())
+    })
+}
+
+fn grouped(value: &str, separator: char) -> Option<String> {
+    let trimmed = value.trim();
+    let point = if separator == ',' { '.' } else { ',' };
+    let (whole, fraction) = match trimmed.split_once(point) {
+        Some((whole, fraction)) => (whole, Some(fraction)),
+        None => (trimmed, None),
+    };
+    let digits = whole.strip_prefix(['+', '-']).unwrap_or(whole);
+    let mut groups = digits.split(separator);
+    let lead = groups.next().unwrap_or_default();
+    (digits.contains(separator)
+        && (1..=3).contains(&lead.len())
+        && lead.bytes().all(|byte| byte.is_ascii_digit())
+        && groups.all(|group| group.len() == 3 && group.bytes().all(|b| b.is_ascii_digit()))
+        && fraction.is_none_or(|f| !f.is_empty() && f.bytes().all(|b| b.is_ascii_digit())))
+    .then(|| {
+        let whole = whole.replace(separator, "");
+        match fraction {
+            Some(fraction) => format!("{whole}.{fraction}"),
+            None => whole,
+        }
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Decimals {
+    #[default]
+    Database,
+    Auto,
+    Comma,
+    Dot,
+}
+
+impl Decimals {
+    pub fn chosen(decimal_comma: Option<bool>) -> Self {
+        match decimal_comma {
+            None => Decimals::Auto,
+            Some(true) => Decimals::Comma,
+            Some(false) => Decimals::Dot,
+        }
+    }
+
+    fn normalize(self, class: TypeClass, value: &str) -> Option<String> {
+        match (self, class) {
+            (Decimals::Database | Decimals::Auto, TypeClass::Decimal) => decimal_comma(value),
+            (Decimals::Comma, TypeClass::Integer | TypeClass::Decimal) => {
+                decimal_comma(value).or_else(|| grouped(value, '.'))
+            }
+            (Decimals::Dot, TypeClass::Integer | TypeClass::Decimal) => grouped(value, ','),
+            _ => None,
+        }
+    }
+}
+
 pub fn parse_bool(value: &str) -> Option<bool> {
     match value.trim().to_ascii_lowercase().as_str() {
         "true" | "t" | "yes" | "y" | "1" | "ja" | "wahr" | "on" => Some(true),
@@ -275,6 +351,14 @@ pub fn parse_moment(value: &str) -> Option<Moment> {
         .map(|date| (date.and_time(chrono::NaiveTime::MIN), None))
 }
 
+fn oracle_number(value: &str) -> Option<&str> {
+    let trimmed = value.trim();
+    let unsigned = trimmed.strip_prefix('-').unwrap_or(trimmed);
+    let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, "1"));
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    (digits(whole) && digits(fraction) && whole.len() + fraction.len() <= 38).then_some(trimmed)
+}
+
 fn hex_body(value: &str) -> Option<String> {
     let trimmed = value.trim();
     let body = trimmed
@@ -286,13 +370,20 @@ fn hex_body(value: &str) -> Option<String> {
 }
 
 pub fn literal(dialect: Dialect, data_type: &str, value: Option<&str>) -> String {
+    literal_with(dialect, data_type, value, Decimals::Database)
+}
+
+fn literal_with(
+    dialect: Dialect,
+    data_type: &str,
+    value: Option<&str>,
+    decimals: Decimals,
+) -> String {
     let Some(value) = value else {
         return "NULL".into();
     };
     let class = classify(data_type);
-    let decimal = (class == TypeClass::Decimal)
-        .then(|| decimal_comma(value))
-        .flatten();
+    let decimal = decimals.normalize(class, value);
     let value = decimal.as_deref().unwrap_or(value);
     if dialect == Dialect::Postgres {
         return match (class, parse_bool(value)) {
@@ -376,6 +467,7 @@ pub struct ImportPlan {
     pub identity_insert: bool,
     pub overriding: bool,
     pub xmax: bool,
+    pub decimals: Decimals,
 }
 
 impl ImportPlan {
@@ -385,6 +477,114 @@ impl ImportPlan {
         } else {
             ""
         }
+    }
+
+    pub fn bulk_classes(&self) -> Option<Vec<TypeClass>> {
+        if self.conflict.is_some() {
+            return None;
+        }
+        if self.dialect == Dialect::Postgres {
+            let identity = self.columns.iter().any(|column| column.is_identity);
+            return (self.xmax && (self.overriding || !identity)).then(|| {
+                self.columns
+                    .iter()
+                    .map(|column| classify(&column.data_type))
+                    .collect()
+            });
+        }
+        if self.dialect != Dialect::Oracle {
+            return None;
+        }
+        self.columns
+            .iter()
+            .map(|column| classify(&column.data_type))
+            .map(|class| {
+                matches!(
+                    class,
+                    TypeClass::Text
+                        | TypeClass::Integer
+                        | TypeClass::Decimal
+                        | TypeClass::Date
+                        | TypeClass::Timestamp
+                        | TypeClass::TimestampTz
+                )
+                .then_some(class)
+            })
+            .collect()
+    }
+
+    pub fn bulk_sql(&self, classes: &[TypeClass]) -> String {
+        if self.dialect == Dialect::Postgres {
+            return format!("COPY {} ({}) FROM STDIN", self.target, self.column_list());
+        }
+        let values = classes
+            .iter()
+            .enumerate()
+            .map(|(index, class)| match class {
+                TypeClass::Date | TypeClass::Timestamp => {
+                    format!("TO_TIMESTAMP(:{}, 'YYYY-MM-DD HH24:MI:SS.FF6')", index + 1)
+                }
+                TypeClass::TimestampTz => format!(
+                    "TO_TIMESTAMP_TZ(:{}, 'YYYY-MM-DD HH24:MI:SS.FF6 TZH:TZM')",
+                    index + 1
+                ),
+                _ => format!(":{}", index + 1),
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "INSERT INTO {} ({}) VALUES ({values})",
+            self.target,
+            self.column_list()
+        )
+    }
+
+    pub fn bulk_row(
+        &self,
+        classes: &[TypeClass],
+        row: &[Option<String>],
+    ) -> Option<Vec<Option<String>>> {
+        classes
+            .iter()
+            .zip(row)
+            .map(|(class, value)| {
+                let Some(value) = value else {
+                    return Some(None);
+                };
+                if self.dialect == Dialect::Postgres {
+                    let decimal = self.decimals.normalize(*class, value);
+                    let value = decimal.unwrap_or_else(|| value.clone());
+                    return Some(Some(match (class, parse_bool(&value)) {
+                        (TypeClass::Bool, Some(flag)) => flag.to_string(),
+                        _ => value,
+                    }));
+                }
+                match class {
+                    TypeClass::Integer | TypeClass::Decimal => {
+                        let decimal = self.decimals.normalize(*class, value);
+                        let value = decimal.as_deref().unwrap_or(value);
+                        if is_number(value) {
+                            return oracle_number(value).map(|number| Some(number.to_string()));
+                        }
+                        match value.trim().to_ascii_lowercase().as_str() {
+                            "true" => Some(Some("1".into())),
+                            "false" => Some(Some("0".into())),
+                            _ => None,
+                        }
+                    }
+                    TypeClass::Date | TypeClass::Timestamp | TypeClass::TimestampTz => {
+                        let (moment, offset) = parse_moment(value)?;
+                        let text = moment.format("%Y-%m-%d %H:%M:%S%.6f").to_string();
+                        if *class == TypeClass::TimestampTz {
+                            Some(Some(format!("{text} {}", offset?)))
+                        } else {
+                            Some(Some(text))
+                        }
+                    }
+                    _ => (value.len() <= BULK_TEXT_BYTES).then(|| Some(value.clone())),
+                }
+            })
+            .collect()
     }
 
     fn column_list(&self) -> String {
@@ -399,8 +599,31 @@ impl ImportPlan {
         self.columns
             .iter()
             .zip(row)
-            .map(|(column, value)| literal(self.dialect, &column.data_type, value.as_deref()))
+            .map(|(column, value)| {
+                literal_with(
+                    self.dialect,
+                    &column.data_type,
+                    value.as_deref(),
+                    self.decimals,
+                )
+            })
             .collect()
+    }
+
+    fn ambiguous_decimal(&self, row: &[Option<String>]) -> Option<String> {
+        if self.decimals != Decimals::Auto {
+            return None;
+        }
+        self.columns.iter().zip(row).find_map(|(column, value)| {
+            let value = value.as_deref().filter(|value| ambiguous_comma(value))?;
+            (classify(&column.data_type) == TypeClass::Decimal).then(|| {
+                format!(
+                    "Spalte {}: „{}“ ist mehrdeutig (Dezimalkomma oder Tausendertrenner). Dezimaltrennzeichen für den Import festlegen.",
+                    column.name,
+                    value.trim()
+                )
+            })
+        })
     }
 
     fn key_positions(&self) -> Vec<usize> {
@@ -805,6 +1028,7 @@ pub async fn prepare_plan(
         identity_insert: dialect == Dialect::Mssql && mapped.iter().any(|c| c.is_identity),
         overriding: false,
         xmax: true,
+        decimals: Decimals::Database,
         columns: mapped,
         conflict,
     })
@@ -874,6 +1098,55 @@ impl TxSession for PgTx {
         .map(|_| ())
         .map_err(super::map_pg_err)
     }
+
+    fn bulk_binds(&self) -> bool {
+        true
+    }
+
+    async fn execute_many(
+        &mut self,
+        sql: &str,
+        _numeric: &[bool],
+        rows: Vec<Vec<Option<String>>>,
+    ) -> Result<u64, String> {
+        use futures_util::SinkExt;
+        let mut data = String::with_capacity(rows.len() * 128);
+        for row in &rows {
+            for (index, value) in row.iter().enumerate() {
+                if index > 0 {
+                    data.push('\t');
+                }
+                match value {
+                    None => data.push_str("\\N"),
+                    Some(value) => {
+                        for character in value.chars() {
+                            match character {
+                                '\\' => data.push_str("\\\\"),
+                                '\t' => data.push_str("\\t"),
+                                '\n' => data.push_str("\\n"),
+                                '\r' => data.push_str("\\r"),
+                                other => data.push(other),
+                            }
+                        }
+                    }
+                }
+            }
+            data.push('\n');
+        }
+        let client = &self.client;
+        super::execution::postgres(client, &self.ssl, None, async {
+            let sink = client
+                .copy_in::<_, bytes::Bytes>(sql)
+                .await
+                .map_err(super::map_pg_err)?;
+            futures_util::pin_mut!(sink);
+            sink.send(bytes::Bytes::from(data))
+                .await
+                .map_err(super::map_pg_err)?;
+            sink.finish().await.map_err(super::map_pg_err)
+        })
+        .await
+    }
 }
 
 type OracleConn = Arc<std::sync::Mutex<oracle::Connection>>;
@@ -914,6 +1187,43 @@ impl TxSession for OracleTx {
     }
     async fn server_output(&mut self) -> Result<Vec<String>, String> {
         self.run(|c| super::oracle::read_output(c)).await
+    }
+    fn bulk_binds(&self) -> bool {
+        true
+    }
+    async fn execute_many(
+        &mut self,
+        sql: &str,
+        numeric: &[bool],
+        rows: Vec<Vec<Option<String>>>,
+    ) -> Result<u64, String> {
+        let sql = sql.to_string();
+        let numeric = numeric.to_vec();
+        self.run(move |c| {
+            use oracle::sql_type::{OracleType, ToSql};
+            let map = super::oracle::map_err;
+            let mut batch = c.batch(&sql, rows.len().max(1)).build().map_err(map)?;
+            for (index, numeric) in numeric.iter().enumerate() {
+                let oratype = if *numeric {
+                    OracleType::Number(0, 0)
+                } else {
+                    let width = rows
+                        .iter()
+                        .filter_map(|row| row[index].as_ref().map(String::len))
+                        .max()
+                        .unwrap_or(1);
+                    OracleType::Varchar2(width.max(1) as u32)
+                };
+                batch.set_type(index + 1, &oratype).map_err(map)?;
+            }
+            for row in &rows {
+                let params: Vec<&dyn ToSql> = row.iter().map(|value| value as &dyn ToSql).collect();
+                batch.append_row(&params).map_err(map)?;
+            }
+            batch.execute().map_err(map)?;
+            Ok(rows.len() as u64)
+        })
+        .await
     }
 }
 
@@ -989,9 +1299,17 @@ pub struct Failure {
     pub message: String,
 }
 
+struct Bulk {
+    sql: String,
+    classes: Vec<TypeClass>,
+    numeric: Vec<bool>,
+}
+
 pub struct BatchWriter {
     plan: ImportPlan,
     session: Box<dyn TxSession>,
+    bulk: Option<Bulk>,
+    pending: Vec<Vec<Option<String>>>,
     batch: Vec<Vec<String>>,
     batch_keys: HashSet<String>,
     batch_bytes: usize,
@@ -1003,9 +1321,23 @@ pub struct BatchWriter {
 
 impl BatchWriter {
     pub fn new(plan: ImportPlan, session: Box<dyn TxSession>) -> Self {
+        let bulk = session
+            .bulk_binds()
+            .then(|| plan.bulk_classes())
+            .flatten()
+            .map(|classes| Bulk {
+                sql: plan.bulk_sql(&classes),
+                numeric: classes
+                    .iter()
+                    .map(|class| matches!(class, TypeClass::Integer | TypeClass::Decimal))
+                    .collect(),
+                classes,
+            });
         Self {
             plan,
             session,
+            bulk,
+            pending: Vec::new(),
             batch: Vec::new(),
             batch_keys: HashSet::new(),
             batch_bytes: 0,
@@ -1029,6 +1361,20 @@ impl BatchWriter {
             return Ok(());
         }
         self.started = true;
+        if self.bulk.is_some() && self.plan.dialect == Dialect::Postgres {
+            let sql = format!(
+                "SELECT c.relkind IN ('r', 'p') AND NOT c.relrowsecurity AND NOT EXISTS (SELECT 1 FROM pg_rewrite r WHERE r.ev_class = c.oid AND r.ev_type = '3') FROM pg_class c WHERE c.oid = to_regclass({})",
+                super::quote_literal(&self.plan.target)
+            );
+            let table = self
+                .session
+                .execute(&sql)
+                .await
+                .map_err(|message| Failure { row: None, message })?;
+            if !cell_flag(&table, 0, 0) {
+                self.bulk = None;
+            }
+        }
         if self.plan.identity_insert {
             let sql = format!("SET IDENTITY_INSERT {} ON", self.plan.target);
             self.session
@@ -1049,6 +1395,33 @@ impl BatchWriter {
                     self.plan.columns.len()
                 ),
             });
+        }
+        if let Some(message) = self.plan.ambiguous_decimal(&row) {
+            return Err(Failure {
+                row: Some(self.processed as u32 + 1),
+                message,
+            });
+        }
+        if self.bulk.is_some() {
+            self.start().await?;
+        }
+        if self.bulk.is_some() {
+            if self.pending.is_empty() {
+                self.batch_start = self.processed;
+            }
+            self.batch_bytes += row
+                .iter()
+                .map(|value| value.as_ref().map_or(4, |value| value.len() + 2))
+                .sum::<usize>()
+                + 8;
+            self.pending.push(row);
+            self.processed += 1;
+            if self.pending.len() >= self.plan.dialect.bulk_rows()
+                || self.batch_bytes >= MAX_BATCH_BYTES
+            {
+                self.flush().await?;
+            }
+            return Ok(());
         }
         let literals = self.plan.row_literals(&row);
         let positions = self.plan.key_positions();
@@ -1125,9 +1498,62 @@ impl BatchWriter {
         )
     }
 
+    async fn run_bulk(&mut self, rows: &[Vec<Option<String>>]) -> Result<Counts, String> {
+        let Some(bulk) = &self.bulk else {
+            return Err("Array-DML nicht verfügbar.".into());
+        };
+        let mut index = 0;
+        let mut written = 0;
+        while index < rows.len() {
+            let mut binds = Vec::new();
+            while let Some(row) = rows
+                .get(index)
+                .and_then(|row| self.plan.bulk_row(&bulk.classes, row))
+            {
+                binds.push(row);
+                index += 1;
+            }
+            if !binds.is_empty() {
+                written += self
+                    .session
+                    .execute_many(&bulk.sql, &bulk.numeric, binds)
+                    .await?;
+                continue;
+            }
+            let mut literals = Vec::new();
+            while literals.len() < self.plan.dialect.batch_rows()
+                && rows
+                    .get(index)
+                    .is_some_and(|row| self.plan.bulk_row(&bulk.classes, row).is_none())
+            {
+                literals.push(self.plan.row_literals(&rows[index]));
+                index += 1;
+            }
+            let result = self
+                .session
+                .execute(&self.plan.insert_sql(&literals))
+                .await?;
+            written += if self.plan.dialect == Dialect::Postgres && self.plan.xmax {
+                result.rows.len() as u64
+            } else {
+                literals.len() as u64
+            };
+        }
+        Ok(Counts {
+            inserted: written,
+            updated: 0,
+            skipped: (rows.len() as u64).saturating_sub(written),
+        })
+    }
+
     async fn locate(&mut self, rows: &[Vec<String>]) -> Option<usize> {
-        let (_, rollback) = self.plan.dialect.savepoint()?;
-        if self.session.execute(rollback).await.is_err() {
+        let (create, rollback) = self.plan.dialect.savepoint()?;
+        let reset = if self.plan.dialect == Dialect::Sqlite {
+            create
+        } else {
+            rollback
+        };
+        if self.session.execute(reset).await.is_err() {
             let probe = (self.plan.dialect == Dialect::Mssql)
                 .then_some("IF @@TRANCOUNT = 0 BEGIN TRANSACTION")?;
             self.session.execute(probe).await.ok()?;
@@ -1146,7 +1572,7 @@ impl BatchWriter {
     }
 
     pub async fn flush(&mut self) -> Result<(), Failure> {
-        if self.batch.is_empty() {
+        if self.batch.is_empty() && self.pending.is_empty() {
             return Ok(());
         }
         self.start().await?;
@@ -1157,10 +1583,11 @@ impl BatchWriter {
             });
         }
         let rows = std::mem::take(&mut self.batch);
+        let pending = std::mem::take(&mut self.pending);
         self.batch_keys.clear();
         self.batch_bytes = 0;
         let savepoint = self.plan.dialect.savepoint();
-        if let Some((create, _)) = savepoint {
+        if let Some((create, _)) = savepoint.filter(|_| self.plan.dialect != Dialect::Sqlite) {
             self.session
                 .execute(create)
                 .await
@@ -1169,7 +1596,12 @@ impl BatchWriter {
                     message,
                 })?;
         }
-        match self.run_batch(&rows).await {
+        let result = if pending.is_empty() {
+            self.run_batch(&rows).await
+        } else {
+            self.run_bulk(&pending).await
+        };
+        match result {
             Ok(counts) => {
                 self.counts.inserted += counts.inserted;
                 self.counts.updated += counts.updated;
@@ -1178,6 +1610,14 @@ impl BatchWriter {
                 Ok(())
             }
             Err(message) => {
+                let rows = if pending.is_empty() {
+                    rows
+                } else {
+                    pending
+                        .iter()
+                        .map(|row| self.plan.row_literals(row))
+                        .collect()
+                };
                 let offset = if rows.len() > 1 && savepoint.is_some() {
                     self.locate(&rows).await.unwrap_or(0)
                 } else {
@@ -1230,6 +1670,17 @@ impl BatchWriter {
     }
 }
 
+fn mentions(message: &str, column: &str) -> bool {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    message.match_indices(column).any(|(start, found)| {
+        !message[..start].chars().next_back().is_some_and(word)
+            && !message[start + found.len()..]
+                .chars()
+                .next()
+                .is_some_and(word)
+    })
+}
+
 pub fn failure_outcome(
     failure: Failure,
     columns: &[String],
@@ -1239,7 +1690,7 @@ pub fn failure_outcome(
 ) -> CsvImportOutcome {
     let failed_column = columns
         .iter()
-        .find(|column| failure.message.contains(column.as_str()))
+        .find(|column| mentions(&failure.message, column))
         .cloned();
     let suffix = match (transactional, rollback) {
         (true, Ok(())) => "Import vollständig zurückgerollt.".to_string(),
@@ -1302,11 +1753,12 @@ pub fn validate_request(request: &CsvImportRequest) -> Result<(), String> {
 }
 
 pub async fn run_import(
-    plan: ImportPlan,
+    mut plan: ImportPlan,
     session: Box<dyn TxSession>,
     request: &CsvImportRequest,
 ) -> Result<CsvImportOutcome, String> {
     validate_request(request)?;
+    plan.decimals = Decimals::chosen(request.decimal_comma);
     let rows: super::import_source::RowStream = match &request.file {
         Some(source) => super::import_source::open_rows(source)?,
         None => Box::new(request.rows.clone().into_iter().map(Ok)),
@@ -1438,6 +1890,7 @@ mod tests {
             identity_insert: false,
             overriding: false,
             xmax: true,
+            decimals: Decimals::Database,
         }
     }
 
@@ -1569,6 +2022,100 @@ mod tests {
         assert!(pg
             .insert_sql(&rows(&pg))
             .ends_with("VALUES ('1', 'a''b'), ('2', NULL) RETURNING (xmax = 0)"));
+    }
+
+    #[test]
+    fn failed_column_matches_whole_names_only() {
+        let message = "invalid input syntax for type numeric: \"x\" (column amount)";
+        assert!(!mentions(message, "id"));
+        assert!(mentions(message, "amount"));
+        assert!(mentions("null value in column \"id\"", "id"));
+        assert!(!mentions("column order_id is null", "id"));
+    }
+
+    #[test]
+    fn oracle_bulk_binds_match_literals_or_fall_back() {
+        let mut oracle = plan(Dialect::Oracle, None);
+        oracle.columns = vec![
+            column("N", "NUMBER"),
+            column("T", "VARCHAR2"),
+            column("D", "DATE"),
+            column("Z", "TIMESTAMP(6) WITH TIME ZONE"),
+        ];
+        let classes = oracle.bulk_classes().unwrap();
+        assert_eq!(
+            oracle.bulk_sql(&classes),
+            "INSERT INTO \"s\".\"t\" (\"N\", \"T\", \"D\", \"Z\") VALUES (:1, :2, TO_TIMESTAMP(:3, 'YYYY-MM-DD HH24:MI:SS.FF6'), TO_TIMESTAMP_TZ(:4, 'YYYY-MM-DD HH24:MI:SS.FF6 TZH:TZM'))"
+        );
+        let bind = |row: [Option<&str>; 4]| {
+            oracle.bulk_row(&classes, &row.map(|value| value.map(String::from)))
+        };
+        assert_eq!(
+            bind([Some(" 1.234,5 "), Some("ä'\n"), Some("2024-01-02"), None]),
+            Some(vec![
+                Some("1234.5".into()),
+                Some("ä'\n".into()),
+                Some("2024-01-02 00:00:00.000000".into()),
+                None
+            ])
+        );
+        assert_eq!(
+            bind([Some("true"), None, None, Some("2024-01-02T03:04:05+02:00")]),
+            Some(vec![
+                Some("1".into()),
+                None,
+                None,
+                Some("2024-01-02 03:04:05.000000 +02:00".into())
+            ])
+        );
+        for row in [
+            [Some("-2.5E-3"), None, None, None],
+            [Some("1e-200"), None, None, None],
+            [Some("+1"), None, None, None],
+            [Some(".5"), None, None, None],
+            [Some("1".repeat(39).as_str()), None, None, None],
+            [Some("abc"), None, None, None],
+            [None, None, Some("02.01.2024"), None],
+            [None, None, None, Some("2024-01-02 03:04:05")],
+        ] {
+            assert_eq!(bind(row), None, "{row:?}");
+        }
+        assert_eq!(
+            bind([None, Some("x".repeat(4001).as_str()), None, None]),
+            None
+        );
+        oracle.columns.push(column("B", "RAW"));
+        assert!(oracle.bulk_classes().is_none());
+        assert!(plan(Dialect::Oracle, upsert()).bulk_classes().is_none());
+        assert!(plan(Dialect::Mysql, None).bulk_classes().is_none());
+        let mut pg = plan(Dialect::Postgres, None);
+        pg.columns = vec![
+            column("n", "numeric"),
+            column("b", "boolean"),
+            column("t", "text"),
+        ];
+        let classes = pg.bulk_classes().unwrap();
+        assert_eq!(
+            pg.bulk_sql(&classes),
+            "COPY \"s\".\"t\" (\"n\", \"b\", \"t\") FROM STDIN"
+        );
+        assert_eq!(
+            pg.bulk_row(
+                &classes,
+                &[Some("1,5".into()), Some("ja".into()), Some(" a\tb ".into())]
+            ),
+            Some(vec![
+                Some("1.5".into()),
+                Some("true".into()),
+                Some(" a\tb ".into())
+            ])
+        );
+        pg.columns[0].is_identity = true;
+        assert!(pg.bulk_classes().is_none());
+        pg.overriding = true;
+        assert!(pg.bulk_classes().is_some());
+        pg.xmax = false;
+        assert!(pg.bulk_classes().is_none());
     }
 
     #[test]
@@ -1771,5 +2318,136 @@ mod tests {
             .lock()
             .unwrap()
             .contains(&"ROLLBACK TO SAVEPOINT l8db_import".to_string()));
+    }
+
+    fn amounts(dialect: Dialect, decimal_comma: Option<bool>) -> ImportPlan {
+        let mut plan = plan(dialect, None);
+        plan.columns[1].data_type = "decimal(12,3)".into();
+        plan.decimals = Decimals::chosen(decimal_comma);
+        plan
+    }
+
+    fn pair(id: &str, amount: &str) -> Vec<Option<String>> {
+        vec![Some(id.into()), Some(amount.into())]
+    }
+
+    #[test]
+    fn ambiguous_decimal_commas_are_not_guessed() {
+        for value in ["1,234", " -12,500 ", "+999,000"] {
+            assert!(ambiguous_comma(value), "{value}");
+        }
+        for value in [
+            "0,125",
+            "1,5",
+            "1234,567",
+            "1.234,567",
+            "1,2345",
+            "1,234,567",
+            "1.234",
+            "x,abc",
+        ] {
+            assert!(!ambiguous_comma(value), "{value}");
+        }
+        assert_eq!(grouped("1,234", ',').as_deref(), Some("1234"));
+        assert_eq!(grouped(" -12,500 ", ',').as_deref(), Some("-12500"));
+        assert_eq!(grouped("1,234,567.5", ',').as_deref(), Some("1234567.5"));
+        assert_eq!(grouped("12.500", '.').as_deref(), Some("12500"));
+        assert_eq!(grouped("-1.234.567", '.').as_deref(), Some("-1234567"));
+        assert_eq!(grouped("12.5", '.'), None);
+        let comma = Decimals::Comma;
+        assert_eq!(
+            comma.normalize(TypeClass::Decimal, "12.500").as_deref(),
+            Some("12500")
+        );
+        assert_eq!(
+            comma.normalize(TypeClass::Integer, "1.234").as_deref(),
+            Some("1234")
+        );
+        assert_eq!(
+            Decimals::Dot
+                .normalize(TypeClass::Integer, "1,234")
+                .as_deref(),
+            Some("1234")
+        );
+        assert_eq!(
+            Decimals::Database.normalize(TypeClass::Decimal, "12.500"),
+            None
+        );
+        assert_eq!(
+            Decimals::Database.normalize(TypeClass::Integer, "1,234"),
+            None
+        );
+        assert_eq!(comma.normalize(TypeClass::Text, "1.234"), None);
+        for value in ["1,5", "1234", "1,234.", "1,23,456", ",123", "1.234,5"] {
+            assert_eq!(grouped(value, ','), None, "{value}");
+        }
+        let auto = amounts(Dialect::Mysql, None);
+        let message = auto.ambiguous_decimal(&pair("1", "1,234")).unwrap();
+        assert!(message.contains("Spalte name") && message.contains("„1,234“"));
+        assert!(auto.ambiguous_decimal(&pair("1,234", "0,5")).is_none());
+        assert_eq!(auto.row_literals(&pair("1", "0,125")), ["1", "0.125"]);
+        let comma = amounts(Dialect::Mysql, Some(true));
+        assert!(comma.ambiguous_decimal(&pair("1", "1,234")).is_none());
+        assert_eq!(comma.row_literals(&pair("1", "1,234")), ["1", "1.234"]);
+        let dot = amounts(Dialect::Mysql, Some(false));
+        assert!(dot.ambiguous_decimal(&pair("1", "1,234")).is_none());
+        assert_eq!(dot.row_literals(&pair("1", "1,234")), ["1", "1234"]);
+        assert_eq!(dot.row_literals(&pair("1", "1,5")), ["1", "'1,5'"]);
+        let pg = amounts(Dialect::Postgres, Some(false));
+        assert_eq!(
+            pg.bulk_row(
+                &[TypeClass::Integer, TypeClass::Decimal],
+                &pair("1", "12,500.25")
+            ),
+            Some(vec![Some("1".into()), Some("12500.25".into())])
+        );
+    }
+
+    #[tokio::test]
+    async fn writer_rejects_ambiguous_decimals_before_writing() {
+        let log = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let recorder = || {
+            Box::new(Recorder {
+                log: log.clone(),
+                fail_on: None,
+            })
+        };
+        let mut writer = BatchWriter::new(amounts(Dialect::Sqlite, None), recorder());
+        writer.push(pair("1", "0,5")).await.ok().unwrap();
+        let failure = writer.push(pair("2", "1,234")).await.err().unwrap();
+        assert_eq!(failure.row, Some(2));
+        assert!(
+            failure.message.contains("mehrdeutig"),
+            "{}",
+            failure.message
+        );
+        assert!(log.lock().unwrap().iter().all(|sql| !sql.contains("1.234")));
+        log.lock().unwrap().clear();
+        let mut writer = BatchWriter::new(amounts(Dialect::Sqlite, Some(false)), recorder());
+        writer.push(pair("2", "1,234")).await.ok().unwrap();
+        writer.commit().await.ok().unwrap();
+        assert!(log
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|sql| sql.contains("VALUES (2, 1234)")));
+    }
+
+    #[test]
+    fn decimal_handling_stays_within_the_row_budget() {
+        let plan = amounts(Dialect::Mysql, None);
+        let rows: Vec<Vec<Option<String>>> = (0..200_000)
+            .map(|n| pair(&n.to_string(), &format!("{},{}", n % 1000, n % 7)))
+            .collect();
+        let started = std::time::Instant::now();
+        let mut flagged = 0;
+        for row in &rows {
+            flagged += usize::from(plan.ambiguous_decimal(row).is_some());
+            std::hint::black_box(plan.row_literals(row));
+        }
+        let elapsed = started.elapsed();
+        eprintln!("200000 Zeilen Dezimalprüfung + Literale: {elapsed:?}");
+        assert_eq!(flagged, 0);
+        assert!(elapsed < std::time::Duration::from_secs(3), "{elapsed:?}");
     }
 }

@@ -21,6 +21,16 @@ pub struct Resolved {
     pub production_locked: bool,
     pub environment: Option<String>,
     pub via: Via,
+    pub backslash_literals: bool,
+}
+
+impl Resolved {
+    pub fn sql_target(&self) -> crate::automation::vars::SqlTarget {
+        crate::automation::vars::SqlTarget {
+            kind: self.kind,
+            backslash_literals: self.backslash_literals,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,7 +99,7 @@ fn lookup<'a>(
     }
 }
 
-fn key_value_pattern(raw: &str, keys: &str) -> Regex {
+fn key_value_pattern(raw: &str, keys: &str) -> Option<Regex> {
     let pattern = if raw.contains(';') {
         format!(
             r#"(?i)(^|;)(\s*(?:{keys})\s*=\s*)(\{{(?:[^}}]|\}}\}})*\}}|"(?:[^"]|"")*"|'[^']*'|[^;]*)"#
@@ -97,7 +107,7 @@ fn key_value_pattern(raw: &str, keys: &str) -> Regex {
     } else {
         format!(r#"(?i)(^|\s)((?:{keys})\s*=\s*)('(?:[^'\\]|\\.)*'|\S*)"#)
     };
-    Regex::new(&pattern).expect("gültiges Muster")
+    Regex::new(&pattern).ok()
 }
 
 fn quote_key_value(raw: &str, password: &str) -> String {
@@ -113,19 +123,18 @@ fn quote_key_value(raw: &str, password: &str) -> String {
     if !edge && !password.contains([';', '\'', '"', '{', '}']) {
         return password.to_string();
     }
-    if Regex::new(r"(?i)(^|;)\s*(?:driver|dsn)\s*=")
-        .expect("gültiges Muster")
-        .is_match(raw)
-    {
+    if Regex::new(r"(?i)(^|;)\s*(?:driver|dsn)\s*=").is_ok_and(|pattern| pattern.is_match(raw)) {
         return format!("{{{}}}", password.replace('}', "}}"));
     }
     format!("\"{}\"", password.replace('"', "\"\""))
 }
 
 fn key_value_has_user(raw: &str) -> bool {
-    key_value_pattern(raw, "user|uid|user id|username")
-        .captures_iter(raw)
-        .any(|caps| !caps[3].trim().trim_matches(['\'', '"']).is_empty())
+    key_value_pattern(raw, "user|uid|user id|username").is_some_and(|pattern| {
+        pattern
+            .captures_iter(raw)
+            .any(|caps| !caps[3].trim().trim_matches(['\'', '"']).is_empty())
+    })
 }
 
 fn inject_key_value(raw: &str, password: &str) -> String {
@@ -133,9 +142,9 @@ fn inject_key_value(raw: &str, password: &str) -> String {
     if raw.contains("***") {
         return raw.replace("***", &quoted);
     }
-    let pattern = key_value_pattern(raw, "password|pwd");
-    if let Some(caps) = pattern.captures(raw) {
-        let value = caps.get(3).expect("Gruppe");
+    let value = key_value_pattern(raw, "password|pwd")
+        .and_then(|pattern| pattern.captures(raw).and_then(|caps| caps.get(3)));
+    if let Some(value) = value {
         if !value.as_str().trim().is_empty() {
             return raw.to_string();
         }
@@ -152,7 +161,7 @@ fn has_user_without_password(raw: &str) -> bool {
     if !raw.contains("://") {
         return key_value_has_user(raw)
             && !key_value_pattern(raw, "password|pwd")
-                .captures(raw)
+                .and_then(|pattern| pattern.captures(raw))
                 .is_some_and(|caps| !caps[3].trim().is_empty() && &caps[3] != "***");
     }
     url::Url::parse(raw)
@@ -531,7 +540,10 @@ pub async fn resolve(
             Via::Ssh(info.local_port),
         )
     } else if uses_proxy {
-        let proxy = connection.proxy.as_ref().expect("Proxy gesetzt");
+        let proxy = connection
+            .proxy
+            .as_ref()
+            .ok_or("Proxy-Konfiguration fehlt.")?;
         let (remote_host, remote_port) = proxy_target(&base, connection.kind)?;
         let request = ProxyTunnelRequest {
             id: tunnel_id(&connection.id),
@@ -552,9 +564,10 @@ pub async fn resolve(
             Via::Proxy(info.local_port),
         )
     } else {
-        (base, Via::Direct)
+        (base.clone(), Via::Direct)
     };
     let resolved = Arc::new(Resolved {
+        backslash_literals: crate::db::provider::backslash_literals(connection.kind, &base),
         id: connection.id,
         name: connection.name,
         kind: connection.kind,

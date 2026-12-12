@@ -81,6 +81,7 @@ import {
   aiSkills,
   aiStatus,
 } from "@/lib/db/ai";
+import { t3Handoff, t3Open } from "@/lib/db/t3";
 import { getFunctionDefinition } from "@/lib/db/transactions";
 import type { TableInfo } from "@/lib/db/types";
 import { databaseFromConnectionString, useDbSelectionStore } from "@/lib/db-selection";
@@ -93,8 +94,11 @@ import { useQueryHistoryStore } from "@/lib/query-history";
 import { queryTabLabel } from "@/lib/query-tab-title";
 import { scrollBehavior } from "@/lib/scroll-behavior";
 import { effectiveConnectionString } from "@/lib/ssh";
+import { useT3Status } from "@/lib/t3/status";
 import { useTableTabs } from "@/lib/table-tabs";
 import { cn } from "@/lib/utils";
+import { T3Mark } from "../t3/t3-mark";
+import { T3View } from "../t3/t3-view";
 import { type AiAccessLevel, AiAccessStrip } from "./ai-access-strip";
 import { AiApproval } from "./ai-approval";
 import { AiApprovalPicker } from "./ai-approval-picker";
@@ -144,7 +148,9 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
   const session = sessions.find((entry) => entry.id === state.sessionId);
   const [cwd, setCwd] = useState("");
   const [prompt, setPrompt] = useState("");
-  const [panelView, setView] = useState<"chat" | "settings" | "history">("chat");
+  const [panelView, setView] = useState<"chat" | "settings" | "history" | "t3">("chat");
+  const t3 = useT3Status();
+  const [t3Thread, setT3Thread] = useState<string | null>(null);
   const minimized = state.minimized && !fullPage;
   const view = minimized || (fullPage && panelView === "history") ? "chat" : panelView;
   const [panelTab, setPanelTab] = useState<"chat" | "results">("chat");
@@ -256,6 +262,12 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
   const features = useNewFeatureVisibility<HTMLElement>("ai.chat");
   const minimizeFeature = useNewFeatureVisibility<HTMLDivElement>(
     !fullPage && !minimized ? "ai.chat.minimize" : undefined,
+  );
+  const t3Feature = useNewFeatureVisibility<HTMLSpanElement>(
+    t3.status?.installed ? "ai.t3" : undefined,
+  );
+  const handoffFeature = useNewFeatureVisibility<HTMLDivElement>(
+    t3.status?.running ? "ai.t3.handoff" : undefined,
   );
   const titleFeature = useNewFeatureVisibility<HTMLSpanElement>(
     session?.icon && !minimized ? "ai.chat.title" : undefined,
@@ -1224,6 +1236,55 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
       : allowWrites && cap !== "read"
         ? "write"
         : "read";
+  const t3Available = Boolean(t3.status?.installed);
+  const canHandoff = Boolean(t3.status?.running && thread.length > 0 && !busy);
+  const handoff = async () => {
+    try {
+      if (profile.provider === "t3" && session?.nativeId) {
+        await t3Open(session.nativeId);
+        return;
+      }
+      const lines = thread
+        .filter((message) => message.text.trim())
+        .slice(-30)
+        .map(
+          (message) =>
+            `${message.role === "user" ? "Nutzer" : "Assistent"}: ${message.text.trim()}`,
+        );
+      const conversation = Array.from(lines.join("\n\n")).slice(-150_000).join("");
+      const text = [
+        "Übergabe aus dem l8db-KI-Assistenten.",
+        active ? `Aktive Verbindung in l8db: ${active.name} (${active.kind})` : "",
+        conversation ? `Bisheriges Gespräch:\n\n${conversation}` : "",
+        "Mach hier weiter.",
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+      const id = await t3Handoff(cwd, text, session?.title || "Aus l8db");
+      setT3Thread(id);
+      setView("t3");
+      await t3Open(id);
+    } catch (reason) {
+      setError(String(reason));
+    }
+  };
+  const t3Button = t3Available ? (
+    <span ref={t3Feature.ref} className="relative inline-flex">
+      <IconButton
+        size="icon"
+        variant={view === "t3" ? "secondary" : "ghost"}
+        aria-label="T3-Code-Threads"
+        data-feature="ai.t3"
+        disabled={busy}
+        onClick={() => setView(view === "t3" ? "chat" : "t3")}
+      >
+        <T3Mark />
+      </IconButton>
+      {t3Feature.isNew && (
+        <span className="pointer-events-none absolute top-1.5 right-1.5 size-1.5 rounded-full bg-primary" />
+      )}
+    </span>
+  ) : null;
   const settingsButton = (
     <IconButton
       size="icon"
@@ -1606,6 +1667,10 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
             onNew={newChat}
             onHistory={() => setView("history")}
             onSettings={() => setView("settings")}
+            t3={t3Button}
+            onHandoff={canHandoff ? () => void handoff() : undefined}
+            handoffNew={handoffFeature.isNew}
+            handoffRef={handoffFeature.ref}
             onFullPage={() => void navigate({ to: "/ai" })}
             onMinimize={() => state.setMinimized(true)}
             onRestore={() => state.setMinimized(false)}
@@ -1646,6 +1711,8 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
             <AiCapabilities metadata={metadata} />
           </div>
         </div>
+      ) : view === "t3" ? (
+        <T3View threadId={t3Thread} onThread={setT3Thread} />
       ) : view === "history" ? (
         <div ref={historyFeature.ref} className="min-h-0 flex-1 px-1 pb-1">
           <SidebarNav {...history} />
@@ -1687,7 +1754,12 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
                   title="Gespräche"
                   collapsible
                   onNew={newChat}
-                  headerActions={settingsButton}
+                  headerActions={
+                    <>
+                      {t3Button}
+                      {settingsButton}
+                    </>
+                  }
                 />
               </div>
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">{main}</div>

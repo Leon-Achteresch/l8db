@@ -5,6 +5,7 @@ import type { ScriptRunMode } from "@/features/query/script-run-dialog";
 import { createChangedOnlyJsonStorage } from "@/lib/buffered-storage";
 import type { CsvColumnMapping, CsvEmptyFieldMode, ImportTargetColumn } from "@/lib/csv-import";
 import type { CsvImportOutcome, ImportFormat, ImportPreview } from "@/lib/db";
+import { ownKeys } from "@/lib/window-sync";
 
 export interface SqlImportDraft {
   fileName: string | null;
@@ -33,6 +34,7 @@ export interface CsvImportDraft {
   hasHeader: boolean | null;
   emptyField: CsvEmptyFieldMode;
   nullText?: string;
+  decimalSeparator?: "auto" | "comma" | "dot";
   targetTable: string | null;
   targetColumns: ImportTargetColumn[];
   mappings: CsvColumnMapping[];
@@ -76,6 +78,8 @@ interface ImportWorkspace {
   patchCsv: (key: string, patch: Partial<CsvImportDraft>) => void;
 }
 
+const own = ownKeys<ImportWorkspace>(["sql", "csv"]);
+
 export const useImportWorkspace = create<ImportWorkspace>()(
   persist(
     (set) => ({
@@ -93,6 +97,7 @@ export const useImportWorkspace = create<ImportWorkspace>()(
     {
       name: "l8db.import-workspace",
       storage: createChangedOnlyJsonStorage(),
+      merge: own.merge,
       partialize: (state) => ({
         sql: Object.fromEntries(
           Object.entries(state.sql).map(([key, draft]) => [
@@ -110,6 +115,8 @@ export const useImportWorkspace = create<ImportWorkspace>()(
     },
   ),
 );
+
+own.sync("l8db.import-workspace", useImportWorkspace);
 
 export function selectSqlImportFile(
   key: string,

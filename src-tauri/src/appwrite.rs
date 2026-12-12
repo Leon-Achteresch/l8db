@@ -210,15 +210,18 @@ struct SiteList {
     sites: Vec<AppwriteSite>,
 }
 
-fn client() -> &'static reqwest::Client {
-    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .timeout(Duration::from_secs(20))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .expect("Appwrite HTTP client")
-    })
+fn client() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .timeout(Duration::from_secs(20))
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .map_err(|e| e.to_string())
+        })
+        .as_ref()
+        .map_err(Clone::clone)
 }
 
 fn validate_endpoint(raw: &str) -> Result<String, String> {
@@ -318,7 +321,7 @@ async fn get<T: serde::de::DeserializeOwned>(
                 &format!(r#"{{"method":"offset","values":[{offset}]}}"#),
             );
     }
-    let response = client()
+    let response = client()?
         .get(url)
         .header("X-Appwrite-Project", project_id)
         .header("X-Appwrite-Key", api_key)
@@ -460,7 +463,7 @@ pub async fn appwrite_create_bucket(
     }
     let (profile, key) = profile_and_key(&id).await?;
     let response = write_auth(
-        client().post(format!("{}/storage/buckets", profile.endpoint)),
+        client()?.post(format!("{}/storage/buckets", profile.endpoint)),
         &profile,
         &key,
     )
@@ -499,7 +502,7 @@ pub async fn appwrite_rename_bucket(
     }
     let (profile, key) = profile_and_key(&id).await?;
     let response = write_auth(
-        client().put(format!("{}/storage/buckets/{bucket_id}", profile.endpoint)),
+        client()?.put(format!("{}/storage/buckets/{bucket_id}", profile.endpoint)),
         &profile,
         &key,
     )
@@ -530,7 +533,7 @@ pub async fn appwrite_delete_bucket(id: String, bucket_id: String) -> Result<(),
     let bucket_id = validate_id(&bucket_id)?;
     let (profile, key) = profile_and_key(&id).await?;
     let response = write_auth(
-        client().delete(format!("{}/storage/buckets/{bucket_id}", profile.endpoint)),
+        client()?.delete(format!("{}/storage/buckets/{bucket_id}", profile.endpoint)),
         &profile,
         &key,
     )
@@ -649,7 +652,6 @@ async fn upload_path(
         if file_id.as_ref().is_some_and(|previous| previous != &id) {
             return Err("Appwrite hat die Datei-ID während des Uploads geändert.".into());
         }
-        file_id = Some(id);
         offset += size as u64;
         if offset == metadata.len() {
             if uploaded
@@ -659,8 +661,9 @@ async fn upload_path(
             {
                 return Err("Appwrite hat den Upload nicht vollständig bestätigt.".into());
             }
-            return Ok(file_id.unwrap());
+            return Ok(id);
         }
+        file_id = Some(id);
     }
 }
 
@@ -680,7 +683,7 @@ pub async fn appwrite_upload_file(
         &profile,
         &api_key,
         &bucket_id,
-        crate::baas_file::upload_client(),
+        crate::baas_file::upload_client()?,
     )
     .await?;
     Ok(Some(file_id))
@@ -707,7 +710,7 @@ pub async fn appwrite_rename_file(
         return Err("Ungültiger Appwrite-Dateiname.".into());
     }
     let (profile, api_key) = profile_and_key(&id).await?;
-    let response = client()
+    let response = client()?
         .put(format!(
             "{}/storage/buckets/{bucket_id}/files/{file_id}",
             profile.endpoint
@@ -746,7 +749,7 @@ pub async fn appwrite_delete_file(
     let bucket_id = validate_id(&bucket_id)?;
     let file_id = validate_id(&file_id)?;
     let (profile, api_key) = profile_and_key(&id).await?;
-    let response = client()
+    let response = client()?
         .delete(format!(
             "{}/storage/buckets/{bucket_id}/files/{file_id}",
             profile.endpoint
@@ -796,7 +799,7 @@ pub async fn appwrite_preview_file(
     bucket_id: String,
     file_id: String,
 ) -> Result<crate::baas_file::BaasFilePreview, String> {
-    crate::baas_file::preview_response(file_response(&id, &bucket_id, &file_id, client()).await?)
+    crate::baas_file::preview_response(file_response(&id, &bucket_id, &file_id, client()?).await?)
         .await
 }
 
@@ -815,7 +818,7 @@ pub async fn appwrite_download_file(
         &id,
         &bucket_id,
         &file_id,
-        crate::baas_file::download_client(),
+        crate::baas_file::download_client()?,
     )
     .await?;
     crate::baas_file::save_response(response, path).await?;
@@ -933,7 +936,7 @@ pub async fn appwrite_create_user(
         return Err("Ungültige Appwrite-Benutzerdaten.".into());
     }
     let (profile, key) = profile_and_key(&id).await?;
-    let response = write_auth(client().post(format!("{}/users", profile.endpoint)), &profile, &key)
+    let response = write_auth(client()?.post(format!("{}/users", profile.endpoint)), &profile, &key)
         .json(&serde_json::json!({"userId": "unique()", "email": email, "password": password, "name": name}))
         .send().await.map_err(|_| "Appwrite Auth ist nicht erreichbar.".to_string())?;
     if !response.status().is_success() {
@@ -969,7 +972,7 @@ pub async fn appwrite_update_user_email(
     }
     let (profile, key) = profile_and_key(&id).await?;
     let response = write_auth(
-        client().patch(format!("{}/users/{user_id}/email", profile.endpoint)),
+        client()?.patch(format!("{}/users/{user_id}/email", profile.endpoint)),
         &profile,
         &key,
     )
@@ -1000,7 +1003,7 @@ pub async fn appwrite_delete_user(id: String, user_id: String) -> Result<(), Str
     let user_id = validate_id(&user_id)?;
     let (profile, key) = profile_and_key(&id).await?;
     let response = write_auth(
-        client().delete(format!("{}/users/{user_id}", profile.endpoint)),
+        client()?.delete(format!("{}/users/{user_id}", profile.endpoint)),
         &profile,
         &key,
     )
@@ -1023,7 +1026,7 @@ pub async fn appwrite_delete_function(id: String, function_id: String) -> Result
     let function_id = validate_id(&function_id)?;
     let (profile, key) = profile_and_key(&id).await?;
     let response = write_auth(
-        client().delete(format!("{}/functions/{function_id}", profile.endpoint)),
+        client()?.delete(format!("{}/functions/{function_id}", profile.endpoint)),
         &profile,
         &key,
     )
@@ -1289,7 +1292,7 @@ mod tests {
             name: "Test".into(),
             region: None,
         };
-        let id = upload_path(&path, &profile, "secret", "bucket_1", client())
+        let id = upload_path(&path, &profile, "secret", "bucket_1", client().unwrap())
             .await
             .unwrap();
         assert_eq!(id, "uploaded_1");

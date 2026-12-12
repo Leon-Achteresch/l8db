@@ -28,4 +28,13 @@ runs:
         if [ "$INSTALL_SMOKE" = true ]; then
           packages+=(xvfb dbus-x11)
         fi
-        sudo apt-get install -y --no-install-recommends "${packages[@]}"
+        for attempt in 1 2 3; do
+          if sudo apt-get install -y --no-install-recommends "${packages[@]}"; then
+            exit 0
+          fi
+          if [ "$attempt" = 3 ]; then
+            exit 1
+          fi
+          sleep 30
+          sudo apt-get update
+        done

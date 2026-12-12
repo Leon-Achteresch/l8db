@@ -395,8 +395,9 @@ pub async fn dump_to_vault(
         .map_err(|error| format!("Tresordatei konnte nicht angelegt werden: {error}"))?;
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+        use std::{fs::Permissions, os::unix::fs::PermissionsExt};
+        file.set_permissions(Permissions::from_mode(0o600))
+            .await
             .map_err(|error| error.to_string())?;
     }
     let (encryptor, header) = Encryptor::new(vault.keys.file.as_ref(), &vault.keys.key_id)?;
@@ -445,7 +446,7 @@ pub async fn dump_to_vault(
     )
     .await;
     if let Err(error) = outcome {
-        let _ = std::fs::remove_file(path);
+        discard(path).await;
         return Err(error);
     }
     let digests = digests
@@ -454,10 +455,16 @@ pub async fn dump_to_vault(
         .clone()
         .ok_or("Prüfsumme fehlt")?;
     if digests.plain_bytes == 0 {
-        let _ = std::fs::remove_file(path);
+        discard(path).await;
         return Err("pg_dump hat keine Daten geliefert.".into());
     }
     Ok(digests)
+}
+
+async fn discard(path: &Path) {
+    if let Err(error) = tokio::fs::remove_file(path).await {
+        log::warn!("Tresordatei {} nicht entfernt: {error}", path.display());
+    }
 }
 
 struct Pending {

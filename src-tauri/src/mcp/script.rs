@@ -1,7 +1,7 @@
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::io::Read;
 use std::path::Path;
+use tokio::io::AsyncReadExt;
 
 use super::config::{McpConfig, McpConnection};
 use super::redact::Redactor;
@@ -30,20 +30,20 @@ pub fn tool_definition() -> Value {
 
 const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 
-fn read_file(path: &str) -> Result<String, String> {
+async fn read_file(path: &str) -> Result<String, String> {
     let path = Path::new(path);
     if !path.is_absolute() {
         return Err("file braucht einen absoluten Pfad.".into());
     }
     let unreadable = |_| "file: Datei nicht gefunden oder nicht lesbar.".to_string();
-    let path = std::fs::canonicalize(path).map_err(unreadable)?;
+    let path = tokio::fs::canonicalize(path).await.map_err(unreadable)?;
     if !path
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("sql"))
     {
         return Err("file muss auf eine .sql-Datei zeigen (auch nach Auflösen von Links).".into());
     }
-    let meta = std::fs::metadata(&path).map_err(unreadable)?;
+    let meta = tokio::fs::metadata(&path).await.map_err(unreadable)?;
     if !meta.is_file() {
         return Err("file ist keine reguläre Datei.".into());
     }
@@ -52,8 +52,12 @@ fn read_file(path: &str) -> Result<String, String> {
         return Err(too_big());
     }
     let mut bytes = Vec::new();
-    std::fs::File::open(&path)
-        .and_then(|file| file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes))
+    tokio::fs::File::open(&path)
+        .await
+        .map_err(unreadable)?
+        .take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .await
         .map_err(unreadable)?;
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err(too_big());
@@ -65,11 +69,11 @@ fn read_file(path: &str) -> Result<String, String> {
     })
 }
 
-fn source(args: &Value) -> Result<(String, bool), String> {
+async fn source(args: &Value) -> Result<(String, bool), String> {
     match (arg_str(args, "sql").trim(), arg_str(args, "file").trim()) {
         ("", "") => Err("sql oder file angeben.".into()),
         (sql, "") => Ok((sql.to_string(), false)),
-        ("", file) => Ok((read_file(file)?, true)),
+        ("", file) => Ok((read_file(file).await?, true)),
         _ => Err("Nur eines von sql und file angeben.".into()),
     }
 }
@@ -516,7 +520,7 @@ impl Server {
         if !super::server::sql_family(connection.kind) {
             return Err("script unterstützt nur SQL-Datenbanken.".into());
         }
-        let (sql, from_file) = source(args)?;
+        let (sql, from_file) = source(args).await?;
         let plan = if from_file {
             plan_file(connection.kind, &sql)?
         } else {
@@ -949,32 +953,34 @@ mod tests {
         Ok(())
     }
 
-    fn issue_275_file(args: Value) -> Result<String, String> {
-        source(&args).map(|(sql, from_file)| {
+    async fn issue_275_file(args: Value) -> Result<String, String> {
+        source(&args).await.map(|(sql, from_file)| {
             assert!(from_file);
             sql
         })
     }
 
-    #[test]
-    fn issue_275_file_is_planned_like_sql() {
+    #[tokio::test]
+    async fn issue_275_file_is_planned_like_sql() {
         let dir = tempfile::tempdir().unwrap();
         let script = "DEFINE n = 5\nINSERT INTO t VALUES (&n);\nBEGIN\n  NULL;\nEND;\n/\nSELECT 1 FROM dual;";
         let path = dir.path().join("Skript.SQL");
         std::fs::write(&path, format!("\u{feff}{script}\n")).unwrap();
-        let text = issue_275_file(json!({"file": path.to_str().unwrap(), "sql": "  "})).unwrap();
+        let text = issue_275_file(json!({"file": path.to_str().unwrap(), "sql": "  "}))
+            .await
+            .unwrap();
         assert_eq!(
             sqls(&plan_file(DatabaseKind::Oracle, &text).unwrap()),
             sqls(&plan(DatabaseKind::Oracle, script).unwrap())
         );
         assert_eq!(
-            source(&json!({"sql": " SELECT 1 "})),
+            source(&json!({"sql": " SELECT 1 "})).await,
             Ok(("SELECT 1".to_string(), false))
         );
     }
 
-    #[test]
-    fn issue_275_large_package_body_from_file_is_one_statement() {
+    #[tokio::test]
+    async fn issue_275_large_package_body_from_file_is_one_statement() {
         let dir = tempfile::tempdir().unwrap();
         let mut body = String::from("CREATE OR REPLACE PACKAGE BODY app_pkg AS\n");
         let mut procedures = 0;
@@ -988,7 +994,9 @@ mod tests {
         let path = dir.path().join("app_pkg.sql");
         std::fs::write(&path, &body).unwrap();
         let started = std::time::Instant::now();
-        let text = issue_275_file(json!({"file": path.to_str().unwrap()})).unwrap();
+        let text = issue_275_file(json!({"file": path.to_str().unwrap()}))
+            .await
+            .unwrap();
         let plan = plan_file(DatabaseKind::Oracle, &text).unwrap();
         issue_275_check(&issue_275_oracle(), &plan).unwrap();
         let elapsed = started.elapsed();
@@ -1003,8 +1011,8 @@ mod tests {
         assert!(elapsed < std::time::Duration::from_secs(5), "{elapsed:?}");
     }
 
-    #[test]
-    fn issue_275_rejects_unsafe_files_without_echoing_content() {
+    #[tokio::test]
+    async fn issue_275_rejects_unsafe_files_without_echoing_content() {
         let dir = tempfile::tempdir().unwrap();
         let secret = "TOPSECRET_hunter2";
         let file = |name: &str, bytes: &[u8]| {
@@ -1042,7 +1050,9 @@ mod tests {
             (json!({"file": big}), "größer als 4 MB"),
             (json!({"file": binary}), "UTF-8"),
         ] {
-            let error = issue_275_file(args.clone()).expect_err(&args.to_string());
+            let error = issue_275_file(args.clone())
+                .await
+                .expect_err(&args.to_string());
             assert!(error.contains(expected), "{args}: {error}");
             assert!(
                 !error.contains("hunter2") && !error.contains("TOP"),
@@ -1051,8 +1061,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn issue_275_non_sql_file_errors_do_not_echo_content() {
+    #[tokio::test]
+    async fn issue_275_non_sql_file_errors_do_not_echo_content() {
         let dir = tempfile::tempdir().unwrap();
         let connection = issue_275_oracle();
         for (name, content, fails) in [
@@ -1067,7 +1077,7 @@ mod tests {
         ] {
             let path = dir.path().join(name);
             std::fs::write(&path, content).unwrap();
-            let text = issue_275_file(json!({"file": path})).unwrap();
+            let text = issue_275_file(json!({"file": path})).await.unwrap();
             let mut connection = connection.clone();
             connection.allow_ddl = name != "drop.sql";
             let result = plan_file(connection.kind, &text)

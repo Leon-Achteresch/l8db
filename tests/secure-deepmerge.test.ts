@@ -31,8 +31,11 @@ test("shadcn resolves the maintained security fork with no audit exceptions", ()
   expect(registry.resolve("deepmerge")).toBe(entry);
   const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
   expect(workflow).toContain("run: bun audit\n");
-  expect(workflow).toContain("run: cargo audit\n");
+  expect(workflow).toContain("run: scripts/cargo-audit.sh\n");
   expect(workflow).not.toMatch(/audit[^\n]*--ignore/);
+  const cargoAudit = readFileSync("scripts/cargo-audit.sh", "utf8");
+  expect(cargoAudit).toContain('cargo audit --file "$lock" "$@"');
+  expect(cargoAudit).not.toContain("--ignore");
   expect(readFileSync("src-tauri/Cargo.lock", "utf8")).not.toContain('name = "rsa"\n');
 });
 

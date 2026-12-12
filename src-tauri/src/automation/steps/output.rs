@@ -27,7 +27,7 @@ pub fn target_path(
     )
 }
 
-pub fn finish(
+pub async fn finish(
     ctx: &StepContext<'_>,
     spec: &OutputSpec,
     written: PathBuf,
@@ -39,7 +39,7 @@ pub fn finish(
         .unwrap_or_default();
     let pattern = match &spec.cleanup {
         Some(_) => {
-            let template = ctx.vars.render(&wildcard_template(&spec.path))?;
+            let template = ctx.vars.render(&wildcard_template(&spec.path)?)?;
             let stamp = spec.append_timestamp.then_some("*");
             let name = file_name_for(Path::new(&template), &extension, stamp);
             Some(
@@ -50,13 +50,15 @@ pub fn finish(
         }
         None => None,
     };
-    let path = finalize(
-        &written,
-        spec.zip,
-        spec.cleanup.as_ref(),
-        pattern.as_deref(),
-    )?;
-    let bytes = std::fs::metadata(&path).ok().map(|meta| meta.len());
+    let zip = spec.zip;
+    let cleanup = spec.cleanup.clone();
+    let (path, bytes) = tokio::task::spawn_blocking(move || {
+        let path = finalize(&written, zip, cleanup.as_ref(), pattern.as_deref())?;
+        let bytes = std::fs::metadata(&path).ok().map(|meta| meta.len());
+        Ok::<_, String>((path, bytes))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     Ok(vec![RunOutput {
         step_id: ctx.step.id.clone(),
         path: path.display().to_string(),
@@ -208,10 +210,10 @@ pub fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-pub fn wildcard_template(template: &str) -> String {
+pub fn wildcard_template(template: &str) -> Result<String, String> {
     let pattern = regex::Regex::new(r"\$\{(?:date|time|timestamp|now)(?:[:+\-|][^}]*)?\}")
-        .expect("Platzhaltermuster");
-    pattern.replace_all(template, "*").into_owned()
+        .map_err(|e| e.to_string())?;
+    Ok(pattern.replace_all(template, "*").into_owned())
 }
 
 pub fn finalize(
@@ -240,7 +242,7 @@ pub fn finalize(
     Ok(path)
 }
 
-pub fn wildcard(pattern: &str) -> regex::Regex {
+pub fn wildcard(pattern: &str) -> Result<regex::Regex, String> {
     let mut source = String::from("^");
     for ch in pattern.chars() {
         match ch {
@@ -250,7 +252,7 @@ pub fn wildcard(pattern: &str) -> regex::Regex {
         }
     }
     source.push('$');
-    regex::Regex::new(&source).expect("Wildcard-Muster")
+    regex::Regex::new(&source).map_err(|e| format!("Ungültiges Muster {pattern}: {e}"))
 }
 
 pub fn has_wildcard(text: &str) -> bool {
@@ -263,7 +265,7 @@ pub fn cleanup_dir(
     cleanup: &Cleanup,
     keep: Option<&Path>,
 ) -> Result<u64, String> {
-    let matcher = wildcard(pattern);
+    let matcher = wildcard(pattern)?;
     let entries = std::fs::read_dir(dir)
         .map_err(|e| format!("Ordner {} kann nicht gelesen werden: {e}", dir.display()))?;
     let mut files: Vec<(PathBuf, SystemTime)> = Vec::new();
@@ -482,7 +484,7 @@ mod tests {
         }
         let current = dir.path().join("r-5.csv");
         touch(&current, 0);
-        let pattern = wildcard_template("r-${timestamp}.csv");
+        let pattern = wildcard_template("r-${timestamp}.csv").unwrap();
         assert_eq!(pattern, "r-*.csv");
         let deleted = cleanup_dir(
             dir.path(),
@@ -503,7 +505,7 @@ mod tests {
         left.sort();
         assert_eq!(left, ["other.csv", "r-3.csv", "r-4.csv", "r-5.csv"]);
         assert_eq!(
-            wildcard_template("x-${date:%Y}-${date-1d}-${run_id}"),
+            wildcard_template("x-${date:%Y}-${date-1d}-${run_id}").unwrap(),
             "x-*-*-${run_id}"
         );
     }

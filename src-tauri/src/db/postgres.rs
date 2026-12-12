@@ -1196,9 +1196,17 @@ impl PgServer {
         if version.starts_with("CockroachDB") {
             Self::Cockroach
         } else if version.starts_with("PostgreSQL ")
-            && !["Redshift", "Greenplum", "Yugabyte", "YB-"]
-                .iter()
-                .any(|product| version.contains(product))
+            && ![
+                "Redshift",
+                "Greenplum",
+                "Yugabyte",
+                "YB-",
+                "Materialize",
+                "QuestDB",
+                "RisingWave",
+            ]
+            .iter()
+            .any(|product| version.contains(product))
         {
             Self::Native
         } else {
@@ -1251,6 +1259,27 @@ impl PgServer {
 const HIDDEN_ATTRIBUTE_FILTER: &str =
     "AND NOT COALESCE((to_jsonb(a) ->> 'attishidden')::boolean, false) ";
 const HIDDEN_COLUMN_FILTER: &str = "AND COALESCE(to_jsonb(c) ->> 'is_hidden', 'NO') <> 'YES' ";
+
+const NATIVE_TABLE_COLUMNS_SQL: &str = "SELECT n.nspname, c.relname, a.attname, \
+     CASE WHEN t.typtype = 'd' THEN CASE WHEN bt.typelem <> 0 AND bt.typlen = -1 THEN 'ARRAY' \
+       WHEN nbt.nspname = 'pg_catalog' THEN pg_catalog.format_type(t.typbasetype, NULL) \
+       ELSE 'USER-DEFINED' END \
+     WHEN t.typelem <> 0 AND t.typlen = -1 THEN 'ARRAY' \
+     WHEN nt.nspname = 'pg_catalog' THEN pg_catalog.format_type(a.atttypid, NULL) \
+     ELSE 'USER-DEFINED' END \
+     FROM pg_catalog.pg_attribute a \
+     JOIN pg_catalog.pg_class c ON c.oid = a.attrelid \
+     JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace \
+     JOIN pg_catalog.pg_type t ON t.oid = a.atttypid \
+     JOIN pg_catalog.pg_namespace nt ON nt.oid = t.typnamespace \
+     LEFT JOIN (pg_catalog.pg_type bt JOIN pg_catalog.pg_namespace nbt ON nbt.oid = bt.typnamespace) \
+       ON t.typtype = 'd' AND t.typbasetype = bt.oid \
+     WHERE c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped \
+       AND n.nspname NOT IN ('pg_catalog', 'information_schema') \
+       AND n.oid <> pg_catalog.pg_my_temp_schema() AND NOT pg_catalog.pg_is_other_temp_schema(n.oid) \
+       AND (pg_catalog.pg_has_role(c.relowner, 'USAGE') \
+         OR pg_catalog.has_column_privilege(c.oid, a.attnum, 'SELECT, INSERT, UPDATE, REFERENCES')) \
+     ORDER BY n.nspname, c.relname, a.attnum";
 
 pub(crate) fn visible_columns(sql: &str, cockroach: bool) -> std::borrow::Cow<'_, str> {
     if cockroach {
@@ -1550,6 +1579,11 @@ impl DatabaseAdapter for PostgresAdapter {
                     )
                     .await
                 }
+                _ if type_filter == "BASE TABLE"
+                    && self.server(&conn).await == PgServer::Native =>
+                {
+                    conn.query(NATIVE_TABLE_COLUMNS_SQL, &[]).await
+                }
                 _ => {
                     conn.query(
                         &*visible_columns(
@@ -1641,15 +1675,17 @@ impl DatabaseAdapter for PostgresAdapter {
                        AND ($2::text IS NULL OR n.nspname = $2) \
                        AND p.prosrc ILIKE $1 \
                      UNION ALL \
-                     SELECT n.nspname, c.relname, c.oid::text, ''::text, \
+                     SELECT c.nspname, c.relname, c.oid::text, ''::text, \
                             CASE WHEN c.relkind = 'm' THEN 'materialized_view'::text \
                                  ELSE 'view'::text END, \
                             pg_get_viewdef(c.oid, true) \
-                     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
-                     WHERE c.relkind IN ('v', 'm') \
-                       AND n.nspname NOT IN ('pg_catalog', 'information_schema') \
-                       AND ($2::text IS NULL OR n.nspname = $2) \
-                       AND pg_get_viewdef(c.oid, true) ILIKE $1 \
+                     FROM (SELECT n.nspname, c.relname, c.oid, c.relkind \
+                           FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+                           WHERE c.relkind IN ('v', 'm') \
+                             AND n.nspname NOT IN ('pg_catalog', 'information_schema') \
+                             AND ($2::text IS NULL OR n.nspname = $2) \
+                           OFFSET 0) c \
+                     WHERE pg_get_viewdef(c.oid, true) ILIKE $1 \
                      ORDER BY 1, 2 \
                      LIMIT $3",
                     &[&pattern, &schema, &limit],
@@ -3328,7 +3364,13 @@ impl DatabaseAdapter for PostgresAdapter {
                          ns_to.nspname, \
                          cl_to.relname, \
                          att_to.attname \
-                     FROM pg_constraint con \
+                     FROM ( \
+                         SELECT c.oid FROM pg_class c \
+                         JOIN pg_namespace n ON n.oid = c.relnamespace \
+                         WHERE n.nspname = $1 AND c.relname = $2 \
+                     ) target \
+                     JOIN pg_constraint con \
+                         ON con.conrelid = target.oid OR con.confrelid = target.oid \
                      JOIN pg_class cl_from ON con.conrelid = cl_from.oid \
                      JOIN pg_namespace ns_from ON cl_from.relnamespace = ns_from.oid \
                      JOIN pg_class cl_to ON con.confrelid = cl_to.oid \
@@ -3340,10 +3382,6 @@ impl DatabaseAdapter for PostgresAdapter {
                      JOIN pg_attribute att_to \
                          ON att_to.attrelid = con.confrelid AND att_to.attnum = u.to_attnum \
                      WHERE con.contype = 'f' \
-                       AND ( \
-                           (ns_from.nspname = $1 AND cl_from.relname = $2) \
-                           OR (ns_to.nspname = $1 AND cl_to.relname = $2) \
-                       ) \
                      ORDER BY con.conname, u.ord",
                     &[&schema, &table],
                 )
@@ -3460,26 +3498,36 @@ impl DatabaseAdapter for PostgresAdapter {
         self.timed(conn.cancel_token(), async {
             let schema_filter = schema.unwrap_or("public");
 
+            let cockroach = self.cockroach(&conn).await;
+            let primary_keys = if cockroach {
+                "SELECT ku.table_schema, ku.table_name, ku.column_name \
+                 FROM information_schema.table_constraints tc \
+                 JOIN information_schema.key_column_usage ku \
+                   ON tc.constraint_name = ku.constraint_name \
+                  AND tc.table_schema = ku.table_schema \
+                 WHERE tc.constraint_type = 'PRIMARY KEY'"
+            } else {
+                "SELECT n.nspname AS table_schema, cl.relname AS table_name, a.attname AS column_name \
+                 FROM pg_catalog.pg_constraint co \
+                 JOIN pg_catalog.pg_class cl ON cl.oid = co.conrelid \
+                 JOIN pg_catalog.pg_namespace n ON n.oid = cl.relnamespace \
+                 JOIN pg_catalog.pg_attribute a \
+                   ON a.attrelid = co.conrelid AND a.attnum = ANY(co.conkey) \
+                 WHERE co.contype = 'p' AND n.nspname = $1"
+            };
             let col_rows = conn
                 .query(
-                    &*visible_columns("SELECT c.table_schema, c.table_name, c.column_name, c.data_type, c.is_nullable, \
+                    &*visible_columns(&format!("SELECT c.table_schema, c.table_name, c.column_name, c.data_type, c.is_nullable, \
                          CASE WHEN pk.column_name IS NOT NULL THEN true ELSE false END AS is_pk \
                      FROM information_schema.columns c \
                      JOIN information_schema.tables t \
                        ON c.table_schema = t.table_schema AND c.table_name = t.table_name \
-                     LEFT JOIN ( \
-                         SELECT ku.table_schema, ku.table_name, ku.column_name \
-                         FROM information_schema.table_constraints tc \
-                         JOIN information_schema.key_column_usage ku \
-                           ON tc.constraint_name = ku.constraint_name \
-                          AND tc.table_schema = ku.table_schema \
-                         WHERE tc.constraint_type = 'PRIMARY KEY' \
-                     ) pk ON pk.table_schema = c.table_schema \
+                     LEFT JOIN ({primary_keys}) pk ON pk.table_schema = c.table_schema \
                          AND pk.table_name = c.table_name \
                          AND pk.column_name = c.column_name \
                      WHERE t.table_type = 'BASE TABLE' AND c.table_schema = $1 \
                        AND COALESCE(to_jsonb(c) ->> 'is_hidden', 'NO') <> 'YES' \
-                     ORDER BY c.table_schema, c.table_name, c.ordinal_position", self.cockroach(&conn).await),
+                     ORDER BY c.table_schema, c.table_name, c.ordinal_position"), cockroach),
                     &[&schema_filter],
                 )
                 .await
@@ -6595,6 +6643,9 @@ mod tests {
             "PostgreSQL 12.12 (Greenplum Database 7.0.0)",
             "PostgreSQL 15.12-YB-2025.1.0",
             "PostgreSQL 11.2-Yugabyte",
+            "PostgreSQL 9.5.0 on x86_64-pc-linux-gnu (Materialize v0.130.1)",
+            "PostgreSQL 12.3, compiled by Visual C++ build 1914, 64-bit, QuestDB",
+            "PostgreSQL 13.14.0-RisingWave-2.1.0",
             "CockroachDB CCL v25.1",
             "",
         ] {
@@ -6838,6 +6889,7 @@ mod tests {
         let adapter = lab_adapter();
         adapter.execute_query("DROP TABLE IF EXISTS csv_conflict_test; CREATE TABLE csv_conflict_test (a int, b int, value text UNIQUE, PRIMARY KEY (a,b)); INSERT INTO csv_conflict_test VALUES (1,1,'old')").await.unwrap();
         let mut request = CsvImportRequest {
+            decimal_comma: None,
             file: None,
             schema: "public".into(),
             table: "csv_conflict_test".into(),
@@ -6900,6 +6952,7 @@ mod tests {
             ..Default::default()
         };
         let request = crate::db::CsvImportRequest {
+            decimal_comma: None,
             file: Some(source),
             conflict: None,
             schema: "public".into(),
@@ -7475,6 +7528,7 @@ mod tests {
         adapter.execute_query("DROP TABLE IF EXISTS public.l8db_qol_csv; CREATE TABLE public.l8db_qol_csv(id int NOT NULL, name text)").await.unwrap();
         let outcome = adapter
             .csv_import(&crate::db::CsvImportRequest {
+                decimal_comma: None,
                 file: None,
                 conflict: None,
                 schema: "public".into(),
@@ -8210,6 +8264,7 @@ mod tests {
         assert!(!kept, "DDL im Skript muss mit zurückgerollt werden");
 
         let request = |rows: Vec<(i64, &str)>, updates: Option<Vec<String>>| CsvImportRequest {
+            decimal_comma: None,
             file: None,
             schema: "public".into(),
             table: "l8db_crdb_probe".into(),

@@ -103,38 +103,42 @@ async fn fetch(origin: &str, path: &str, limit: usize) -> Result<String, String>
 
 impl Cache {
     async fn index(&mut self) -> Result<&[Page], String> {
-        if self
-            .index
-            .as_ref()
-            .is_none_or(|(time, _)| time.elapsed() >= TTL)
-        {
-            let pages = parse_index(&fetch(&self.origin, "llms.txt", 256 << 10).await?);
-            if pages.is_empty() {
-                return Err("Doku-Index enthält keine Seiten.".into());
+        let index = match self.index.take() {
+            Some(index) if index.0.elapsed() < TTL => index,
+            _ => {
+                let pages = parse_index(&fetch(&self.origin, "llms.txt", 256 << 10).await?);
+                if pages.is_empty() {
+                    return Err("Doku-Index enthält keine Seiten.".into());
+                }
+                (Instant::now(), pages)
             }
-            self.index = Some((Instant::now(), pages));
-        }
-        Ok(&self.index.as_ref().unwrap().1)
+        };
+        Ok(&self.index.insert(index).1)
     }
 
     async fn page(&mut self, path: &str) -> Result<&str, String> {
-        if let Some(index) = self
+        let cached = self
             .pages
             .iter()
             .position(|(key, time, _)| key == path && time.elapsed() < TTL)
-        {
-            let entry = self.pages.remove(index).unwrap();
-            self.pages.push_back(entry);
-        } else {
-            let text = fetch(&self.origin, &format!("{path}.md"), 128 << 10).await?;
-            self.pages
-                .retain(|(key, time, _)| key != path && time.elapsed() < TTL);
-            while self.pages.len() >= MAX_PAGES {
-                self.pages.pop_front();
+            .and_then(|index| self.pages.remove(index));
+        let entry = match cached {
+            Some(entry) => entry,
+            None => {
+                let text = fetch(&self.origin, &format!("{path}.md"), 128 << 10).await?;
+                self.pages
+                    .retain(|(key, time, _)| key != path && time.elapsed() < TTL);
+                while self.pages.len() >= MAX_PAGES {
+                    self.pages.pop_front();
+                }
+                (path.into(), Instant::now(), text)
             }
-            self.pages.push_back((path.into(), Instant::now(), text));
-        }
-        Ok(&self.pages.back().unwrap().2)
+        };
+        self.pages.push_back(entry);
+        self.pages
+            .back()
+            .map(|(_, _, text)| text.as_str())
+            .ok_or_else(|| "Doku-Seite nicht verfügbar.".into())
     }
 }
 

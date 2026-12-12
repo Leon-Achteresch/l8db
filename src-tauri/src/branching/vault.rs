@@ -206,14 +206,17 @@ impl Vault {
         if !info_path.exists() {
             let master: [u8; 32] = crypto::random()?;
             let mut vault = Self::with_master(root, &master)?;
-            crate::db::secrets::store_secret(
+            if let Err(error) = crate::db::secrets::store_secret(
                 account(&vault.info.id),
                 base64::engine::general_purpose::STANDARD.encode(master),
             )
             .await
-            .inspect_err(|_| {
-                let _ = std::fs::remove_file(&info_path);
-            })?;
+            {
+                if let Err(cleanup) = tokio::fs::remove_file(&info_path).await {
+                    log::warn!("vault.json nicht entfernt: {cleanup}");
+                }
+                return Err(error);
+            }
             vault.anchor = true;
             return Ok(vault);
         }

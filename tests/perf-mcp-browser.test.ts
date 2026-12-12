@@ -93,6 +93,7 @@ async function seedMcp(page: Page) {
         workflows: false,
         testViews: false,
         autoIssueReports: true,
+        autoImprovementReports: false,
         redaction: { replacement: "***", columns: [], values: [] },
         connections: connections.map((connection, index) => ({
           ...connection,

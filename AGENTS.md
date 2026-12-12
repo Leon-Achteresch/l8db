@@ -29,7 +29,9 @@ Keep checks fast: run only what the change can break, once at the end, not after
 |---|---|
 | Docs, copy, CSS/Tailwind only | nothing |
 | `src/**/*.ts(x)` | `npx tsc -p tsconfig.app.json --noEmit`, `bunx biome check <changed files>`, and only the tests that cover the change (`grep -l <module> tests/*.test.ts`) |
-| `src-tauri/**/*.rs` | `cargo check`, plus `cargo test <module>` if logic changed |
+| `src-tauri/**/*.rs` | `cargo check`, `bun run rust:audit`, plus `cargo test <module>` if logic changed |
+
+`bun run rust:audit` runs `ohmyrust audit` over `src-tauri/` and must stay at 0 errors and 0 warnings: no `.unwrap()`/`.expect()`/`panic!` in production paths, no std mutex across `.await`, no silently dropped fallible results, no `std::fs`/`thread::sleep` on async executor threads, `reason = "..."` on every `#[allow]`. Install the pinned build: `cargo install --git https://github.com/agnogad/ohmyrust --rev d9cfdab1cb4bfac8ee9b1e5459e4e2bf3b52954b --locked` (the crates.io release misclassifies test files). Fix findings instead of rewriting code to dodge the text matcher; a justified exception goes into `src-tauri/.ohmyrust/project.json` via `ohmyrust waive <RULE> --file <path> --reason "..."`. Every `unsafe` block gets a one-line `// SAFETY:` comment, the only exception to the no-comments rule. The `ohmyrust` skill (`.claude/skills/ohmyrust/`) covers Rust tooling and lint decisions; do not run `ohmyrust init`/`fix --apply` on this repo.
 
 - Every runtime feature, including small additions, needs a scoped performance regression test. Extend an existing scenario when possible. Cover realistic large inputs, latency (median/p95), retained memory or bounded allocations/DOM, and database request counts/concurrency where applicable; include cancellation and idle behavior for background work. Functional correctness alone does not establish performance.
 - Run the feature's performance tests once after implementation and record the measured workload and limits. `bun run test:perf:core` covers shared cache/grid budgets; browser (`test:perf:browser`), constrained CPU/heap (`test:perf:constrained`) and PostgreSQL (`scripts/test-load-perf.sh`) suites run locally only; there is no performance CI. Document a baseline and resulting measurements for optimizations. Do not loosen budgets to make a regression pass.
@@ -90,6 +92,7 @@ Keep checks fast: run only what the change can break, once at the end, not after
 - Few borders: structure with spacing, typography, and subtle background tints (`bg-muted/40`) instead of outlines, dividers, and cards.
 - Little text: no explanatory subtitles or helper sentences when a label, icon, or state already says it. Short labels, numbers, and logos over prose.
 - Interactive elements must look interactive (hover/press feedback, cursor, clear on/off state) without needing a caption.
+- `toast.success` is hidden by default (setting `successToasts`). The outcome of a check, test or validation the user triggered is a result, not a confirmation: show it with `resultToast` (`src/lib/result-toast.ts`; `toast.result` in automation), and test it against the real `sonner`, not a mock. `tests/success-toasts.test.ts` guards this.
 
 ## NEW badges for features
 
@@ -134,4 +137,5 @@ All `invoke()` calls are centralized in `src/lib/db/`. TypeScript type definitio
 
 ## Rules
 - one Component per file
-- NO Comments in the Code itself
+- NO Comments in the Code itself (except one-line `// SAFETY:` comments on `unsafe` blocks)
+- The repository is public. Never commit real company or customer data: hostnames, domains, TNS aliases, users, schemas, table or column names, or rows from real databases. Use invented placeholders (`db.example.com`, `ORCL`, `SCOTT`, `ORDERS`) in code, tests, fixtures, docs, commit messages, PR texts and issues, including values seen in error messages, logs or screenshots.

@@ -363,14 +363,15 @@ fn sql_cursor(result: &Value) -> Option<Value> {
 }
 
 fn opensearch_unpaged(statement: &str) -> bool {
-    static RE: OnceLock<regex::Regex> = OnceLock::new();
+    static RE: OnceLock<Option<regex::Regex>> = OnceLock::new();
     RE.get_or_init(|| {
         regex::Regex::new(
             r"(?i)\b(group\s+by|having|distinct|join|union)\b|\b(count|sum|avg|min|max|stddev\w*|var\w*|percentiles?)\s*\(",
         )
-        .expect("regex")
+        .ok()
     })
-    .is_match(statement)
+    .as_ref()
+    .is_none_or(|re| re.is_match(statement))
 }
 
 fn looks_like_sql(filter: &str) -> bool {
@@ -802,7 +803,7 @@ impl ElasticAdapter {
         let method = reqwest::Method::from_bytes(method.as_bytes())
             .map_err(|_| format!("Unbekannte HTTP-Methode {method}"))?;
         let url = format!("{}/{}", self.base, path.trim_start_matches('/'));
-        let mut request = http_api::client(self.insecure).request(method, url);
+        let mut request = http_api::client(self.insecure)?.request(method, url);
         request = match &self.auth {
             Auth::None => request,
             Auth::Basic(user, password) => request.basic_auth(user, Some(password)),

@@ -1,7 +1,7 @@
 use std::ffi::OsStr;
 
 pub fn std_command(program: impl AsRef<OsStr>) -> std::process::Command {
-    #[allow(unused_mut)]
+    #[allow(unused_mut, reason = "only the Windows branch sets creation flags")]
     let mut command = std::process::Command::new(program);
     #[cfg(windows)]
     {

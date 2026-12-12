@@ -9,6 +9,7 @@ export function sortableColumnNames(
   details: DetailedColumnInfo[] | undefined,
 ): string[] | undefined {
   if (sort === "none") return NO_SORT;
+  if (sort === "creation_time") return ["_creationTime"];
   if (sort !== "keyword" || !details) return undefined;
   return details
     .filter(

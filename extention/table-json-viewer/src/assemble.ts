@@ -11,12 +11,12 @@ export type ColumnMapping = {
 };
 
 const ALIASES: Record<keyof ColumnMapping, string[]> = {
-  level: ["LEVEL", "LEVEL", "DEPTH"],
-  position: ["POSITION_NO", "POSITIONSNUMMER", "POSITION", "POS", "POSITION_NO"],
+  level: ["LEVEL", "DEPTH"],
+  position: ["POSITION_NO", "POSITIONSNUMMER", "POSITION", "POS"],
   name: ["NODE_NAME", "NAME", "KEY", "TAG"],
   value: ["NODE_VALUE", "WERT", "VALUE"],
   content: ["NODE_CONTENT", "INHALT", "CONTENT", "CLOB"],
-  group: ["DOCUMENT_ID", "DOCUMENT_ID", "HEAD_ID"],
+  group: ["DOCUMENT_ID", "HEAD_ID"],
   container: ["IS_OBJECT"],
 };
 

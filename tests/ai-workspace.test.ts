@@ -266,6 +266,7 @@ test("CLI provider identifiers exactly match the native backend contract", () =>
     "gemini-cli",
     "opencode",
     "copilot",
+    "t3",
   ]);
   expect(AI_PROVIDERS.find((provider) => provider.id === "gemini-cli")?.binary).toBe("gemini");
 });

@@ -33,9 +33,16 @@ test("agent pushes and development PRs run quick checks while stable and manual 
     ["push", "main", "", { full: true }, true],
     ["workflow_dispatch", "development", "", {}, true],
   ] as const) {
-    for (const job of ["browser-smoke", "rust-test", "rust-integration"]) {
+    for (const job of ["browser-smoke", "rust-integration"]) {
       expect(enabled(ci.jobs[job].if, event, branch, base, inputs)).toBe(full);
     }
+    expect(enabled(ci.jobs["rust-test"].if, event, branch, base, inputs)).toBe(true);
+    const [allTests, libTests] = ["cargo test --locked --", "cargo test --lib --locked --"].map(
+      (prefix) =>
+        ci.jobs["rust-test"].steps.find((step: { run?: string }) => step.run?.startsWith(prefix)),
+    );
+    expect(enabled(allTests.if, event, branch, base, inputs)).toBe(full);
+    expect(enabled(libTests.if, event, branch, base, inputs)).toBe(!full);
     const quick = ci.jobs.rust.steps.find(
       (step: { run?: string }) => step.run === "cargo check --locked",
     );

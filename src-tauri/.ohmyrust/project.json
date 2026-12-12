@@ -1,0 +1,415 @@
+{
+  "waivers": [
+    {
+      "added_at": "2026-12-10T10:55:58Z",
+      "reason": "Tauri commands and serde payloads take JSON booleans from the frontend; enum conversion would change the IPC contract",
+      "rule": "RAW_BOOL_PARAM"
+    },
+    {
+      "added_at": "2026-12-10T10:55:58Z",
+      "reason": "Adapter files mirror one database family each; splitting is a separate refactor, not a correctness issue",
+      "rule": "LARGE_FILE_LOC"
+    },
+    {
+      "added_at": "2026-12-10T10:55:58Z",
+      "reason": "File-level clone count heuristic; clones of Arc handles and small config structs are intended",
+      "rule": "CLONE_DENSITY"
+    },
+    {
+      "added_at": "2026-12-10T10:57:02Z",
+      "file": "Cargo.toml",
+      "reason": "Vendored OpenSSL backs native-tls for Postgres, SQL Server and the PKCS#8/RSA key handling that replaced the vulnerable RSA crate",
+      "rule": "OPENSSL_SYS_DEP"
+    },
+    {
+      "added_at": "2026-12-10T10:57:02Z",
+      "file": "Cargo.toml",
+      "reason": "Only the third-party oracle crate in the dev profile; release keeps the default and our own code keeps overflow checks",
+      "rule": "OVERFLOW_CHECKS_DISABLED"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/db/mssql_catalog.rs",
+      "reason": "constant regex literal in a LazyLock, cannot fail at runtime",
+      "rule": "PROD_UNWRAP"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/mcp/redact.rs",
+      "reason": "regex built from a constant date pattern in a LazyLock, cannot fail at runtime",
+      "rule": "PROD_UNWRAP"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/mcp/token_benchmark.rs",
+      "reason": "module is declared cfg(all(test, feature = \"duckdb\")) in mcp/mod.rs; every unwrap is test fixture code",
+      "rule": "PROD_UNWRAP"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/convex_studio/files.rs",
+      "reason": "oneshot send from the dialog callback fails only when the awaiting command was dropped; nobody is left to notify",
+      "rule": "SILENT_ERROR_DROP"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/db/sqlite.rs",
+      "reason": "release_sender.send only wakes the blocking thread; if it already exited, the next work.await reports its outcome",
+      "rule": "SILENT_ERROR_DROP"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/mcp/code.rs",
+      "reason": "deliver fails only after the sandbox closed stdin; the drive loop still reads stdout and reports the exit",
+      "rule": "SILENT_ERROR_DROP"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/mcp/code.rs",
+      "reason": "the stdin writer is polled in the same select loop as the producer, so a bounded send would deadlock; bytes are capped by MAX_SENT per run",
+      "rule": "UNBOUNDED_CHANNEL"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/db/secrets.rs",
+      "reason": "std::fs only in the sync debug-build backend; the async commands run it via spawn_blocking",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/db/sqlite.rs",
+      "reason": "file_header reads 16 bytes; SQLite open runs it in spawn_blocking, DuckdbAdapter::new calls it from the sync constructor",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/mcp/dashboard.rs",
+      "reason": "std::fs only in sync helpers; async tools reach them via spawn_blocking, save/delete are sync Tauri commands",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/mcp/open.rs",
+      "reason": "single append/stat/rename on a small local JSONL queue file",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/mcp/server.rs",
+      "reason": "audit appends one short line to the local audit log, also from async MCP handlers; a single small append was judged cheaper than moving 12 call sites to spawn_blocking",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/mcp/watch.rs",
+      "reason": "non-blocking try_lock on small lock files and the sync settings lookup callback",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/team.rs",
+      "reason": "read_team_file runs inside spawn_blocking or from the sync CLI doctor",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/workspaces/server.rs",
+      "reason": "ServerState::open is sync; the app command calls it via spawn_blocking, the CLI once at startup",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/branching/vault.rs",
+      "reason": "sync vault helpers on small files in the private vault dir, shared by sync constructors, ops and tests",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/branching/audit.rs",
+      "reason": "sync parse shared with export reads the private audit log; appends use tokio::fs",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/branching/ops.rs",
+      "reason": "only the sync snapshots listing remains; every fs call inside an async fn uses tokio::fs",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/db/driver_repair.rs",
+      "reason": "every std::fs call runs inside tokio::task::spawn_blocking",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/db/backup.rs",
+      "reason": "the remaining std::fs call and thread::sleep run inside spawn_blocking",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/db/oracle.rs",
+      "reason": "sync helpers: CallGuard::lock and client-lib discovery run in spawn_blocking; tns_names is called from sync commands",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/desktop.rs",
+      "reason": "expect only on redaction regex literals in LazyLock statics, covered by the redact tests",
+      "rule": "PROD_UNWRAP"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/db/mysql_catalog.rs",
+      "reason": "unwrap only on two regex literals in LazyLock statics, covered by the normalize_type tests",
+      "rule": "PROD_UNWRAP"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/db/influxdb.rs",
+      "reason": "expect only on a regex literal in a OnceLock, covered by the is_line_protocol tests",
+      "rule": "PROD_UNWRAP"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/db/http_mock.rs",
+      "reason": "test-only mock server; db/mod.rs declares the module cfg(test)",
+      "rule": "PROD_UNWRAP"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/db/http_mock.rs",
+      "reason": "test-only mock server; db/mod.rs declares the module cfg(test)",
+      "rule": "SILENT_ERROR_DROP"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/routine_result_development.rs",
+      "reason": "debug-only dev harness entry point that works like main and is only called from lib.rs",
+      "rule": "BOX_DYN_ERROR_API"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/automation/steps/export.rs",
+      "reason": "write_text runs only inside spawn_blocking in run_export",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/automation/steps/files.rs",
+      "reason": "sync helpers are called only via the local spawn_blocking helper or from tests",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/db/jdbc.rs",
+      "reason": "all std::fs use runs in spawn_blocking or the sync jdbc_profiles command",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/db/backup_tools.rs",
+      "reason": "search_dirs and find_candidates run in spawn_blocking inside the locate functions",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/extension_process.rs",
+      "reason": "dirs runs only inside spawn_blocking via locate, and in tests",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/sync/mod.rs",
+      "reason": "backup list, prune and save run only inside spawn_blocking",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/issues.rs",
+      "reason": "reads at most a 256 KB log tail; Tauri commands use spawn_blocking, MCP and AI callers the rate-limited sync API",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/automation/steps/xlsx.rs",
+      "reason": "constant regex literal compiled once in a OnceLock",
+      "rule": "PROD_UNWRAP"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/index_advisor.rs",
+      "reason": "constant regex literals in LazyLock statics",
+      "rule": "PROD_UNWRAP"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/issues.rs",
+      "reason": "constant regex literals in LazyLock statics",
+      "rule": "PROD_UNWRAP"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/db/jdbc.rs",
+      "reason": "constant regex literal in a OnceLock",
+      "rule": "PROD_UNWRAP"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/db/mssql.rs",
+      "reason": "Deref cannot fail; the client is None only after into_inner or Drop consumed the guard",
+      "rule": "PROD_UNWRAP"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/baas_file.rs",
+      "reason": "oneshot send in a dialog callback; Err only means the awaiting command was dropped",
+      "rule": "SILENT_ERROR_DROP"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/db/transfer_native.rs",
+      "reason": "oneshot result send as the worker thread ends; Err only means the caller was cancelled",
+      "rule": "SILENT_ERROR_DROP"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/db/mysql.rs",
+      "reason": "std mutex guards are block-scoped and dropped before every await",
+      "rule": "MUTEX_ACROSS_AWAIT"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/db/jdbc.rs",
+      "reason": "std mutex for the stderr tail is locked only in short sync scopes; awaited locks are tokio mutexes",
+      "rule": "MUTEX_ACROSS_AWAIT"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/db/debugger/mod.rs",
+      "reason": "last_action std mutex is locked only in short non-await scopes; awaited locks are tokio mutexes",
+      "rule": "MUTEX_ACROSS_AWAIT"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/process_stats.rs",
+      "reason": "dlsym returns a data pointer; Rust has no cast from a c_void pointer to a fn pointer",
+      "rule": "TRANSMUTE_USAGE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/windows.rs",
+      "reason": "class_addMethod needs the type-erased objc Imp; fn pointers of different signatures cannot be cast with as",
+      "rule": "TRANSMUTE_USAGE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/check_cli.rs",
+      "reason": "std::fs only in sync config loading; the async checks run through block_on from the sync CLI entry",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/cli/install.rs",
+      "reason": "every std::fs call is in sync fns that the Tauri commands run via spawn_blocking",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/cli/run.rs",
+      "reason": "std::fs only in sync dispatch and read_sql, which runs through the spawn_blocking helper",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:06Z",
+      "file": "src/csv_check_development.rs",
+      "reason": "std::fs only in sync session_directory, called from sync run before Tauri starts",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:07Z",
+      "file": "src/db/s3/transfer.rs",
+      "reason": "collect and read_chunk are sync and only run inside spawn_blocking",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:07Z",
+      "file": "src/db/aws.rs",
+      "reason": "small local AWS config and SSO cache reads behind a credential cache refreshed at most every 10 minutes",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:07Z",
+      "file": "src/ai/bridge.rs",
+      "reason": "std::fs only in the sync relay process entry that builds its own runtime",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:07Z",
+      "file": "src/ai/mod.rs",
+      "reason": "skill reads run via spawn_blocking; thread::sleep is the one-time login-shell PATH probe in a OnceLock",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:07Z",
+      "file": "src/automation/store.rs",
+      "reason": "Store::open is a sync one-time constructor; per-request DB work uses spawn_blocking",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:07Z",
+      "file": "src/connection_import.rs",
+      "reason": "std::fs only in sync helpers the async commands run through spawn_blocking",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:07Z",
+      "file": "src/db/csv_check.rs",
+      "reason": "stamp and check are sync and only run inside spawn_blocking",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:07Z",
+      "file": "src/db/ssh/config.rs",
+      "reason": "Include resolution is sync; list_ssh_config_hosts runs it via spawn_blocking",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:07Z",
+      "file": "src/db/ssh/mod.rs",
+      "reason": "known_hosts create_dir_all is in sync verify_known_host, run via spawn_blocking",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:07Z",
+      "file": "src/supabase_studio/edge.rs",
+      "reason": "collect_files is sync and only called via spawn_blocking",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:07Z",
+      "file": "src/team_server/policy.rs",
+      "reason": "read_cache is sync, used by sync policy loading and via spawn_blocking in refresh",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-10T11:26:07Z",
+      "file": "src/db/filter_expr.rs",
+      "reason": "false positive: expect(Token) is the parser's own Result-returning token check and never panics",
+      "rule": "PROD_UNWRAP"
+    },
+    {
+      "added_at": "2026-12-10T11:26:07Z",
+      "file": "src/lib.rs",
+      "reason": "eprintln is the terminal output of the debug-only development flags and of a failed app start before any window exists",
+      "rule": "PRINTLN_IN_LIB"
+    },
+    {
+      "added_at": "2026-12-10T11:46:10Z",
+      "file": "src/automation/steps/output.rs",
+      "reason": "zip, cleanup and metadata run inside spawn_blocking in finish; plan_target only creates the parent directory once before a step writes",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
+    }
+  ]
+}

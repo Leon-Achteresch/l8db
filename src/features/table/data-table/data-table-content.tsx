@@ -206,7 +206,7 @@ export const DataTableContent = memo(function DataTableContent(props: DataTableP
               onSave={() => void drafts.saveDraft()}
             />
           )}
-          <div className="relative flex min-h-0 flex-1 basis-0 flex-col">
+          <div className="relative flex min-h-0 flex-1 basis-0 flex-col bg-background">
             <div
               ref={scrollRef}
               data-grid-scroll

@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { createSafeJsonStorage } from "@/lib/buffered-storage";
+import { syncAcrossWindows } from "@/lib/window-sync";
 
 const MAX_ENTRIES = 25;
 
@@ -28,4 +29,9 @@ export const useSidebarSearchHistory = create<SidebarSearchHistoryState>()(
     }),
     { name: "l8db.sidebar-search-history", storage: createSafeJsonStorage() },
   ),
+);
+
+syncAcrossWindows(
+  "l8db.sidebar-search-history",
+  () => void useSidebarSearchHistory.persist.rehydrate(),
 );

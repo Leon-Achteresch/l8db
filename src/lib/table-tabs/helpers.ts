@@ -10,7 +10,7 @@ export function nextQueryTitle(tabs: Tab[]): string {
   return `Abfrage ${n}`;
 }
 
-const MAX_RECENTLY_CLOSED = 100;
+export const MAX_RECENTLY_CLOSED = 100;
 
 export function pushRecentlyClosed(current: ClosedTab[], closed: Tab[]): ClosedTab[] {
   closed = closed.filter((tab) => !(tab.kind === "tool" && tab.tool === "workbench"));

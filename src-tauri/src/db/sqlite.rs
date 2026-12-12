@@ -198,7 +198,13 @@ fn engine_summary(message: &str) -> Option<&'static str> {
 
 type Rows = (Vec<String>, Vec<Vec<serde_json::Value>>);
 
-fn collect(stmt: &mut rusqlite::Statement<'_>, limit: usize) -> Result<Rows, String> {
+const DEEP_SORT_OFFSET: i64 = 32_768;
+
+fn collect(
+    stmt: &mut rusqlite::Statement<'_>,
+    mut skip: usize,
+    limit: usize,
+) -> Result<Rows, String> {
     let columns = super::unique_column_names(stmt.column_names().map(|c| c.to_string()).collect());
     let count = columns.len();
     let mut rows = Vec::new();
@@ -207,6 +213,10 @@ fn collect(stmt: &mut rusqlite::Statement<'_>, limit: usize) -> Result<Rows, Str
         let Some(row) = result.next().map_err(map_err)? else {
             break;
         };
+        if skip > 0 {
+            skip -= 1;
+            continue;
+        }
         let mut values = Vec::with_capacity(count);
         for i in 0..count {
             values.push(value_to_json(row.get_ref(i).map_err(map_err)?));
@@ -217,7 +227,7 @@ fn collect(stmt: &mut rusqlite::Statement<'_>, limit: usize) -> Result<Rows, Str
 }
 
 fn query_all(conn: &Connection, sql: &str) -> Result<Rows, String> {
-    collect(&mut conn.prepare(sql).map_err(map_err)?, usize::MAX)
+    collect(&mut conn.prepare(sql).map_err(map_err)?, 0, usize::MAX)
 }
 
 fn strings(conn: &Connection, sql: &str) -> Result<Vec<String>, String> {
@@ -294,7 +304,10 @@ impl SqliteAdapter {
         let read_only = self.read_only;
         self.pool_state
             .shared(&self.key, || async move {
-                Self::open(&path, read_only).map(Mutex::new)
+                tokio::task::spawn_blocking(move || Self::open(&path, read_only))
+                    .await
+                    .map_err(|e| format!("SQLite-Task fehlgeschlagen: {e}"))?
+                    .map(Mutex::new)
             })
             .await
     }
@@ -316,6 +329,64 @@ impl SqliteAdapter {
             "SELECT name FROM pragma_table_list WHERE schema = '{}' AND type IN ('table', 'virtual') AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name",
             schema.replace('\'', "''")
         )
+    }
+
+    fn foreign_keys(
+        c: &Connection,
+        schema: &str,
+        table: &str,
+    ) -> Result<Vec<ForeignKeyInfo>, String> {
+        let (_, rows) = query_all(
+            c,
+            &format!(
+                "PRAGMA {}.foreign_key_list({})",
+                quote(schema),
+                quote(table)
+            ),
+        )?;
+        let mut primary_keys: std::collections::HashMap<String, Vec<String>> =
+            std::collections::HashMap::new();
+        let mut out = Vec::with_capacity(rows.len());
+        for r in &rows {
+            let to_table = text(&r[2]);
+            let to_column = if r[4].is_null() {
+                if !primary_keys.contains_key(&to_table) {
+                    let mut pk: Vec<(i64, String)> = query_all(
+                        c,
+                        &format!("PRAGMA {}.table_info({})", quote(schema), quote(&to_table)),
+                    )
+                    .map(|(_, columns)| columns)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(|col| {
+                        let position = col[5].as_i64().unwrap_or(0);
+                        (position > 0).then(|| (position, text(&col[1])))
+                    })
+                    .collect();
+                    pk.sort();
+                    primary_keys.insert(
+                        to_table.clone(),
+                        pk.into_iter().map(|(_, name)| name).collect(),
+                    );
+                }
+                primary_keys[&to_table]
+                    .get(r[1].as_i64().unwrap_or(0) as usize)
+                    .cloned()
+                    .unwrap_or_else(|| "rowid".to_string())
+            } else {
+                text(&r[4])
+            };
+            out.push(ForeignKeyInfo {
+                constraint_name: format!("fk_{}_{}", table, text(&r[0])),
+                from_schema: schema.to_string(),
+                from_table: table.to_string(),
+                from_column: text(&r[3]),
+                to_schema: schema.to_string(),
+                to_table,
+                to_column,
+            });
+        }
+        Ok(out)
     }
 
     fn table_info(
@@ -355,7 +426,7 @@ fn run_query(c: &Connection, sql: &str, limit: usize) -> Result<QueryResult, Str
     let start = std::time::Instant::now();
     match c.prepare(sql) {
         Ok(mut stmt) if stmt.column_count() > 0 => {
-            let (columns, rows) = collect(&mut stmt, limit)?;
+            let (columns, rows) = collect(&mut stmt, 0, limit)?;
             Ok(QueryResult {
                 rows: rows_to_objects(&columns, rows),
                 columns,
@@ -407,10 +478,13 @@ where
             if pending_cancel.is_cancelled() {
                 return Err("Abfrage abgebrochen, bevor sie gestartet wurde.".to_string());
             }
-            let _ = sender.send(guard.get_interrupt_handle());
+            if sender.send(guard.get_interrupt_handle()).is_err() {
+                return Err("Abfrage abgebrochen, bevor sie gestartet wurde.".to_string());
+            }
             let result = f(&guard);
-            let _ = result_sender.send(result);
-            let _ = release_receiver.blocking_recv();
+            if result_sender.send(result).is_ok() {
+                let _ = release_receiver.blocking_recv();
+            }
             Ok(())
         })();
         outcome
@@ -608,16 +682,32 @@ impl DatabaseAdapter for SqliteAdapter {
                 ),
                 _ => String::new(),
             };
-            let sql = format!(
-                "SELECT * FROM {}.{}{}{} LIMIT {} OFFSET {}",
-                quote(&schema),
-                quote(&table),
-                where_sql,
-                order_sql,
-                limit.max(0),
-                offset.max(0)
-            );
-            let (cols, rows) = query_all(c, &sql)?;
+            let from = format!("{}.{}{}", quote(&schema), quote(&table), where_sql);
+            let deep = !order_sql.is_empty()
+                && offset >= DEEP_SORT_OFFSET
+                && offset.saturating_mul(16)
+                    >= c.query_row(&format!("SELECT COUNT(*) FROM {from}"), [], |r| {
+                        r.get::<_, i64>(0)
+                    })
+                    .map_err(map_err)?;
+            let (cols, rows) = if deep {
+                collect(
+                    &mut c
+                        .prepare(&format!("SELECT * FROM {from}{order_sql}"))
+                        .map_err(map_err)?,
+                    offset as usize,
+                    limit.max(0) as usize,
+                )?
+            } else {
+                query_all(
+                    c,
+                    &format!(
+                        "SELECT * FROM {from}{order_sql} LIMIT {} OFFSET {}",
+                        limit.max(0),
+                        offset.max(0)
+                    ),
+                )?
+            };
             let mut rows = rows_to_objects(&cols, rows);
             attach_row_keys(&mut rows, &pk);
             Ok(TableData {
@@ -869,66 +959,46 @@ impl DatabaseAdapter for SqliteAdapter {
             .await
     }
 
+    async fn get_er_schema(&self, schema: Option<&str>) -> Result<super::ERSchema, String> {
+        let schema = schema.unwrap_or("main").to_string();
+        self.run(move |c| {
+            let mut tables = Vec::new();
+            let mut foreign_keys = Vec::new();
+            for name in strings(c, &Self::tables_sql(&schema))? {
+                let columns = Self::table_info(c, &schema, &name)?
+                    .into_iter()
+                    .map(|c| super::ERColumn {
+                        name: c.name,
+                        data_type: c.data_type,
+                        is_primary_key: c.is_primary_key,
+                        is_nullable: c.is_nullable,
+                    })
+                    .collect();
+                if let Ok(keys) = Self::foreign_keys(c, &schema, &name) {
+                    foreign_keys.extend(keys);
+                }
+                tables.push(super::ERTable {
+                    schema: schema.clone(),
+                    name,
+                    columns,
+                });
+            }
+            Ok(super::ERSchema {
+                tables,
+                foreign_keys,
+            })
+        })
+        .await
+    }
+
     async fn list_foreign_keys(
         &self,
         schema: &str,
         table: &str,
     ) -> Result<Vec<ForeignKeyInfo>, String> {
         let (schema, table) = (schema.to_string(), table.to_string());
-        self.run(move |c| {
-            let (_, rows) = query_all(
-                c,
-                &format!(
-                    "PRAGMA {}.foreign_key_list({})",
-                    quote(&schema),
-                    quote(&table)
-                ),
-            )?;
-            let mut primary_keys: std::collections::HashMap<String, Vec<String>> =
-                std::collections::HashMap::new();
-            let mut out = Vec::with_capacity(rows.len());
-            for r in &rows {
-                let to_table = text(&r[2]);
-                let to_column = if r[4].is_null() {
-                    if !primary_keys.contains_key(&to_table) {
-                        let mut pk: Vec<(i64, String)> = query_all(
-                            c,
-                            &format!("PRAGMA {}.table_info({})", quote(&schema), quote(&to_table)),
-                        )
-                        .map(|(_, columns)| columns)
-                        .unwrap_or_default()
-                        .iter()
-                        .filter_map(|col| {
-                            let position = col[5].as_i64().unwrap_or(0);
-                            (position > 0).then(|| (position, text(&col[1])))
-                        })
-                        .collect();
-                        pk.sort();
-                        primary_keys.insert(
-                            to_table.clone(),
-                            pk.into_iter().map(|(_, name)| name).collect(),
-                        );
-                    }
-                    primary_keys[&to_table]
-                        .get(r[1].as_i64().unwrap_or(0) as usize)
-                        .cloned()
-                        .unwrap_or_else(|| "rowid".to_string())
-                } else {
-                    text(&r[4])
-                };
-                out.push(ForeignKeyInfo {
-                    constraint_name: format!("fk_{}_{}", table, text(&r[0])),
-                    from_schema: schema.clone(),
-                    from_table: table.clone(),
-                    from_column: text(&r[3]),
-                    to_schema: schema.clone(),
-                    to_table,
-                    to_column,
-                });
-            }
-            Ok(out)
-        })
-        .await
+        self.run(move |c| Self::foreign_keys(c, &schema, &table))
+            .await
     }
 
     async fn list_triggers(&self, schema: &str, table: &str) -> Result<Vec<TriggerInfo>, String> {
@@ -1264,6 +1334,174 @@ mod tests {
 
     fn adapter() -> SqliteAdapter {
         SqliteAdapter::new(":memory:", create_pool_state(), "test".to_string()).unwrap()
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn er_schema_many_tables_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("many.sqlite");
+        std::fs::write(&path, b"").unwrap();
+        let db = SqliteAdapter::new(
+            &format!("sqlite://{}", path.display()),
+            create_pool_state(),
+            "many".into(),
+        )
+        .unwrap();
+        let tables = 1000;
+        let ddl = (1..=tables)
+            .map(|i| {
+                let keys = if i > 1 {
+                    format!(", t1_id INTEGER REFERENCES t_{}(id), parent INTEGER REFERENCES t_1", i - 1)
+                } else {
+                    String::new()
+                };
+                format!("CREATE TABLE t_{i} (id INTEGER PRIMARY KEY, name TEXT NOT NULL, amount REAL, note TEXT{keys});")
+            })
+            .collect::<String>();
+        db.run(move |c| c.execute_batch(&ddl).map_err(map_err))
+            .await
+            .unwrap();
+        let per_table = || async {
+            let mut drawn = Vec::new();
+            let mut keys = Vec::new();
+            for table in db.list_tables(Some("main")).await? {
+                let columns = db
+                    .list_table_columns_detailed(&table.schema, &table.name)
+                    .await?
+                    .into_iter()
+                    .map(|c| (c.name, c.data_type, c.is_primary_key, c.is_nullable))
+                    .collect::<Vec<_>>();
+                keys.extend(db.list_foreign_keys(&table.schema, &table.name).await?);
+                drawn.push((table.schema, table.name, columns));
+            }
+            Ok::<_, String>((drawn, keys))
+        };
+        let (expected, expected_keys) = per_table().await.unwrap();
+        let diagram = db.get_er_schema(Some("main")).await.unwrap();
+        assert_eq!(expected.len(), tables);
+        assert_eq!(expected_keys.len(), 2 * (tables - 1));
+        assert_eq!(
+            diagram
+                .tables
+                .iter()
+                .map(|t| (
+                    t.schema.clone(),
+                    t.name.clone(),
+                    t.columns
+                        .iter()
+                        .map(|c| (
+                            c.name.clone(),
+                            c.data_type.clone(),
+                            c.is_primary_key,
+                            c.is_nullable
+                        ))
+                        .collect::<Vec<_>>()
+                ))
+                .collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(
+            serde_json::to_value(&diagram.foreign_keys).unwrap(),
+            serde_json::to_value(&expected_keys).unwrap()
+        );
+        let percentiles = |mut samples: Vec<std::time::Duration>| {
+            samples.sort();
+            (
+                samples[samples.len() / 2],
+                samples[samples.len() * 95 / 100],
+            )
+        };
+        let (mut old, mut new) = (Vec::new(), Vec::new());
+        for _ in 0..21 {
+            let start = std::time::Instant::now();
+            per_table().await.unwrap();
+            old.push(start.elapsed());
+            let start = std::time::Instant::now();
+            db.get_er_schema(Some("main")).await.unwrap();
+            new.push(start.elapsed());
+        }
+        let (old, new) = (percentiles(old), percentiles(new));
+        println!(
+            "sqlite er schema {tables} tables: {} blocking calls median/p95 {old:?}, one call median/p95 {new:?}",
+            2 * tables + 1
+        );
+        assert!(new.0 < old.0, "{new:?} {old:?}");
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn deep_sorted_page_large_table_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("deep.sqlite");
+        std::fs::write(&path, b"").unwrap();
+        let db = SqliteAdapter::new(
+            &format!("sqlite://{}", path.display()),
+            create_pool_state(),
+            "deep".into(),
+        )
+        .unwrap();
+        db.execute_query(
+            "CREATE TABLE events (id INTEGER PRIMARY KEY, name TEXT, bucket INTEGER, note TEXT)",
+        )
+        .await
+        .unwrap();
+        db.execute_query(
+            "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<1000000)
+             INSERT INTO events SELECT i, 'name ' || (i * 7919 % 1000000), i % 1000, 'note for row ' || i FROM n",
+        )
+        .await
+        .unwrap();
+        let ids = |data: &TableData| -> Vec<i64> {
+            data.rows
+                .iter()
+                .map(|row| row["id"].as_i64().unwrap())
+                .collect()
+        };
+        let mut samples = Vec::new();
+        for (column, desc, filter, offset) in [
+            ("name", false, None, 999_900),
+            ("name", true, None, 500_000),
+            ("bucket", false, None, 999_900),
+            ("bucket", true, Some("bucket >= 500"), 499_950),
+            ("bucket", false, None, 1_000_000),
+            ("name", false, None, 40_000),
+        ] {
+            let start = std::time::Instant::now();
+            let page = db
+                .fetch_rows(
+                    "main",
+                    "events",
+                    filter,
+                    100,
+                    offset,
+                    Some(column),
+                    desc,
+                    false,
+                    false,
+                )
+                .await
+                .unwrap();
+            samples.push(start.elapsed());
+            let expected = db
+                .execute_query(&format!(
+                    "SELECT id FROM events{} ORDER BY {column} {} LIMIT 100 OFFSET {offset}",
+                    filter.map(|f| format!(" WHERE {f}")).unwrap_or_default(),
+                    if desc { "DESC" } else { "ASC" }
+                ))
+                .await
+                .unwrap();
+            let expected: Vec<i64> = expected
+                .rows
+                .iter()
+                .map(|row| row["id"].as_i64().unwrap())
+                .collect();
+            assert_eq!(ids(&page), expected, "{column} {desc} {filter:?} {offset}");
+        }
+        println!("SQLite deep sorted pages, 1M rows: {samples:?}");
+        assert!(samples
+            .iter()
+            .all(|sample| *sample < std::time::Duration::from_secs(2)));
     }
 
     #[tokio::test]

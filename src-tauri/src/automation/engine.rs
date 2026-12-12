@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use tokio::sync::Semaphore;
@@ -84,6 +84,12 @@ struct Prepared {
 fn registry() -> &'static Mutex<HashMap<String, Arc<Runner>>> {
     static RUNS: OnceLock<Mutex<HashMap<String, Arc<Runner>>>> = OnceLock::new();
     RUNS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub(crate) fn is_active(run_id: &str) -> bool {
+    registry()
+        .lock()
+        .is_ok_and(|runs| runs.contains_key(run_id))
 }
 
 fn runner(run_id: &str) -> Option<Arc<Runner>> {
@@ -231,7 +237,8 @@ impl Runner {
                 };
                 if top {
                     let summary = {
-                        let mut summary = self.summary.lock().expect("Laufzusammenfassung");
+                        let mut summary =
+                            self.summary.lock().unwrap_or_else(PoisonError::into_inner);
                         summary.steps_done += 1;
                         summary.clone()
                     };
@@ -463,8 +470,8 @@ impl Runner {
             set_duration(vars);
             self.log(LogLevel::Error, Some(&step.id), error.clone());
             self.record(&record).await;
-            if attempt < attempts {
-                let delay = retry_delay(policy.expect("Retry-Policy"), attempt);
+            if let Some(policy) = policy.filter(|_| attempt < attempts) {
+                let delay = retry_delay(policy, attempt);
                 self.log(
                     LogLevel::Info,
                     Some(&step.id),
@@ -644,6 +651,16 @@ async fn prepare(services: Services, request: RunRequest) -> Result<Prepared, St
     let timezone = schedule
         .and_then(|s| s.timezone.as_deref())
         .and_then(|tz| tz.parse::<chrono_tz::Tz>().ok());
+    let active = registry().lock().ok().and_then(|runs| {
+        runs.values()
+            .find(|runner| {
+                runner.task.id == task.id && runner.services.store.path() == store.path()
+            })
+            .map(|runner| runner.run_id.clone())
+    });
+    if let Some(running) = active {
+        return Err(StartError::AlreadyRunning(running));
+    }
     let run_id = new_run_id();
     if !store
         .take_lease(&task.id, &run_id)
@@ -831,7 +848,10 @@ async fn finalize(runner: &Arc<Runner>, end: LevelEnd, started: Instant) -> RunS
         ),
     };
     let summary = {
-        let mut summary = runner.summary.lock().expect("Laufzusammenfassung");
+        let mut summary = runner
+            .summary
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         summary.status = status;
         summary.error = error.map(|e| runner.mask(&e));
         summary.finished_at = Some(now());
@@ -960,10 +980,11 @@ fn issue(step: Option<&Step>, field: &str, message: String, severity: Severity) 
 }
 
 fn unsafe_placeholders(sql: &str) -> bool {
-    static PATTERN: OnceLock<regex::Regex> = OnceLock::new();
+    static PATTERN: OnceLock<Option<regex::Regex>> = OnceLock::new();
     PATTERN
-        .get_or_init(|| regex::Regex::new(r"\$\{\s*(?:item|step)[.}][^}|]*\}").expect("Muster"))
-        .is_match(sql)
+        .get_or_init(|| regex::Regex::new(r"\$\{\s*(?:item|step)[.}][^}|]*\}").ok())
+        .as_ref()
+        .is_none_or(|pattern| pattern.is_match(sql))
 }
 
 fn validate_level(
@@ -1856,6 +1877,20 @@ pub(crate) mod tests {
             .unwrap();
         let second = start(h.services.clone(), h.db.request(&task)).await;
         assert_eq!(second, Err(StartError::AlreadyRunning(first.clone())));
+        rusqlite::Connection::open(h.services.store.path())
+            .unwrap()
+            .execute(
+                "UPDATE leases SET heartbeat_at = '2001-01-01T00:00:00.000Z'",
+                [],
+            )
+            .unwrap();
+        let asleep = start(h.services.clone(), h.db.request(&task)).await;
+        assert_eq!(asleep, Err(StartError::AlreadyRunning(first.clone())));
+        assert!(h.services.store.take_lease("other", "probe").await.unwrap());
+        assert_eq!(
+            h.services.store.running_run(&task.id).await.unwrap(),
+            Some(first.clone())
+        );
         cancel(&first);
         h.db.wait_finished(&h.services, &first).await;
         let again = start(h.services.clone(), h.db.request(&task))

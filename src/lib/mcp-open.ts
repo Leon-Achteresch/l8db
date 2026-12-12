@@ -1,4 +1,3 @@
-import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { useAutoRefreshStore } from "@/lib/auto-refresh";
 import { useAiFlashStore } from "@/lib/automation/ai-activity";
@@ -12,6 +11,7 @@ import {
   useDashboardChoiceStore,
 } from "@/lib/dashboards/choice";
 import { listForeignKeys } from "@/lib/db";
+import { takeMcpOpenRequests } from "@/lib/db/mcp-open";
 import { databaseFromConnectionString, useDbSelectionStore } from "@/lib/db-selection";
 import { formatPaneSourceKey, masterDetailKey, useMasterDetail } from "@/lib/master-detail";
 import { masterDetailRelationSql, masterDetailRelations } from "@/lib/master-detail-relations";
@@ -42,8 +42,6 @@ export interface McpOpenRequest extends McpOpenPane {
   split?: McpOpenPane[];
   orientation?: SplitOrientation;
 }
-
-const POLL_MS = 1000;
 
 function openPane(
   pane: McpOpenPane,
@@ -206,24 +204,29 @@ async function askChoice(request: DashboardChoiceRequest): Promise<void> {
 let started = false;
 let queue = Promise.resolve();
 
+function takeOpenRequests(): void {
+  void takeMcpOpenRequests<McpOpenRequest>()
+    .then((requests) => {
+      for (const request of requests) {
+        if (isChoiceClosed(request)) {
+          useDashboardChoiceStore.getState().close(request.id);
+          continue;
+        }
+        queue = queue
+          .then(() => (isChoiceRequest(request) ? askChoice(request) : applyMcpOpen(request)))
+          .catch((error) => {
+            toast.error(error instanceof Error ? error.message : String(error));
+          });
+      }
+    })
+    .catch(() => undefined);
+}
+
 export function initMcpOpen(): void {
   if (started) return;
   started = true;
-  setInterval(() => {
-    void invoke<McpOpenRequest[]>("mcp_take_open_requests")
-      .then((requests) => {
-        for (const request of requests) {
-          if (isChoiceClosed(request)) {
-            useDashboardChoiceStore.getState().close(request.id);
-            continue;
-          }
-          queue = queue
-            .then(() => (isChoiceRequest(request) ? askChoice(request) : applyMcpOpen(request)))
-            .catch((error) => {
-              toast.error(error instanceof Error ? error.message : String(error));
-            });
-        }
-      })
-      .catch(() => undefined);
-  }, POLL_MS);
+  takeOpenRequests();
+  void import("@tauri-apps/api/event")
+    .then(({ listen }) => listen("mcp-open-requests", takeOpenRequests))
+    .catch(() => undefined);
 }

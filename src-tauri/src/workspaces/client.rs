@@ -15,15 +15,17 @@ struct StoredProfile {
     token: String,
 }
 
-fn client() -> &'static reqwest::Client {
+fn client() -> Result<&'static reqwest::Client, String> {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .timeout(Duration::from_secs(35))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .expect("Workspace HTTP client")
-    })
+    if let Some(client) = CLIENT.get() {
+        return Ok(client);
+    }
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(35))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| format!("Workspace-HTTP-Client: {e}"))?;
+    Ok(CLIENT.get_or_init(|| client))
 }
 
 pub fn validate_endpoint(endpoint: &str) -> Result<url::Url, String> {
@@ -118,7 +120,7 @@ pub async fn http(
             }
         }
     }
-    let mut request = client().request(method.clone(), url);
+    let mut request = client()?.request(method.clone(), url);
     if let Some(token) = token {
         request = request.bearer_auth(token);
     }
@@ -334,7 +336,11 @@ pub async fn workspace_local_start(
         return Ok(status);
     }
     let root = default_root()?;
-    let state = super::server::ServerState::open(&root)?.with_local_files(true);
+    let opened = root.clone();
+    let state = tokio::task::spawn_blocking(move || super::server::ServerState::open(&opened))
+        .await
+        .map_err(|_| "Workspace konnte nicht geöffnet werden")??
+        .with_local_files(true);
     let bootstrap_state = state.clone();
     tokio::task::spawn_blocking(move || bootstrap_state.bootstrap(Credentials { email, password }))
         .await

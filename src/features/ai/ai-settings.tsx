@@ -12,6 +12,7 @@ import { AI_LOCAL_ENDPOINTS, AI_PROVIDERS, useAiStore } from "@/lib/ai/store";
 import { type AiProfile, type AiStatus, aiSetKey, aiStatus } from "@/lib/db/ai";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { useHasNewFeatures } from "@/lib/new-features";
+import { T3SettingsPanel } from "../t3/t3-settings-panel";
 import { AiCheckButton } from "./ai-check-button";
 import { AiMcpServerDialog } from "./ai-mcp-server-dialog";
 import { aiProviderSvg } from "./ai-provider-icons";
@@ -156,74 +157,82 @@ export function AiSettings({ profile, cwd, setCwd, refresh, onError }: Props) {
                 ? version || "Installiert"
                 : raw === null
                   ? "Status unbekannt"
-                  : "Nicht gefunden"
+                  : provider.id === "t3"
+                    ? "Läuft nicht"
+                    : "Nicht gefunden"
           }
         >
-          {raw !== "checking" && !status?.installed && (
-            <p className="rounded-xl bg-amber-500/[0.08] px-2.5 py-2 text-amber-700 ring-1 ring-amber-500/20 ring-inset dark:text-amber-300">
-              {provider.name} wurde nicht gefunden. Installiere die CLI oder gib den vollständigen
-              Pfad zur ausführbaren Datei an.
-            </p>
-          )}
-          <label className="block space-y-1" htmlFor={`${controlId}-binary`}>
-            <span>CLI-Befehl oder Pfad</span>
-            <div className="flex gap-1.5">
-              <Input
-                id={`${controlId}-binary`}
-                spellCheck={false}
-                className="font-mono placeholder:font-sans"
-                placeholder={provider.binary}
-                value={entry.binary}
-                onChange={(event) => saveProfile({ ...entry, binary: event.target.value })}
-                onBlur={() => void recheck(entry)}
-              />
-              <Button
-                variant="outline"
-                size="icon"
-                aria-label="Ausführbare Datei auswählen"
-                title="Ausführbare Datei auswählen"
-                onClick={() =>
-                  pickPath((path) => {
-                    const next = { ...entry, binary: path };
-                    saveProfile(next);
-                    void recheck(next);
-                  }, false)
-                }
-              >
-                <FolderOpen className="size-4" />
-              </Button>
-            </div>
-          </label>
-          {provider.id !== "opencode" && (
-            <label className="block space-y-1" htmlFor={`${controlId}-home`}>
-              <span>Konfigurationsverzeichnis</span>
-              <div className="flex gap-1.5">
-                <Input
-                  id={`${controlId}-home`}
-                  spellCheck={false}
-                  className="font-mono placeholder:font-sans"
-                  placeholder="Standardkonfiguration verwenden"
-                  value={entry.home}
-                  onChange={(event) => saveProfile({ ...entry, home: event.target.value })}
-                />
-                <Button
-                  variant="outline"
-                  size="icon"
-                  aria-label="Konfigurationsverzeichnis auswählen"
-                  title="Konfigurationsverzeichnis auswählen"
-                  onClick={() => pickPath((path) => saveProfile({ ...entry, home: path }))}
-                >
-                  <FolderOpen className="size-4" />
+          {provider.id === "t3" ? (
+            <T3SettingsPanel onChange={() => void recheck(entry)} />
+          ) : (
+            <>
+              {raw !== "checking" && !status?.installed && (
+                <p className="rounded-xl bg-amber-500/[0.08] px-2.5 py-2 text-amber-700 ring-1 ring-amber-500/20 ring-inset dark:text-amber-300">
+                  {provider.name} wurde nicht gefunden. Installiere die CLI oder gib den
+                  vollständigen Pfad zur ausführbaren Datei an.
+                </p>
+              )}
+              <label className="block space-y-1" htmlFor={`${controlId}-binary`}>
+                <span>CLI-Befehl oder Pfad</span>
+                <div className="flex gap-1.5">
+                  <Input
+                    id={`${controlId}-binary`}
+                    spellCheck={false}
+                    className="font-mono placeholder:font-sans"
+                    placeholder={provider.binary}
+                    value={entry.binary}
+                    onChange={(event) => saveProfile({ ...entry, binary: event.target.value })}
+                    onBlur={() => void recheck(entry)}
+                  />
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    aria-label="Ausführbare Datei auswählen"
+                    title="Ausführbare Datei auswählen"
+                    onClick={() =>
+                      pickPath((path) => {
+                        const next = { ...entry, binary: path };
+                        saveProfile(next);
+                        void recheck(next);
+                      }, false)
+                    }
+                  >
+                    <FolderOpen className="size-4" />
+                  </Button>
+                </div>
+              </label>
+              {provider.id !== "opencode" && (
+                <label className="block space-y-1" htmlFor={`${controlId}-home`}>
+                  <span>Konfigurationsverzeichnis</span>
+                  <div className="flex gap-1.5">
+                    <Input
+                      id={`${controlId}-home`}
+                      spellCheck={false}
+                      className="font-mono placeholder:font-sans"
+                      placeholder="Standardkonfiguration verwenden"
+                      value={entry.home}
+                      onChange={(event) => saveProfile({ ...entry, home: event.target.value })}
+                    />
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      aria-label="Konfigurationsverzeichnis auswählen"
+                      title="Konfigurationsverzeichnis auswählen"
+                      onClick={() => pickPath((path) => saveProfile({ ...entry, home: path }))}
+                    >
+                      <FolderOpen className="size-4" />
+                    </Button>
+                  </div>
+                </label>
+              )}
+              <div className="flex flex-wrap items-start gap-2">
+                <Button size="xs" variant="ghost" onClick={() => void recheck(entry)}>
+                  <RefreshCw /> Erneut prüfen
                 </Button>
+                {status?.installed && <AiCheckButton profile={entry} />}
               </div>
-            </label>
+            </>
           )}
-          <div className="flex flex-wrap items-start gap-2">
-            <Button size="xs" variant="ghost" onClick={() => void recheck(entry)}>
-              <RefreshCw /> Erneut prüfen
-            </Button>
-            {status?.installed && <AiCheckButton profile={entry} />}
-          </div>
         </AiSettingsProviderRow>
       </motion.li>
     );

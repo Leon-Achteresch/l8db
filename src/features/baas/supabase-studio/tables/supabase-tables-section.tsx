@@ -4,6 +4,7 @@ import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility"
 import { BaasSectionHeader } from "../../baas-section-header";
 import { BaasSidebarPortal } from "../../baas-sidebar-portal";
 import type { SupabaseStudioSectionProps } from "../supabase-studio-sections";
+import { useSupabaseWorkspace } from "../use-supabase-workspace";
 import { SupabaseTableEditor } from "./supabase-table-editor";
 import { SupabaseTablesBrowser } from "./supabase-tables-browser";
 import { SupabaseTablesMap } from "./supabase-tables-map";
@@ -26,8 +27,10 @@ export function SupabaseTablesSection({ project, capabilities }: SupabaseStudioS
       : null;
   const reference = project.reference;
   const [recent, setRecent] = useState(() => loadRecentTables(reference));
+  const workspace = useSupabaseWorkspace(project);
 
-  function select(table: StudioTableRef | null) {
+  async function select(table: StudioTableRef | null) {
+    if (table && (await workspace.open(table))) return;
     void navigate({
       to: "/baas",
       search: {
@@ -47,9 +50,17 @@ export function SupabaseTablesSection({ project, capabilities }: SupabaseStudioS
     <>
       <BaasSidebarPortal>
         {capabilities.sql ? (
-          <SupabaseTablesBrowser reference={reference} selected={selected} onSelect={select} />
+          <SupabaseTablesBrowser
+            reference={reference}
+            selected={selected}
+            onSelect={(table) => void select(table)}
+          />
         ) : (
-          <SupabaseTablesOpener selected={selected} recent={recent} onSelect={select} />
+          <SupabaseTablesOpener
+            selected={selected}
+            recent={recent}
+            onSelect={(table) => void select(table)}
+          />
         )}
       </BaasSidebarPortal>
       {selected ? (
@@ -58,7 +69,9 @@ export function SupabaseTablesSection({ project, capabilities }: SupabaseStudioS
           reference={reference}
           table={selected}
           sql={capabilities.sql}
-          onSelect={select}
+          project={project}
+          onSelect={(table) => void select(table)}
+          onConnected={(id) => selected && void workspace.open(selected, id)}
         />
       ) : (
         <div className="min-h-0 flex-1 space-y-5 overflow-auto p-5">
@@ -72,7 +85,9 @@ export function SupabaseTablesSection({ project, capabilities }: SupabaseStudioS
                 : "Öffne links eine Tabelle über ihren Namen."
             }
           />
-          {capabilities.sql && <SupabaseTablesMap reference={reference} onSelect={select} />}
+          {capabilities.sql && (
+            <SupabaseTablesMap reference={reference} onSelect={(table) => void select(table)} />
+          )}
         </div>
       )}
     </>

@@ -100,7 +100,10 @@ export const DashboardCanvas = memo(function DashboardCanvas({
   );
 
   return (
-    <div ref={setScrollRoot} className="dashboard-canvas relative min-h-0 flex-1 overflow-y-auto">
+    <div
+      ref={setScrollRoot}
+      className="dashboard-canvas relative mx-2 mb-2 min-h-0 flex-1 overflow-y-auto rounded-2xl bg-foreground/[0.025] bg-[radial-gradient(color-mix(in_oklab,var(--foreground)_16%,transparent)_1px,transparent_1.5px)] bg-size-[18px_18px]"
+    >
       <div ref={gridHost} className="relative min-h-full px-4 pt-4 pb-6">
         {measured && scrollRoot && widgets.length > 0 && (
           <Grid

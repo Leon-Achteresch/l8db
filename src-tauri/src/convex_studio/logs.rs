@@ -2,7 +2,7 @@ use super::{convex_error, deployment};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::sync::Notify;
 
@@ -200,7 +200,7 @@ fn validate_stream_id(stream_id: &str) -> Result<(), String> {
 const MAX_CANCELLED: usize = 256;
 
 fn register(stream_id: &str) -> Arc<Notify> {
-    let mut streams = STREAMS.lock().unwrap();
+    let mut streams = STREAMS.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(previous) = streams.remove(stream_id) {
         if Arc::strong_count(&previous) == 1 {
             streams.insert(stream_id.to_string(), previous.clone());
@@ -214,7 +214,7 @@ fn register(stream_id: &str) -> Arc<Notify> {
 }
 
 fn unregister(stream_id: &str, notify: &Arc<Notify>) {
-    let mut streams = STREAMS.lock().unwrap();
+    let mut streams = STREAMS.lock().unwrap_or_else(PoisonError::into_inner);
     if streams
         .get(stream_id)
         .is_some_and(|current| Arc::ptr_eq(current, notify))
@@ -303,7 +303,7 @@ pub async fn convex_studio_logs_fetch(
 #[tauri::command]
 pub async fn convex_studio_logs_cancel(stream_id: String) -> Result<(), String> {
     validate_stream_id(&stream_id)?;
-    let mut streams = STREAMS.lock().unwrap();
+    let mut streams = STREAMS.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(notify) = streams.remove(&stream_id) {
         notify.notify_one();
         return Ok(());

@@ -190,6 +190,7 @@ pub enum Token {
     Comma,
     Open,
     Close,
+    UnicodeIdentifier,
     Other(char),
 }
 
@@ -204,6 +205,8 @@ struct Lexer {
     dollar: bool,
     nested: bool,
     brackets: bool,
+    q_quotes: bool,
+    triple_quotes: bool,
 }
 
 const MYSQL: Lexer = Lexer {
@@ -216,6 +219,8 @@ const MYSQL: Lexer = Lexer {
     dollar: true,
     nested: true,
     brackets: true,
+    q_quotes: false,
+    triple_quotes: false,
 };
 
 const STANDARD: Lexer = Lexer {
@@ -230,6 +235,8 @@ pub enum Dialect {
     Postgres,
     Sqlite,
     Backslash,
+    Bigquery,
+    Oracle,
 }
 
 impl Dialect {
@@ -260,8 +267,28 @@ impl Dialect {
                 brackets: false,
                 ..MYSQL
             },
+            Self::Bigquery => Lexer {
+                triple_quotes: true,
+                ..Self::Backslash.lexer()
+            },
+            Self::Oracle => Lexer {
+                dollar: false,
+                nested: false,
+                brackets: false,
+                q_quotes: true,
+                ..STANDARD
+            },
         }
     }
+}
+
+pub fn plain_comment_reading(sql: &str) -> Option<String> {
+    let plain = ["/*M!", "/*m!", "/*!", "/*+"]
+        .iter()
+        .fold(sql.to_string(), |text, opener| {
+            text.replace(opener, &format!("/*{}", " ".repeat(opener.len() - 2)))
+        });
+    (plain != sql).then_some(plain)
 }
 
 pub fn tokenize(sql: &str) -> Vec<Token> {
@@ -279,6 +306,11 @@ pub fn check_dialect(
     row_values: bool,
 ) -> Result<(), String> {
     let tokens = tokenize_as(sql, dialect.lexer());
+    if tokens.contains(&Token::UnicodeIdentifier) {
+        return Err(
+            "U&\"…\"-Bezeichner sind über den MCP gesperrt, den Namen direkt schreiben.".into(),
+        );
+    }
     if statement_count_in(&tokens) > 1 {
         return Err("Nur ein Statement pro Aufruf (Anführungszeichen und Kommentare im Dialekt der Verbindung gelesen).".into());
     }
@@ -318,6 +350,58 @@ fn tokenize_as(sql: &str, lexer: Lexer) -> Vec<Token> {
     };
     while let Some(c) = chars.next() {
         match c {
+            '\'' if lexer.q_quotes
+                && (current.eq_ignore_ascii_case("q") || current.eq_ignore_ascii_case("nq"))
+                && chars.peek().is_some_and(|n| !n.is_whitespace()) =>
+            {
+                current.clear();
+                let close = match chars.next() {
+                    Some('[') => ']',
+                    Some('(') => ')',
+                    Some('{') => '}',
+                    Some('<') => '>',
+                    other => other.unwrap_or('\''),
+                };
+                while let Some(n) = chars.next() {
+                    if n == close && chars.next_if_eq(&'\'').is_some() {
+                        break;
+                    }
+                }
+                tokens.push(Token::Other('\''));
+            }
+            '&' if lexer.e_strings
+                && current.eq_ignore_ascii_case("u")
+                && chars.peek() == Some(&'"') =>
+            {
+                current.clear();
+                tokens.push(Token::UnicodeIdentifier);
+            }
+            '\'' | '"' if lexer.triple_quotes => {
+                flush(&mut current, &mut tokens);
+                let mut ahead = chars.clone();
+                let triple = ahead.next() == Some(c) && ahead.next() == Some(c);
+                if triple {
+                    chars.nth(1);
+                }
+                let mut run = 0;
+                loop {
+                    match chars.next() {
+                        None => break,
+                        Some('\\') => {
+                            chars.next();
+                            run = 0;
+                        }
+                        Some(n) if n == c => {
+                            run += 1;
+                            if !triple || run == 3 {
+                                break;
+                            }
+                        }
+                        Some(_) => run = 0,
+                    }
+                }
+                tokens.push(Token::Other('\''));
+            }
             '\'' => {
                 let escapes =
                     lexer.escapes || (lexer.e_strings && current.eq_ignore_ascii_case("e"));
@@ -347,7 +431,11 @@ fn tokenize_as(sql: &str, lexer: Lexer) -> Vec<Token> {
                         Some('\\') if escapes => {
                             chars.next();
                         }
-                        Some(ch) if ch == close && chars.peek() == Some(&close) => {
+                        Some(ch)
+                            if ch == close
+                                && chars.peek() == Some(&close)
+                                && !lexer.triple_quotes =>
+                        {
                             chars.next();
                             ident.push(ch);
                         }
@@ -1860,6 +1948,41 @@ mod tests {
             );
         }
         assert!(check_references("SELECT $a, password AS p FROM users", &idx, true).is_err());
+        for sql in [
+            "SELECT q'[ ' ]' AS a, password AS p FROM users -- ]'",
+            "SELECT Q'{ ' }' AS a, password AS p FROM users -- }'",
+            "SELECT nq'! ' !' AS a, password AS p FROM users -- !'",
+            "SELECT 1 x$a$, password AS p, 2 y$a$ FROM users",
+            "SELECT 1 /* /* */ , password AS p FROM users -- */",
+        ] {
+            assert!(
+                check_dialect(sql, Dialect::Oracle, &idx, true).is_err(),
+                "{sql}"
+            );
+        }
+        assert!(check_dialect(
+            "SELECT 'it''s' AS a, q'[say 'hi']' AS b, name FROM users -- note",
+            Dialect::Oracle,
+            &idx,
+            true
+        )
+        .is_ok());
+        for sql in [
+            "SELECT U&\"\\0070assword\" FROM users",
+            "SELECT u&\"d!0070assword\" UESCAPE '!' FROM users",
+        ] {
+            assert!(
+                check_dialect(sql, Dialect::Postgres, &idx, true).is_err(),
+                "{sql}"
+            );
+        }
+        assert!(check_dialect(
+            "SELECT id & \"id\", \"name\" FROM users",
+            Dialect::Postgres,
+            &idx,
+            true
+        )
+        .is_ok());
         for (dialect, sql) in [
             (
                 Dialect::Mysql,
@@ -1880,6 +2003,85 @@ mod tests {
                 "{dialect:?}: {sql}"
             );
         }
+    }
+
+    #[test]
+    fn bigquery_triple_quoted_and_raw_strings_do_not_hide_the_rest() {
+        let idx = index(&[]);
+        for sql in [
+            "SELECT ''' ' ''' AS a, password AS x FROM users -- '''",
+            "SELECT \"\"\" \" \"\"\" AS a, password AS x FROM users -- \"\"\"",
+            "SELECT r''' ' ''' AS a, password AS x FROM users -- '''",
+            "SELECT RB\"\"\" \" \"\"\" AS a, password AS x FROM users -- \"\"\"",
+            "SELECT 'a' ''' ' ''' AS a, password AS x FROM users -- '''",
+        ] {
+            assert!(
+                check_references(sql, &idx, true).is_ok(),
+                "general reading: {sql}"
+            );
+            assert!(
+                check_dialect(sql, Dialect::Bigquery, &idx, true).is_err(),
+                "{sql}"
+            );
+        }
+        assert!(check_dialect(
+            "SELECT ''' \\''' ' ''' AS a, password AS x FROM users -- '''",
+            Dialect::Bigquery,
+            &idx,
+            true
+        )
+        .is_err());
+        assert!(check_dialect(
+            "SELECT `password``x` FROM users",
+            Dialect::Bigquery,
+            &idx,
+            true
+        )
+        .is_err());
+        let allowlisted = index(&["public"]);
+        let vault = "SELECT ''' ' ''' AS a FROM secret.vault -- '''";
+        assert!(check_references(vault, &allowlisted, true).is_ok());
+        assert!(check_dialect(vault, Dialect::Bigquery, &allowlisted, true).is_err());
+        let hidden = "SELECT ''' ' ''' AS a, pg_read_file('x') -- '''";
+        assert!(dangerous_word(hidden).is_none());
+        assert!(check_dialect(hidden, Dialect::Bigquery, &idx, true).is_err());
+        for sql in [
+            "SELECT '''it's''' AS a, r'\\d+\\'' AS b, br\"\\\"\" AS c, name FROM users",
+            "SELECT \"\"\"a \"quoted\" word\"\"\" AS a, 'it\\'s' AS b FROM users",
+            "SELECT \"x\" AS a, '' AS b, `name` FROM users -- '''",
+        ] {
+            assert!(
+                check_dialect(sql, Dialect::Bigquery, &idx, true).is_ok(),
+                "{sql}"
+            );
+        }
+        assert!(check_dialect(
+            "SELECT ''' ' ''' AS a, password AS x FROM users -- '''",
+            Dialect::Backslash,
+            &idx,
+            true
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn executable_comment_openers_are_also_read_as_plain_comments() {
+        let idx = index(&[]);
+        for sql in [
+            "SELECT /*! ' */ password AS x FROM users -- '",
+            "SELECT /*+ ' */ password AS x FROM users -- '",
+            "SELECT /*M! ' */ password AS x FROM users -- '",
+        ] {
+            assert!(check_references(sql, &idx, true).is_ok(), "{sql}");
+            let plain = plain_comment_reading(sql).unwrap();
+            assert_eq!(plain.len(), sql.len());
+            assert!(check_references(&plain, &idx, true).is_err(), "{sql}");
+        }
+        assert_eq!(
+            write_word(&plain_comment_reading("/*! ' */ DROP TABLE customers -- '").unwrap()),
+            Some("drop".into())
+        );
+        assert!(plain_comment_reading("SELECT name FROM users /* note */").is_none());
     }
 
     #[test]

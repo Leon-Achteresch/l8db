@@ -15,15 +15,18 @@ static ENABLED: AtomicBool = AtomicBool::new(false);
 static NEXT: AtomicU64 = AtomicU64::new(1);
 static ENTRIES: Mutex<VecDeque<SqlLogEntry>> = Mutex::new(VecDeque::new());
 
-static SECRET: LazyLock<Regex> = LazyLock::new(|| {
+static SECRET: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
         r#"(?i)(\bIDENTIFIED\s+(?:WITH\s+[\w$]+\s+)?BY\s+(?:PASSWORD\s+)?)(?:'(?:[^']|'')*'|"[^"]*"|[^\s;'"]+)(\s+REPLACE\s+(?:'(?:[^']|'')*'|"[^"]*"|[^\s;'"]+))?|(\bPASSWORD\s+)'(?:[^']|'')*'"#,
     )
-    .expect("secret pattern")
+    .ok()
 });
 
 pub(crate) fn mask_secrets(sql: &str) -> std::borrow::Cow<'_, str> {
-    SECRET.replace_all(sql, |c: &Captures| {
+    let Some(secret) = SECRET.as_ref() else {
+        return std::borrow::Cow::Borrowed("***");
+    };
+    secret.replace_all(sql, |c: &Captures| {
         let Some(head) = c.get(1) else {
             return format!("{}***", &c[3]);
         };

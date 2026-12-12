@@ -799,10 +799,13 @@ fn attach_console() {
     }
     let slots = [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE];
     let given = slots.map(|slot| {
+        // SAFETY: GetStdHandle only reads the process handle table for a fixed STD_* constant
         unsafe { GetStdHandle(slot) }
             .ok()
+            // SAFETY: GetFileType only queries the handle GetStdHandle just returned successfully
             .map(|handle| (handle, unsafe { GetFileType(handle) }))
     });
+    // SAFETY: console calls get fixed STD_* slots, handles captured above and a live local mode
     unsafe {
         let _ = AttachConsole(ATTACH_PARENT_PROCESS);
         for (slot, given) in slots.into_iter().zip(given) {

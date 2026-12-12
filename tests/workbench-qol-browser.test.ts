@@ -24,6 +24,11 @@ async function setSql(page: Page, sql: string) {
   );
 }
 
+async function openSqlStates(page: Page) {
+  await page.getByRole("button", { name: "Weitere Werkzeuge", exact: true }).click();
+  await page.getByRole("menuitem", { name: "SQL-Stände", exact: true }).click();
+}
+
 test.skipIf(!process.env.L8DB_WORKBENCH_BROWSER)(
   "all six workbench helpers: persistence, success/failure, variants, parameters, investigations and watched rows",
   async () => {
@@ -79,14 +84,14 @@ test.skipIf(!process.env.L8DB_WORKBENCH_BROWSER)(
     try {
       await page.goto(url, { waitUntil: "commit" });
       await page
-        .getByRole("button", { name: "SQL-Stände", exact: true })
+        .getByRole("button", { name: "Weitere Werkzeuge", exact: true })
         .waitFor({ timeout: 60000 });
       await page.getByRole("button", { name: "Statement ausführen", exact: true }).click();
       await page.getByText("1 Zeile", { exact: false }).first().waitFor();
       await setSql(page, "SELECT broken FROM public.customers");
       await page.getByRole("button", { name: "Statement ausführen", exact: true }).click();
       await page.getByText("Spalte broken existiert nicht.", { exact: true }).first().waitFor();
-      await page.getByRole("button", { name: "SQL-Stände", exact: true }).click();
+      await openSqlStates(page);
       await page.getByRole("button", { name: /Letzten Erfolg vergleichen/ }).click();
       await page.getByRole("button", { name: "Im Editor wiederherstellen" }).click();
       await page.getByRole("dialog").waitFor({ state: "hidden" });
@@ -107,7 +112,7 @@ test.skipIf(!process.env.L8DB_WORKBENCH_BROWSER)(
         () =>
           !document.querySelector(".monaco-editor .view-lines")?.textContent?.includes("broken"),
       );
-      await page.getByRole("button", { name: "SQL-Stände", exact: true }).click();
+      await openSqlStates(page);
       await page.getByRole("textbox", { name: "Name des SQL-Stands" }).fill("Vor Join");
       await page.getByRole("button", { name: "Stand speichern", exact: true }).click();
       await page.getByText("Vor Join", { exact: true }).waitFor();
@@ -125,11 +130,11 @@ test.skipIf(!process.env.L8DB_WORKBENCH_BROWSER)(
       });
       await page.keyboard.press("Escape");
       await page.reload({ waitUntil: "commit" });
-      await page.getByRole("button", { name: "SQL-Stände", exact: true }).click();
+      await openSqlStates(page);
       await page.getByText("Vor Join", { exact: true }).waitFor();
       const second = await context.newPage();
       await second.goto(url, { waitUntil: "commit" });
-      await second.getByRole("button", { name: "SQL-Stände", exact: true }).click();
+      await openSqlStates(second);
       await second.getByRole("textbox", { name: "Name des SQL-Stands" }).fill("Anderes Fenster");
       await second.getByRole("button", { name: "Stand speichern", exact: true }).click();
       await page.getByText("Anderes Fenster", { exact: true }).waitFor();
@@ -161,7 +166,7 @@ test.skipIf(!process.env.L8DB_WORKBENCH_BROWSER)(
       expect(await page.getByLabel(":customer", { exact: true }).inputValue()).toBe("4711");
       await page.getByRole("button", { name: "Abbrechen", exact: true }).click();
       await page.reload({ waitUntil: "commit" });
-      await page.getByRole("button", { name: "SQL-Stände", exact: true }).waitFor();
+      await page.getByRole("button", { name: "Weitere Werkzeuge", exact: true }).waitFor();
       await setSql(page, "SELECT :customer");
       await page.getByRole("button", { name: "Statement ausführen", exact: true }).click();
       await page.getByRole("button", { name: "Kunde A", exact: true }).click();

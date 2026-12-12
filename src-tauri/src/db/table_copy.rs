@@ -740,7 +740,10 @@ async fn clear_target(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "source and target adapters, dialect, pool and outcome are borrowed separately from the request"
+)]
 async fn copy_rows(
     request: &TableCopyRequest,
     source: &dyn DatabaseAdapter,

@@ -7,20 +7,35 @@ import { type AiProfile, aiComplete, aiCompleteCancel } from "@/lib/db/ai";
 import { reportDetectedIssue } from "@/lib/db/issues";
 import { collectSystemInfo } from "@/lib/diagnostics";
 import { onDiagnosticError, recentDiagnosticErrors } from "@/lib/diagnostics/errors";
-import { router } from "@/router";
-import { describeElement, isDatabaseError, type ProblemStep, scrubProblemError } from "./context";
+import { useSplitView } from "@/lib/split-view";
+import { describeElement, describeSplit, isDatabaseError, scrubProblemError } from "./context";
 import { installProblemDetector } from "./dom";
 import { problemReportProfile } from "./profile";
 import { createProblemReporter, PROBLEM_COOLDOWN_MS, type ProblemCompletion } from "./reporter";
 import { useProblemReports } from "./settings";
+import { problemRoute } from "./step-recorder";
+import { problemSteps } from "./steps";
 
-const STEP_LIMIT = 8;
 const IGNORED_ERROR_SOURCES = new Set(["updater"]);
 const ISSUE_URL = /https:\/\/github\.com\/\S+/;
 const reportable = (error: { source: string; message: string }) =>
   !IGNORED_ERROR_SOURCES.has(error.source) && !isDatabaseError(error.message);
 
-async function complete(
+export function collectProblemContext(version: string) {
+  const system = collectSystemInfo();
+  return {
+    route: problemRoute(),
+    split: describeSplit(useSplitView.getState()),
+    steps: problemSteps(),
+    errors: recentDiagnosticErrors()
+      .filter(reportable)
+      .slice(0, 5)
+      .map((error) => `${error.source}: ${scrubProblemError(error.message)}`),
+    system: `l8db ${version || "unbekannt"} · ${system.os || "unbekannt"} · Fenster ${window.innerWidth}x${window.innerHeight}`,
+  };
+}
+
+export async function completeProblemPrompt(
   profile: AiProfile,
   system: string,
   payload: string,
@@ -64,15 +79,8 @@ async function complete(
 }
 
 export function startProblemReports(): () => void {
-  const steps: ProblemStep[] = [];
-  const step = (text: string) => {
-    if (steps.at(-1)?.text === text) steps.pop();
-    steps.push({ at: performance.now(), text });
-    if (steps.length > STEP_LIMIT) steps.shift();
-  };
-  const route = () => String(router.state.matches.at(-1)?.routeId ?? "");
+  const route = problemRoute;
   const labels = () => useProblemReports.getState().labels;
-  const system = collectSystemInfo();
   let version = "";
   void getVersion()
     .then((value) => {
@@ -89,16 +97,8 @@ export function startProblemReports(): () => void {
       return settings.enabled && settings.signals[kind] && aiEnabled() && !recent;
     },
     profile: problemReportProfile,
-    context: () => ({
-      route: route(),
-      steps: [...steps],
-      errors: recentDiagnosticErrors()
-        .filter(reportable)
-        .slice(0, 5)
-        .map((error) => `${error.source}: ${scrubProblemError(error.message)}`),
-      system: `l8db ${version || "unbekannt"} · ${system.os || "unbekannt"} · Fenster ${window.innerWidth}x${window.innerHeight}`,
-    }),
-    complete,
+    context: () => collectProblemContext(version),
+    complete: completeProblemPrompt,
     submit: reportDetectedIssue,
     record: (entry) => {
       useProblemReports.getState().record(entry);
@@ -116,7 +116,7 @@ export function startProblemReports(): () => void {
       const signature = `${route()}|${signal.target ? describeElement(signal.target, false) : ""}`;
       void reporter.handle({ ...signal, target }, signature);
     },
-    (element) => step(`Klick ${describeElement(element, labels())}`),
+    () => undefined,
   );
   const unsubscribeErrors = onDiagnosticError((error) => {
     if (!reportable(error)) return;
@@ -125,16 +125,13 @@ export function startProblemReports(): () => void {
       error.message.slice(0, 80),
     );
   });
-  const unsubscribeRoute = router.subscribe("onResolved", () => step(`Ansicht ${route()}`));
-  const unsubscribeSettings = useProblemReports.subscribe((settings, previous) => {
+  const unsubscribeSettings = useProblemReports.subscribe((settings) => {
     if (!settings.enabled) reporter.cancel();
-    if (settings.labels !== previous.labels) steps.length = 0;
   });
 
   return () => {
     uninstall();
     unsubscribeErrors();
-    unsubscribeRoute();
     unsubscribeSettings();
     reporter.cancel();
   };

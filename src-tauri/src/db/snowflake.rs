@@ -504,12 +504,12 @@ impl SnowflakeAdapter {
         Ok(Auth::KeyPair { pem, passphrase })
     }
 
-    fn token(&self) -> Result<(String, &'static str), String> {
+    async fn token(&self) -> Result<(String, &'static str), String> {
         let (pem, passphrase) = match &self.auth {
             Auth::Token { token, kind } => return Ok((token.trim().to_string(), kind)),
             Auth::KeyPair { pem, passphrase } => (pem.clone(), passphrase.clone()),
             Auth::KeyFile { path, passphrase } => (
-                std::fs::read_to_string(path).map_err(|e| {
+                tokio::fs::read_to_string(path).await.map_err(|e| {
                     format!("Schlüsseldatei {path} konnte nicht gelesen werden: {e}")
                 })?,
                 passphrase.clone(),
@@ -540,9 +540,9 @@ impl SnowflakeAdapter {
         query: &[(&str, String)],
         body: Option<Value>,
     ) -> Result<(u16, Value), String> {
-        let (token, kind) = self.token()?;
+        let (token, kind) = self.token().await?;
         let idempotent = method == reqwest::Method::GET;
-        let mut request = warehouse_auth::http()
+        let mut request = warehouse_auth::http()?
             .request(method, format!("{}/api/v2/statements{path}", self.endpoint))
             .query(query)
             .bearer_auth(token)

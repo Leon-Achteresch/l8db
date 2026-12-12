@@ -91,10 +91,8 @@ export function SupabaseView({ initialId }: { initialId?: string }) {
         header={
           <BaasStudioHeader
             provider="supabase"
-            label="Supabase-Projekt"
-            items={projectList.map((project) => ({ id: project.reference, label: project.name }))}
-            value={selected.reference}
-            onSelect={setSelectedRef}
+            id={selected.reference}
+            name={selected.name}
             error={error ?? (projects.isError ? String(projects.error) : cloudError)}
           />
         }

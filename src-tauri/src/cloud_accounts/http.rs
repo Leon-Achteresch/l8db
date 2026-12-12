@@ -8,17 +8,20 @@ use std::time::Duration;
 pub(crate) const DEFAULT_LIMIT: usize = 4 * 1024 * 1024;
 const MESSAGE_CHARS: usize = 300;
 
-pub(crate) fn client() -> &'static reqwest::Client {
-    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(30))
-            .redirect(reqwest::redirect::Policy::none())
-            .no_proxy()
-            .build()
-            .expect("Cloud-HTTP-Client")
-    })
+pub(crate) fn client() -> Result<&'static reqwest::Client, ApiError> {
+    static CLIENT: OnceLock<Result<reqwest::Client, ApiError>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(10))
+                .timeout(Duration::from_secs(30))
+                .redirect(reqwest::redirect::Policy::none())
+                .no_proxy()
+                .build()
+                .map_err(|error| ApiError::local(format!("Cloud-HTTP-Client: {error}")))
+        })
+        .as_ref()
+        .map_err(Clone::clone)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -286,7 +289,7 @@ pub(crate) async fn send(
     body: Body,
     limit: usize,
 ) -> Result<Reply, ApiError> {
-    let mut request = client()
+    let mut request = client()?
         .request(method, url)
         .header(reqwest::header::ACCEPT, "application/json");
     request = match auth {

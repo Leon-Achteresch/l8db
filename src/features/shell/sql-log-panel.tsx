@@ -28,6 +28,7 @@ export function SqlLogPanel() {
   useEffect(() => {
     let alive = true;
     const poll = async () => {
+      if (document.hidden) return;
       const page = await readSqlLog(last.current).catch(() => null);
       if (!alive || !page) return;
       setEnabled(page.enabled);

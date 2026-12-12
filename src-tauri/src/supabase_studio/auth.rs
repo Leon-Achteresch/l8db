@@ -370,7 +370,7 @@ async fn auth_request(
 ) -> Result<(Value, reqwest::header::HeaderMap), String> {
     let key = project_secret_key(reference).await?;
     let mut request = project_api_auth(
-        client().request(method, project_url(reference, path).await?),
+        client()?.request(method, project_url(reference, path).await?),
         &key,
     );
     if !query.is_empty() {
@@ -725,7 +725,7 @@ pub async fn supabase_studio_auth_update_config(
 ) -> Result<Value, String> {
     let reference = cloud_ref(&reference)?;
     validate_config_patch(&patch)?;
-    let response = client()
+    let response = client()?
         .patch(format!(
             "https://api.supabase.com/v1/projects/{reference}/config/auth"
         ))

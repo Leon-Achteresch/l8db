@@ -204,12 +204,11 @@ async fn run_check(
     let updates = progress.clone();
     let report = tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        let last = std::sync::Mutex::new(std::time::Instant::now());
+        let last = std::cell::Cell::new(std::time::Instant::now());
         check(&request, cancel, |rows| {
-            let mut last = last.lock().unwrap_or_else(|error| error.into_inner());
-            if rows > 0 && last.elapsed() >= std::time::Duration::from_millis(100) {
+            if rows > 0 && last.get().elapsed() >= std::time::Duration::from_millis(100) {
                 updates(rows);
-                *last = std::time::Instant::now();
+                last.set(std::time::Instant::now());
             }
         })
     })

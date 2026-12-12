@@ -102,7 +102,10 @@ describe("Parallelität und Perzentile", () => {
     expect(metrics.rows).toBe(2);
     expect(metrics.nodeCount).toBe(0);
     expect(
-      runMetricsFromResult({ ...result, execution_time_ms: Number.NaN, rows: [], rows_affected: 5 }, 12),
+      runMetricsFromResult(
+        { ...result, execution_time_ms: Number.NaN, rows: [], rows_affected: 5 },
+        12,
+      ),
     ).toMatchObject({ durationMs: 12, rows: 5 });
   });
 });
@@ -192,14 +195,19 @@ describe("runPerfLoop", () => {
 });
 
 describe("Zeitmessung ohne EXPLAIN in der Datei", () => {
-  const saved = buildSavedPerfTest(definition, [timedRun(1, 4), timedRun(2, 6, "boom")], "SELECT 1", {
-    connectionName: "Cassandra",
-    databaseKind: "cassandra",
-    timed: true,
-    concurrency: 4,
-    elapsedMs: 12.5,
-    capturedAt: new Date("2026-09-22T10:00:00.000Z"),
-  });
+  const saved = buildSavedPerfTest(
+    definition,
+    [timedRun(1, 4), timedRun(2, 6, "boom")],
+    "SELECT 1",
+    {
+      connectionName: "Cassandra",
+      databaseKind: "cassandra",
+      timed: true,
+      concurrency: 4,
+      elapsedMs: 12.5,
+      capturedAt: new Date("2026-09-22T10:00:00.000Z"),
+    },
+  );
 
   test("speichert Modus TIMED, Parallelität und Laufzeit", () => {
     expect(saved.version).toBe(PERF_FILE_VERSION);
@@ -258,9 +266,9 @@ describe("Zeitmessung ohne EXPLAIN in der Datei", () => {
   });
 
   test("lehnt unbekannte Modi ab", () => {
-    expect(() =>
-      parsePerfTestFile(serializePerfTest({ ...saved, mode: "WILD" as never })),
-    ).toThrow(/TIMED/);
+    expect(() => parsePerfTestFile(serializePerfTest({ ...saved, mode: "WILD" as never }))).toThrow(
+      /TIMED/,
+    );
   });
 });
 
@@ -281,9 +289,9 @@ describe("Tabellen-Statement je Datenbankfamilie", () => {
         "mongodb",
       ),
     ).toBe('db.getCollection("orders").find({"status": "paid"}).sort({"_id": -1}).limit(50)');
-    expect(buildPerfTestSql({ ...definition, table: "orders", filter: null, limit: null }, "mongodb")).toBe(
-      'db.getCollection("orders").find({})',
-    );
+    expect(
+      buildPerfTestSql({ ...definition, table: "orders", filter: null, limit: null }, "mongodb"),
+    ).toBe('db.getCollection("orders").find({})');
   });
 });
 
@@ -296,9 +304,20 @@ describe("Lese-Prüfung je Abfragesprache", () => {
     expect(isReadOnlyFor("sql", "update t set a = 1")).toBe(false);
   });
 
+  test("Convex-Funktionsaufrufe", () => {
+    expect(isReadOnlyFor("json", 'messages:list {"limit": 5}')).toBe(true);
+    expect(isReadOnlyFor("json", "query messages:list")).toBe(true);
+    expect(isReadOnlyFor("json", "mutation messages:send {}")).toBe(false);
+    expect(isReadOnlyFor("json", "action jobs:run")).toBe(false);
+    expect(isReadOnlyFor("json", "messages:list [1]")).toBe(false);
+    expect(isReadOnlyFor("json", "dropDatabase")).toBe(false);
+  });
+
   test("MongoDB-Shell und Befehlsdokumente", () => {
     expect(isReadOnlyFor("json", 'db.orders.find({"a": 1}).limit(5)')).toBe(true);
-    expect(isReadOnlyFor("json", 'db.getCollection("orders").find({}).sort({"_id": -1})')).toBe(true);
+    expect(isReadOnlyFor("json", 'db.getCollection("orders").find({}).sort({"_id": -1})')).toBe(
+      true,
+    );
     expect(isReadOnlyFor("json", "db.orders.aggregate([{ $match: {} }])")).toBe(true);
     expect(isReadOnlyFor("json", "db.orders.countDocuments({})")).toBe(true);
     expect(isReadOnlyFor("json", '{"find": "orders", "filter": {}}')).toBe(true);
@@ -307,7 +326,7 @@ describe("Lese-Prüfung je Abfragesprache", () => {
     expect(isReadOnlyFor("json", "db.orders.deleteMany({})")).toBe(false);
     expect(isReadOnlyFor("json", "db.orders.insertOne({a: 1})")).toBe(false);
     expect(isReadOnlyFor("json", "db.orders.drop()")).toBe(false);
-    expect(isReadOnlyFor("json", 'db.orders.find({}); db.orders.drop()')).toBe(false);
+    expect(isReadOnlyFor("json", "db.orders.find({}); db.orders.drop()")).toBe(false);
     expect(isReadOnlyFor("json", '{"delete": "orders", "deletes": []}')).toBe(false);
     expect(isReadOnlyFor("json", "kein json")).toBe(false);
     expect(isReadOnlyFor("json", "")).toBe(false);

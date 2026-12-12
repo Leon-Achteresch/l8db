@@ -223,7 +223,7 @@ async fn list_page(
 ) -> Result<Vec<SupabaseObject>, String> {
     let url = storage_url(reference, "storage/v1/object/list", &[bucket]).await?;
     let response = send(
-        project_api_auth(client().post(url), key).json(&serde_json::json!({
+        project_api_auth(client()?.post(url), key).json(&serde_json::json!({
             "prefix": prefix,
             "search": search,
             "limit": limit,
@@ -319,7 +319,7 @@ pub async fn supabase_studio_storage_buckets(
     if !search.is_empty() {
         url.query_pairs_mut().append_pair("search", search);
     }
-    let response = send(project_api_auth(client().get(url), &key)).await?;
+    let response = send(project_api_auth(client()?.get(url), &key)).await?;
     let (buckets, has_more) = take_page(storage_json(response, "Bucket-Liste").await?);
     Ok(StorageBucketsPage { buckets, has_more })
 }
@@ -339,7 +339,7 @@ pub async fn supabase_studio_storage_bucket_create(
     body["name"] = bucket.into();
     let key = project_secret_key(reference).await?;
     let url = project_url(reference, "storage/v1/bucket").await?;
-    let response = send(project_api_auth(client().post(url), &key).json(&body)).await?;
+    let response = send(project_api_auth(client()?.post(url), &key).json(&body)).await?;
     let _: serde_json::Value = storage_json(response, "Bucket erstellen").await?;
     Ok(())
 }
@@ -357,7 +357,7 @@ pub async fn supabase_studio_storage_bucket_update(
     let body = bucket_settings(public, file_size_limit, &allowed_mime_types)?;
     let key = project_secret_key(reference).await?;
     let url = storage_url(reference, "storage/v1/bucket", &[bucket]).await?;
-    let response = send(project_api_auth(client().put(url), &key).json(&body)).await?;
+    let response = send(project_api_auth(client()?.put(url), &key).json(&body)).await?;
     let _: serde_json::Value = storage_json(response, "Bucket speichern").await?;
     Ok(())
 }
@@ -374,7 +374,7 @@ pub async fn supabase_studio_storage_bucket_empty(
     url.path_segments_mut()
         .map_err(|_| "Ungültige Supabase-URL.".to_string())?
         .push("empty");
-    let response = send(project_api_auth(client().post(url), &key)).await?;
+    let response = send(project_api_auth(client()?.post(url), &key)).await?;
     let _: serde_json::Value = storage_json(response, "Bucket leeren").await?;
     Ok(())
 }
@@ -426,7 +426,7 @@ async fn upload_path(
         .map_err(|_| "Datei konnte nicht geöffnet werden.".to_string())?;
     let mime = mime_guess::from_path(path).first_or_octet_stream();
     let url = storage_url(reference, "storage/v1/object", &[bucket, object_key]).await?;
-    let response = project_api_auth(crate::baas_file::upload_client().post(url), key)
+    let response = project_api_auth(crate::baas_file::upload_client()?.post(url), key)
         .header(reqwest::header::CONTENT_TYPE, mime.as_ref())
         .header(reqwest::header::CONTENT_LENGTH, metadata.len())
         .header("x-upsert", if upsert { "true" } else { "false" })
@@ -441,7 +441,9 @@ async fn upload_path(
 async fn pick_files(app: tauri::AppHandle) -> Result<Vec<std::path::PathBuf>, String> {
     let (sender, receiver) = tokio::sync::oneshot::channel();
     app.dialog().file().pick_files(move |paths| {
-        let _ = sender.send(paths);
+        if sender.send(paths).is_err() {
+            log::debug!("Dateiauswahl verworfen, die Anfrage wurde bereits beendet");
+        }
     });
     receiver
         .await
@@ -521,7 +523,7 @@ pub async fn supabase_studio_storage_create_folder(
     let key = project_secret_key(reference).await?;
     let url = storage_url(reference, "storage/v1/object", &[bucket, &object_key]).await?;
     let response = send(
-        project_api_auth(client().post(url), &key)
+        project_api_auth(client()?.post(url), &key)
             .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
             .body(Vec::new()),
     )
@@ -579,7 +581,7 @@ pub async fn supabase_studio_storage_transfer(
     let url = project_url(reference, endpoint).await?;
     let mut done = 0;
     for (source_key, destination_key) in pairs {
-        let response = send(project_api_auth(client().post(url.clone()), &key).json(
+        let response = send(project_api_auth(client()?.post(url.clone()), &key).json(
             &serde_json::json!({
                 "bucketId": bucket,
                 "sourceKey": source_key,
@@ -614,7 +616,7 @@ pub async fn supabase_studio_storage_delete(
     let mut deleted = 0;
     for chunk in keys.chunks(LIST_BATCH) {
         let response = send(
-            project_api_auth(client().delete(url.clone()), &key)
+            project_api_auth(client()?.delete(url.clone()), &key)
                 .json(&serde_json::json!({ "prefixes": chunk })),
         )
         .await?;
@@ -641,7 +643,7 @@ pub async fn supabase_studio_storage_signed_url(
     let key = project_secret_key(reference).await?;
     let url = storage_url(reference, "storage/v1/object/sign", &[bucket, object_key]).await?;
     let response = send(
-        project_api_auth(client().post(url), &key)
+        project_api_auth(client()?.post(url), &key)
             .json(&serde_json::json!({ "expiresIn": expires_in })),
     )
     .await?;
@@ -697,7 +699,7 @@ pub async fn supabase_studio_storage_object_info(
         &[bucket, object_key],
     )
     .await?;
-    let response = send(project_api_auth(client().get(url), &key)).await?;
+    let response = send(project_api_auth(client()?.get(url), &key)).await?;
     storage_json(response, "Datei-Details").await
 }
 

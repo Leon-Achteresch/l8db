@@ -484,14 +484,7 @@ impl DuckdbAdapter {
                 Ok(Mutex::new(conn))
             })
             .await?;
-        tokio::task::spawn_blocking(move || {
-            let guard = conn
-                .lock()
-                .map_err(|_| "DuckDB-Verbindung ist blockiert".to_string())?;
-            f(&guard)
-        })
-        .await
-        .map_err(|e| format!("DuckDB-Task fehlgeschlagen: {e}"))?
+        interruptible(conn, f).await
     }
 
     async fn rows(&self, sql: String) -> Result<Vec<Vec<serde_json::Value>>, String> {
@@ -557,6 +550,119 @@ fn run_sql(c: &Connection, sql: &str, limit: usize) -> Result<QueryResult, Strin
         execution_time_ms: start.elapsed().as_millis() as u64,
         truncated: false,
     })
+}
+
+struct Running {
+    handle: Option<Arc<duckdb::InterruptHandle>>,
+    release: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+impl Running {
+    fn interrupt(&self) {
+        if let Some(handle) = &self.handle {
+            handle.interrupt();
+        }
+    }
+
+    fn finish(mut self) {
+        self.handle = None;
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.interrupt();
+        if let Some(release) = self.release.take() {
+            if release.send(()).is_err() {
+                log::debug!("DuckDB: Abfrage-Worker war bereits beendet");
+            }
+        }
+    }
+}
+
+async fn interruptible<T, F>(conn: Arc<Mutex<Connection>>, f: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce(&Connection) -> Result<T, String> + Send + 'static,
+{
+    let cancel = super::execution::cancellation_token();
+    let pending = cancel.clone();
+    let duration = super::execution::query_duration();
+    let (handle_sender, handle_receiver) = tokio::sync::oneshot::channel();
+    let (result_sender, mut result_receiver) = tokio::sync::oneshot::channel();
+    let (release_sender, release_receiver) = tokio::sync::oneshot::channel::<()>();
+    let work = tokio::task::spawn_blocking(move || {
+        let guard = conn
+            .lock()
+            .map_err(|_| "DuckDB-Verbindung ist blockiert".to_string())?;
+        if pending.is_cancelled() {
+            return Err("Abfrage abgebrochen, bevor sie gestartet wurde.".to_string());
+        }
+        if handle_sender.send(guard.interrupt_handle()).is_err() {
+            return Ok(());
+        }
+        if result_sender.send(f(&guard)).is_err() {
+            log::debug!("DuckDB: Ergebnis verworfen, die Abfrage wurde bereits beendet");
+        }
+        let _ = release_receiver.blocking_recv();
+        Ok(())
+    });
+    let stopped = |timed_out: bool| {
+        if timed_out {
+            format!(
+                "Query-Timeout nach {} Sekunden: Abfrage abgebrochen.",
+                duration.as_secs()
+            )
+        } else {
+            "Abfrage abgebrochen.".to_string()
+        }
+    };
+    let deadline = tokio::time::sleep(duration);
+    tokio::pin!(deadline);
+    let handle = tokio::select! {
+        handle = handle_receiver => handle.ok(),
+        _ = cancel.cancelled() => return Err(stopped(false)),
+        _ = &mut deadline => return Err(stopped(true)),
+    };
+    let running = Running {
+        handle,
+        release: Some(release_sender),
+    };
+    if running.handle.is_none() {
+        work.await
+            .map_err(|e| format!("DuckDB-Task fehlgeschlagen: {e}"))??;
+        return Err("DuckDB-Abfrage konnte nicht gestartet werden.".into());
+    }
+    let timed_out = tokio::select! {
+        biased;
+        result = &mut result_receiver => {
+            running.finish();
+            work.await.map_err(|e| format!("DuckDB-Task fehlgeschlagen: {e}"))??;
+            return result.map_err(|e| format!("DuckDB-Ergebnis fehlt: {e}"))?;
+        }
+        _ = cancel.cancelled() => false,
+        _ = &mut deadline => true,
+    };
+    running.interrupt();
+    let waited = tokio::time::timeout(
+        super::execution::connection_duration(),
+        &mut result_receiver,
+    )
+    .await;
+    let Ok(outcome) = waited else {
+        return Err(format!(
+            "{} Der Abschluss ist nicht bestätigt.",
+            stopped(timed_out)
+        ));
+    };
+    let outcome = outcome.map_err(|e| format!("DuckDB-Ergebnis fehlt: {e}"))?;
+    running.finish();
+    work.await
+        .map_err(|e| format!("DuckDB-Task fehlgeschlagen: {e}"))??;
+    match outcome {
+        Err(error) if error.to_lowercase().contains("interrupt") => Err(stopped(timed_out)),
+        other => other,
+    }
 }
 
 struct DuckdbTx {
@@ -999,33 +1105,54 @@ impl DatabaseAdapter for DuckdbAdapter {
         schema: &str,
         table: &str,
     ) -> Result<Vec<ForeignKeyInfo>, String> {
-        let sql = format!("SELECT constraint_name, constraint_column_names, referenced_table, referenced_column_names FROM duckdb_constraints() WHERE schema_name = {} AND table_name = {} AND constraint_type = 'FOREIGN KEY' ORDER BY constraint_index", lit(schema), lit(table));
-        let names = |value: &serde_json::Value| -> Vec<String> {
-            value
-                .as_array()
-                .map(|a| a.iter().map(text).collect())
-                .unwrap_or_default()
-        };
-        Ok(self
-            .rows(sql)
-            .await?
-            .iter()
-            .flat_map(|r| {
-                names(&r[1])
-                    .into_iter()
-                    .zip(names(&r[3]))
-                    .map(|(from_column, to_column)| ForeignKeyInfo {
-                        constraint_name: text(&r[0]),
-                        from_schema: schema.to_string(),
-                        from_table: table.to_string(),
-                        from_column,
-                        to_schema: schema.to_string(),
-                        to_table: text(&r[2]),
-                        to_column,
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .collect())
+        let sql = format!("SELECT table_name, constraint_name, constraint_column_names, referenced_table, referenced_column_names FROM duckdb_constraints() WHERE schema_name = {} AND table_name = {} AND constraint_type = 'FOREIGN KEY' ORDER BY constraint_index", lit(schema), lit(table));
+        Ok(foreign_keys(schema, &self.rows(sql).await?))
+    }
+
+    async fn get_er_schema(&self, schema: Option<&str>) -> Result<super::ERSchema, String> {
+        let schema = schema.unwrap_or("main");
+        let tables_sql = format!(
+            "SELECT table_name FROM duckdb_tables() WHERE NOT internal AND schema_name = {}",
+            lit(schema)
+        );
+        let columns = self
+            .rows(format!(
+                "SELECT c.table_name, c.column_name, c.data_type, c.is_nullable, \
+                 EXISTS (SELECT 1 FROM duckdb_constraints() k WHERE k.schema_name = c.schema_name AND k.table_name = c.table_name AND k.constraint_type = 'PRIMARY KEY' AND list_contains(k.constraint_column_names, c.column_name)) \
+                 FROM duckdb_columns() c WHERE c.schema_name = {} AND c.table_name IN ({tables_sql}) ORDER BY c.table_name, c.column_index",
+                lit(schema)
+            ))
+            .await?;
+        let keys = self
+            .rows(format!(
+                "SELECT table_name, constraint_name, constraint_column_names, referenced_table, referenced_column_names FROM duckdb_constraints() \
+                 WHERE schema_name = {} AND table_name IN ({tables_sql}) AND constraint_type = 'FOREIGN KEY' ORDER BY table_name, constraint_index",
+                lit(schema)
+            ))
+            .await?;
+        let mut tables: Vec<super::ERTable> = Vec::new();
+        for r in &columns {
+            let name = text(&r[0]);
+            if tables.last().is_none_or(|table| table.name != name) {
+                tables.push(super::ERTable {
+                    schema: schema.to_string(),
+                    name,
+                    columns: Vec::new(),
+                });
+            }
+            if let Some(table) = tables.last_mut() {
+                table.columns.push(super::ERColumn {
+                    name: text(&r[1]),
+                    data_type: text(&r[2]),
+                    is_nullable: truthy(&r[3]),
+                    is_primary_key: truthy(&r[4]),
+                });
+            }
+        }
+        Ok(super::ERSchema {
+            tables,
+            foreign_keys: foreign_keys(schema, &keys),
+        })
     }
 
     async fn preview_create_table_ddl(&self, req: &CreateTableRequest) -> Result<String, String> {
@@ -1079,7 +1206,8 @@ impl DatabaseAdapter for DuckdbAdapter {
         let size_bytes = if self.path == ":memory:" {
             0
         } else {
-            std::fs::metadata(&self.path)
+            tokio::fs::metadata(&self.path)
+                .await
                 .map(|m| m.len() as i64)
                 .unwrap_or(0)
         };
@@ -1100,6 +1228,32 @@ impl DatabaseAdapter for DuckdbAdapter {
     }
 }
 
+fn foreign_keys(schema: &str, rows: &[Vec<serde_json::Value>]) -> Vec<ForeignKeyInfo> {
+    let names = |value: &serde_json::Value| -> Vec<String> {
+        value
+            .as_array()
+            .map(|a| a.iter().map(text).collect())
+            .unwrap_or_default()
+    };
+    rows.iter()
+        .flat_map(|r| {
+            names(&r[2])
+                .into_iter()
+                .zip(names(&r[4]))
+                .map(|(from_column, to_column)| ForeignKeyInfo {
+                    constraint_name: text(&r[1]),
+                    from_schema: schema.to_string(),
+                    from_table: text(&r[0]),
+                    from_column,
+                    to_schema: schema.to_string(),
+                    to_table: text(&r[3]),
+                    to_column,
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 #[cfg(test)]
 #[path = "duckdb_path_context_tests.rs"]
 mod path_context_tests;
@@ -1109,6 +1263,118 @@ mod tests {
     use super::*;
     use crate::db::pool::create_pool_state;
     use serde_json::json;
+
+    const ENDLESS: &str = "SELECT count(*) FROM range(1000000000000) a, range(1000000000000) b";
+
+    fn shared_file() -> (tempfile::TempDir, DuckdbAdapter) {
+        let dir = tempfile::tempdir().unwrap();
+        let url = format!(
+            "duckdb://{}?mode=rwc",
+            dir.path().join("long.duckdb").display()
+        );
+        let db = DuckdbAdapter::new(&url, create_pool_state(), "long".into()).unwrap();
+        (dir, db)
+    }
+
+    #[tokio::test]
+    async fn cancellation_interrupts_duckdb_and_frees_the_file() {
+        let (_dir, db) = shared_file();
+        let options = crate::db::execution::ExecutionOptions {
+            job_id: Some("duckdb-cancel-test".into()),
+            ..Default::default()
+        };
+        let query = crate::db::execution::run(Some(options), true, db.execute_query(ENDLESS));
+        let cancellation = async {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            assert!(crate::db::execution::cancel("duckdb-cancel-test").unwrap());
+        };
+        let started = std::time::Instant::now();
+        let (result, _) = tokio::join!(query, cancellation);
+        assert_eq!(result.unwrap_err(), "Abfrage abgebrochen.");
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        let next = db.execute_query("SELECT 42 AS answer").await.unwrap();
+        assert_eq!(next.rows[0]["answer"], 42);
+    }
+
+    #[tokio::test]
+    async fn a_query_waiting_for_the_file_can_be_cancelled() {
+        let (_dir, db) = shared_file();
+        db.execute_query("SELECT 1").await.unwrap();
+        let job = |id: &str| {
+            Some(crate::db::execution::ExecutionOptions {
+                job_id: Some(id.into()),
+                ..Default::default()
+            })
+        };
+        let long = crate::db::execution::run(job("duckdb-holder"), true, db.execute_query(ENDLESS));
+        let waiting = async {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            let started = std::time::Instant::now();
+            let queued = crate::db::execution::run(
+                job("duckdb-queued"),
+                true,
+                db.execute_query("SELECT 1 AS one"),
+            );
+            let cancel = async {
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                assert!(crate::db::execution::cancel("duckdb-queued").unwrap());
+            };
+            let (result, _) = tokio::join!(queued, cancel);
+            let waited = started.elapsed();
+            assert!(crate::db::execution::cancel("duckdb-holder").unwrap());
+            (result, waited)
+        };
+        let (held, (queued, waited)) = tokio::join!(long, waiting);
+        assert_eq!(held.unwrap_err(), "Abfrage abgebrochen.");
+        assert_eq!(queued.unwrap_err(), "Abfrage abgebrochen.");
+        assert!(waited < std::time::Duration::from_secs(2), "{waited:?}");
+        let next = db.execute_query("SELECT 2 AS two").await.unwrap();
+        assert_eq!(next.rows[0]["two"], 2);
+    }
+
+    #[tokio::test]
+    async fn timeout_interrupts_duckdb_and_dropped_queries_stop() {
+        let (_dir, db) = shared_file();
+        let started = std::time::Instant::now();
+        let options = crate::db::execution::ExecutionOptions {
+            query_timeout: Some(5),
+            ..Default::default()
+        };
+        let result =
+            crate::db::execution::run_query(Some(options), true, db.execute_query(ENDLESS)).await;
+        assert!(result
+            .unwrap_err()
+            .contains("Query-Timeout nach 5 Sekunden"));
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        let abandoned = tokio::time::timeout(
+            std::time::Duration::from_millis(200),
+            db.execute_query(ENDLESS),
+        )
+        .await;
+        assert!(abandoned.is_err());
+        let followup = std::time::Instant::now();
+        let next = db.execute_query("SELECT 1 AS one").await.unwrap();
+        assert_eq!(next.rows[0]["one"], 1);
+        assert!(followup.elapsed() < std::time::Duration::from_secs(5));
+    }
+
+    #[tokio::test]
+    async fn interruptible_queries_stay_fast_when_idle() {
+        let (_dir, db) = shared_file();
+        db.execute_query("SELECT 1").await.unwrap();
+        let mut samples = Vec::new();
+        for _ in 0..200 {
+            let started = std::time::Instant::now();
+            db.execute_query("SELECT 1 AS one").await.unwrap();
+            samples.push(started.elapsed().as_secs_f64() * 1000.0);
+        }
+        samples.sort_by(f64::total_cmp);
+        eprintln!(
+            "duckdb interruptible: 200 serial queries, median {:.3} ms p95 {:.3} ms, one blocking thread per query, no timer left after completion",
+            samples[100], samples[190]
+        );
+        assert!(samples[190] < 20.0, "p95 {} ms", samples[190]);
+    }
 
     #[test]
     fn real_values_use_their_shortest_text() {
@@ -1220,6 +1486,99 @@ mod tests {
             .map(|s| (s.schema.as_str(), s.table_count))
             .collect();
         assert_eq!(counts, [("extra", 0), ("main", 1)]);
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn er_schema_many_tables_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("many.duckdb");
+        let db = DuckdbAdapter::new(
+            &format!("duckdb:{}?mode=rwc", path.display()),
+            create_pool_state(),
+            "many".into(),
+        )
+        .unwrap();
+        let tables = 1000;
+        let ddl = (1..=tables)
+            .map(|i| {
+                let keys = if i > 1 {
+                    format!(", t1_id INTEGER REFERENCES t_{}(id), parent INTEGER REFERENCES t_1(id)", i - 1)
+                } else {
+                    String::new()
+                };
+                format!("CREATE TABLE t_{i} (id INTEGER PRIMARY KEY, name VARCHAR NOT NULL, amount DOUBLE, note VARCHAR{keys});")
+            })
+            .collect::<String>();
+        db.exec(ddl).await.unwrap();
+        db.exec("CREATE VIEW v AS SELECT id FROM t_1".into())
+            .await
+            .unwrap();
+        let per_table = || async {
+            let mut drawn = Vec::new();
+            let mut keys = Vec::new();
+            for table in db.list_tables(Some("main")).await? {
+                let columns = db
+                    .list_table_columns_detailed(&table.schema, &table.name)
+                    .await?
+                    .into_iter()
+                    .map(|c| (c.name, c.data_type, c.is_primary_key, c.is_nullable))
+                    .collect::<Vec<_>>();
+                keys.extend(db.list_foreign_keys(&table.schema, &table.name).await?);
+                drawn.push((table.schema, table.name, columns));
+            }
+            Ok::<_, String>((drawn, keys))
+        };
+        let (expected, expected_keys) = per_table().await.unwrap();
+        let diagram = db.get_er_schema(Some("main")).await.unwrap();
+        assert_eq!(expected.len(), tables);
+        assert_eq!(expected_keys.len(), 2 * (tables - 1));
+        assert_eq!(
+            diagram
+                .tables
+                .iter()
+                .map(|t| (
+                    t.schema.clone(),
+                    t.name.clone(),
+                    t.columns
+                        .iter()
+                        .map(|c| (
+                            c.name.clone(),
+                            c.data_type.clone(),
+                            c.is_primary_key,
+                            c.is_nullable
+                        ))
+                        .collect::<Vec<_>>()
+                ))
+                .collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(
+            serde_json::to_value(&diagram.foreign_keys).unwrap(),
+            serde_json::to_value(&expected_keys).unwrap()
+        );
+        let percentiles = |mut samples: Vec<std::time::Duration>| {
+            samples.sort();
+            (
+                samples[samples.len() / 2],
+                samples[samples.len() * 95 / 100],
+            )
+        };
+        let (mut old, mut new) = (Vec::new(), Vec::new());
+        for _ in 0..11 {
+            let start = std::time::Instant::now();
+            per_table().await.unwrap();
+            old.push(start.elapsed());
+            let start = std::time::Instant::now();
+            db.get_er_schema(Some("main")).await.unwrap();
+            new.push(start.elapsed());
+        }
+        let (old, new) = (percentiles(old), percentiles(new));
+        println!(
+            "duckdb er schema {tables} tables: {} queries median/p95 {old:?}, 2 queries median/p95 {new:?}",
+            2 * tables + 1
+        );
+        assert!(new.0 < old.0, "{new:?} {old:?}");
     }
 
     #[tokio::test]

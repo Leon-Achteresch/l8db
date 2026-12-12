@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.89"
 name = "russh"
-version = "0.64.1"
+version = "0.65.0"
 authors = ["Pierre-Étienne Meunier <pe@pijul.org>"]
 build = false
 autolib = false
@@ -35,7 +35,6 @@ all-features = true
 
 [features]
 _bench = ["dep:criterion"]
-async-trait = ["dep:async-trait"]
 aws-lc-rs = ["dep:aws-lc-rs"]
 default = [
     "flate2",
@@ -58,34 +57,8 @@ doctest = false
 name = "russh"
 path = "src/lib.rs"
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 [dependencies.aes]
 version = "0.9"
-
-[dependencies.async-trait]
-version = "0.1.50"
-optional = true
 
 [dependencies.aws-lc-rs]
 version = "1.16.2"

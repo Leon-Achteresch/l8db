@@ -557,7 +557,7 @@ pub(crate) async fn download_export(
             !value.is_empty() && value.len() <= 30 && value.bytes().all(|b| b.is_ascii_digit())
         })
         .ok_or_else(|| "Convex hat einen ungültigen Export geliefert.".to_string())?;
-    let response = crate::baas_file::download_client()
+    let response = crate::baas_file::download_client()?
         .get(access.endpoint(&format!("api/export/zip/{start}"))?)
         .header("Authorization", format!("Convex {}", access.token))
         .header("Convex-Client", super::CONVEX_CLIENT)
@@ -651,7 +651,7 @@ pub(crate) async fn start_import(
         url.query_pairs_mut()
             .append_pair("uploadToken", &token)
             .append_pair("partNumber", &(parts.len() + 1).to_string());
-        let response = crate::baas_file::upload_client()
+        let response = crate::baas_file::upload_client()?
             .post(url)
             .header("Authorization", format!("Convex {}", access.token))
             .header("Convex-Client", super::CONVEX_CLIENT)

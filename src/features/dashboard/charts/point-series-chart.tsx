@@ -4,6 +4,7 @@ import { useElementSize } from "@/lib/hooks/use-element-size";
 import { CartesianAxes } from "./cartesian-axes";
 import { ChartTooltip } from "./chart-tooltip";
 import {
+  type AxisLabel,
   axisTicks,
   CHAR_WIDTH,
   type ChartProps,
@@ -19,13 +20,35 @@ import { TargetLine } from "./target-line";
 
 const MAX_DOTS = 40;
 
+function spaced(labels: AxisLabel[]): AxisLabel[] {
+  let end = Number.NEGATIVE_INFINITY;
+  return labels.filter((label) => {
+    const half = (label.text.length * CHAR_WIDTH) / 2 + 8;
+    if (label.pos - half < end) return false;
+    end = label.pos + half;
+    return true;
+  });
+}
+
+function nearest(x: (i: number) => number, n: number, offset: number): number {
+  let low = 0;
+  let high = n - 1;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (x(mid) < offset) low = mid + 1;
+    else high = mid;
+  }
+  return low > 0 && offset - x(low - 1) < x(low) - offset ? low - 1 : low;
+}
+
 export function PointSeriesChart({
   rows,
   shape,
   options,
   compare,
   area,
-}: ChartProps & { area: boolean }) {
+  positions,
+}: ChartProps & { area: boolean; positions?: number[] }) {
   const uid = useId();
   const { ref, width, height } = useElementSize<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
@@ -66,7 +89,16 @@ export function PointSeriesChart({
     );
     const n = data.length;
     const span = box.right - box.left;
-    const x = (i: number) => (n < 2 ? box.left + span / 2 : box.left + (i * span) / (n - 1));
+    const at =
+      positions && positions.length === n && n > 1 && positions[n - 1] > positions[0]
+        ? positions
+        : null;
+    const x = (i: number) =>
+      n < 2
+        ? box.left + span / 2
+        : at
+          ? box.left + ((at[i] - at[0]) * span) / (at[n - 1] - at[0])
+          : box.left + (i * span) / (n - 1);
     const tops = stacks.map((stack) => stack.map(([, high], j): Point => [x(j), y(high)]));
     const ghostPoints = ghost.flatMap((value, j): Point[] =>
       value === null ? [] : [[x(j), y(value)]],
@@ -90,7 +122,7 @@ export function PointSeriesChart({
           gridY={options.showGrid ? ticks.filter((t) => t !== 0).map(y) : []}
           baseline={{ y: y(Math.max(ticks[0], Math.min(0, ticks[ticks.length - 1]))) }}
           yLabels={ticks.map((t, i) => ({ pos: y(t), text: tickText[i] }))}
-          xLabels={xAxisLabels(names.short, x, n < 2 ? span : span / (n - 1), width)}
+          xLabels={spaced(xAxisLabels(names.short, x, n < 2 ? span : span / (n - 1), width))}
         />
         {options.target !== null && (
           <TargetLine
@@ -189,9 +221,9 @@ export function PointSeriesChart({
         })}
       </>
     );
-    return { data, names, box, n, span, x, y, tops, axes, marks };
-  }, [rows, shape, options, area, width, height, uid, compare, count]);
-  const { data, names, box, n, span, x, y, tops } = chart;
+    return { data, names, box, n, span, x, y, tops, axes, marks, at };
+  }, [rows, shape, options, area, width, height, uid, compare, count, positions]);
+  const { data, names, box, n, span, x, y, tops, at } = chart;
   const hovered = hover !== null ? data[hover] : undefined;
   const ghostValue = hover !== null ? compare?.values[hover] : null;
 
@@ -213,7 +245,7 @@ export function PointSeriesChart({
             if (!n) return;
             const offset = event.clientX - event.currentTarget.getBoundingClientRect().left;
             const index = n < 2 ? 0 : Math.round(((offset - box.left) / span) * (n - 1));
-            const next = Math.max(0, Math.min(n - 1, index));
+            const next = at ? nearest(x, n, offset) : Math.max(0, Math.min(n - 1, index));
             if (next !== hover) setHover(next);
           }}
           onMouseLeave={() => setHover(null)}

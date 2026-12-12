@@ -44,11 +44,29 @@ impl TransactionManager {
         tx_id: &str,
         request: TransactionTableRead,
     ) -> Result<TableData, String> {
-        let where_sql = where_clause(request.filter.as_deref(), request.allow_raw)?;
         let entry = self.entry(tx_id).await?;
+        let where_sql = match &*entry {
+            TransactionEntry::Convex(_) => String::new(),
+            _ => where_clause(request.filter.as_deref(), request.allow_raw)?,
+        };
         match &*entry {
             TransactionEntry::Oracle(c) => {
                 ora(c.clone(), move |c| oracle::tx_fetch_rows(c, &request)).await
+            }
+            TransactionEntry::Convex(c) => {
+                c.adapter()
+                    .fetch_rows(
+                        &request.schema,
+                        &request.table,
+                        request.filter.as_deref(),
+                        request.limit,
+                        request.offset,
+                        request.order_by.as_deref(),
+                        request.order_desc,
+                        request.is_view,
+                        request.allow_raw,
+                    )
+                    .await
             }
             TransactionEntry::Dynamo(d) => {
                 d.adapter()
@@ -142,8 +160,11 @@ impl TransactionManager {
         filter: Option<&str>,
         allow_raw: bool,
     ) -> Result<i64, String> {
-        let where_sql = where_clause(filter, allow_raw)?;
         let entry = self.entry(tx_id).await?;
+        let where_sql = match &*entry {
+            TransactionEntry::Convex(_) => String::new(),
+            _ => where_clause(filter, allow_raw)?,
+        };
         match &*entry {
             TransactionEntry::Oracle(c) => {
                 let sql = format!(
@@ -157,6 +178,11 @@ impl TransactionManager {
             }
             TransactionEntry::Dynamo(d) => {
                 d.adapter()
+                    .count_rows(schema, table, filter, allow_raw)
+                    .await
+            }
+            TransactionEntry::Convex(c) => {
+                c.adapter()
                     .count_rows(schema, table, filter, allow_raw)
                     .await
             }
@@ -193,6 +219,20 @@ impl TransactionManager {
         }
     }
 
+    async fn entry_rows(
+        &self,
+        entry: &TransactionEntry,
+        sql: String,
+    ) -> Result<Vec<serde_json::Value>, String> {
+        match entry {
+            TransactionEntry::Oracle(c) => Ok(ora(c.clone(), move |c| oracle::tx_execute(c, &sql))
+                .await?
+                .rows),
+            TransactionEntry::Generic(g) => Ok(g.execute(&sql).await?.rows),
+            _ => Err("Zeilenanzahl konnte nicht gelesen werden".to_string()),
+        }
+    }
+
     pub async fn count_rows_capped(
         &self,
         tx_id: &str,
@@ -209,6 +249,12 @@ impl TransactionManager {
                 .count_rows_capped(schema, table, filter, allow_raw, cap)
                 .await;
         }
+        if let TransactionEntry::Convex(c) = &*entry {
+            return c
+                .adapter()
+                .count_rows_capped(schema, table, filter, allow_raw, cap)
+                .await;
+        }
         if let TransactionEntry::Generic(g) = &*entry {
             if g.kind == DatabaseKind::Sqlite {
                 if let Some(sql) = crate::db::sqlite::filtered_count_sql(
@@ -220,6 +266,31 @@ impl TransactionManager {
                     let count = count_value(&g.execute(&sql).await?.rows)?;
                     return Ok(crate::db::sqlite::filtered_count(count, cap));
                 }
+            }
+        }
+        let capped = match &*entry {
+            TransactionEntry::Oracle(_) => Some((
+                DatabaseKind::Oracle,
+                format!("{}.{}", oracle::quote(schema), oracle::quote(table)),
+            )),
+            TransactionEntry::Generic(g) => Some((g.kind, g.target(schema, table))),
+            _ => None,
+        };
+        if let Some((kind, target)) = capped {
+            let where_sql = where_clause(filter, allow_raw)?;
+            if let Some(sql) = crate::db::capped_count_query(kind, &target, &where_sql, cap) {
+                let count = count_value(&self.entry_rows(&entry, sql).await?)?;
+                let mut estimate = None;
+                if count > cap && where_sql.is_empty() {
+                    if let Some(sql) = crate::db::row_estimate_query(kind, schema, table, &target) {
+                        estimate = self
+                            .entry_rows(&entry, sql)
+                            .await
+                            .ok()
+                            .and_then(|rows| count_value(&rows).ok());
+                    }
+                }
+                return Ok(capped_count(count, estimate, cap, !where_sql.is_empty()));
             }
         }
         let TransactionEntry::Pg(c, ssl) = &*entry else {

@@ -227,7 +227,7 @@ async fn deploy(reference: &str, slug: &str, source: &str) -> Result<(), String>
     ))
     .map_err(|_| "Ungültige Projektadresse.")?;
     url.query_pairs_mut().append_pair("slug", slug);
-    let response = crate::baas_file::upload_client()
+    let response = crate::baas_file::upload_client()?
         .post(url)
         .bearer_auth(token)
         .multipart(form)

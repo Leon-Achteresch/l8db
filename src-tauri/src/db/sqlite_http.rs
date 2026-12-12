@@ -37,7 +37,7 @@ enum Backend {
 pub struct SqliteHttpAdapter {
     backend: Backend,
     token: String,
-    insecure: bool,
+    client: &'static reqwest::Client,
 }
 
 #[derive(Debug, Default)]
@@ -271,7 +271,7 @@ impl SqliteHttpAdapter {
                         database,
                     },
                     token,
-                    insecure: tls.insecure,
+                    client: http_api::client(tls.insecure)?,
                 })
             }
             "libsql" | "http" | "https" => {
@@ -281,7 +281,7 @@ impl SqliteHttpAdapter {
                         base: http_api::base_url(&url, tls.secure, None)?,
                     },
                     token,
-                    insecure: tls.insecure,
+                    client: http_api::client(tls.insecure)?,
                 })
             }
             _ => Err("Eine d1:// oder libsql:// URL ist erforderlich".into()),
@@ -296,7 +296,7 @@ impl SqliteHttpAdapter {
     }
 
     fn request(&self, method: reqwest::Method, url: String) -> reqwest::RequestBuilder {
-        let request = http_api::client(self.insecure).request(method, url);
+        let request = self.client.request(method, url);
         if self.token.is_empty() {
             request
         } else {

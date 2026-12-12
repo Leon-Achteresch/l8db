@@ -91,7 +91,9 @@ fn store(dir: &Path, bytes: &[u8], extension: &str) -> Result<String, String> {
         std::fs::write(&temporary, bytes)
             .and_then(|_| std::fs::rename(&temporary, &path))
             .map_err(|_| {
-                let _ = std::fs::remove_file(&temporary);
+                if let Err(error) = std::fs::remove_file(&temporary) {
+                    log::warn!("Temporärer Anhang konnte nicht entfernt werden: {error}");
+                }
                 "Anhang konnte nicht gespeichert werden"
             })?;
     }

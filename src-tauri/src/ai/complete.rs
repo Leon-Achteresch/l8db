@@ -295,7 +295,7 @@ impl Sink {
         {
             if let Ok(completions) = self.state.completions.lock() {
                 if let Some(cancel) = completions.get(&self.key) {
-                    let _ = cancel.send(true);
+                    cancel.send_replace(true);
                 }
             }
         }
@@ -488,9 +488,11 @@ async fn api(request: &CompleteRequest, sink: &Sink) -> Result<Value, String> {
     )
 }
 
-fn workspace() -> Result<std::path::PathBuf, String> {
+async fn workspace() -> Result<std::path::PathBuf, String> {
     let path = crate::mcp::config::config_dir().join("ai-workspace");
-    std::fs::create_dir_all(&path).map_err(|_| "KI-Arbeitsordner konnte nicht erstellt werden")?;
+    tokio::fs::create_dir_all(&path)
+        .await
+        .map_err(|_| "KI-Arbeitsordner konnte nicht erstellt werden")?;
     Ok(path)
 }
 
@@ -676,8 +678,13 @@ async fn cli_stream(
         .map_err(|_| format!("{name} konnte nicht gestartet werden. Installation prüfen."))?;
     let mut stdin = child.stdin.take().ok_or("CLI-Eingabe nicht verfügbar")?;
     let writer = tokio::spawn(async move {
-        let _ = stdin.write_all(prompt.as_bytes()).await;
-        let _ = stdin.shutdown().await;
+        if let Err(error) = stdin.write_all(prompt.as_bytes()).await {
+            log::warn!("KI-CLI: Prompt konnte nicht übergeben werden: {error}");
+            return;
+        }
+        if let Err(error) = stdin.shutdown().await {
+            log::warn!("KI-CLI: Eingabe konnte nicht geschlossen werden: {error}");
+        }
     });
     let stdout = child.stdout.take().ok_or("CLI-Ausgabe nicht verfügbar")?;
     let mut reader = tokio::io::BufReader::new(stdout);
@@ -738,7 +745,7 @@ async fn claude(request: &CompleteRequest, sink: &Sink) -> Result<Value, String>
     if !request.profile.effort.is_empty() {
         byok::valid_effort(&request.profile.effort)?;
     }
-    let cwd = workspace()?;
+    let cwd = workspace().await?;
     let system = instructions(request);
     let file = if system.len() > INLINE_LIMIT {
         let mut file = tempfile::Builder::new()
@@ -776,7 +783,7 @@ async fn codex(request: &CompleteRequest, sink: &Sink) -> Result<Value, String> 
     if !request.profile.effort.is_empty() {
         byok::valid_effort(&request.profile.effort)?;
     }
-    let cwd = workspace()?;
+    let cwd = workspace().await?;
     let system = instructions(request);
     let inline = system.len() <= INLINE_LIMIT;
     let mut command = super::command(&request.profile)?;

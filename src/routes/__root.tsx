@@ -2,8 +2,10 @@ import { createRootRoute } from "@tanstack/react-router";
 import { MotionConfig } from "motion/react";
 import { ThemeProvider } from "next-themes";
 import { lazy, Suspense, startTransition, useEffect, useState } from "react";
+import { TeamServerNotice } from "@/features/shell/team-server-notice";
 import { WindowCloseGuard } from "@/features/shell/window-close-guard";
 import { WorkbenchHost } from "@/features/shell/workbench-host";
+import { isMainWindow, popoutTabKey } from "@/lib/window-role";
 import "../index.css";
 
 import { DbThemeRoot } from "@/components/db-theme-root";
@@ -17,6 +19,7 @@ import { SqlConfirmationDialog } from "@/features/query/sql-confirmation-dialog"
 import { AppFrame } from "@/features/shell/app-frame";
 import { AppHeader } from "@/features/shell/app-header";
 import { AppHotkeys } from "@/features/shell/app-hotkeys";
+import { PopoutHeader } from "@/features/shell/popout-header";
 import { RouteErrorView } from "@/features/shell/route-error-view";
 import { RouteNotFoundView } from "@/features/shell/route-not-found-view";
 import { SqlFileDrop } from "@/features/shell/sql-file-drop";
@@ -79,7 +82,7 @@ function RootComponent() {
             <WorkbenchHost />
             <AppHotkeys />
             <SqlFileDrop />
-            <AppHeader />
+            {popoutTabKey === null ? <AppHeader /> : <PopoutHeader />}
             <AppFrame />
             <SpiderLayer />
             <SleighLayer />
@@ -120,6 +123,7 @@ function RootComponent() {
               <DiscoveryHost />
             </Suspense>
           )}
+          {isMainWindow && <TeamServerNotice />}
           <Toaster />
         </TooltipProvider>
       </ThemeProvider>

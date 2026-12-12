@@ -13,6 +13,7 @@ import {
 } from "@/lib/connection-url";
 import type { DatabaseKind, ProviderInfo, SslMode } from "@/lib/db";
 import { installsOwnDriver } from "@/lib/drivers";
+import { extractUrlPassword } from "@/lib/secrets";
 import { useSettingsStore } from "@/lib/settings";
 import { placeholderDefaults } from "./seed";
 import type { Mode, TestResult } from "./types";
@@ -122,7 +123,8 @@ export function createConnectionInputActions(ctx: ConnectionInputActionsContext)
           setPort(url.port || String(inputInfo.default_port ?? ""));
           setDatabase(decodeURIComponent(url.pathname.slice(1)));
           setUser(decodeURIComponent(url.username));
-          setPassword(decodeURIComponent(url.password));
+          const inline = extractUrlPassword(value);
+          if (inline) setPassword(inline);
           setExtraParams(url.search);
           setTrusted(isTrustedConnection(url));
         }
