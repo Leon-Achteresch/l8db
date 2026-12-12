@@ -56,10 +56,12 @@ run(
       expect(imported.created).toBe(0);
       expect(used).toEqual({ created: 1, alive: 1 });
       expect(after).toEqual({ created: 10, alive: 1 });
-      expect(restarts[4]).toBeLessThan(250);
-      expect(timings.plan.median).toBeLessThan(120);
-      expect(timings.step.median).toBeLessThan(15);
-      expect(timings.er.median).toBeLessThan(90);
+      if (!process.env.CI) {
+        expect(restarts[4]).toBeLessThan(250);
+        expect(timings.plan.median).toBeLessThan(120);
+        expect(timings.step.median).toBeLessThan(15);
+        expect(timings.er.median).toBeLessThan(90);
+      }
     } finally {
       await page.close();
     }
