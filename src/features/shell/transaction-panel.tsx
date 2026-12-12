@@ -1,13 +1,20 @@
 import { CheckIcon, Maximize2Icon, Minimize2Icon, XIcon } from "lucide-react";
-import { motion, useIsPresent, useReducedMotion } from "motion/react";
-import { type KeyboardEvent, useEffect, useRef } from "react";
+import {
+  AnimatePresence,
+  motion,
+  useDragControls,
+  useIsPresent,
+  useReducedMotion,
+} from "motion/react";
+import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useActiveConnection } from "@/lib/connections";
-import { EASE_OUT } from "@/lib/ease";
+import { EASE_OUT, SPRING_PANEL } from "@/lib/ease";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { useCapabilities } from "@/lib/providers";
 import { useSettingsStore } from "@/lib/settings";
+import { dockIntent } from "@/lib/transaction-dock";
 import { useTransactionStore } from "@/lib/transactions";
 import { cn } from "@/lib/utils";
 import { TransactionCard } from "./transaction-card";
@@ -33,6 +40,11 @@ export function TransactionPanel() {
   const setPanelOpen = useTransactionStore((s) => s.setPanelOpen);
   const expanded = useTransactionStore((s) => s.panelExpanded);
   const setExpanded = useTransactionStore((s) => s.setPanelExpanded);
+  const docked = useTransactionStore((s) => s.panelDocked);
+  const setDocked = useTransactionStore((s) => s.setPanelDocked);
+  const dragControls = useDragControls();
+  const dockBadge = useNewFeatureVisibility<HTMLDivElement>("query.transaction.dock");
+  const [intent, setIntent] = useState<boolean | null>(null);
   const fullscreen = useNewFeatureVisibility<HTMLButtonElement>("query.transaction.fullscreen");
   const prevCount = useRef(transactions.length);
   const sectionRef = useRef<HTMLElement>(null);
@@ -74,93 +86,157 @@ export function TransactionPanel() {
     event.stopPropagation();
   };
 
-  return (
-    <motion.section
-      initial={reduced ? { opacity: 0.8 } : { opacity: 0.5, x: "100%", scale: 0.985 }}
-      animate={{ opacity: 1, x: "0%", scale: 1 }}
-      exit={
-        reduced
-          ? { opacity: 0 }
-          : { opacity: 0, x: "100%", scale: 0.985, transition: { duration: 0.2, ease: EASE_OUT } }
-      }
-      transition={
-        reduced ? { duration: 0.1 } : { type: "spring", stiffness: 360, damping: 34, mass: 0.9 }
-      }
-      inert={!present}
-      aria-hidden={!present}
-      data-tour="tx-panel"
-      aria-label="Transaktionen"
-      ref={sectionRef}
-      tabIndex={-1}
-      onKeyDown={handleKeyDown}
-      className={cn(
-        "absolute inset-y-0 right-0 z-30 flex max-w-full min-h-0 origin-right bg-card shadow-2xl shadow-black/20 outline-none",
-        expanded ? "w-full" : "w-[380px]",
-      )}
-    >
-      <div className="flex h-full w-full min-w-0 flex-col border-l border-border bg-card">
-        <div className="flex h-10 shrink-0 items-center gap-2 border-b px-3">
-          <span className="text-xs font-semibold text-foreground">Transaktionen</span>
-          {transactions.length > 0 && (
-            <span className="inline-flex size-4 items-center justify-center rounded-full bg-amber-500/15 text-[10px] font-bold text-amber-600 dark:text-amber-400">
-              {transactions.length}
-            </span>
-          )}
-          <button
-            ref={fullscreen.ref}
-            type="button"
-            onClick={() => setExpanded(!expanded)}
-            aria-label={expanded ? "Transaktionen verkleinern" : "Transaktionen im Vollbild"}
-            aria-pressed={expanded}
-            title={expanded ? "Verkleinern" : "Vollbild"}
-            className="relative ml-auto inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
-          >
-            {expanded ? (
-              <Minimize2Icon className="size-3.5" />
-            ) : (
-              <Maximize2Icon className="size-3.5" />
-            )}
-            {fullscreen.isNew && <NewBadge className="absolute -right-1 -top-2 px-1 text-[8px]" />}
-          </button>
-          <button
-            type="button"
-            onClick={() => setPanelOpen(false)}
-            aria-label="Transaktionen schließen"
-            className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
-          >
-            <XIcon className="size-3.5" />
-          </button>
-        </div>
+  const startDrag = (event: PointerEvent<HTMLDivElement>) => {
+    if (expanded || (event.target as HTMLElement).closest("button")) return;
+    dragControls.start(event);
+  };
 
-        <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:!block">
-          <div className={cn("space-y-3 p-3", expanded && "mx-auto max-w-5xl")}>
-            <p className="text-[11px] leading-relaxed text-muted-foreground">
-              {perTable && capabilities.table_transactions
-                ? "Vorgemerkt, noch nicht in der Datenbank. Commit übernimmt je Tabelle."
-                : perTable
-                  ? "Vorgemerkt, noch nicht in der Datenbank. Commit übernimmt alle Tabellen gemeinsam."
-                  : "Vorgemerkt, noch nicht in der Datenbank. Commit übernimmt Tabellen und SQL gemeinsam."}
-            </p>
-            {transactions.length === 0 && (
-              <div className="flex flex-col items-center gap-2 py-12 text-center">
-                <div className="rounded-full border border-border/60 bg-muted/30 p-3">
-                  <CheckIcon className="size-5 text-muted-foreground" />
-                </div>
-                <p className="text-xs font-medium text-muted-foreground">
-                  Keine offenen Transaktionen
-                </p>
-                <p className="max-w-[220px] text-[10px] leading-relaxed text-muted-foreground">
-                  Schreiboperationen (UPDATE, INSERT, DELETE) werden automatisch in einer
-                  Transaktion ausgeführt.
-                </p>
-              </div>
+  const floating = !docked && !expanded;
+  const preview = intent !== null && intent !== docked;
+
+  return (
+    <>
+      <AnimatePresence>
+        {preview && (
+          <motion.div
+            key={intent ? "dock" : "float"}
+            aria-hidden
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15, ease: EASE_OUT }}
+            className={cn(
+              "pointer-events-none absolute z-20 w-[380px] max-w-full bg-foreground/[0.06] ring-1 ring-foreground/10 ring-inset",
+              intent ? "inset-y-0 right-0" : "top-2 right-2 bottom-2 rounded-xl",
             )}
-            {transactions.map((tx) => (
-              <TransactionCard key={tx.txId} tx={tx} />
-            ))}
+          />
+        )}
+      </AnimatePresence>
+      <motion.section
+        initial={reduced ? { opacity: 0.8 } : { opacity: 0.5, x: "100%", scale: 0.985 }}
+        animate={{ opacity: 1, x: "0%", scale: 1 }}
+        exit={
+          reduced
+            ? { opacity: 0 }
+            : { opacity: 0, x: "100%", scale: 0.985, transition: { duration: 0.2, ease: EASE_OUT } }
+        }
+        transition={
+          reduced
+            ? { duration: 0.1 }
+            : { type: "spring", stiffness: 360, damping: 34, mass: 0.9, layout: SPRING_PANEL }
+        }
+        layout={!expanded && !reduced}
+        drag={!expanded && (docked ? "x" : true)}
+        dragControls={dragControls}
+        dragListener={false}
+        dragSnapToOrigin
+        dragMomentum={false}
+        dragElastic={0.12}
+        onDrag={(_, info) => {
+          const next = dockIntent(docked, info.offset.x);
+          if (next !== intent) setIntent(next);
+        }}
+        onDragEnd={(_, info) => {
+          setIntent(null);
+          const next = dockIntent(docked, info.offset.x);
+          if (next !== docked) setDocked(next);
+        }}
+        style={{ borderRadius: floating ? 12 : 0 }}
+        inert={!present}
+        aria-hidden={!present}
+        data-tour="tx-panel"
+        aria-label="Transaktionen"
+        ref={sectionRef}
+        tabIndex={-1}
+        onKeyDown={handleKeyDown}
+        className={cn(
+          "z-30 flex max-w-full min-h-0 origin-right overflow-hidden bg-card outline-none",
+          expanded
+            ? "absolute inset-y-0 right-0 w-full shadow-2xl shadow-black/20"
+            : docked
+              ? "relative w-[380px] shrink-0"
+              : "absolute top-2 right-2 bottom-2 w-[380px] max-w-[calc(100%-1rem)] shadow-2xl shadow-black/20 ring-1 ring-border/60",
+        )}
+      >
+        <div
+          className={cn(
+            "flex h-full w-full min-w-0 flex-col bg-card",
+            !floating && "border-l border-border",
+          )}
+        >
+          <div
+            ref={dockBadge.ref}
+            onPointerDown={startDrag}
+            className={cn(
+              "flex h-10 shrink-0 touch-none select-none items-center gap-2 border-b px-3",
+              !expanded && "cursor-grab active:cursor-grabbing",
+            )}
+          >
+            <span className="text-xs font-semibold text-foreground">Transaktionen</span>
+            {dockBadge.isNew && <NewBadge className="px-1 text-[8px]" />}
+            {transactions.length > 0 && (
+              <span className="inline-flex size-4 items-center justify-center rounded-full bg-amber-500/15 text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                {transactions.length}
+              </span>
+            )}
+            <button
+              ref={fullscreen.ref}
+              type="button"
+              onClick={() => setExpanded(!expanded)}
+              aria-label={expanded ? "Transaktionen verkleinern" : "Transaktionen im Vollbild"}
+              aria-pressed={expanded}
+              title={expanded ? "Verkleinern" : "Vollbild"}
+              className="relative ml-auto inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+            >
+              {expanded ? (
+                <Minimize2Icon className="size-3.5" />
+              ) : (
+                <Maximize2Icon className="size-3.5" />
+              )}
+              {fullscreen.isNew && (
+                <NewBadge className="absolute -right-1 -top-2 px-1 text-[8px]" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPanelOpen(false)}
+              aria-label="Transaktionen schließen"
+              className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+            >
+              <XIcon className="size-3.5" />
+            </button>
           </div>
-        </ScrollArea>
-      </div>
-    </motion.section>
+
+          <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:!block">
+            <div className={cn("space-y-3 p-3", expanded && "mx-auto max-w-5xl")}>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                {perTable && capabilities.table_transactions
+                  ? "Vorgemerkt, noch nicht in der Datenbank. Commit übernimmt je Tabelle."
+                  : perTable
+                    ? "Vorgemerkt, noch nicht in der Datenbank. Commit übernimmt alle Tabellen gemeinsam."
+                    : "Vorgemerkt, noch nicht in der Datenbank. Commit übernimmt Tabellen und SQL gemeinsam."}
+              </p>
+              {transactions.length === 0 && (
+                <div className="flex flex-col items-center gap-2 py-12 text-center">
+                  <div className="rounded-full border border-border/60 bg-muted/30 p-3">
+                    <CheckIcon className="size-5 text-muted-foreground" />
+                  </div>
+                  <p className="text-xs font-medium text-muted-foreground">
+                    Keine offenen Transaktionen
+                  </p>
+                  <p className="max-w-[220px] text-[10px] leading-relaxed text-muted-foreground">
+                    Schreiboperationen (UPDATE, INSERT, DELETE) werden automatisch in einer
+                    Transaktion ausgeführt.
+                  </p>
+                </div>
+              )}
+              {transactions.map((tx) => (
+                <TransactionCard key={tx.txId} tx={tx} />
+              ))}
+            </div>
+          </ScrollArea>
+        </div>
+      </motion.section>
+    </>
   );
 }

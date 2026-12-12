@@ -345,6 +345,7 @@ export const NEW_FEATURES = {
   "query.transaction.changes": "0.7.0",
   "query.transaction.database-diff": "0.14.0",
   "query.transaction.fullscreen": NEXT_FEATURE_VERSION,
+  "query.transaction.dock": NEXT_FEATURE_VERSION,
   "settings.editor.parameter-hints": "0.14.0",
   "settings.editor.plsql-warnings": "0.16.0",
   "settings.editor.plsql-warning-rules": "0.19.0",

@@ -52,9 +52,11 @@ interface TransactionStoreState {
   finalizingTransactions: string[];
   panelOpen: boolean;
   panelExpanded: boolean;
+  panelDocked: boolean;
   togglePanel: () => void;
   setPanelOpen: (open: boolean) => void;
   setPanelExpanded: (expanded: boolean) => void;
+  setPanelDocked: (docked: boolean) => void;
   addTransaction: (tx: ActiveTransaction) => void;
   removeTransaction: (txId: string) => void;
   addChange: (txId: string, change: TransactionChange) => void;
@@ -82,10 +84,12 @@ export const useTransactionStore = create<TransactionStoreState>()(
       finalizingTransactions: [],
       panelOpen: false,
       panelExpanded: false,
+      panelDocked: false,
 
       togglePanel: () => set((s) => ({ panelOpen: !s.panelOpen })),
       setPanelOpen: (open) => set({ panelOpen: open }),
       setPanelExpanded: (expanded) => set({ panelExpanded: expanded }),
+      setPanelDocked: (docked) => set({ panelDocked: docked }),
 
       addTransaction: (tx) => set((s) => ({ transactions: [...s.transactions, tx] })),
 
@@ -134,6 +138,7 @@ export const useTransactionStore = create<TransactionStoreState>()(
       partialize: (state) => ({
         transactions: persistedTransactions(state.transactions),
         panelOpen: state.panelOpen,
+        panelDocked: state.panelDocked,
       }),
     },
   ),
