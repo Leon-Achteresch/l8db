@@ -92,6 +92,17 @@ export function TransactionPanel() {
   };
 
   const floating = !docked && !expanded;
+
+  function reserve() {
+    sectionRef.current?.parentElement?.style.setProperty(
+      "--tx-dock",
+      present && docked && !expanded ? "380px" : "0px",
+    );
+  }
+
+  useEffect(() => {
+    if (!present || expanded || reduced) reserve();
+  });
   const preview = intent !== null && intent !== docked;
 
   return (
@@ -126,6 +137,9 @@ export function TransactionPanel() {
             : { type: "spring", stiffness: 360, damping: 34, mass: 0.9, layout: SPRING_PANEL }
         }
         layout={!expanded && !reduced}
+        layoutDependency={docked}
+        onAnimationComplete={reserve}
+        onLayoutAnimationComplete={reserve}
         drag={!expanded && (docked ? "x" : true)}
         dragControls={dragControls}
         dragListener={false}
@@ -141,7 +155,10 @@ export function TransactionPanel() {
           const next = dockIntent(docked, info.offset.x);
           if (next !== docked) setDocked(next);
         }}
-        style={{ borderRadius: floating ? 12 : 0 }}
+        style={{
+          borderRadius: floating ? 12 : 0,
+          boxShadow: docked && !expanded ? "none" : "0 24px 48px -12px rgb(0 0 0 / 0.25)",
+        }}
         inert={!present}
         aria-hidden={!present}
         data-tour="tx-panel"
@@ -150,17 +167,19 @@ export function TransactionPanel() {
         tabIndex={-1}
         onKeyDown={handleKeyDown}
         className={cn(
-          "z-30 flex max-w-full min-h-0 origin-right overflow-hidden bg-card outline-none",
+          "absolute z-30 flex max-w-full min-h-0 origin-right overflow-hidden bg-card outline-none will-change-transform",
           expanded
-            ? "absolute inset-y-0 right-0 w-full shadow-2xl shadow-black/20"
+            ? "inset-y-0 right-0 w-full"
             : docked
-              ? "relative w-[380px] shrink-0"
-              : "absolute top-2 right-2 bottom-2 w-[380px] max-w-[calc(100%-1rem)] shadow-2xl shadow-black/20 ring-1 ring-border/60",
+              ? "inset-y-0 right-0 w-[380px]"
+              : "top-2 right-2 max-h-[calc(100%-1rem)] w-[380px] max-w-[calc(100%-1rem)] ring-1 ring-border/60",
         )}
       >
-        <div
+        <motion.div
+          layout={!expanded && !reduced ? "position" : false}
+          layoutDependency={docked}
           className={cn(
-            "flex h-full w-full min-w-0 flex-col bg-card",
+            "flex min-h-0 w-full min-w-0 flex-col bg-card",
             !floating && "border-l border-border",
           )}
         >
@@ -207,7 +226,7 @@ export function TransactionPanel() {
             </button>
           </div>
 
-          <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:!block">
+          <ScrollArea className="min-h-0 flex-auto [&_[data-slot=scroll-area-viewport]>div]:!block">
             <div className={cn("space-y-3 p-3", expanded && "mx-auto max-w-5xl")}>
               <p className="text-[11px] leading-relaxed text-muted-foreground">
                 {perTable && capabilities.table_transactions
@@ -235,7 +254,7 @@ export function TransactionPanel() {
               ))}
             </div>
           </ScrollArea>
-        </div>
+        </motion.div>
       </motion.section>
     </>
   );
