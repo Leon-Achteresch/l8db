@@ -92,6 +92,7 @@ export function TransactionPanel() {
   };
 
   const floating = !docked && !expanded;
+  const width = expanded ? "100%" : 380;
 
   function reserve() {
     sectionRef.current?.parentElement?.style.setProperty(
@@ -124,8 +125,10 @@ export function TransactionPanel() {
         )}
       </AnimatePresence>
       <motion.section
-        initial={reduced ? { opacity: 0.8 } : { opacity: 0.5, x: "100%", scale: 0.985 }}
-        animate={{ opacity: 1, x: "0%", scale: 1 }}
+        initial={
+          reduced ? { opacity: 0.8, width } : { opacity: 0.5, x: "100%", scale: 0.985, width }
+        }
+        animate={{ opacity: 1, x: "0%", scale: 1, width }}
         exit={
           reduced
             ? { opacity: 0 }
@@ -134,9 +137,16 @@ export function TransactionPanel() {
         transition={
           reduced
             ? { duration: 0.1 }
-            : { type: "spring", stiffness: 360, damping: 34, mass: 0.9, layout: SPRING_PANEL }
+            : {
+                type: "spring",
+                stiffness: 360,
+                damping: 34,
+                mass: 0.9,
+                layout: SPRING_PANEL,
+                width: SPRING_PANEL,
+              }
         }
-        layout={!expanded && !reduced}
+        layout={!reduced}
         layoutDependency={docked}
         onAnimationComplete={reserve}
         onLayoutAnimationComplete={reserve}
@@ -169,14 +179,14 @@ export function TransactionPanel() {
         className={cn(
           "absolute z-30 flex max-w-full min-h-0 origin-right overflow-hidden bg-card outline-none will-change-transform",
           expanded
-            ? "inset-y-0 right-0 w-full"
+            ? "inset-y-0 right-0"
             : docked
-              ? "inset-y-0 right-0 w-[380px]"
-              : "top-2 right-2 max-h-[calc(100%-1rem)] w-[380px] max-w-[calc(100%-1rem)] ring-1 ring-border/60",
+              ? "inset-y-0 right-0"
+              : "top-2 right-2 max-h-[calc(100%-1rem)] max-w-[calc(100%-1rem)] ring-1 ring-border/60",
         )}
       >
         <motion.div
-          layout={!expanded && !reduced ? "position" : false}
+          layout={reduced ? false : "position"}
           layoutDependency={docked}
           className={cn(
             "flex min-h-0 w-full min-w-0 flex-col bg-card",
