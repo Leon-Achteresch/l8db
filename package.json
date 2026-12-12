@@ -148,7 +148,7 @@
   ],
   "overrides": {
     "minimatch": "^11.0.9",
-    "dompurify": "~3.4.18",
+    "dompurify": "~3.5.1",
     "ip-address": "^10.7.4",
     "proxy-addr": "^2.0.8",
     "source-map-js": "^1.2.2",
