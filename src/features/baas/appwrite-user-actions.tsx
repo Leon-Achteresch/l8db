@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -82,11 +83,7 @@ export function AppwriteUserActions({ id, user }: { id: string; user: AppwriteUs
           <Trash2 className="size-3.5" /> Löschen
         </Button>
       </form>
-      {error && (
-        <p role="alert" className="mt-2 text-xs text-destructive">
-          {error}
-        </p>
-      )}
+      <InlineError className="mt-2 text-xs text-destructive">{error}</InlineError>
       {success && (
         <p role="status" className="mt-2 text-xs text-muted-foreground">
           {success}

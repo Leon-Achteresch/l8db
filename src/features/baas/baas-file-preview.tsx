@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Download, X } from "lucide-react";
 import { useMemo, useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import type { BaasFilePreview as BaasFilePreviewData } from "@/lib/db";
@@ -116,11 +117,7 @@ export function BaasFilePreview({
           Datei gespeichert.
         </p>
       )}
-      {saveError && (
-        <p role="alert" className="mt-2 text-xs text-destructive">
-          {saveError}
-        </p>
-      )}
+      <InlineError className="mt-2 text-xs text-destructive">{saveError}</InlineError>
     </div>
   );
 }

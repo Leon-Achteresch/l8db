@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -119,11 +120,7 @@ export function SpacetimeReducerDialog({
               Ich möchte diesen Reducer jetzt ausführen und Daten verändern.
             </label>
           </div>
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
+          <InlineError className="text-sm text-destructive">{error}</InlineError>
         </form>
         <DialogFooter>
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>

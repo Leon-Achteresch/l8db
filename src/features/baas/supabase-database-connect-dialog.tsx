@@ -3,6 +3,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLink } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "sonner";
+import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -210,11 +211,7 @@ export function SupabaseDatabaseConnectDialog({
               {String(defaults.error)}
             </p>
           )}
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
+          <InlineError className="text-sm text-destructive">{error}</InlineError>
         </form>
         <DialogFooter>
           <Button type="button" variant="ghost" onClick={() => change(false)}>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -118,11 +119,7 @@ export function ResultSnapshotsDialog({
             höchstens 999 Zeilen und 200 Spalten benötigt.
           </p>
         )}
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        <InlineError className="text-sm text-destructive">{error}</InlineError>
         <div className="max-h-80 space-y-2 overflow-auto">
           {!loaded && !error && (
             <p role="status" className="text-sm text-muted-foreground">

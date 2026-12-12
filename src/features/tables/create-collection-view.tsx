@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -75,11 +76,7 @@ export function CreateCollectionView() {
           Felder entstehen mit den eingefügten Dokumenten. MongoDB vergibt automatisch eine _id,
           wenn keine angegeben wird.
         </p>
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        <InlineError className="text-sm text-destructive">{error}</InlineError>
         <div className="flex gap-2">
           <Button type="submit" disabled={saving || !database || !name.trim()}>
             {saving ? "Wird erstellt…" : "Collection erstellen"}

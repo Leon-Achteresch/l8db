@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Cloud, ExternalLink, KeyRound, Plus, RefreshCw } from "lucide-react";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -210,11 +211,7 @@ export function PocketBaseView({ initialId }: { initialId?: string }) {
               </div>
             </>
           )}
-          {error && (
-            <p role="alert" className="mt-4 text-sm text-destructive">
-              {error}
-            </p>
-          )}
+          <InlineError className="mt-4 text-sm text-destructive">{error}</InlineError>
         </>
       )}
     </div>

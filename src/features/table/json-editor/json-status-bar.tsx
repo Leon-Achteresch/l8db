@@ -1,8 +1,10 @@
 import { ChevronRightIcon, CircleCheckIcon, CopyIcon, TriangleAlertIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { Fragment } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { type JsonPath, jsonKind, pathId, toJsonPath } from "@/lib/json-editor";
+import { presence } from "@/lib/motion-presets";
 import { formatByteSize } from "@/lib/value-viewers/binary";
 import { JsonTypeIcon } from "./json-type-icon";
 import type { JsonEditorState } from "./use-json-editor";
@@ -57,16 +59,20 @@ export function JsonStatusBar({ state }: { state: JsonEditorState }) {
               </button>
             </Fragment>
           ))}
-          {selectedPath.length > 0 && (
-            <button
-              type="button"
-              onClick={() => state.actions.copy(selectedPath, "jsonpath")}
-              className="ml-1 shrink-0 rounded p-0.5 hover:bg-muted hover:text-foreground"
-              title={`${toJsonPath(selectedPath)} kopieren`}
-            >
-              <CopyIcon className="size-3" />
-            </button>
-          )}
+          <AnimatePresence initial={false}>
+            {selectedPath.length > 0 && (
+              <motion.button
+                key="copy"
+                type="button"
+                onClick={() => state.actions.copy(selectedPath, "jsonpath")}
+                className="ml-1 shrink-0 rounded p-0.5 hover:bg-muted hover:text-foreground"
+                title={`${toJsonPath(selectedPath)} kopieren`}
+                {...presence("pop")}
+              >
+                <CopyIcon className="size-3" />
+              </motion.button>
+            )}
+          </AnimatePresence>
         </div>
       )}
       {showPath && parsed.ok && (

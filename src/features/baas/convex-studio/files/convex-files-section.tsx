@@ -10,6 +10,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { DateInput } from "@/components/date-input";
@@ -34,6 +35,7 @@ import {
   convexStudioFilesUpload,
 } from "@/lib/db/convex-studio-files";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 import { BaasEmptyState } from "../../baas-empty-state";
 import { BaasFilePreview } from "../../baas-file-preview";
 import { BaasSectionHeader } from "../../baas-section-header";
@@ -243,17 +245,23 @@ export function ConvexFilesSection({ deployment }: ConvexStudioSectionProps) {
           }}
         />
       </div>
-      {selected.size > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/40 px-3 py-1.5 text-xs">
-          <span>{selected.size} ausgewählt</span>
-          <Button size="sm" variant="ghost" onClick={() => setDeleting([...selected])}>
-            <Trash2 className="size-3.5" /> Löschen
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
-            Auswahl aufheben
-          </Button>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {selected.size > 0 && (
+          <motion.div
+            key="selection"
+            className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/40 px-3 py-1.5 text-xs"
+            {...presence("rise")}
+          >
+            <span>{selected.size} ausgewählt</span>
+            <Button size="sm" variant="ghost" onClick={() => setDeleting([...selected])}>
+              <Trash2 className="size-3.5" /> Löschen
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+              Auswahl aufheben
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <div className={`grid gap-4 ${active ? "xl:grid-cols-[minmax(0,1fr)_360px]" : ""}`}>
         <div className="min-w-0 overflow-x-auto rounded-xl">
           {current.isPending ? (

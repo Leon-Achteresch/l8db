@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
 import {
   AlertDialog,
@@ -167,11 +168,7 @@ export function AppwriteBucketManageView({
           </Button>
         </div>
       )}
-      {error && (
-        <p role="alert" className="mt-2 text-xs text-destructive">
-          {error}
-        </p>
-      )}
+      <InlineError className="mt-2 text-xs text-destructive">{error}</InlineError>
       {success && (
         <p role="status" className="mt-2 text-xs text-muted-foreground">
           {success}

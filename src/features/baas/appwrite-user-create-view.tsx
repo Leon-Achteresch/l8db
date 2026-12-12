@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -82,11 +83,7 @@ export function AppwriteUserCreateView({ id }: { id: string }) {
           <Plus className="size-3.5" /> Erstellen
         </Button>
       </div>
-      {error && (
-        <p role="alert" className="mt-2 text-xs text-destructive">
-          {error}
-        </p>
-      )}
+      <InlineError className="mt-2 text-xs text-destructive">{error}</InlineError>
       {success && (
         <p role="status" className="mt-2 text-xs text-muted-foreground">
           {success}

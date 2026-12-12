@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { toast } from "sonner";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -80,11 +81,7 @@ export function ConvexEnvironmentImportDialog({
             />
             Vorhandene Variablen überschreiben
           </label>
-          {error && (
-            <p role="alert" className="text-xs text-destructive">
-              {error}
-            </p>
-          )}
+          <InlineError className="text-xs text-destructive">{error}</InlineError>
           <DialogFooter>
             <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={busy}>
               Abbrechen

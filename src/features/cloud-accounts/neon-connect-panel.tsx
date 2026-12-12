@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -163,11 +164,7 @@ export function NeonConnectPanel({
           onChange={(event) => setName(event.target.value)}
         />
       </CloudField>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      <InlineError className="text-sm text-destructive">{error}</InlineError>
       <Button type="submit" className="self-start" disabled={busy || !database || !role}>
         {busy ? "Lege an…" : "Verbindung anlegen"}
       </Button>

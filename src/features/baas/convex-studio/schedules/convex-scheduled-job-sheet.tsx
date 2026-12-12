@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Ban } from "lucide-react";
+import { InlineError } from "@/components/motion/inline-error";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -68,11 +69,9 @@ export function ConvexScheduledJobSheet({ target, job, onCancel, onClose }: Prop
                 </div>
               ))}
             </dl>
-            {job.error && (
-              <p role="alert" className="rounded-md bg-destructive/10 p-2 text-destructive">
-                {job.error}
-              </p>
-            )}
+            <InlineError className="rounded-md bg-destructive/10 p-2 text-destructive">
+              {job.error}
+            </InlineError>
             <div className="space-y-1">
               <div className="flex items-center gap-2 font-medium">
                 Argumente {args.isFetching && <Badge variant="outline">lädt…</Badge>}

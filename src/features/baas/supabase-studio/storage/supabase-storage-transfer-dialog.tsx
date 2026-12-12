@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { toast } from "sonner";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -111,11 +112,7 @@ export function SupabaseStorageTransferDialog({
               required
             />
           </div>
-          {error && (
-            <p role="alert" className="text-xs break-words text-destructive">
-              {error}
-            </p>
-          )}
+          <InlineError className="text-xs break-words text-destructive">{error}</InlineError>
         </form>
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={busy}>

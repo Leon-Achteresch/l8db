@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { toast } from "sonner";
+import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -81,11 +82,7 @@ export function ParameterSets({
           Parametersätze werden geladen…
         </p>
       )}
-      {error && (
-        <p role="alert" className="text-xs text-destructive">
-          {error}
-        </p>
-      )}
+      <InlineError className="text-xs text-destructive">{error}</InlineError>
       <div className="max-h-32 overflow-auto">
         {records.map((entry) => (
           <div key={entry.id} className="flex items-center gap-2">

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowRightIcon, FileCodeIcon, PlayIcon } from "lucide-react";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useConnectionsStore } from "@/lib/connections";
@@ -167,11 +168,7 @@ export function TransferView() {
             </span>
           </div>
         )}
-        {hint && (
-          <p role="alert" className="shrink-0 text-xs text-destructive">
-            {hint}
-          </p>
-        )}
+        <InlineError className="shrink-0 text-xs text-destructive">{hint}</InlineError>
         {(transfer.running || transfer.outcome) && (
           <div className="shrink-0 rounded-xl border bg-card p-3">
             <TransferRunStatus

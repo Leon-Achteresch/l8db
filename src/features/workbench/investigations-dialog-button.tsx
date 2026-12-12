@@ -2,6 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { FolderClock } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -138,11 +139,7 @@ export function InvestigationsDialogButton() {
               Arbeitsstände werden geladen…
             </p>
           )}
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
+          <InlineError className="text-sm text-destructive">{error}</InlineError>
           {!loading && !records.length && (
             <p className="py-4 text-sm text-muted-foreground">
               Noch keine Arbeitsstände für diese Datenbank.

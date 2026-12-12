@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { ExternalLinkIcon, KeyRoundIcon } from "lucide-react";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -84,11 +85,9 @@ export function VersioningForgeConnect({
       {selected && (
         <p className="text-[11px] leading-relaxed text-muted-foreground">{SCOPES[selected]}</p>
       )}
-      {info.problem && (
-        <p role="alert" className="text-[11px] leading-relaxed text-destructive">
-          {info.problem}
-        </p>
-      )}
+      <InlineError className="text-[11px] leading-relaxed text-destructive">
+        {info.problem}
+      </InlineError>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" size="sm" disabled={!token.trim() || !selected}>
           <KeyRoundIcon className="size-3.5" />

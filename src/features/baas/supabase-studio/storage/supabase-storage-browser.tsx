@@ -14,6 +14,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { Fragment, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -36,6 +37,7 @@ import {
   supabaseStudioStorageObjects,
   supabaseStudioStorageUpload,
 } from "@/lib/db/supabase-studio-storage";
+import { presence } from "@/lib/motion-presets";
 import { BaasEmptyState } from "../../baas-empty-state";
 import { formatBytes, formatDate, storageQueryKey, validStorageName } from "./storage-format";
 import { SupabaseStorageConfirmDialog } from "./supabase-storage-confirm-dialog";
@@ -239,35 +241,41 @@ export function SupabaseStorageBrowser({
           </Button>
         </form>
       )}
-      {selected.size > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/40 px-3 py-1.5 text-xs">
-          <span>{selected.size} ausgewählt</span>
-          {singleSelection && (
-            <>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setTransfer({ source: singleSelection, copy: false })}
-              >
-                <MoveRight className="size-3.5" /> Verschieben
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setTransfer({ source: singleSelection, copy: true })}
-              >
-                <Copy className="size-3.5" /> Kopieren
-              </Button>
-            </>
-          )}
-          <Button size="sm" variant="ghost" onClick={() => setDeleting([...selected])}>
-            <Trash2 className="size-3.5" /> Löschen
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
-            Auswahl aufheben
-          </Button>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {selected.size > 0 && (
+          <motion.div
+            key="selection"
+            className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/40 px-3 py-1.5 text-xs"
+            {...presence("rise")}
+          >
+            <span>{selected.size} ausgewählt</span>
+            {singleSelection && (
+              <>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setTransfer({ source: singleSelection, copy: false })}
+                >
+                  <MoveRight className="size-3.5" /> Verschieben
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setTransfer({ source: singleSelection, copy: true })}
+                >
+                  <Copy className="size-3.5" /> Kopieren
+                </Button>
+              </>
+            )}
+            <Button size="sm" variant="ghost" onClick={() => setDeleting([...selected])}>
+              <Trash2 className="size-3.5" /> Löschen
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+              Auswahl aufheben
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <div className={`grid gap-4 ${active ? "xl:grid-cols-[minmax(0,1fr)_340px]" : ""}`}>
         <div className="min-w-0 overflow-x-auto rounded-xl">
           {objects.isPending ? (

@@ -3,6 +3,7 @@ import { stat } from "@tauri-apps/plugin-fs";
 import { ArchiveIcon, FileIcon, FolderIcon, TerminalIcon } from "lucide-react";
 import { useState } from "react";
 import { createPortal } from "react-dom";
+import { InlineError } from "@/components/motion/inline-error";
 import { ProviderLogo } from "@/components/provider-logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -278,11 +279,9 @@ export function BackupPanel({
             Fortfahren auf „Überschreiben“ klicken.
           </p>
         )}
-        {error && (
-          <p role="alert" className="whitespace-pre-wrap break-words text-xs text-destructive">
-            {error}
-          </p>
-        )}
+        <InlineError className="whitespace-pre-wrap break-words text-xs text-destructive">
+          {error}
+        </InlineError>
         {jobId && <BackupJobLog jobId={jobId} />}
       </div>
 

@@ -1,6 +1,7 @@
 import { EyeIcon, XIcon } from "lucide-react";
 import { useContext, useState } from "react";
 import { toast } from "sonner";
+import { InlineError } from "@/components/motion/inline-error";
 import {
   Accordion,
   AccordionContent,
@@ -84,11 +85,7 @@ export function RowWatches({ scope }: { scope: string }) {
               Beobachtungen werden geladen…
             </p>
           )}
-          {error && (
-            <p role="alert" className="py-6 text-xs text-destructive">
-              {error}
-            </p>
-          )}
+          <InlineError className="py-6 text-xs text-destructive">{error}</InlineError>
           {!loading && !error && !records.length && (
             <div className="space-y-2 py-10">
               <p className="text-sm font-medium">Wichtige Zeilen im Blick behalten</p>

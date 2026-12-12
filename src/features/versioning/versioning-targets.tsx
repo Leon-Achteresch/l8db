@@ -15,6 +15,7 @@ import {
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { IconMenu, IconMenuContent, IconMenuItem, IconMenuSeparator } from "@/components/icon-menu";
+import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -430,11 +431,7 @@ export function VersioningTargets({ workspace }: { workspace: VersioningWorkspac
               ))}
             </datalist>
           </label>
-          {schemaError && (
-            <p role="alert" className="text-xs text-destructive">
-              {schemaError}
-            </p>
-          )}
+          <InlineError className="text-xs text-destructive">{schemaError}</InlineError>
           {production && (
             <label className="space-y-1.5 text-xs font-medium" htmlFor="vcs-control-schema">
               Getrenntes Kontrollschema

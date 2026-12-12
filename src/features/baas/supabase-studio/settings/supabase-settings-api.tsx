@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Eye, EyeOff, KeyRound } from "lucide-react";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { copyWithToast } from "@/lib/clipboard";
@@ -182,11 +183,7 @@ export function SupabaseSettingsApi({
           <p className="text-[11px] text-muted-foreground">
             Der neue Key wird gegen /auth/v1/settings geprüft und ersetzt danach den gespeicherten.
           </p>
-          {error && (
-            <p role="alert" className="text-xs text-destructive">
-              {error}
-            </p>
-          )}
+          <InlineError className="text-xs text-destructive">{error}</InlineError>
         </form>
       ) : (
         <div className="mt-5">

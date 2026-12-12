@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { toast } from "sonner";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -106,11 +107,7 @@ export function WorkspaceLogin({ onConnect }: { onConnect: (profile: WorkspacePr
             />
           </div>
         )}
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        <InlineError className="text-sm text-destructive">{error}</InlineError>
         <div className="flex flex-wrap gap-2">
           <Button disabled={busy || !email || !password}>
             {busy ? "Verbinde…" : accepting ? "Einladung annehmen und anmelden" : "Anmelden"}

@@ -1,5 +1,6 @@
 import { GitBranchIcon, GitMergeIcon, PlusIcon } from "lucide-react";
 import { useEffect, useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -170,11 +171,7 @@ export function VersioningBranches({ workspace }: { workspace: VersioningWorkspa
           Alle lokalen und abgerufenen Remote-Branches · letzte 120 Commits
         </p>
       </div>
-      {error && (
-        <p role="alert" className="text-xs text-destructive">
-          {error}
-        </p>
-      )}
+      <InlineError className="text-xs text-destructive">{error}</InlineError>
       {loading && (
         <p role="status" className="text-xs text-muted-foreground">
           Git-Verlauf laden…

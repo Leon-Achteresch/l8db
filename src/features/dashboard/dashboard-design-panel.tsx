@@ -2,6 +2,7 @@ import { DownloadIcon, RotateCcwIcon, SparklesIcon, UploadIcon, XIcon } from "lu
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { IconButton } from "@/components/icon-button";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -262,11 +263,7 @@ export function DashboardDesignPanel({
               }
             }}
           />
-          {error && (
-            <p role="alert" className="text-xs text-destructive">
-              {error}
-            </p>
-          )}
+          <InlineError className="text-xs text-destructive">{error}</InlineError>
           <details className="text-xs">
             <summary className="cursor-pointer font-medium">Selektoren und CSS-Variablen</summary>
             <div className="mt-2 space-y-1 text-muted-foreground">

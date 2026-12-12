@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -217,11 +218,7 @@ export function WorkspaceConnections({ profile }: { profile: WorkspaceProfile })
             />
             Schreibabfragen brauchen die Freigabe eines anderen Administrators
           </label>
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
+          <InlineError className="text-sm text-destructive">{error}</InlineError>
           <div className="flex gap-2">
             <Button disabled={busy}>{busy ? "Speichere…" : "Zugang speichern"}</Button>
             {editing && (

@@ -13,6 +13,7 @@ import {
   Users,
 } from "lucide-react";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
 import {
   AlertDialog,
@@ -309,11 +310,7 @@ export function PocketBaseCollectionsView({ id }: { id: string }) {
           <RefreshCw className={`size-3.5 ${collections.isFetching ? "animate-spin" : ""}`} />
         </Button>
       </div>
-      {actionError && (
-        <p role="alert" className="mt-3 text-xs text-destructive">
-          {actionError}
-        </p>
-      )}
+      <InlineError className="mt-3 text-xs text-destructive">{actionError}</InlineError>
       {actionSuccess && (
         <p role="status" className="mt-3 text-xs text-muted-foreground">
           {actionSuccess}

@@ -1,4 +1,5 @@
 import { CheckIcon, PlugZapIcon, TriangleAlertIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { type KeyboardEvent, useState } from "react";
 import { toast } from "sonner";
 import { SegmentedControl } from "@/components/motion/segmented-control";
@@ -15,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { SyncSecretField } from "@/features/settings/sync-secret-field";
 import { SYNC_GITHUB_ACCOUNT, SYNC_WEBDAV_ACCOUNT, syncTest } from "@/lib/db/sync";
+import { presence } from "@/lib/motion-presets";
 import { resultToast } from "@/lib/result-toast";
 import { errorMessage } from "@/lib/sync/controller";
 import {
@@ -164,12 +166,16 @@ export function SyncProviderForm() {
       )}
       {draft.provider && (
         <div className="flex flex-wrap gap-2">
-          {dirty && (
-            <Button size="sm" onClick={() => commit(draft)}>
-              <CheckIcon className="size-3.5" />
-              Übernehmen
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {dirty && (
+              <motion.div key="commit" {...presence("pop")}>
+                <Button size="sm" onClick={() => commit(draft)}>
+                  <CheckIcon className="size-3.5" />
+                  Übernehmen
+                </Button>
+              </motion.div>
+            )}
+          </AnimatePresence>
           <Button
             size="sm"
             variant="outline"

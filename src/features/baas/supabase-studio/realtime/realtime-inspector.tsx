@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { Badge } from "@/components/ui/badge";
 import { RealtimeBroadcastForm } from "./realtime-broadcast-form";
 import { RealtimeChannelForm } from "./realtime-channel-form";
@@ -34,11 +35,9 @@ export function RealtimeInspector({ reference }: { reference: string }) {
         {config && realtime.status !== "idle" && (
           <span className="font-mono text-muted-foreground">realtime:{config.channel}</span>
         )}
-        {realtime.error && (
-          <span role="alert" className="text-destructive">
-            {realtime.error}
-          </span>
-        )}
+        <InlineError as="span" className="text-destructive">
+          {realtime.error}
+        </InlineError>
       </div>
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_320px]">
         <RealtimeMessageList

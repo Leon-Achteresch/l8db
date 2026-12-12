@@ -10,6 +10,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -112,11 +113,7 @@ export function AiIssueCard({
               </span>
             )}
           </div>
-          {error && (
-            <p role="alert" className="mt-1.5 break-words text-xs text-destructive">
-              {error}
-            </p>
-          )}
+          <InlineError className="mt-1.5 break-words text-xs text-destructive">{error}</InlineError>
         </div>
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-end gap-2">

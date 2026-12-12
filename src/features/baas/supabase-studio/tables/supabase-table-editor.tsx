@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Database, MoreHorizontal } from "lucide-react";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -149,11 +150,9 @@ export function SupabaseTableEditor({
             Supabase-Zugangstoken.
           </p>
         )}
-        {error && (
-          <p role="alert" className="shrink-0 border-b px-3 py-1.5 text-xs text-destructive">
-            {error}
-          </p>
-        )}
+        <InlineError className="shrink-0 border-b px-3 py-1.5 text-xs text-destructive">
+          {error}
+        </InlineError>
         <TabsContent value="data" className="flex min-h-0 flex-1 flex-col">
           {tab === "data" && (
             <SupabaseTableGrid

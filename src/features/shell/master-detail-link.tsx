@@ -1,5 +1,6 @@
 import { ArrowRightIcon, PlayIcon } from "lucide-react";
 import { lazy, Suspense, useCallback, useRef, useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -255,11 +256,7 @@ export function MasterDetailLink({
                 />
               </Suspense>
             </div>
-            {error && (
-              <p role="alert" className="text-xs text-destructive">
-                {error}
-              </p>
-            )}
+            <InlineError className="text-xs text-destructive">{error}</InlineError>
             {previewSql && source && (
               <MasterDetailPreview
                 previewSql={previewSql}

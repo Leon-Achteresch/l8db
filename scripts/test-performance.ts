@@ -124,6 +124,7 @@ const SUITES = {
     "tests/perf-view-editor-metadata.test.ts",
     "tests/perf-monitor-logs.test.ts",
     "tests/perf-segmented-control.test.ts",
+    "tests/perf-motion-states.test.ts",
     "tests/perf-palette-loading.test.ts",
     "tests/perf-studio-palette.test.ts",
     "tests/perf-onboarding.test.ts",

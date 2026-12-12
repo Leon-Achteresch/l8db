@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useConnectionsStore } from "@/lib/connections";
@@ -202,11 +203,7 @@ export function VersioningTargetPolicy({
               Gemeinsam in der Datenbank · Revision {record?.revision ?? "—"}. Freigaben benötigen
               einen anderen Datenbankbenutzer.
             </p>
-            {loadError && (
-              <p role="alert" className="text-destructive">
-                {loadError}
-              </p>
-            )}
+            <InlineError className="text-destructive">{loadError}</InlineError>
           </>
         )}
         <Button size="sm" onClick={() => void workspace.run(save, "Update-Regeln gespeichert")}>

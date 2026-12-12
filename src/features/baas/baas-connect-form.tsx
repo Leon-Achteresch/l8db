@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLink } from "lucide-react";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -275,11 +276,7 @@ export function BaasConnectForm({
             Stattdessen nur die Postgres-Datenbank per URL verbinden
           </button>
         )}
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        <InlineError className="text-sm text-destructive">{error}</InlineError>
       </div>
       <footer className="flex shrink-0 items-center justify-between gap-2 border-t bg-card/50 px-4 py-3">
         <Button type="button" variant="ghost" disabled={busy} onClick={onBack}>

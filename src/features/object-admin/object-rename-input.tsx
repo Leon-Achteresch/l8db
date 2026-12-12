@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, XIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -157,11 +158,9 @@ export function ObjectRenameInput({
           <Kbd>esc</Kbd> abbrechen
         </Button>
       </div>
-      {error && (
-        <p id={id} role="alert" className="text-xs text-destructive">
-          {error}
-        </p>
-      )}
+      <InlineError id={id} className="text-xs text-destructive">
+        {error}
+      </InlineError>
     </form>
   );
 }

@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { HistoryIcon } from "lucide-react";
 import { useState } from "react";
 import { createPortal } from "react-dom";
+import { InlineError } from "@/components/motion/inline-error";
 import { ProviderLogo } from "@/components/provider-logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -201,11 +202,9 @@ export function RestorePanel({
             </Button>
           </p>
         )}
-        {error && (
-          <p role="alert" className="whitespace-pre-wrap break-words text-xs text-destructive">
-            {error}
-          </p>
-        )}
+        <InlineError className="whitespace-pre-wrap break-words text-xs text-destructive">
+          {error}
+        </InlineError>
         {jobId && <BackupJobLog jobId={jobId} />}
       </div>
       <RestoreConfirmDialog

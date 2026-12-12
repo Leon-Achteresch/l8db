@@ -11,6 +11,7 @@ import {
 import { motion } from "motion/react";
 import { lazy, type ReactNode, Suspense, useMemo, useRef, useState } from "react";
 import { Collapse } from "@/components/motion/collapse";
+import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -290,11 +291,7 @@ export function TableFilterPanel({
             </div>
           )}
 
-          {parseError && (
-            <p role="alert" className="text-xs text-destructive">
-              {parseError}
-            </p>
-          )}
+          <InlineError className="text-xs text-destructive">{parseError}</InlineError>
 
           {redis ? (
             <Input

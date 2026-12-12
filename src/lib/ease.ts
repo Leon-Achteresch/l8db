@@ -7,3 +7,4 @@ export const SPRING_LAYOUT = { type: "spring", stiffness: 380, damping: 34, mass
 export const SPRING_SWAP = { type: "spring", stiffness: 420, damping: 32, mass: 0.7 } as const;
 export const SPRING_TAB = { type: "spring", visualDuration: 0.32, bounce: 0.24 } as const;
 export const SPRING_PANEL = { type: "spring", stiffness: 320, damping: 36, mass: 0.85 } as const;
+export const EASE_IN = [0.4, 0, 1, 1] as const;

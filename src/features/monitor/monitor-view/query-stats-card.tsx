@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { ListChecksIcon, RefreshCw, SquareArrowOutUpRightIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
-
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -23,6 +23,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { firstLine, formatMs } from "@/features/monitor/monitor-view/format";
 import type { WorkloadReplayState } from "@/features/monitor/monitor-view/use-workload-replay";
 import type { DatabaseKind } from "@/lib/db";
+import { presence } from "@/lib/motion-presets";
 import { useQueryStatsQuery } from "@/lib/queries";
 import { QUERY_STATS_DEFAULT_LIMIT, QUERY_STATS_LIMITS, queryStatsSource } from "@/lib/query-stats";
 import { useTableTabs } from "@/lib/table-tabs";
@@ -185,16 +186,20 @@ export function QueryStatsCard({ kind, supported, replay }: QueryStatsCardProps)
                     ? `${selected.size} als Workload übernehmen`
                     : "Alle als Workload übernehmen"}
                 </Button>
-                {selected.size > 0 && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 text-xs"
-                    onClick={() => setSelected(new Set())}
-                  >
-                    Auswahl aufheben
-                  </Button>
-                )}
+                <AnimatePresence initial={false}>
+                  {selected.size > 0 && (
+                    <motion.div key="clear" {...presence("pop")}>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 text-xs"
+                        onClick={() => setSelected(new Set())}
+                      >
+                        Auswahl aufheben
+                      </Button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             </>
           )}

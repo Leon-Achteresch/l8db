@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { convexDeployments } from "@/lib/db";
 import { convexDataTables } from "@/lib/db/convex-studio-data";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
@@ -94,11 +95,9 @@ export function ConvexStudio({
         await navigate({ to: "/baas", search: { ...search, studio: id } });
       }}
     >
-      {workspace.error && (
-        <p role="alert" className="shrink-0 px-5 pt-4 text-sm text-destructive">
-          {workspace.error}
-        </p>
-      )}
+      <InlineError className="shrink-0 px-5 pt-4 text-sm text-destructive">
+        {workspace.error}
+      </InlineError>
       {Section && (
         <Section
           key={`${deployment.profileId}:${deployment.deploymentName}:${active.id}`}

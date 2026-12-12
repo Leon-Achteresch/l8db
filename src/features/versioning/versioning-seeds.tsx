@@ -1,5 +1,6 @@
 import { DatabaseIcon, DicesIcon, SaveIcon, SproutIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -314,11 +315,7 @@ export function VersioningSeeds({ workspace }: { workspace: VersioningWorkspace 
           </div>
         )}
       </fieldset>
-      {loadError && (
-        <p role="alert" className="text-xs text-destructive">
-          {loadError}
-        </p>
-      )}
+      <InlineError className="text-xs text-destructive">{loadError}</InlineError>
       {!loaded && !loadError && (
         <p role="status" className="text-xs text-muted-foreground">
           Seed-Datei laden…

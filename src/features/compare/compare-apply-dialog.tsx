@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, LoaderIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -199,11 +200,9 @@ export function CompareApplyDialog({
               Prüfung erfolgreich. Bereit zur Bestätigung.
             </p>
           )}
-          {error && (
-            <p role="alert" className="whitespace-pre-wrap text-sm text-destructive">
-              {error}
-            </p>
-          )}
+          <InlineError className="whitespace-pre-wrap text-sm text-destructive">
+            {error}
+          </InlineError>
           <DialogFooter>
             <Button
               variant={confirmDiscard ? "destructive" : "ghost"}

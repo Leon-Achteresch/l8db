@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ShieldCheck } from "lucide-react";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { Switch } from "@/components/ui/switch";
 import { NameConfirmDialog } from "@/features/versioning/database/name-confirm-dialog";
 import {
@@ -98,11 +99,7 @@ export function SupabaseSettingsNetwork({ reference }: { reference: string }) {
           <p className="mt-1 text-[11px] text-muted-foreground">Status: {network.data.status}</p>
         )}
       </div>
-      {error && (
-        <p role="alert" className="mt-2 text-xs text-destructive">
-          {error}
-        </p>
-      )}
+      <InlineError className="mt-2 text-xs text-destructive">{error}</InlineError>
       {pending !== null && (
         <NameConfirmDialog
           title={pending ? "SSL erzwingen?" : "SSL-Erzwingung aufheben?"}

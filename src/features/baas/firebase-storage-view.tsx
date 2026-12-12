@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, ChevronLeft, ChevronRight, File, Folder, RefreshCw, Upload } from "lucide-react";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -138,11 +139,7 @@ export function FirebaseStorageView({ projectId }: { projectId: string }) {
           </Button>
         </div>
       </div>
-      {uploadError && (
-        <p role="alert" className="mt-3 text-xs text-destructive">
-          {uploadError}
-        </p>
-      )}
+      <InlineError className="mt-3 text-xs text-destructive">{uploadError}</InlineError>
       {uploaded && (
         <p role="status" className="mt-3 text-xs text-muted-foreground">
           {uploaded}

@@ -73,9 +73,9 @@ export function TourStepPanel({ aiReady, history, lastAnswer, onThinking }: Prop
       </div>
       <div className="mx-4 mt-1.5 h-0.5 overflow-hidden rounded-full bg-muted">
         <motion.div
-          className="h-full rounded-full bg-primary"
+          className="h-full origin-left rounded-full bg-primary"
           initial={false}
-          animate={{ width: `${(progress.current / progress.total) * 100}%` }}
+          animate={{ transform: `scaleX(${progress.current / progress.total})` }}
           transition={{ type: "spring", stiffness: 260, damping: 32 }}
         />
       </div>

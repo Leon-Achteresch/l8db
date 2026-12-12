@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -195,11 +196,7 @@ export function RedisKeyActions() {
               />
             </div>
           )}
-          {overwrite && (
-            <p role="alert" className="text-sm text-destructive">
-              {overwrite}
-            </p>
-          )}
+          <InlineError className="text-sm text-destructive">{overwrite}</InlineError>
           {action === "string" && !overwrite && (
             <p className="text-xs text-muted-foreground">
               Ersetzt den bisherigen Wert. Eine bestehende Ablaufzeit bleibt erhalten.
@@ -210,11 +207,7 @@ export function RedisKeyActions() {
               Der Key mit allen enthaltenen Werten wird gelöscht.
             </p>
           )}
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
+          <InlineError className="text-sm text-destructive">{error}</InlineError>
           {result !== null && (
             <pre
               role="region"

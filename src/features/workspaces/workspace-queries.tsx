@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -316,11 +317,7 @@ export function WorkspaceQueries({ profile }: { profile: WorkspaceProfile }) {
         </div>
       </div>
       {loading && <p role="status">SQL wird geladen…</p>}
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      <InlineError className="text-sm text-destructive">{error}</InlineError>
       {result && <WorkspaceResults result={result} />}
       <WorkspaceConfirm
         open={Boolean(deleting)}

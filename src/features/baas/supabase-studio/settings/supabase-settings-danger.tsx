@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Pause, Play, TriangleAlert, Unplug } from "lucide-react";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import { NameConfirmDialog } from "@/features/versioning/database/name-confirm-dialog";
 import type { SupabaseProject, SupabaseStudioCapabilities } from "@/lib/db";
@@ -89,11 +90,7 @@ export function SupabaseSettingsDanger({
             <Unplug className="size-3.5" /> Trennen
           </Button>
         </div>
-        {error && (
-          <p role="alert" className="text-xs text-destructive">
-            {error}
-          </p>
-        )}
+        <InlineError className="text-xs text-destructive">{error}</InlineError>
       </div>
       {action && (
         <NameConfirmDialog

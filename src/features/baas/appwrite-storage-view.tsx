@@ -10,6 +10,7 @@ import {
   Upload,
 } from "lucide-react";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
 import {
   AlertDialog,
@@ -210,21 +211,13 @@ export function AppwriteStorageView({ id }: { id: string }) {
           setPreview(null);
         }}
       />
-      {uploadError && (
-        <p role="alert" className="mt-3 text-xs text-destructive">
-          {uploadError}
-        </p>
-      )}
+      <InlineError className="mt-3 text-xs text-destructive">{uploadError}</InlineError>
       {uploaded && (
         <p role="status" className="mt-3 text-xs text-muted-foreground">
           {uploaded}
         </p>
       )}
-      {actionError && (
-        <p role="alert" className="mt-3 text-xs text-destructive">
-          {actionError}
-        </p>
-      )}
+      <InlineError className="mt-3 text-xs text-destructive">{actionError}</InlineError>
       {actionSuccess && (
         <p role="status" className="mt-3 text-xs text-muted-foreground">
           {actionSuccess}

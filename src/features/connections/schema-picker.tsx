@@ -1,9 +1,12 @@
 import { RefreshCw, ScanSearch } from "lucide";
 import { MorphIcon } from "morphicons/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { presence } from "@/lib/motion-presets";
 
 interface Props {
   selected: string[];
@@ -77,21 +80,21 @@ export function SchemaPicker({
             Nur Schema „{userSchema}“
           </button>
         )}
-        {selected.length > 0 && (
-          <button
-            type="button"
-            className="text-xs text-muted-foreground underline"
-            onClick={() => onChange([])}
-          >
-            Auswahl aufheben
-          </button>
-        )}
+        <AnimatePresence initial={false}>
+          {selected.length > 0 && (
+            <motion.button
+              key="clear"
+              type="button"
+              className="text-xs text-muted-foreground underline"
+              onClick={() => onChange([])}
+              {...presence("rise")}
+            >
+              Auswahl aufheben
+            </motion.button>
+          )}
+        </AnimatePresence>
       </div>
-      {error && (
-        <p role="alert" className="text-xs text-destructive">
-          {error}
-        </p>
-      )}
+      <InlineError className="text-xs text-destructive">{error}</InlineError>
       {all.length > 0 && (
         <div className="flex flex-col gap-2 rounded-xl border p-2">
           <div className="flex items-center gap-2">
