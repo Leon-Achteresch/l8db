@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { DateInput } from "@/components/date-input";
@@ -14,6 +15,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { type ConfigTarget, s3GetConfig, s3PutConfig } from "@/lib/db";
+import { appear, presence } from "@/lib/motion-presets";
 import { legalHoldXml, parseLegalHold, parseRetention, retentionXml } from "@/lib/storage/s3";
 import { ConfirmActionDialog } from "./confirm-action-dialog";
 import { errorText, formatDate, useStorageConnection } from "./use-storage-connection";
@@ -123,60 +125,72 @@ export function ObjectLockPanel({
             ? `${current.mode === "COMPLIANCE" ? "Compliance" : "Governance"} bis ${formatDate(current.until)}`
             : "Keine Aufbewahrung gesetzt."}
         </p>
-        {retention.isError && (
-          <p className="text-xs text-destructive">{errorText(retention.error)}</p>
-        )}
-        {!readOnly && (
-          <div className="grid gap-2">
-            <div className="grid grid-cols-2 gap-2">
-              <div className="grid gap-1">
-                <Label className="text-xs">Modus</Label>
-                <Select value={mode} onValueChange={(value) => setMode(value as typeof mode)}>
-                  <SelectTrigger size="sm">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="GOVERNANCE" title="Mit Sonderrecht verkürzbar">
-                      Governance
-                    </SelectItem>
-                    <SelectItem value="COMPLIANCE" title="Von niemandem verkürzbar">
-                      Compliance
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
+        <AnimatePresence initial={false}>
+          {retention.isError && (
+            <motion.p key="presence" {...appear("drop")} className="text-xs text-destructive">
+              {errorText(retention.error)}
+            </motion.p>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {!readOnly && (
+            <motion.div key="presence" {...appear("rise")} className="grid gap-2">
+              <div className="grid grid-cols-2 gap-2">
+                <div className="grid gap-1">
+                  <Label className="text-xs">Modus</Label>
+                  <Select value={mode} onValueChange={(value) => setMode(value as typeof mode)}>
+                    <SelectTrigger size="sm">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="GOVERNANCE" title="Mit Sonderrecht verkürzbar">
+                        Governance
+                      </SelectItem>
+                      <SelectItem value="COMPLIANCE" title="Von niemandem verkürzbar">
+                        Compliance
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid gap-1">
+                  <Label className="text-xs" htmlFor="retain-until">
+                    Aufbewahren bis
+                  </Label>
+                  <DateInput
+                    id="retain-until"
+                    type="datetime-local"
+                    className="h-8 text-xs"
+                    value={until}
+                    onValueChange={setUntil}
+                  />
+                </div>
               </div>
-              <div className="grid gap-1">
-                <Label className="text-xs" htmlFor="retain-until">
-                  Aufbewahren bis
-                </Label>
-                <DateInput
-                  id="retain-until"
-                  type="datetime-local"
-                  className="h-8 text-xs"
-                  value={until}
-                  onValueChange={setUntil}
-                />
-              </div>
-            </div>
-            <label className="flex items-center gap-2 text-xs">
-              <Switch checked={bypass} onCheckedChange={setBypass} />
-              Governance umgehen (zum Verkürzen oder Entfernen)
-            </label>
-            <Button
-              size="sm"
-              className="justify-self-start"
-              disabled={busy || !until}
-              onClick={() => (mode === "COMPLIANCE" ? setConfirming(true) : void saveRetention())}
-            >
-              Aufbewahrung speichern
-            </Button>
-            {mode === "COMPLIANCE" && (
-              <p className="text-[11px] text-amber-600 dark:text-amber-400">
-                Compliance-Aufbewahrung kann von niemandem verkürzt oder entfernt werden.
-              </p>
-            )}
-          </div>
-        )}
+              <label className="flex items-center gap-2 text-xs">
+                <Switch checked={bypass} onCheckedChange={setBypass} />
+                Governance umgehen (zum Verkürzen oder Entfernen)
+              </label>
+              <Button
+                size="sm"
+                className="justify-self-start"
+                disabled={busy || !until}
+                onClick={() => (mode === "COMPLIANCE" ? setConfirming(true) : void saveRetention())}
+              >
+                Aufbewahrung speichern
+              </Button>
+              <AnimatePresence initial={false}>
+                {mode === "COMPLIANCE" && (
+                  <motion.p
+                    key="presence"
+                    {...presence("rise")}
+                    className="text-[11px] text-amber-600 dark:text-amber-400"
+                  >
+                    Compliance-Aufbewahrung kann von niemandem verkürzt oder entfernt werden.
+                  </motion.p>
+                )}
+              </AnimatePresence>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </section>
       <section className="grid gap-2">
         <h3 className="font-medium" title="Sperrt das Objekt ohne Ablaufdatum">

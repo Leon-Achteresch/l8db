@@ -1,4 +1,5 @@
 import { DatabaseIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ProviderLogo } from "@/components/provider-logo";
 import {
@@ -14,6 +15,7 @@ import { useConnectionsStore, visibleSchemas } from "@/lib/connections";
 import { listDatabases, listSchemas } from "@/lib/db";
 import { databaseFromConnectionString } from "@/lib/db-selection";
 import { useConnectionEnvironment } from "@/lib/environments";
+import { appear, presence } from "@/lib/motion-presets";
 import { prepareConnection } from "@/lib/prepare-connection";
 import { capabilitiesFor } from "@/lib/providers";
 import { effectiveConnectionString } from "@/lib/ssh";
@@ -138,12 +140,18 @@ export function TransferEndpoint({
           </span>
         )}
         {badge}
-        {loading && (
-          <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-            <Spinner className="size-3.5" />
-            Verbinde…
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {loading && (
+            <motion.span
+              key="presence"
+              {...appear("rise")}
+              className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground"
+            >
+              <Spinner className="size-3.5" />
+              Verbinde…
+            </motion.span>
+          )}
+        </AnimatePresence>
       </div>
       <div className="flex min-w-0 items-center gap-2 pl-15">
         {connection ? (
@@ -177,7 +185,13 @@ export function TransferEndpoint({
           </Select>
         )}
       </div>
-      {error && <p className="pl-15 text-xs text-destructive">{error}</p>}
+      <AnimatePresence initial={false}>
+        {error && (
+          <motion.p key="presence" {...presence("drop")} className="pl-15 text-xs text-destructive">
+            {error}
+          </motion.p>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { Send } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { type SupabaseEdgeAuth, supabaseEdgeInvoke } from "@/lib/db/supabase-studio-edge";
+import { appear, presence } from "@/lib/motion-presets";
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"];
 
@@ -159,11 +161,17 @@ export function SupabaseFunctionInvoke({
                 />
               )}
             </div>
-            {!hasProjectKey && (
-              <p className="text-[11px] text-muted-foreground">
-                Kein Projekt-Key gespeichert: Aufruf nur mit eigenem Token.
-              </p>
-            )}
+            <AnimatePresence initial={false}>
+              {!hasProjectKey && (
+                <motion.p
+                  key="presence"
+                  {...appear("rise")}
+                  className="text-[11px] text-muted-foreground"
+                >
+                  Kein Projekt-Key gespeichert: Aufruf nur mit eigenem Token.
+                </motion.p>
+              )}
+            </AnimatePresence>
           </div>
           <div className="grid gap-1.5">
             <div className="flex items-center justify-between">
@@ -191,34 +199,53 @@ export function SupabaseFunctionInvoke({
           </div>
         </div>
       </form>
-      {invoke.isError && (
-        <p role="alert" className="text-xs text-destructive">
-          {invoke.error instanceof Error ? invoke.error.message : String(invoke.error)}
-        </p>
-      )}
-      {response && (
-        <div className="space-y-2 rounded-xl p-3 bg-muted/30">
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <Badge variant={response.status < 400 ? "secondary" : "destructive"}>
-              HTTP {response.status}
-            </Badge>
-            <span className="text-muted-foreground">{response.duration_ms} ms</span>
-            <span className="text-muted-foreground">{response.size} Bytes</span>
-            {response.truncated && <span className="text-amber-600">Antwort auf 1 MB gekürzt</span>}
-          </div>
-          <details>
-            <summary className="cursor-pointer text-xs text-muted-foreground">
-              {response.headers.length} Header
-            </summary>
-            <pre className="mt-1 overflow-auto font-mono text-[11px] whitespace-pre-wrap">
-              {response.headers.map(([name, value]) => `${name}: ${value}`).join("\n")}
+      <AnimatePresence initial={false}>
+        {invoke.isError && (
+          <motion.p
+            key="presence"
+            {...presence("drop")}
+            role="alert"
+            className="text-xs text-destructive"
+          >
+            {invoke.error instanceof Error ? invoke.error.message : String(invoke.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {response && (
+          <motion.div
+            key="presence"
+            {...presence("rise")}
+            className="space-y-2 rounded-xl p-3 bg-muted/30"
+          >
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <Badge variant={response.status < 400 ? "secondary" : "destructive"}>
+                HTTP {response.status}
+              </Badge>
+              <span className="text-muted-foreground">{response.duration_ms} ms</span>
+              <span className="text-muted-foreground">{response.size} Bytes</span>
+              <AnimatePresence initial={false}>
+                {response.truncated && (
+                  <motion.span key="presence" {...presence("fade")} className="text-amber-600">
+                    Antwort auf 1 MB gekürzt
+                  </motion.span>
+                )}
+              </AnimatePresence>
+            </div>
+            <details>
+              <summary className="cursor-pointer text-xs text-muted-foreground">
+                {response.headers.length} Header
+              </summary>
+              <pre className="mt-1 overflow-auto font-mono text-[11px] whitespace-pre-wrap">
+                {response.headers.map(([name, value]) => `${name}: ${value}`).join("\n")}
+              </pre>
+            </details>
+            <pre className="max-h-[50vh] overflow-auto rounded-lg bg-muted/30 p-3 font-mono text-xs whitespace-pre-wrap">
+              {prettyBody(response.body, response.headers) || "(leer)"}
             </pre>
-          </details>
-          <pre className="max-h-[50vh] overflow-auto rounded-lg bg-muted/30 p-3 font-mono text-xs whitespace-pre-wrap">
-            {prettyBody(response.body, response.headers) || "(leer)"}
-          </pre>
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

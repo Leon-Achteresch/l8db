@@ -1,11 +1,14 @@
 import { ArrowUp, Check, LoaderCircle, RotateCcw, Sparkles, Square, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import type { EditSnapshot, InlineEditSession } from "@/lib/ai/editor/inline-edit";
 import { EDITOR_AI_ACTION_LABELS } from "@/lib/ai/editor/metrics";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { formatHotkeyDisplay } from "@/lib/hotkeys";
+import { appear, presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -168,98 +171,152 @@ export function EditorAiPrompt({ session, snapshot }: Props) {
               <ArrowUp />
             </Button>
           )}
-          {!(chat && running) && (
-            <Button
-              type="button"
-              size="icon-xs"
-              variant="ghost"
-              aria-label="Schließen"
-              title="Schließen"
-              onClick={() => (review ? session.rejectAll() : session.close())}
-            >
-              <X />
-            </Button>
-          )}
-        </div>
-        {footer && (
-          <div className="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1 border-t border-border/60 px-2.5 py-1 text-[11px] text-muted-foreground">
-            {label && (
-              <span className="rounded-md bg-primary/10 px-1.5 py-0.5 font-medium text-primary">
-                {label}
-              </span>
-            )}
-            {running && (
-              <span className="inline-flex items-center gap-1">
-                <LoaderCircle className="size-3 animate-spin" aria-hidden />
-                {snapshot.status}
-                {snapshot.streamed > 0 && (
-                  <span className="tabular-nums">
-                    {snapshot.streamed.toLocaleString("de-DE")} Zeichen
-                  </span>
-                )}
-              </span>
-            )}
-            {review && (
-              <>
-                <Button
-                  type="button"
-                  size="xs"
-                  className="h-5 bg-emerald-600/90 text-white hover:bg-emerald-600"
-                  onClick={() => session.acceptAll()}
-                >
-                  <Check />
-                  Alle annehmen
-                  <span className="opacity-70">{formatHotkeyDisplay("Mod+Enter")}</span>
-                </Button>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="ghost"
-                  className="h-5"
-                  onClick={() => session.rejectAll()}
-                >
-                  <X />
-                  Alle ablehnen
-                  <span className="opacity-70">{formatHotkeyDisplay("Mod+Backspace")}</span>
-                </Button>
-                <span className="tabular-nums">
-                  {snapshot.pending} {snapshot.pending === 1 ? "Änderung" : "Änderungen"} offen
-                </span>
-              </>
-            )}
-            {phase === "error" && (
-              <>
-                <span className="text-destructive">{snapshot.error}</span>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="ghost"
-                  className="h-5"
-                  onClick={() => void session.submit(snapshot.instruction)}
-                >
-                  <RotateCcw />
-                  Erneut versuchen
-                </Button>
-              </>
-            )}
-            {phase === "input" && snapshot.error && (
-              <span className="text-destructive">{snapshot.error}</span>
-            )}
-            {snapshot.warning && (
-              <span
-                title={snapshot.warning}
-                className="line-clamp-3 min-w-0 text-amber-700 dark:text-amber-300"
+          <AnimatePresence initial={false}>
+            {!(chat && running) && (
+              <PresenceButton
+                key="presence"
+                exit={false}
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label="Schließen"
+                title="Schließen"
+                onClick={() => (review ? session.rejectAll() : session.close())}
               >
-                {snapshot.warning}
-              </span>
+                <X />
+              </PresenceButton>
             )}
-            <span className="ml-auto flex items-center gap-2">
-              {snapshot.earlier.length > 0 && <span>Runde {snapshot.earlier.length + 1}</span>}
-              {snapshot.model && <span className="font-mono text-[10px]">{snapshot.model}</span>}
-              {usage && <span className="tabular-nums">{usage}</span>}
-            </span>
-          </div>
-        )}
+          </AnimatePresence>
+        </div>
+        <AnimatePresence initial={false}>
+          {footer && (
+            <motion.div
+              key="presence"
+              {...presence("rise")}
+              className="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1 border-t border-border/60 px-2.5 py-1 text-[11px] text-muted-foreground"
+            >
+              <AnimatePresence initial={false}>
+                {label && (
+                  <motion.span
+                    key="presence"
+                    {...appear("fade")}
+                    className="rounded-md bg-primary/10 px-1.5 py-0.5 font-medium text-primary"
+                  >
+                    {label}
+                  </motion.span>
+                )}
+              </AnimatePresence>
+              <AnimatePresence initial={false}>
+                {running && (
+                  <motion.span
+                    key="presence"
+                    {...appear("rise")}
+                    className="inline-flex items-center gap-1"
+                  >
+                    <LoaderCircle className="size-3 animate-spin" aria-hidden />
+                    {snapshot.status}
+                    <AnimatePresence initial={false}>
+                      {snapshot.streamed > 0 && (
+                        <motion.span key="presence" {...presence("fade")} className="tabular-nums">
+                          {snapshot.streamed.toLocaleString("de-DE")} Zeichen
+                        </motion.span>
+                      )}
+                    </AnimatePresence>
+                  </motion.span>
+                )}
+              </AnimatePresence>
+              {review && (
+                <>
+                  <Button
+                    type="button"
+                    size="xs"
+                    className="h-5 bg-emerald-600/90 text-white hover:bg-emerald-600"
+                    onClick={() => session.acceptAll()}
+                  >
+                    <Check />
+                    Alle annehmen
+                    <span className="opacity-70">{formatHotkeyDisplay("Mod+Enter")}</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    className="h-5"
+                    onClick={() => session.rejectAll()}
+                  >
+                    <X />
+                    Alle ablehnen
+                    <span className="opacity-70">{formatHotkeyDisplay("Mod+Backspace")}</span>
+                  </Button>
+                  <span className="tabular-nums">
+                    {snapshot.pending} {snapshot.pending === 1 ? "Änderung" : "Änderungen"} offen
+                  </span>
+                </>
+              )}
+              {phase === "error" && (
+                <>
+                  <span className="text-destructive">{snapshot.error}</span>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    className="h-5"
+                    onClick={() => void session.submit(snapshot.instruction)}
+                  >
+                    <RotateCcw />
+                    Erneut versuchen
+                  </Button>
+                </>
+              )}
+              <AnimatePresence initial={false}>
+                {phase === "input" && snapshot.error && (
+                  <motion.span key="presence" {...appear("drop")} className="text-destructive">
+                    {snapshot.error}
+                  </motion.span>
+                )}
+              </AnimatePresence>
+              <AnimatePresence initial={false}>
+                {snapshot.warning && (
+                  <motion.span
+                    key="presence"
+                    {...appear("fade")}
+                    title={snapshot.warning}
+                    className="line-clamp-3 min-w-0 text-amber-700 dark:text-amber-300"
+                  >
+                    {snapshot.warning}
+                  </motion.span>
+                )}
+              </AnimatePresence>
+              <span className="ml-auto flex items-center gap-2">
+                <AnimatePresence initial={false}>
+                  {snapshot.earlier.length > 0 && (
+                    <motion.span key="presence" {...appear("fade")}>
+                      Runde {snapshot.earlier.length + 1}
+                    </motion.span>
+                  )}
+                </AnimatePresence>
+                <AnimatePresence initial={false}>
+                  {snapshot.model && (
+                    <motion.span
+                      key="presence"
+                      {...appear("fade")}
+                      className="font-mono text-[10px]"
+                    >
+                      {snapshot.model}
+                    </motion.span>
+                  )}
+                </AnimatePresence>
+                <AnimatePresence initial={false}>
+                  {usage && (
+                    <motion.span key="presence" {...presence("fade")} className="tabular-nums">
+                      {usage}
+                    </motion.span>
+                  )}
+                </AnimatePresence>
+              </span>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

@@ -1,6 +1,8 @@
 import { LockKeyhole } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { Switch } from "@/components/ui/switch";
 import type { DatabaseKind, ProviderInfo } from "@/lib/db";
+import { appear } from "@/lib/motion-presets";
 import { ConnectionField } from "../connection-field";
 import { placeholderDefaults } from "./seed";
 
@@ -45,23 +47,29 @@ export function ConnectionHostFields({
   const spacetime = kind === "spacetimedb";
   return (
     <div className="space-y-3">
-      {!d1 && (
-        <div className="grid grid-cols-[1fr_90px] gap-3">
-          <ConnectionField
-            id="connection-host"
-            label="Host"
-            value={host}
-            onChange={(event) => setHost(event.target.value)}
-          />
-          <ConnectionField
-            id="connection-port"
-            label="Port"
-            inputMode="numeric"
-            value={port}
-            onChange={(event) => setPort(event.target.value)}
-          />
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {!d1 && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="grid grid-cols-[1fr_90px] gap-3"
+          >
+            <ConnectionField
+              id="connection-host"
+              label="Host"
+              value={host}
+              onChange={(event) => setHost(event.target.value)}
+            />
+            <ConnectionField
+              id="connection-port"
+              label="Port"
+              inputMode="numeric"
+              value={port}
+              onChange={(event) => setPort(event.target.value)}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
       <ConnectionField
         id="connection-database"
         label={databaseLabel}
@@ -69,23 +77,29 @@ export function ConnectionHostFields({
         placeholder={placeholderDefaults(info).database}
         onChange={(event) => setDatabase(event.target.value)}
       />
-      {kind === "mssql" && (
-        <label className="flex items-center justify-between gap-3 text-xs font-medium">
-          <span className="flex flex-col gap-0.5">
-            <span className="flex items-center gap-2">
-              <LockKeyhole className="size-4 text-muted-foreground" /> Windows-Authentifizierung
+      <AnimatePresence initial={false}>
+        {kind === "mssql" && (
+          <motion.label
+            key="presence"
+            {...appear("rise")}
+            className="flex items-center justify-between gap-3 text-xs font-medium"
+          >
+            <span className="flex flex-col gap-0.5">
+              <span className="flex items-center gap-2">
+                <LockKeyhole className="size-4 text-muted-foreground" /> Windows-Authentifizierung
+              </span>
+              <span className="font-normal text-muted-foreground">
+                Meldet mit dem angemeldeten Windows-Konto an.
+              </span>
             </span>
-            <span className="font-normal text-muted-foreground">
-              Meldet mit dem angemeldeten Windows-Konto an.
-            </span>
-          </span>
-          <Switch
-            checked={trusted}
-            onCheckedChange={setTrusted}
-            aria-label="Windows-Authentifizierung"
-          />
-        </label>
-      )}
+            <Switch
+              checked={trusted}
+              onCheckedChange={setTrusted}
+              aria-label="Windows-Authentifizierung"
+            />
+          </motion.label>
+        )}
+      </AnimatePresence>
       <div className={hidePassword || spacetime ? "grid gap-3" : "grid grid-cols-2 gap-3"}>
         {!spacetime && (
           <ConnectionField

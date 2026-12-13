@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
@@ -22,6 +23,7 @@ import {
   appwriteRenameBucket,
 } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 
 export function AppwriteBucketManageView({
   id,
@@ -140,40 +142,53 @@ export function AppwriteBucketManageView({
           <Plus className="size-3.5" /> Erstellen
         </Button>
       </form>
-      {selected && (
-        <div className="mt-3 flex flex-wrap gap-2 border-t pt-3">
-          <form
-            className="flex min-w-0 flex-1 gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void renameSelected();
-            }}
+      <AnimatePresence initial={false}>
+        {selected && (
+          <motion.div
+            key="presence"
+            {...presence("rise")}
+            className="mt-3 flex flex-wrap gap-2 border-t pt-3"
           >
-            <Input
-              className="h-8 min-w-28 flex-1 text-xs"
-              value={rename}
-              onChange={(event) => setRename(event.target.value)}
-              placeholder={selected.name}
-              aria-label="Bucket umbenennen"
-              maxLength={128}
-              required
-              disabled={busy}
-            />
-            <Button size="sm" variant="outline" type="submit" disabled={busy}>
-              Umbenennen
+            <form
+              className="flex min-w-0 flex-1 gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void renameSelected();
+              }}
+            >
+              <Input
+                className="h-8 min-w-28 flex-1 text-xs"
+                value={rename}
+                onChange={(event) => setRename(event.target.value)}
+                placeholder={selected.name}
+                aria-label="Bucket umbenennen"
+                maxLength={128}
+                required
+                disabled={busy}
+              />
+              <Button size="sm" variant="outline" type="submit" disabled={busy}>
+                Umbenennen
+              </Button>
+            </form>
+            <Button size="sm" variant="outline" onClick={() => setDeleteOpen(true)} disabled={busy}>
+              <Trash2 className="size-3.5" /> Löschen
             </Button>
-          </form>
-          <Button size="sm" variant="outline" onClick={() => setDeleteOpen(true)} disabled={busy}>
-            <Trash2 className="size-3.5" /> Löschen
-          </Button>
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
       <InlineError className="mt-2 text-xs text-destructive">{error}</InlineError>
-      {success && (
-        <p role="status" className="mt-2 text-xs text-muted-foreground">
-          {success}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {success && (
+          <motion.p
+            key="presence"
+            {...presence("rise")}
+            role="status"
+            className="mt-2 text-xs text-muted-foreground"
+          >
+            {success}
+          </motion.p>
+        )}
+      </AnimatePresence>
       <AlertDialog
         open={deleteOpen}
         onOpenChange={(open) => {

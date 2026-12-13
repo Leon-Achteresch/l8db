@@ -1,8 +1,10 @@
 import { DragDropProvider } from "@dnd-kit/react";
+import { AnimatePresence, motion } from "motion/react";
 import { type CSSProperties, memo, useId, useMemo, useState } from "react";
 import { gridColumnTemplate } from "@/lib/column-window";
 import { useScrollingFlag } from "@/lib/hooks/use-scrolling-flag";
 import { useSpiderVisit } from "@/lib/hooks/use-spider-visit";
+import { appear } from "@/lib/motion-presets";
 import { markNewFeatureSeen } from "@/lib/new-features";
 import { reorderVisibleColumns } from "@/lib/table-column-prefs";
 import { cn } from "@/lib/utils";
@@ -182,12 +184,19 @@ export const DataTableContent = memo(function DataTableContent(props: DataTableP
               <div className="h-full w-1/3 bg-primary animate-pulse rounded-full" />
             </div>
           )}
-          {hasEphemeralMarkers && (
-            <p role="status" className="border-b px-3 py-1 text-xs text-muted-foreground">
-              Ohne stabilen Zeilenschlüssel bleiben Markierungen nur bis zum nächsten Laden
-              erhalten.
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {hasEphemeralMarkers && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                role="status"
+                className="border-b px-3 py-1 text-xs text-muted-foreground"
+              >
+                Ohne stabilen Zeilenschlüssel bleiben Markierungen nur bis zum nächsten Laden
+                erhalten.
+              </motion.p>
+            )}
+          </AnimatePresence>
           {search.searchOpen && (
             <DataTableSearchBar
               search={search}

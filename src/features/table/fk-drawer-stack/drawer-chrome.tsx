@@ -1,6 +1,8 @@
 import { ExternalLinkIcon, XIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useRef } from "react";
 import { IconButton } from "@/components/icon-button";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { clampWidth, MAX_WIDTH, MIN_WIDTH, PEEK } from "./drawer-width";
 
@@ -63,11 +65,17 @@ export function DrawerChrome({
             {index + 1}
           </span>
           <span className="truncate font-mono text-xs font-semibold">{title}</span>
-          {subtitle && (
-            <span className="hidden max-w-56 truncate rounded border px-1.5 py-px font-mono text-[10px] text-muted-foreground lg:inline">
-              {subtitle}
-            </span>
-          )}
+          <AnimatePresence initial={false}>
+            {subtitle && (
+              <motion.span
+                key="presence"
+                {...presence("fade")}
+                className="hidden max-w-56 truncate rounded border px-1.5 py-px font-mono text-[10px] text-muted-foreground lg:inline"
+              >
+                {subtitle}
+              </motion.span>
+            )}
+          </AnimatePresence>
         </div>
         <IconButton
           aria-label={`${title} in Tab öffnen`}

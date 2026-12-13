@@ -6,6 +6,7 @@ import {
   Shield,
   ShieldAlert,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useId } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Switch } from "@/components/ui/switch";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import type { McpConnection } from "@/lib/mcp";
+import { presence } from "@/lib/motion-presets";
 import { useOrganizationStore } from "@/lib/organization-state";
 import { cn } from "@/lib/utils";
 
@@ -78,25 +80,31 @@ export function McpConnectionSettings({
             />
           </div>
 
-          {connection.environment === "production" && (
-            <div className="flex items-center justify-between gap-4">
-              <div className="flex items-center gap-2">
-                <ShieldAlert className="size-4 text-red-500" />
-                <div>
-                  <p className="text-xs font-medium text-foreground">Produktion beschreiben</p>
-                  <p className="text-[10px] text-muted-foreground">
-                    Ohne Freigabe verweigert der MCP Schreibzugriffe
-                  </p>
+          <AnimatePresence initial={false}>
+            {connection.environment === "production" && (
+              <motion.div
+                key="presence"
+                {...presence("rise")}
+                className="flex items-center justify-between gap-4"
+              >
+                <div className="flex items-center gap-2">
+                  <ShieldAlert className="size-4 text-red-500" />
+                  <div>
+                    <p className="text-xs font-medium text-foreground">Produktion beschreiben</p>
+                    <p className="text-[10px] text-muted-foreground">
+                      Ohne Freigabe verweigert der MCP Schreibzugriffe
+                    </p>
+                  </div>
                 </div>
-              </div>
-              <Switch
-                checked={connection.allowProductionWrites && !locked}
-                disabled={connection.readOnly || locked}
-                onCheckedChange={(allowProductionWrites) => onUpdate({ allowProductionWrites })}
-                aria-label={`${connection.name} Produktion beschreiben`}
-              />
-            </div>
-          )}
+                <Switch
+                  checked={connection.allowProductionWrites && !locked}
+                  disabled={connection.readOnly || locked}
+                  onCheckedChange={(allowProductionWrites) => onUpdate({ allowProductionWrites })}
+                  aria-label={`${connection.name} Produktion beschreiben`}
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-2">

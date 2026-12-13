@@ -1,8 +1,10 @@
 import { CircleAlertIcon, GitBranchIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useActiveConnection } from "@/lib/connections";
+import { appear, presence } from "@/lib/motion-presets";
 import { providerForKind } from "@/lib/providers";
 import { isVersioningKind, PROJECT_PATH } from "@/lib/versioning/model";
 import { useVersioningPanel } from "@/lib/versioning/panel";
@@ -81,15 +83,19 @@ export function VersioningView({ workspace }: { workspace: VersioningWorkspace }
         <DatabaseVersioning />
       ) : (
         <>
-          {error && !workbench && (
-            <div
-              role="alert"
-              className="mx-4 mb-3 flex gap-2 rounded-lg bg-destructive/5 p-3 text-xs leading-relaxed text-destructive"
-            >
-              <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
-              <span className="min-w-0 break-words">{error.replace(/^Error: /, "")}</span>
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {error && !workbench && (
+              <motion.div
+                key="presence"
+                {...appear("drop")}
+                role="alert"
+                className="mx-4 mb-3 flex gap-2 rounded-lg bg-destructive/5 p-3 text-xs leading-relaxed text-destructive"
+              >
+                <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
+                <span className="min-w-0 break-words">{error.replace(/^Error: /, "")}</span>
+              </motion.div>
+            )}
+          </AnimatePresence>
           {!status ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-4 px-10 pb-16 text-center">
               <div className="flex size-12 items-center justify-center rounded-2xl bg-muted/50">
@@ -114,12 +120,18 @@ export function VersioningView({ workspace }: { workspace: VersioningWorkspace }
                 {connection?.name ?? "Verbindung auswählen"} ·{" "}
                 {connection ? (providerForKind(connection.kind)?.name ?? connection.kind) : "SQL"}
               </p>
-              {connection && !isVersioningKind(connection.kind) && (
-                <p className="text-xs text-destructive">
-                  Git-Versionierung unterstützt PostgreSQL, Oracle, MySQL, SQL Server, SQLite,
-                  DuckDB und ClickHouse.
-                </p>
-              )}
+              <AnimatePresence initial={false}>
+                {connection && !isVersioningKind(connection.kind) && (
+                  <motion.p
+                    key="presence"
+                    {...presence("drop")}
+                    className="text-xs text-destructive"
+                  >
+                    Git-Versionierung unterstützt PostgreSQL, Oracle, MySQL, SQL Server, SQLite,
+                    DuckDB und ClickHouse.
+                  </motion.p>
+                )}
+              </AnimatePresence>
               <Button
                 size="sm"
                 disabled={!connection || !isVersioningKind(connection.kind)}
@@ -139,15 +151,19 @@ export function VersioningView({ workspace }: { workspace: VersioningWorkspace }
               onArea={switchArea}
             />
           )}
-          {message && !workbench && (
-            <p
-              role="status"
-              className="shrink-0 truncate px-5 py-2 text-[10px] text-muted-foreground"
-              title={message}
-            >
-              {message}
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {message && !workbench && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                role="status"
+                className="shrink-0 truncate px-5 py-2 text-[10px] text-muted-foreground"
+                title={message}
+              >
+                {message}
+              </motion.p>
+            )}
+          </AnimatePresence>
         </>
       )}
     </section>

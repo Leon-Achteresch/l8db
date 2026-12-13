@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Copy, Database } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { copyWithToast } from "@/lib/clipboard";
 import {
@@ -8,6 +9,7 @@ import {
   supabaseDatabaseEndpoint,
 } from "@/lib/db";
 import { supabaseStudioSettingsPooler } from "@/lib/db/supabase-studio-settings";
+import { appear } from "@/lib/motion-presets";
 
 interface Endpoint {
   label: string;
@@ -113,20 +115,37 @@ export function SupabaseSettingsDatabase({
             </dl>
           </div>
         ))}
-        {(endpoint.isFetching || pooler.isFetching) && (
-          <p className="text-xs text-muted-foreground">Verbindungsdaten werden geladen…</p>
-        )}
-        {failure && (
-          <p role="alert" className="text-xs text-destructive">
-            {String(failure)}
-          </p>
-        )}
-        {project.self_hosted && (
-          <p className="text-[11px] text-muted-foreground">
-            Selbst gehostet: Benutzer postgres.&lt;POOLER_TENANT_ID&gt;, Passwort POSTGRES_PASSWORD
-            aus der .env der Instanz.
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {(endpoint.isFetching || pooler.isFetching) && (
+            <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+              Verbindungsdaten werden geladen…
+            </motion.p>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {failure && (
+            <motion.p
+              key="presence"
+              {...appear("drop")}
+              role="alert"
+              className="text-xs text-destructive"
+            >
+              {String(failure)}
+            </motion.p>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {project.self_hosted && (
+            <motion.p
+              key="presence"
+              {...appear("rise")}
+              className="text-[11px] text-muted-foreground"
+            >
+              Selbst gehostet: Benutzer postgres.&lt;POOLER_TENANT_ID&gt;, Passwort
+              POSTGRES_PASSWORD aus der .env der Instanz.
+            </motion.p>
+          )}
+        </AnimatePresence>
       </div>
     </section>
   );

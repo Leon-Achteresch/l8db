@@ -1,4 +1,6 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -8,6 +10,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { appear } from "@/lib/motion-presets";
 import { type PolicyPreset, policyPreset } from "@/lib/storage/s3";
 import { ConfirmActionDialog } from "./confirm-action-dialog";
 import { SettingsCard } from "./settings-card";
@@ -98,28 +101,40 @@ export function PolicySettings({ bucket }: { bucket: string }) {
         placeholder='{ "Version": "2012-10-17", "Statement": [] }'
         onChange={(event) => setDraft(event.target.value)}
       />
-      {invalid && (
-        <p className="text-xs text-destructive" title={invalid}>
-          Kein gültiges JSON.
-        </p>
-      )}
-      {!config.readOnly && (
-        <div className="flex gap-2">
-          <Button size="sm" onClick={save} disabled={config.busy}>
-            Policy speichern
-          </Button>
-          {config.data && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setPending("remove")}
-              disabled={config.busy}
-            >
-              Entfernen
+      <AnimatePresence initial={false}>
+        {invalid && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            className="text-xs text-destructive"
+            title={invalid}
+          >
+            Kein gültiges JSON.
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {!config.readOnly && (
+          <motion.div key="presence" {...appear("rise")} className="flex gap-2">
+            <Button size="sm" onClick={save} disabled={config.busy}>
+              Policy speichern
             </Button>
-          )}
-        </div>
-      )}
+            <AnimatePresence initial={false}>
+              {config.data && (
+                <PresenceButton
+                  key="presence"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setPending("remove")}
+                  disabled={config.busy}
+                >
+                  Entfernen
+                </PresenceButton>
+              )}
+            </AnimatePresence>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <ConfirmActionDialog
         open={pending !== null}
         title={pending === "public" ? "Bucket öffentlich machen?" : "Policy entfernen?"}

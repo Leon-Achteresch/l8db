@@ -1,6 +1,7 @@
 import { PlusIcon, TrashIcon } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import { IconButton } from "@/components/icon-button";
-import { Button } from "@/components/ui/button";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Input } from "@/components/ui/input";
 
 export interface KeyValue {
@@ -57,17 +58,21 @@ export function KeyValueEditor({
           </IconButton>
         </div>
       ))}
-      {!disabled && (
-        <Button
-          type="button"
-          size="xs"
-          variant="outline"
-          className="justify-self-start"
-          onClick={() => onChange([...items, { key: "", value: "" }])}
-        >
-          <PlusIcon /> {addLabel}
-        </Button>
-      )}
+      <AnimatePresence initial={false}>
+        {!disabled && (
+          <PresenceButton
+            key="presence"
+            exit={false}
+            type="button"
+            size="xs"
+            variant="outline"
+            className="justify-self-start"
+            onClick={() => onChange([...items, { key: "", value: "" }])}
+          >
+            <PlusIcon /> {addLabel}
+          </PresenceButton>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

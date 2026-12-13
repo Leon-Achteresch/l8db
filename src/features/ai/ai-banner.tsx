@@ -1,5 +1,7 @@
 import { CircleAlert, TriangleAlert, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 
 export function AiBanner({
@@ -37,16 +39,20 @@ export function AiBanner({
         {children}
       </p>
       {action}
-      {onClose && (
-        <button
-          type="button"
-          aria-label="Fehler schließen"
-          className="grid size-6 shrink-0 place-items-center rounded-md outline-none hover:bg-destructive/10 focus-visible:ring-2 focus-visible:ring-ring"
-          onClick={onClose}
-        >
-          <X className="size-3" />
-        </button>
-      )}
+      <AnimatePresence initial={false}>
+        {onClose && (
+          <motion.button
+            key="presence"
+            {...presence("drop")}
+            type="button"
+            aria-label="Fehler schließen"
+            className="grid size-6 shrink-0 place-items-center rounded-md outline-none hover:bg-destructive/10 focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={onClose}
+          >
+            <X className="size-3" />
+          </motion.button>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

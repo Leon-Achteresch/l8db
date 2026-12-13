@@ -1,5 +1,6 @@
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeTextFile } from "@tauri-apps/plugin-fs";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ import {
 import { serializeConnectionExport } from "@/lib/connection-export";
 import { providerFor } from "@/lib/connection-url";
 import type { SavedConnection } from "@/lib/connections";
+import { presence } from "@/lib/motion-presets";
 
 interface Props {
   open: boolean;
@@ -105,14 +107,22 @@ export function ConnectionExportDialog({ open, connections, onOpenChange }: Prop
             ))}
           </div>
         </div>
-        {connections.some(
-          (connection) => selected.has(connection.id) && connection.commandTunnel?.command?.trim(),
-        ) && (
-          <p className="text-xs text-amber-700 dark:text-amber-400">
-            Tunnel-Befehle werden aus Sicherheitsgründen nicht exportiert. Verbindungen mit
-            Befehls-Tunnel lassen sich deshalb nicht importieren und müssen manuell angelegt werden.
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {connections.some(
+            (connection) =>
+              selected.has(connection.id) && connection.commandTunnel?.command?.trim(),
+          ) && (
+            <motion.p
+              key="presence"
+              {...presence("rise")}
+              className="text-xs text-amber-700 dark:text-amber-400"
+            >
+              Tunnel-Befehle werden aus Sicherheitsgründen nicht exportiert. Verbindungen mit
+              Befehls-Tunnel lassen sich deshalb nicht importieren und müssen manuell angelegt
+              werden.
+            </motion.p>
+          )}
+        </AnimatePresence>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
             Abbrechen

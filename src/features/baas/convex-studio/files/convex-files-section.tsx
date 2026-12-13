@@ -35,7 +35,7 @@ import {
   convexStudioFilesUpload,
 } from "@/lib/db/convex-studio-files";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
-import { presence } from "@/lib/motion-presets";
+import { appear, presence } from "@/lib/motion-presets";
 import { BaasEmptyState } from "../../baas-empty-state";
 import { BaasFilePreview } from "../../baas-file-preview";
 import { BaasSectionHeader } from "../../baas-section-header";
@@ -294,34 +294,40 @@ export function ConvexFilesSection({ deployment }: ConvexStudioSectionProps) {
               onDelete={(file) => setDeleting([file.id])}
             />
           )}
-          {!search && page.data && (cursors.length > 1 || page.data.hasMore) && (
-            <div className="flex items-center justify-end gap-2 border-t px-3 py-2">
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={cursors.length === 1}
-                onClick={() => {
-                  setCursors((value) => value.slice(0, -1));
-                  setSelected(new Set());
-                }}
+          <AnimatePresence initial={false}>
+            {!search && page.data && (cursors.length > 1 || page.data.hasMore) && (
+              <motion.div
+                key="presence"
+                {...appear("rise")}
+                className="flex items-center justify-end gap-2 border-t px-3 py-2"
               >
-                <ChevronLeft className="size-3" /> Zurück
-              </Button>
-              <span className="text-xs text-muted-foreground">Seite {cursors.length}</span>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!page.data.hasMore || !page.data.cursor || page.isPlaceholderData}
-                onClick={() => {
-                  const next = page.data?.cursor ?? null;
-                  setCursors((value) => [...value, next]);
-                  setSelected(new Set());
-                }}
-              >
-                Weiter <ChevronRight className="size-3" />
-              </Button>
-            </div>
-          )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={cursors.length === 1}
+                  onClick={() => {
+                    setCursors((value) => value.slice(0, -1));
+                    setSelected(new Set());
+                  }}
+                >
+                  <ChevronLeft className="size-3" /> Zurück
+                </Button>
+                <span className="text-xs text-muted-foreground">Seite {cursors.length}</span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!page.data.hasMore || !page.data.cursor || page.isPlaceholderData}
+                  onClick={() => {
+                    const next = page.data?.cursor ?? null;
+                    setCursors((value) => [...value, next]);
+                    setSelected(new Set());
+                  }}
+                >
+                  Weiter <ChevronRight className="size-3" />
+                </Button>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
         {active && (
           <BaasFilePreview

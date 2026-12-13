@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,6 +14,7 @@ import {
   type ConvexStudioTarget,
   convexStudioFunctionsStats,
 } from "@/lib/db/convex-studio-functions";
+import { appear, presence } from "@/lib/motion-presets";
 
 const WINDOWS = [
   { minutes: 60, label: "Letzte Stunde" },
@@ -88,18 +90,37 @@ export function ConvexFunctionStats({
           <RefreshCw className="size-3.5" />
           Aktualisieren
         </Button>
-        {stats.dataUpdatedAt > 0 && (
-          <span className="text-xs text-muted-foreground">
-            Stand {new Date(stats.dataUpdatedAt).toLocaleTimeString("de-DE")}
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {stats.dataUpdatedAt > 0 && (
+            <motion.span
+              key="presence"
+              {...presence("fade")}
+              className="text-xs text-muted-foreground"
+            >
+              Stand {new Date(stats.dataUpdatedAt).toLocaleTimeString("de-DE")}
+            </motion.span>
+          )}
+        </AnimatePresence>
       </div>
-      {stats.isError && (
-        <p role="alert" className="text-xs text-destructive">
-          {String(stats.error)}
-        </p>
-      )}
-      {stats.isLoading && <p className="text-xs text-muted-foreground">Metriken werden geladen…</p>}
+      <AnimatePresence initial={false}>
+        {stats.isError && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="text-xs text-destructive"
+          >
+            {String(stats.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {stats.isLoading && (
+          <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+            Metriken werden geladen…
+          </motion.p>
+        )}
+      </AnimatePresence>
       {data && (
         <>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">

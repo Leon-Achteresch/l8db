@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -9,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { presence } from "@/lib/motion-presets";
 
 export function NameConfirmDialog({
   title,
@@ -50,20 +52,26 @@ export function NameConfirmDialog({
             <DialogDescription className="text-xs leading-relaxed">{description}</DialogDescription>
           </DialogHeader>
           {children}
-          {requireName && (
-            <label className="block space-y-1.5 text-xs">
-              <span className="text-muted-foreground">
-                Zur Bestätigung <span className="font-mono text-foreground">{name}</span> eingeben
-              </span>
-              <Input
-                autoFocus
-                value={typed}
-                onChange={(event) => setTyped(event.target.value)}
-                aria-label="Name zur Bestätigung"
-                className="font-mono"
-              />
-            </label>
-          )}
+          <AnimatePresence initial={false}>
+            {requireName && (
+              <motion.label
+                key="presence"
+                {...presence("rise")}
+                className="block space-y-1.5 text-xs"
+              >
+                <span className="text-muted-foreground">
+                  Zur Bestätigung <span className="font-mono text-foreground">{name}</span> eingeben
+                </span>
+                <Input
+                  autoFocus
+                  value={typed}
+                  onChange={(event) => setTyped(event.target.value)}
+                  aria-label="Name zur Bestätigung"
+                  className="font-mono"
+                />
+              </motion.label>
+            )}
+          </AnimatePresence>
           <DialogFooter>
             <Button type="button" variant="ghost" size="sm" onClick={onClose}>
               Abbrechen

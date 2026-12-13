@@ -1,4 +1,5 @@
 import { PlusIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -12,6 +13,7 @@ import {
 import { ObjectPicker } from "@/features/users/principal-view/object-picker";
 import { OBJECT_PRIVILEGES } from "@/features/users/principal-view/object-privileges";
 import type { GrantableObject, ObjectGrant } from "@/lib/db";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 
 interface ObjectGrantFormProps {
@@ -78,37 +80,52 @@ export function ObjectGrantForm({ owners, allowGrantOption, onAdd }: ObjectGrant
           Erteilen
         </Button>
       </div>
-      {object && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {offered.map((privilege) => {
-            const active = privileges.includes(privilege);
-            return (
-              <Button
-                key={privilege}
-                size="xs"
-                variant={active ? "default" : "outline"}
-                aria-pressed={active}
-                className={cn("rounded-full font-mono text-[11px]", !active && "bg-background")}
-                onClick={() =>
-                  setPrivileges(
-                    active
-                      ? privileges.filter((name) => name !== privilege)
-                      : [...privileges, privilege],
-                  )
-                }
-              >
-                {privilege}
-              </Button>
-            );
-          })}
-          {allowGrantOption && (
-            <label className="ml-2 flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
-              <Checkbox checked={grantable} onCheckedChange={(on) => setGrantable(on === true)} />
-              Grant Option
-            </label>
-          )}
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {object && (
+          <motion.div
+            key="presence"
+            {...presence("rise")}
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            {offered.map((privilege) => {
+              const active = privileges.includes(privilege);
+              return (
+                <Button
+                  key={privilege}
+                  size="xs"
+                  variant={active ? "default" : "outline"}
+                  aria-pressed={active}
+                  className={cn("rounded-full font-mono text-[11px]", !active && "bg-background")}
+                  onClick={() =>
+                    setPrivileges(
+                      active
+                        ? privileges.filter((name) => name !== privilege)
+                        : [...privileges, privilege],
+                    )
+                  }
+                >
+                  {privilege}
+                </Button>
+              );
+            })}
+            <AnimatePresence initial={false}>
+              {allowGrantOption && (
+                <motion.label
+                  key="presence"
+                  {...presence("rise")}
+                  className="ml-2 flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground"
+                >
+                  <Checkbox
+                    checked={grantable}
+                    onCheckedChange={(on) => setGrantable(on === true)}
+                  />
+                  Grant Option
+                </motion.label>
+              )}
+            </AnimatePresence>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

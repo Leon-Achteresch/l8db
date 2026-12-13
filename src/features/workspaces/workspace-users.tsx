@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -17,6 +18,7 @@ import {
   type WorkspaceUser,
   workspaceRequest,
 } from "@/lib/db/workspaces";
+import { appear } from "@/lib/motion-presets";
 import { WorkspacePagination } from "./workspace-pagination";
 
 export function WorkspaceUsers({ profile }: { profile: WorkspaceProfile }) {
@@ -121,11 +123,18 @@ export function WorkspaceUsers({ profile }: { profile: WorkspaceProfile }) {
           onChange={setConnectionOffset}
         />
       </div>
-      {(error || users.isError || grants.isError || connections.isError) && (
-        <p role="alert" className="text-sm text-destructive">
-          {error || String(users.error || grants.error || connections.error)}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {(error || users.isError || grants.isError || connections.isError) && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="text-sm text-destructive"
+          >
+            {error || String(users.error || grants.error || connections.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
       {users.isPending ? (
         <p role="status">Benutzer werden geladen…</p>
       ) : (

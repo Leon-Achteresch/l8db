@@ -1,4 +1,5 @@
 import { AlertTriangleIcon, RotateCcwIcon, SearchIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -21,6 +22,7 @@ import {
   useHotkeysStore,
   validateHotkeyInput,
 } from "@/lib/hotkeys";
+import { appear, presence } from "@/lib/motion-presets";
 import { useSettingsStore } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 
@@ -99,25 +101,39 @@ export function SettingsHotkeysTab() {
         </Button>
       </div>
 
-      {conflicts.length > 0 && (
-        <div className="flex items-start gap-2 rounded-xl bg-amber-500/10 px-3 py-2.5 text-xs text-amber-700 dark:text-amber-300">
-          <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
-          <p>
-            {conflicts.length} {conflicts.length === 1 ? "Doppelbelegung" : "Doppelbelegungen"}:{" "}
-            {conflicts
-              .slice(0, 3)
-              .map((conflict) => conflict.ids.join(" ↔ "))
-              .join("; ")}
-            {conflicts.length > 3 && " …"}
-          </p>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {conflicts.length > 0 && (
+          <motion.div
+            key="presence"
+            {...presence("rise")}
+            className="flex items-start gap-2 rounded-xl bg-amber-500/10 px-3 py-2.5 text-xs text-amber-700 dark:text-amber-300"
+          >
+            <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
+            <p>
+              {conflicts.length} {conflicts.length === 1 ? "Doppelbelegung" : "Doppelbelegungen"}:{" "}
+              {conflicts
+                .slice(0, 3)
+                .map((conflict) => conflict.ids.join(" ↔ "))
+                .join("; ")}
+              {conflicts.length > 3 && " …"}
+            </p>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <ScrollArea className="max-h-[58vh] w-full overflow-x-clip [&_[data-slot=scroll-area-viewport]>div]:!block">
         <div className="flex flex-col gap-5 pr-4">
-          {groups.length === 0 && (
-            <p className="py-6 text-center text-sm text-muted-foreground">Keine Treffer</p>
-          )}
+          <AnimatePresence initial={false}>
+            {groups.length === 0 && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="py-6 text-center text-sm text-muted-foreground"
+              >
+                Keine Treffer
+              </motion.p>
+            )}
+          </AnimatePresence>
           {groups.map((group) => (
             <section key={group.area} className="flex flex-col gap-0.5">
               <h3 className="px-3 pb-1 font-mono text-[10px] tracking-widest text-muted-foreground uppercase">

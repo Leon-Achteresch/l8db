@@ -1,4 +1,6 @@
+import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -15,9 +17,17 @@ export function FormSection({ title, description, aside, className, children }: 
       <header className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-0.5">
           <h3 className="text-sm font-semibold tracking-tight text-balance">{title}</h3>
-          {description && (
-            <p className="max-w-prose text-xs text-pretty text-muted-foreground">{description}</p>
-          )}
+          <AnimatePresence initial={false}>
+            {description && (
+              <motion.p
+                key="presence"
+                {...presence("rise")}
+                className="max-w-prose text-xs text-pretty text-muted-foreground"
+              >
+                {description}
+              </motion.p>
+            )}
+          </AnimatePresence>
         </div>
         {aside}
       </header>

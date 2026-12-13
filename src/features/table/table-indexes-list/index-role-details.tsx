@@ -1,6 +1,8 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
+import { PresenceButton } from "@/components/motion/presence-button";
 import type { IndexRoles } from "@/lib/db";
+import { appear } from "@/lib/motion-presets";
 
 export const INDEX_ROLE_PREVIEW_COLUMNS = 8;
 
@@ -14,9 +16,17 @@ export function IndexRoleDetails({ roles, definition }: { roles: IndexRoles; def
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-1">
         <span className="mr-1 text-[11px] text-muted-foreground">Schlüssel</span>
-        {roles.keys.length === 0 && (
-          <span className="text-[11px] text-muted-foreground">nicht eingeordnet</span>
-        )}
+        <AnimatePresence initial={false}>
+          {roles.keys.length === 0 && (
+            <motion.span
+              key="presence"
+              {...appear("fade")}
+              className="text-[11px] text-muted-foreground"
+            >
+              nicht eingeordnet
+            </motion.span>
+          )}
+        </AnimatePresence>
         {roles.keys.map((key) => (
           <span
             key={key.position}
@@ -29,40 +39,55 @@ export function IndexRoleDetails({ roles, definition }: { roles: IndexRoles; def
           </span>
         ))}
       </div>
-      {roles.included.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1">
-          <span className="mr-1 text-[11px] text-muted-foreground">
-            INCLUDE ({roles.included.length})
-          </span>
-          {included.map((name) => (
-            <span key={name} data-index-column="include" className={chip}>
-              {name}
+      <AnimatePresence initial={false}>
+        {roles.included.length > 0 && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="flex flex-wrap items-center gap-1"
+          >
+            <span className="mr-1 text-[11px] text-muted-foreground">
+              INCLUDE ({roles.included.length})
             </span>
-          ))}
-        </div>
-      )}
-      {roles.other.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1">
-          <span className="mr-1 text-[11px] text-muted-foreground">
-            Sonstige Indexspalten ({roles.other.length})
-          </span>
-          {other.map((name) => (
-            <span key={name} data-index-column="other" className={chip}>
-              {name}
+            {included.map((name) => (
+              <span key={name} data-index-column="include" className={chip}>
+                {name}
+              </span>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {roles.other.length > 0 && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="flex flex-wrap items-center gap-1"
+          >
+            <span className="mr-1 text-[11px] text-muted-foreground">
+              Sonstige Indexspalten ({roles.other.length})
             </span>
-          ))}
-        </div>
-      )}
-      {(hidden > 0 || expanded) && (
-        <Button
-          size="xs"
-          variant="ghost"
-          aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}
-        >
-          {expanded ? "Weniger Spalten" : `${hidden} weitere Spalten anzeigen`}
-        </Button>
-      )}
+            {other.map((name) => (
+              <span key={name} data-index-column="other" className={chip}>
+                {name}
+              </span>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {(hidden > 0 || expanded) && (
+          <PresenceButton
+            key="presence"
+            size="xs"
+            variant="ghost"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded ? "Weniger Spalten" : `${hidden} weitere Spalten anzeigen`}
+          </PresenceButton>
+        )}
+      </AnimatePresence>
       <p className="font-mono text-[11px] break-all text-muted-foreground">
         {roles.filter.state === "known"
           ? `Filter: ${roles.filter.predicate}`

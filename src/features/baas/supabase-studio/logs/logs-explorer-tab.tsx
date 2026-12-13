@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +18,7 @@ import {
   type ObservabilityLogRow,
   supabaseStudioObservabilityLogs,
 } from "@/lib/db/supabase-studio-observability";
+import { appear } from "@/lib/motion-presets";
 import { DatabaseTable } from "../database/database-table";
 import { formatLogTimestamp, type LogsTabProps, logsQueryKey, logTone } from "./logs-format";
 import { LogsRowDetail } from "./logs-row-detail";
@@ -188,11 +190,13 @@ export function LogsExplorerTab({ reference, refetchInterval }: LogsTabProps) {
           </DatabaseTable>
         </div>
       )}
-      {query.data?.has_more && (
-        <p className="text-xs text-muted-foreground">
-          Es gibt weitere Einträge. Zeitraum verkleinern oder Suche eingrenzen.
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {query.data?.has_more && (
+          <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+            Es gibt weitere Einträge. Zeitraum verkleinern oder Suche eingrenzen.
+          </motion.p>
+        )}
+      </AnimatePresence>
       <LogsRowDetail row={detail} onClose={() => setDetail(null)} />
     </div>
   );

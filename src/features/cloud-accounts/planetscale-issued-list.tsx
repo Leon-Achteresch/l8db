@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -8,6 +9,7 @@ import {
   planetScaleCredentials,
   planetScaleRevokeCredential,
 } from "@/lib/db/cloud-accounts";
+import { appear } from "@/lib/motion-presets";
 import { cloudErrorText } from "./add-cloud-connection";
 import { CloudConfirmButton } from "./cloud-confirm-button";
 import { CloudSectionError } from "./cloud-section-error";
@@ -43,9 +45,13 @@ export function PlanetScaleIssuedList({ accountId }: { accountId: string }) {
   return (
     <div className="flex flex-col gap-2">
       <h3 className="text-xs font-medium uppercase text-muted-foreground">Von l8db ausgestellt</h3>
-      {list.length === 0 && (
-        <p className="text-sm text-muted-foreground">Noch keine Zugangsdaten ausgestellt.</p>
-      )}
+      <AnimatePresence initial={false}>
+        {list.length === 0 && (
+          <motion.p key="presence" {...appear("rise")} className="text-sm text-muted-foreground">
+            Noch keine Zugangsdaten ausgestellt.
+          </motion.p>
+        )}
+      </AnimatePresence>
       <ul className="divide-y rounded-md border text-sm">
         {list.map((entry) => (
           <li key={entry.id} className="flex flex-wrap items-center gap-2 px-3 py-2">

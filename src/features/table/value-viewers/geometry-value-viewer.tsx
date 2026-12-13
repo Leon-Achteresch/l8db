@@ -1,8 +1,10 @@
 import { CopyIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { copyText } from "@/lib/clipboard";
+import { presence } from "@/lib/motion-presets";
 import {
   countPositions,
   type ParsedGeometry,
@@ -80,43 +82,57 @@ export function GeometryValueViewer({
           </span>
         </div>
         <div className="flex items-center gap-1.5">
-          {getColumnValues && mode === "map" && (
-            <Button
-              type="button"
-              variant={wholeColumn ? "secondary" : "outline"}
-              size="sm"
-              onClick={() => setWholeColumn((prev) => !prev)}
-            >
-              Ganze Spalte
-            </Button>
-          )}
-          {mode !== "map" && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={async () => {
-                await copyText(text);
-                showCopiedMessage(`${mode === "wkt" ? "WKT" : "GeoJSON"} kopiert`);
-              }}
-            >
-              <CopyIcon className="size-3.5" />
-              Kopieren
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {getColumnValues && mode === "map" && (
+              <PresenceButton
+                key="presence"
+                exit={false}
+                type="button"
+                variant={wholeColumn ? "secondary" : "outline"}
+                size="sm"
+                onClick={() => setWholeColumn((prev) => !prev)}
+              >
+                Ganze Spalte
+              </PresenceButton>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {mode !== "map" && (
+              <PresenceButton
+                key="presence"
+                exit={false}
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={async () => {
+                  await copyText(text);
+                  showCopiedMessage(`${mode === "wkt" ? "WKT" : "GeoJSON"} kopiert`);
+                }}
+              >
+                <CopyIcon className="size-3.5" />
+                Kopieren
+              </PresenceButton>
+            )}
+          </AnimatePresence>
         </div>
       </div>
       {mode === "map" ? (
         <>
           <GeometryMap items={column?.items ?? single} srid={parsed.srid} />
-          {column && (
-            <span className="text-[11px] text-muted-foreground">
-              {column.items.length.toLocaleString("de-DE")} Geometrien aus{" "}
-              {column.total.toLocaleString("de-DE")} Zeilen
-              {column.skipped > 0 && ` · ${column.skipped} nicht lesbar`}
-              {column.items.length >= COLUMN_LIMIT && ` · auf ${COLUMN_LIMIT} begrenzt`}
-            </span>
-          )}
+          <AnimatePresence initial={false}>
+            {column && (
+              <motion.span
+                key="presence"
+                {...presence("fade")}
+                className="text-[11px] text-muted-foreground"
+              >
+                {column.items.length.toLocaleString("de-DE")} Geometrien aus{" "}
+                {column.total.toLocaleString("de-DE")} Zeilen
+                {column.skipped > 0 && ` · ${column.skipped} nicht lesbar`}
+                {column.items.length >= COLUMN_LIMIT && ` · auf ${COLUMN_LIMIT} begrenzt`}
+              </motion.span>
+            )}
+          </AnimatePresence>
         </>
       ) : (
         <pre className="h-[45vh] overflow-auto rounded-lg border border-border/80 bg-muted/45 p-4 font-mono text-xs whitespace-pre-wrap break-all shadow-inner">

@@ -1,4 +1,6 @@
 import { BellIcon, BellRingIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { AnimatePresence } from "motion/react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -54,12 +56,14 @@ export function NotificationsTab({ task, onChange }: Props) {
             Standardmeldung.
           </p>
         </div>
-        {rules.length > 0 && (
-          <Button type="button" variant="outline" size="sm" onClick={add}>
-            <PlusIcon />
-            Regel
-          </Button>
-        )}
+        <AnimatePresence initial={false}>
+          {rules.length > 0 && (
+            <PresenceButton key="presence" type="button" variant="outline" size="sm" onClick={add}>
+              <PlusIcon />
+              Regel
+            </PresenceButton>
+          )}
+        </AnimatePresence>
       </header>
 
       {rules.length === 0 ? (

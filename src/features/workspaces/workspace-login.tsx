@@ -1,6 +1,8 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { InlineError } from "@/components/motion/inline-error";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,6 +12,7 @@ import {
   workspaceLocalStart,
   workspaceLogin,
 } from "@/lib/db/workspaces";
+import { presence } from "@/lib/motion-presets";
 
 export function WorkspaceLogin({ onConnect }: { onConnect: (profile: WorkspaceProfile) => void }) {
   const [endpoint, setEndpoint] = useState("http://127.0.0.1:3891");
@@ -94,19 +97,21 @@ export function WorkspaceLogin({ onConnect }: { onConnect: (profile: WorkspacePr
             required
           />
         </div>
-        {accepting && (
-          <div className="space-y-1.5">
-            <Label htmlFor="workspace-invitation">Einladungscode</Label>
-            <Input
-              id="workspace-invitation"
-              autoComplete="off"
-              value={invitation}
-              onChange={(event) => setInvitation(event.target.value)}
-              disabled={busy}
-              required
-            />
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {accepting && (
+            <motion.div key="presence" {...presence("rise")} className="space-y-1.5">
+              <Label htmlFor="workspace-invitation">Einladungscode</Label>
+              <Input
+                id="workspace-invitation"
+                autoComplete="off"
+                value={invitation}
+                onChange={(event) => setInvitation(event.target.value)}
+                disabled={busy}
+                required
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
         <InlineError className="text-sm text-destructive">{error}</InlineError>
         <div className="flex flex-wrap gap-2">
           <Button disabled={busy || !email || !password}>
@@ -120,16 +125,20 @@ export function WorkspaceLogin({ onConnect }: { onConnect: (profile: WorkspacePr
           >
             {accepting ? "Zur Anmeldung" : "Einladung annehmen"}
           </Button>
-          {!accepting && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy || !email || password.length < 12}
-              onClick={() => void connect(true)}
-            >
-              Lokalen Workspace starten
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {!accepting && (
+              <PresenceButton
+                key="presence"
+                exit={false}
+                type="button"
+                variant="outline"
+                disabled={busy || !email || password.length < 12}
+                onClick={() => void connect(true)}
+              >
+                Lokalen Workspace starten
+              </PresenceButton>
+            )}
+          </AnimatePresence>
         </div>
       </form>
     </section>

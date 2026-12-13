@@ -1,5 +1,7 @@
 import { AlertTriangleIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
+import { appear } from "@/lib/motion-presets";
 import { hasMergeMarkers, mergeConflicts, resolveMergeConflict } from "@/lib/versioning/conflicts";
 
 export function VersioningConflicts({
@@ -65,11 +67,17 @@ export function VersioningConflicts({
           </div>
         </div>
       ))}
-      {!conflicts.length && (
-        <p className="text-[11px] text-muted-foreground">
-          Die Konfliktmarker sind unvollständig. Bitte manuell im Editor entfernen.
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {!conflicts.length && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            className="text-[11px] text-muted-foreground"
+          >
+            Die Konfliktmarker sind unvollständig. Bitte manuell im Editor entfernen.
+          </motion.p>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

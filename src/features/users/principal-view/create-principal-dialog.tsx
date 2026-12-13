@@ -1,4 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,7 @@ import {
 import { cloneChange, principalName } from "@/features/users/principal-view/principal-draft";
 import { useApplyPrincipalChange } from "@/features/users/principal-view/use-apply-principal-change";
 import type { PrincipalChange, PrincipalDetail, PrincipalKind } from "@/lib/db";
+import { presence } from "@/lib/motion-presets";
 import { usePrincipalOptionsQuery, usePrincipalsQuery } from "@/lib/queries";
 
 interface CreatePrincipalDialogProps {
@@ -197,11 +199,17 @@ export function CreatePrincipalDialog({
               </div>
             </>
           )}
-          {template?.object_privileges_truncated && (
-            <p className="text-xs text-amber-600 dark:text-amber-500">
-              Nur die ersten {template.object_privileges.length} Objektrechte werden übernommen.
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {template?.object_privileges_truncated && (
+              <motion.p
+                key="presence"
+                {...presence("rise")}
+                className="text-xs text-amber-600 dark:text-amber-500"
+              >
+                Nur die ersten {template.object_privileges.length} Objektrechte werden übernommen.
+              </motion.p>
+            )}
+          </AnimatePresence>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>

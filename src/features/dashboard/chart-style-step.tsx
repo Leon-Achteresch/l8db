@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useId } from "react";
 import { IconButton } from "@/components/icon-button";
 import { NewBadge } from "@/components/new-badge";
@@ -20,6 +21,7 @@ import {
   widgetOptions,
 } from "@/lib/dashboards";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { ChartAppearanceSection } from "./chart-appearance-section";
 import { ChartKindPicker } from "./chart-kind-picker";
@@ -270,28 +272,34 @@ export function ChartStyleStep({
             );
           })}
         </div>
-        {CHARTS[widget.chart].options.includes("colorOffset") && (
-          <div className="flex items-center justify-between gap-2 border-t pt-3 text-xs">
-            <span>Farben</span>
-            <div className="flex gap-1.5">
-              {[ACCENT, ...PALETTE.slice(1)].map((color, index) => (
-                <IconButton
-                  key={color}
-                  aria-label={index === 0 ? "Akzentfarbe der Verbindung" : `Farbe ${index + 1}`}
-                  aria-pressed={options.colorOffset === index}
-                  variant="ghost"
-                  size="icon-xs"
-                  className={cn(
-                    "size-5 rounded-full p-0 ring-offset-2 ring-offset-card",
-                    options.colorOffset === index && "ring-2 ring-foreground",
-                  )}
-                  style={{ background: color }}
-                  onClick={() => setOption("colorOffset", index)}
-                />
-              ))}
-            </div>
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {CHARTS[widget.chart].options.includes("colorOffset") && (
+            <motion.div
+              key="presence"
+              {...presence("rise")}
+              className="flex items-center justify-between gap-2 border-t pt-3 text-xs"
+            >
+              <span>Farben</span>
+              <div className="flex gap-1.5">
+                {[ACCENT, ...PALETTE.slice(1)].map((color, index) => (
+                  <IconButton
+                    key={color}
+                    aria-label={index === 0 ? "Akzentfarbe der Verbindung" : `Farbe ${index + 1}`}
+                    aria-pressed={options.colorOffset === index}
+                    variant="ghost"
+                    size="icon-xs"
+                    className={cn(
+                      "size-5 rounded-full p-0 ring-offset-2 ring-offset-card",
+                      options.colorOffset === index && "ring-2 ring-foreground",
+                    )}
+                    style={{ background: color }}
+                    onClick={() => setOption("colorOffset", index)}
+                  />
+                ))}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </section>
       <ChartAppearanceSection widget={widget} shape={shape} onChange={onChange} />
     </div>

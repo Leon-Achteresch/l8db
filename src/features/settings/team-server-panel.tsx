@@ -1,12 +1,15 @@
 import { LockIcon, LogInIcon, LogOutIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SettingsRow } from "@/features/settings/settings-row";
 import { TeamServerSearch } from "@/features/settings/team-server-search";
 import { teamServerCancelSignIn } from "@/lib/db/team-server";
+import { appear } from "@/lib/motion-presets";
 import { useOrganizationStore } from "@/lib/organization-state";
 import { setTeamServer, TEAM_ROLES, teamServerHost } from "@/lib/team/server";
 import { useTeamStore } from "@/lib/team/store";
@@ -106,26 +109,42 @@ export function TeamServerPanel() {
               <LogInIcon className="size-3.5" />
               <span>{busy ? "Warte auf Browser…" : "Anmelden"}</span>
             </Button>
-            {busy && (
-              <Button size="sm" variant="ghost" onClick={() => void teamServerCancelSignIn()}>
-                Abbrechen
-              </Button>
-            )}
-            {status?.state === "expired" && !busy && (
-              <span className="text-amber-600 dark:text-amber-400">
-                Anmeldung abgelaufen{status.user ? ` (${status.user.email})` : ""}
-              </span>
-            )}
+            <AnimatePresence initial={false}>
+              {busy && (
+                <PresenceButton
+                  key="presence"
+                  exit={false}
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => void teamServerCancelSignIn()}
+                >
+                  Abbrechen
+                </PresenceButton>
+              )}
+            </AnimatePresence>
+            <AnimatePresence initial={false}>
+              {status?.state === "expired" && !busy && (
+                <motion.span
+                  key="presence"
+                  {...appear("fade")}
+                  className="text-amber-600 dark:text-amber-400"
+                >
+                  Anmeldung abgelaufen{status.user ? ` (${status.user.email})` : ""}
+                </motion.span>
+              )}
+            </AnimatePresence>
           </div>
         ) : null}
         {!managed && !user && (
           <TeamServerSearch auto={!address} disabled={busy} onPick={(url) => void signIn(url)} />
         )}
-        {(error ?? status?.error) && (
-          <p role="alert" className="text-destructive">
-            {error ?? status?.error}
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {(error ?? status?.error) && (
+            <motion.p key="presence" {...appear("drop")} role="alert" className="text-destructive">
+              {error ?? status?.error}
+            </motion.p>
+          )}
+        </AnimatePresence>
       </div>
     </SettingsRow>
   );

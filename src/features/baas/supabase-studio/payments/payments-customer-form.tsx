@@ -1,6 +1,8 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { presence } from "@/lib/motion-presets";
 import { usePaymentMutation } from "./use-payment-mutation";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -47,11 +49,18 @@ export function PaymentsCustomerForm({ reference }: { reference: string }) {
       <Button size="sm" type="submit" disabled={!valid || create.isPending}>
         {create.isPending ? "Wird angelegt…" : "Kunde anlegen"}
       </Button>
-      {create.isError && (
-        <p role="alert" className="w-full text-xs text-destructive">
-          {String(create.error)}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {create.isError && (
+          <motion.p
+            key="presence"
+            {...presence("drop")}
+            role="alert"
+            className="w-full text-xs text-destructive"
+          >
+            {String(create.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
     </form>
   );
 }

@@ -1,9 +1,11 @@
 import { TriangleAlertIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { NewBadge } from "@/components/new-badge";
 import { Spinner } from "@/components/ui/spinner";
 import { LiveInfoCard } from "@/features/monitor/live-monitor/live-info-card";
 import { TableDataError } from "@/features/table/table-data-error";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 import { useServerInfoQuery } from "@/lib/queries";
 
 const yes = (value: boolean) => (value ? "ja" : "nein");
@@ -61,19 +63,21 @@ export function ServerInfoPanel() {
         <LiveInfoCard title="Server" rows={server} />
         <LiveInfoCard title="Zugriff" rows={access} />
       </div>
-      {data.limits.length > 0 && (
-        <ul className="flex flex-col gap-2 text-xs">
-          {data.limits.map((limit) => (
-            <li
-              key={limit}
-              className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2"
-            >
-              <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0 text-amber-600" />
-              <span className="select-text">{limit}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <AnimatePresence initial={false}>
+        {data.limits.length > 0 && (
+          <motion.ul key="presence" {...presence("rise")} className="flex flex-col gap-2 text-xs">
+            {data.limits.map((limit) => (
+              <li
+                key={limit}
+                className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2"
+              >
+                <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0 text-amber-600" />
+                <span className="select-text">{limit}</span>
+              </li>
+            ))}
+          </motion.ul>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -1,5 +1,7 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useDeferredValue, useMemo, useRef } from "react";
 import { PanelErrorBoundary } from "@/components/error-boundary/panel-error-boundary";
+import { appear } from "@/lib/motion-presets";
 import {
   buildChartData,
   profileColumns,
@@ -36,13 +38,25 @@ export function ResultChartView({
     <div className="flex h-full min-h-0 flex-col">
       <ResultChartSettings config={config} roles={roles} onChange={update} />
       <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1 text-[11px] text-muted-foreground">
-        {!stored && <span>Automatisch vorgeschlagen</span>}
-        {data.truncated && (
-          <span className="text-amber-600 dark:text-amber-400">
-            Zeigt die ersten {data.rows.length.toLocaleString("de-DE")} von{" "}
-            {data.total.toLocaleString("de-DE")} Punkten. Aggregation oder Top N verwenden.
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {!stored && (
+            <motion.span key="presence" {...appear("fade")}>
+              Automatisch vorgeschlagen
+            </motion.span>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {data.truncated && (
+            <motion.span
+              key="presence"
+              {...appear("fade")}
+              className="text-amber-600 dark:text-amber-400"
+            >
+              Zeigt die ersten {data.rows.length.toLocaleString("de-DE")} von{" "}
+              {data.total.toLocaleString("de-DE")} Punkten. Aggregation oder Top N verwenden.
+            </motion.span>
+          )}
+        </AnimatePresence>
         <div className="ml-auto">
           <ResultChartActions binding={binding} config={config} canvasRef={canvasRef} />
         </div>

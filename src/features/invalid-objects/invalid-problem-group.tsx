@@ -1,12 +1,14 @@
 import { Hammer, Loader } from "lucide";
 import { ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
 import { MorphIcon } from "morphicons/react";
+import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import {
   INVALID_ERRORS_PER_OBJECT,
   type InvalidProblem,
   invalidTypeLabel,
 } from "@/lib/invalid-objects";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { InvalidMessageRow } from "./invalid-message-row";
 import { InvalidTypeIcon } from "./invalid-type-icon";
@@ -54,17 +56,29 @@ export function InvalidProblemGroup({
           <span className="shrink-0 font-sans text-[11px] text-muted-foreground">
             {item.schema} · {invalidTypeLabel(item.object_type)}
           </span>
-          {debug && (
-            <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 font-sans text-[10px] text-amber-700 dark:text-amber-400">
-              Debug-kompiliert
-            </span>
-          )}
-          {messages === "ready" && (
-            <span className="ml-1 shrink-0 rounded-full bg-muted px-1.5 font-sans text-[10px] text-muted-foreground tabular-nums">
-              {errors.length}
-              <span className="sr-only"> Meldungen</span>
-            </span>
-          )}
+          <AnimatePresence initial={false}>
+            {debug && (
+              <motion.span
+                key="presence"
+                {...presence("fade")}
+                className="shrink-0 rounded-full bg-amber-500/15 px-1.5 font-sans text-[10px] text-amber-700 dark:text-amber-400"
+              >
+                Debug-kompiliert
+              </motion.span>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {messages === "ready" && (
+              <motion.span
+                key="presence"
+                {...presence("fade")}
+                className="ml-1 shrink-0 rounded-full bg-muted px-1.5 font-sans text-[10px] text-muted-foreground tabular-nums"
+              >
+                {errors.length}
+                <span className="sr-only"> Meldungen</span>
+              </motion.span>
+            )}
+          </AnimatePresence>
         </button>
         <span
           className={cn(

@@ -1,4 +1,5 @@
 import { LoaderIcon, TrashIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -19,6 +20,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useActiveCapabilities } from "@/lib/db-selection";
+import { appear, presence } from "@/lib/motion-presets";
 import { ColumnMaskList } from "./csv-export-dialog/column-mask-list";
 import { CsvOptionsFields } from "./csv-export-dialog/csv-options-fields";
 import { type CsvExportDialogProps, PREVIEW_ROWS } from "./csv-export-dialog/types";
@@ -135,63 +137,81 @@ export function CsvExportDialog({
           setMaskText={setMaskText}
         />
 
-        {fullSupported && (
-          <div className="grid gap-2 rounded-md border p-3">
-            <div className="flex items-center justify-between">
-              <Label htmlFor="csv-full">Alle gefilterten {terms.rows} exportieren</Label>
-              <Switch
-                id="csv-full"
-                checked={fullMode}
-                onCheckedChange={(checked) => {
-                  setFullMode(checked);
-                  setConfirmed(false);
-                }}
-                aria-label={`Alle gefilterten ${terms.rows} exportieren`}
-              />
-            </div>
-            {fullMode && (
-              <>
-                <div className="grid gap-1.5">
-                  <Label htmlFor="csv-max-rows">Zeilenlimit</Label>
-                  <Input
-                    id="csv-max-rows"
-                    value={maxRows}
-                    inputMode="numeric"
-                    onChange={(event) => setMaxRows(event.target.value)}
-                  />
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  {totalRows === null
-                    ? "Die Zeilenzahl ist nicht genau bekannt. Der Export streamt direkt aus der Datenbank in die Datei."
-                    : `${totalRows} ${terms.rows} entsprechen dem aktuellen Filter.`}
-                </p>
-                {needsConfirm && (
-                  <div className="flex items-center justify-between">
-                    <Label htmlFor="csv-confirm" className="text-xs">
-                      Großen Export bestätigen
-                    </Label>
-                    <Switch
-                      id="csv-confirm"
-                      checked={confirmed}
-                      onCheckedChange={setConfirmed}
-                      aria-label="Großen Export bestätigen"
+        <AnimatePresence initial={false}>
+          {fullSupported && (
+            <motion.div
+              key="presence"
+              {...presence("rise")}
+              className="grid gap-2 rounded-md border p-3"
+            >
+              <div className="flex items-center justify-between">
+                <Label htmlFor="csv-full">Alle gefilterten {terms.rows} exportieren</Label>
+                <Switch
+                  id="csv-full"
+                  checked={fullMode}
+                  onCheckedChange={(checked) => {
+                    setFullMode(checked);
+                    setConfirmed(false);
+                  }}
+                  aria-label={`Alle gefilterten ${terms.rows} exportieren`}
+                />
+              </div>
+              {fullMode && (
+                <>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="csv-max-rows">Zeilenlimit</Label>
+                    <Input
+                      id="csv-max-rows"
+                      value={maxRows}
+                      inputMode="numeric"
+                      onChange={(event) => setMaxRows(event.target.value)}
                     />
                   </div>
-                )}
-                {busy && (
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-muted-foreground">
-                      {progressRows} Zeilen geschrieben
-                    </span>
-                    <Button variant="outline" size="sm" onClick={handleCancelExport}>
-                      Abbrechen
-                    </Button>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        )}
+                  <p className="text-xs text-muted-foreground">
+                    {totalRows === null
+                      ? "Die Zeilenzahl ist nicht genau bekannt. Der Export streamt direkt aus der Datenbank in die Datei."
+                      : `${totalRows} ${terms.rows} entsprechen dem aktuellen Filter.`}
+                  </p>
+                  <AnimatePresence initial={false}>
+                    {needsConfirm && (
+                      <motion.div
+                        key="presence"
+                        {...appear("rise")}
+                        className="flex items-center justify-between"
+                      >
+                        <Label htmlFor="csv-confirm" className="text-xs">
+                          Großen Export bestätigen
+                        </Label>
+                        <Switch
+                          id="csv-confirm"
+                          checked={confirmed}
+                          onCheckedChange={setConfirmed}
+                          aria-label="Großen Export bestätigen"
+                        />
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                  <AnimatePresence initial={false}>
+                    {busy && (
+                      <motion.div
+                        key="presence"
+                        {...appear("rise")}
+                        className="flex items-center justify-between"
+                      >
+                        <span className="text-xs text-muted-foreground">
+                          {progressRows} Zeilen geschrieben
+                        </span>
+                        <Button variant="outline" size="sm" onClick={handleCancelExport}>
+                          Abbrechen
+                        </Button>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <div className="grid gap-1.5">
           <Label>Vorschau (erste {PREVIEW_ROWS} Zeilen)</Label>

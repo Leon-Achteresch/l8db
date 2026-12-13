@@ -1,4 +1,5 @@
 import { EyeIcon, PlusIcon, SearchIcon, Table2Icon, TargetIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Input } from "@/components/ui/input";
@@ -6,6 +7,7 @@ import { WidthHandle } from "@/components/width-handle";
 import { SOURCE_LIST_MAX_WIDTH, SOURCE_LIST_MIN_WIDTH } from "@/lib/dashboard-workspace";
 import { likelyRelated } from "@/lib/dashboards";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear, presence } from "@/lib/motion-presets";
 import { useTablesQuery, useViewsQuery } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { FieldDragButton } from "../field-drag-button";
@@ -86,7 +88,13 @@ export function StudioSourceList({
         >
           <Icon className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="min-w-0 flex-1 truncate">
-            {source.schema && <span className="text-muted-foreground">{source.schema}.</span>}
+            <AnimatePresence initial={false}>
+              {source.schema && (
+                <motion.span key="presence" {...presence("fade")} className="text-muted-foreground">
+                  {source.schema}.
+                </motion.span>
+              )}
+            </AnimatePresence>
             {source.table}
           </span>
           {placed ? (
@@ -136,20 +144,28 @@ export function StudioSourceList({
         />
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
-        {suggested.length > 0 && (
-          <section aria-label="Passende Tabellen">
-            <h3 className="mb-1 flex items-center gap-1 px-2 text-[10px] font-semibold tracking-wide text-primary uppercase">
-              <TargetIcon className="size-3" /> Passt zu deinen Daten
-            </h3>
-            <ul className="space-y-0.5">{suggested.map((s) => row(s, true))}</ul>
-          </section>
-        )}
-        <section aria-label="Alle Tabellen">
+        <AnimatePresence initial={false}>
           {suggested.length > 0 && (
-            <h3 className="mb-1 px-2 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
-              Alle
-            </h3>
+            <motion.section key="presence" {...presence("rise")} aria-label="Passende Tabellen">
+              <h3 className="mb-1 flex items-center gap-1 px-2 text-[10px] font-semibold tracking-wide text-primary uppercase">
+                <TargetIcon className="size-3" /> Passt zu deinen Daten
+              </h3>
+              <ul className="space-y-0.5">{suggested.map((s) => row(s, true))}</ul>
+            </motion.section>
           )}
+        </AnimatePresence>
+        <section aria-label="Alle Tabellen">
+          <AnimatePresence initial={false}>
+            {suggested.length > 0 && (
+              <motion.h3
+                key="presence"
+                {...appear("rise")}
+                className="mb-1 px-2 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase"
+              >
+                Alle
+              </motion.h3>
+            )}
+          </AnimatePresence>
           <ul className="space-y-0.5">
             {loading &&
               [0, 1, 2, 3, 4].map((i) => (
@@ -157,16 +173,28 @@ export function StudioSourceList({
               ))}
             {rest.slice(0, MAX_VISIBLE_SOURCES).map((s) => row(s))}
           </ul>
-          {hidden > 0 && (
-            <p className="px-2 py-2 text-xs text-muted-foreground">
-              … und {hidden} weitere. Suche eingrenzen.
-            </p>
-          )}
-          {!loading && found.length === 0 && (
-            <p className="px-2 py-6 text-center text-xs text-muted-foreground">
-              Keine Tabelle gefunden.
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {hidden > 0 && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="px-2 py-2 text-xs text-muted-foreground"
+              >
+                … und {hidden} weitere. Suche eingrenzen.
+              </motion.p>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {!loading && found.length === 0 && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="px-2 py-6 text-center text-xs text-muted-foreground"
+              >
+                Keine Tabelle gefunden.
+              </motion.p>
+            )}
+          </AnimatePresence>
         </section>
       </div>
     </aside>

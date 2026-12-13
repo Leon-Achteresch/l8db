@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { EyeOffIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 import { IGNORE_PATH, parseIgnore, validateIgnore } from "@/lib/versioning/ignore";
 import { encode, readFile, saveFile } from "@/lib/versioning/repository";
 import type { VersioningWorkspace } from "./use-versioning";
@@ -70,13 +72,15 @@ export function VersioningIgnoreSettings({
         Bereits verwaltete Objekte bleiben versioniert. Ein Muster pro Zeile, optional mit Typ.
         {feature.isNew && <NewBadge />}
       </p>
-      {(file.error || file.data?.problem) && (
-        <p className="text-[11px] text-destructive">
-          {file.data?.problem
-            ? `${file.data.problem} Die Liste wird bis zur Korrektur nicht angewendet.`
-            : String(file.error)}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {(file.error || file.data?.problem) && (
+          <motion.p key="presence" {...presence("drop")} className="text-[11px] text-destructive">
+            {file.data?.problem
+              ? `${file.data.problem} Die Liste wird bis zur Korrektur nicht angewendet.`
+              : String(file.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
       <Textarea
         aria-label="Ausschlussmuster, eines pro Zeile"
         placeholder={"view:V_EXP_*\nTMP_*\nroutine:DBG_*"}

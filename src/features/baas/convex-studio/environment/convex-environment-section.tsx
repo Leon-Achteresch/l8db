@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, KeyRound, Plus, RefreshCw, SearchX, Upload } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import {
@@ -21,6 +22,7 @@ import {
 } from "@/lib/db";
 import { convexStudioSettingsEnvExport } from "@/lib/db/convex-studio-settings";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 import { BaasEmptyState } from "../../baas-empty-state";
 import { BaasSectionHeader } from "../../baas-section-header";
 import type { ConvexStudioSectionProps } from "../convex-studio-sections";
@@ -168,11 +170,17 @@ export function ConvexEnvironmentSection({ deployment }: ConvexStudioSectionProp
             <Plus className="size-3.5" /> Speichern
           </Button>
         </form>
-        {variables.data?.includes(name.trim()) && (
-          <p className="mt-2 text-[11px] text-amber-600 dark:text-amber-400">
-            {name.trim()} existiert bereits und wird überschrieben.
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {variables.data?.includes(name.trim()) && (
+            <motion.p
+              key="presence"
+              {...presence("rise")}
+              className="mt-2 text-[11px] text-amber-600 dark:text-amber-400"
+            >
+              {name.trim()} existiert bereits und wird überschrieben.
+            </motion.p>
+          )}
+        </AnimatePresence>
       </section>
 
       <section className="rounded-2xl bg-muted/25 p-5">

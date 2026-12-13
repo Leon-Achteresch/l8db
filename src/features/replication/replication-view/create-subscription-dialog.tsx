@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { useActiveConnection } from "@/lib/connections";
 import { type CreateSubscriptionRequest, createSubscription } from "@/lib/db";
 import { useActiveDatabase } from "@/lib/db-selection";
+import { appear } from "@/lib/motion-presets";
 import { injectUrlPassword } from "@/lib/secrets";
 import { effectiveConnectionString } from "@/lib/ssh";
 
@@ -143,12 +145,18 @@ export function CreateSubscriptionDialog({
             <Switch checked={enabled && connect} disabled={!connect} onCheckedChange={setEnabled} />
             <span>
               Aktiviert (Worker starten)
-              {!connect && (
-                <span className="block text-muted-foreground">
-                  Ohne Verbindung bleibt die Subskription deaktiviert. Slot und Aktivierung später
-                  per ALTER SUBSCRIPTION nachholen.
-                </span>
-              )}
+              <AnimatePresence initial={false}>
+                {!connect && (
+                  <motion.span
+                    key="presence"
+                    {...appear("rise")}
+                    className="block text-muted-foreground"
+                  >
+                    Ohne Verbindung bleibt die Subskription deaktiviert. Slot und Aktivierung später
+                    per ALTER SUBSCRIPTION nachholen.
+                  </motion.span>
+                )}
+              </AnimatePresence>
             </span>
           </label>
           <label className="flex cursor-pointer items-start gap-2 text-xs">

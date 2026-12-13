@@ -9,8 +9,10 @@ import {
   LoaderCircle,
   ShieldCheck,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { InlineError } from "@/components/motion/inline-error";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,6 +24,7 @@ import {
 } from "@/components/ui/dialog";
 import { ISSUE_LABELS, ISSUE_REPOSITORY } from "@/lib/ai/issue-presentation";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 import { AiIssueGithubPreview } from "./ai-issue-github-preview";
 
 export function AiIssueCard({
@@ -107,21 +110,35 @@ export function AiIssueCard({
             <span className="flex items-center gap-1">
               <ShieldCheck className="size-3" /> Diagnose
             </span>
-            {screenshot && (
-              <span className="flex items-center gap-1">
-                <Image className="size-3" /> Screenshot geschwärzt
-              </span>
-            )}
+            <AnimatePresence initial={false}>
+              {screenshot && (
+                <motion.span
+                  key="presence"
+                  {...presence("rise")}
+                  className="flex items-center gap-1"
+                >
+                  <Image className="size-3" /> Screenshot geschwärzt
+                </motion.span>
+              )}
+            </AnimatePresence>
           </div>
           <InlineError className="mt-1.5 break-words text-xs text-destructive">{error}</InlineError>
         </div>
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-        {onCancel && (
-          <Button size="sm" variant="ghost" disabled={pending} onClick={onCancel}>
-            Abbrechen
-          </Button>
-        )}
+        <AnimatePresence initial={false}>
+          {onCancel && (
+            <PresenceButton
+              key="presence"
+              size="sm"
+              variant="ghost"
+              disabled={pending}
+              onClick={onCancel}
+            >
+              Abbrechen
+            </PresenceButton>
+          )}
+        </AnimatePresence>
         {onPick && (
           <Button
             ref={picker.ref}
@@ -180,15 +197,18 @@ export function AiIssueCard({
               <Button variant="ghost" disabled={pending} onClick={() => setOpen(false)}>
                 Schließen
               </Button>
-              {onPublish && (
-                <Button
-                  disabled={pending}
-                  onClick={onPublish}
-                  className="bg-[#1f883d] text-white hover:bg-[#1a7f37]"
-                >
-                  {pending ? "Wird gesendet …" : "Öffentliches Issue erstellen"}
-                </Button>
-              )}
+              <AnimatePresence initial={false}>
+                {onPublish && (
+                  <PresenceButton
+                    key="presence"
+                    disabled={pending}
+                    onClick={onPublish}
+                    className="bg-[#1f883d] text-white hover:bg-[#1a7f37]"
+                  >
+                    {pending ? "Wird gesendet …" : "Öffentliches Issue erstellen"}
+                  </PresenceButton>
+                )}
+              </AnimatePresence>
               {url && (
                 <Button asChild>
                   <a href={url} target="_blank" rel="noreferrer">

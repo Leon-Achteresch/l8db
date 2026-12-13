@@ -1,9 +1,11 @@
 import { CopyIcon, FileCodeIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
 import { IconButton } from "@/components/icon-button";
 import { Button } from "@/components/ui/button";
 import { SqlCodeView } from "@/features/query-builder/sql-code-view";
 import { copyText } from "@/lib/clipboard";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { showCopiedMessage } from "@/lib/workspace-status";
 
@@ -28,11 +30,17 @@ export function QueryBuilderSqlPanel({ sql, ready, className, onOpen }: QueryBui
     <div className={cn("flex min-h-0 flex-col", className)}>
       <div className="flex h-10 shrink-0 items-center gap-2 border-b px-3">
         <span className="text-xs font-medium">SQL</span>
-        {lines > 0 && (
-          <span className="text-xs text-muted-foreground tabular-nums">
-            {lines} {lines === 1 ? "Zeile" : "Zeilen"}
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {lines > 0 && (
+            <motion.span
+              key="presence"
+              {...presence("fade")}
+              className="text-xs text-muted-foreground tabular-nums"
+            >
+              {lines} {lines === 1 ? "Zeile" : "Zeilen"}
+            </motion.span>
+          )}
+        </AnimatePresence>
         <div className="ml-auto flex items-center gap-1.5">
           <IconButton
             variant="ghost"

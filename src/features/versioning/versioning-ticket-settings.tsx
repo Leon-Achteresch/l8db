@@ -1,9 +1,11 @@
 import { TicketIcon, Trash2Icon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 import {
   findTickets,
   TICKETS_PATH,
@@ -53,7 +55,13 @@ export function VersioningTicketSettings({
         Adresse funktionieren gleich. Ohne Einrichtung werden Schlüssel im Format{" "}
         <span className="font-mono">ABC-123</span> ohne Link erkannt.
       </p>
-      {tickets.problem && <p className="text-[11px] text-destructive">{tickets.problem}</p>}
+      <AnimatePresence initial={false}>
+        {tickets.problem && (
+          <motion.p key="presence" {...presence("drop")} className="text-[11px] text-destructive">
+            {tickets.problem}
+          </motion.p>
+        )}
+      </AnimatePresence>
       <ul className="space-y-3">
         {list.map((tracker, index) => (
           <li key={tracker.id} className="space-y-1.5 rounded-lg bg-muted/35 p-2.5">

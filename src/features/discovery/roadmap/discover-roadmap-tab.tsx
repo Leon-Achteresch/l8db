@@ -1,6 +1,8 @@
 import { ArrowUpRight, Lightbulb, RefreshCw, ThumbsUp } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { issueDraftUrl, issueUrl, openExternal } from "@/lib/discovery/labs/feedback";
@@ -93,12 +95,21 @@ export function DiscoverRoadmapTab() {
                     ? "Roadmap nicht verfügbar"
                     : "Noch keine Einträge"}
           </p>
-          {!loading && error && error !== "missing" && (
-            <Button size="sm" variant="ghost" onClick={retry} disabled={cooldown > 0}>
-              <RefreshCw />
-              Erneut versuchen
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {!loading && error && error !== "missing" && (
+              <PresenceButton
+                key="presence"
+                exit={false}
+                size="sm"
+                variant="ghost"
+                onClick={retry}
+                disabled={cooldown > 0}
+              >
+                <RefreshCw />
+                Erneut versuchen
+              </PresenceButton>
+            )}
+          </AnimatePresence>
         </div>
       ) : (
         ORDER.map((status) => {

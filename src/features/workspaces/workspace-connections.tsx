@@ -1,8 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { InlineError } from "@/components/motion/inline-error";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -21,6 +23,7 @@ import {
   type WorkspaceProfile,
   workspaceRequest,
 } from "@/lib/db/workspaces";
+import { appear } from "@/lib/motion-presets";
 import { WorkspaceConfirm } from "./workspace-confirm";
 import { activateWorkspaceConnection } from "./workspace-open";
 import { WorkspacePagination } from "./workspace-pagination";
@@ -102,9 +105,17 @@ export function WorkspaceConnections({ profile }: { profile: WorkspaceProfile })
         </p>
       ) : (
         <div className="rounded-xl border">
-          {connections.data.items.length === 0 && (
-            <p className="p-5 text-sm text-muted-foreground">Keine freigegebenen Verbindungen.</p>
-          )}
+          <AnimatePresence initial={false}>
+            {connections.data.items.length === 0 && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="p-5 text-sm text-muted-foreground"
+              >
+                Keine freigegebenen Verbindungen.
+              </motion.p>
+            )}
+          </AnimatePresence>
           {connections.data.items.map((connection) => (
             <div
               key={connection.id}
@@ -221,19 +232,22 @@ export function WorkspaceConnections({ profile }: { profile: WorkspaceProfile })
           <InlineError className="text-sm text-destructive">{error}</InlineError>
           <div className="flex gap-2">
             <Button disabled={busy}>{busy ? "Speichere…" : "Zugang speichern"}</Button>
-            {editing && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  setEditing(null);
-                  setName("");
-                  setUrl("");
-                }}
-              >
-                Abbrechen
-              </Button>
-            )}
+            <AnimatePresence initial={false}>
+              {editing && (
+                <PresenceButton
+                  key="presence"
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setEditing(null);
+                    setName("");
+                    setUrl("");
+                  }}
+                >
+                  Abbrechen
+                </PresenceButton>
+              )}
+            </AnimatePresence>
           </div>
         </form>
       )}
@@ -248,11 +262,18 @@ export function WorkspaceConnections({ profile }: { profile: WorkspaceProfile })
           if (deleting) void remove(deleting);
         }}
       />
-      {!admin && error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {!admin && error && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="text-sm text-destructive"
+          >
+            {error}
+          </motion.p>
+        )}
+      </AnimatePresence>
     </section>
   );
 }

@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -16,6 +17,7 @@ import { useActiveConnection } from "@/lib/connections";
 import { executeQuery } from "@/lib/db";
 import { useActiveDatabase, useActiveSchema } from "@/lib/db-selection";
 import { createEnumSql, enumLabels } from "@/lib/enum-ddl";
+import { presence } from "@/lib/motion-presets";
 import { pgIdentifierTooLong } from "@/lib/object-rename";
 import { effectiveConnectionString } from "@/lib/ssh";
 
@@ -87,11 +89,17 @@ function CreateEnumDialogContent({
                 placeholder="z. B. mood"
                 aria-invalid={tooLong}
               />
-              {tooLong && (
-                <p className="text-[11px] text-destructive">
-                  Höchstens 63 Bytes, PostgreSQL würde den Namen sonst kürzen.
-                </p>
-              )}
+              <AnimatePresence initial={false}>
+                {tooLong && (
+                  <motion.p
+                    key="presence"
+                    {...presence("drop")}
+                    className="text-[11px] text-destructive"
+                  >
+                    Höchstens 63 Bytes, PostgreSQL würde den Namen sonst kürzen.
+                  </motion.p>
+                )}
+              </AnimatePresence>
             </div>
           </div>
           <div className="space-y-1.5">

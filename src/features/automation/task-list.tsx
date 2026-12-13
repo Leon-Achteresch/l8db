@@ -1,4 +1,5 @@
 import { CheckIcon, SearchIcon, SearchXIcon, XIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { type MouseEvent, type ReactNode, useEffect, useMemo, useRef } from "react";
 import {
   DropdownMenuItem,
@@ -10,6 +11,7 @@ import { type TaskStatusFilter, useAutomationStore } from "@/lib/automation/stor
 import { useAutomationUiState } from "@/lib/automation/ui-state";
 import { useNow } from "@/lib/automation/use-now";
 import type { TaskSummary } from "@/lib/db/automation";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { TaskBulkBar } from "./task-bulk-bar";
 import { TaskFilterChip as FilterChip } from "./task-filter-chip";
@@ -317,19 +319,23 @@ export function TaskList() {
               ),
             )}
           </FilterChip>
-          {chipFiltering && (
-            <button
-              type="button"
-              onClick={() => {
-                setFolderFilter(null);
-                setTagFilter(null);
-                setStatusFilter("all");
-              }}
-              className="ml-auto rounded-sm px-1 text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-            >
-              Zurücksetzen
-            </button>
-          )}
+          <AnimatePresence initial={false}>
+            {chipFiltering && (
+              <motion.button
+                key="presence"
+                {...presence("pop")}
+                type="button"
+                onClick={() => {
+                  setFolderFilter(null);
+                  setTagFilter(null);
+                  setStatusFilter("all");
+                }}
+                className="ml-auto rounded-sm px-1 text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+              >
+                Zurücksetzen
+              </motion.button>
+            )}
+          </AnimatePresence>
         </div>
       </div>
       <div

@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2, Upload } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,6 +13,7 @@ import {
   supabaseEdgeFunction,
   supabaseEdgeFunctionUpdate,
 } from "@/lib/db/supabase-studio-edge";
+import { presence } from "@/lib/motion-presets";
 import { statusLabel } from "../supabase-services";
 import { SupabaseFunctionConfirmDialog } from "./supabase-function-confirm-dialog";
 import type { SupabaseFunctionDeployTarget } from "./supabase-function-deploy-dialog";
@@ -118,20 +121,35 @@ export function SupabaseFunctionSettings({
             />
             <Label htmlFor="edge-function-jwt">JWT prüfen (verify_jwt)</Label>
           </div>
-          {save.isError && (
-            <p role="alert" className="text-xs text-destructive">
-              {String(save.error)}
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {save.isError && (
+              <motion.p
+                key="presence"
+                {...presence("drop")}
+                role="alert"
+                className="text-xs text-destructive"
+              >
+                {String(save.error)}
+              </motion.p>
+            )}
+          </AnimatePresence>
           <div className="flex gap-2">
             <Button size="sm" type="submit" disabled={!draft || !name.trim() || save.isPending}>
               {save.isPending ? "Wird gespeichert…" : "Speichern"}
             </Button>
-            {draft && (
-              <Button size="sm" variant="ghost" type="button" onClick={() => setDraft(null)}>
-                Verwerfen
-              </Button>
-            )}
+            <AnimatePresence initial={false}>
+              {draft && (
+                <PresenceButton
+                  key="presence"
+                  size="sm"
+                  variant="ghost"
+                  type="button"
+                  onClick={() => setDraft(null)}
+                >
+                  Verwerfen
+                </PresenceButton>
+              )}
+            </AnimatePresence>
           </div>
         </form>
         <section className="grid content-start gap-3 rounded-xl bg-muted/25 p-4">
@@ -154,11 +172,18 @@ export function SupabaseFunctionSettings({
           </div>
         </section>
       </div>
-      {remove.isError && (
-        <p role="alert" className="text-xs text-destructive">
-          {String(remove.error)}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {remove.isError && (
+          <motion.p
+            key="presence"
+            {...presence("drop")}
+            role="alert"
+            className="text-xs text-destructive"
+          >
+            {String(remove.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
       <SupabaseFunctionConfirmDialog
         open={confirmDelete}
         title="Edge Function löschen?"

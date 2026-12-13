@@ -1,4 +1,5 @@
 import { ArrowLeft } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { IconButton } from "@/components/icon-button";
 import {
@@ -9,6 +10,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { type T3Project, t3Launch } from "@/lib/db/t3";
+import { presence } from "@/lib/motion-presets";
 import { T3Composer } from "./t3-composer";
 
 export function T3NewThread({
@@ -63,9 +65,17 @@ export function T3NewThread({
             ))}
           </SelectContent>
         </Select>
-        {root && (
-          <p className="mt-1.5 truncate px-2 font-mono text-[11px] text-muted-foreground">{root}</p>
-        )}
+        <AnimatePresence initial={false}>
+          {root && (
+            <motion.p
+              key="presence"
+              {...presence("rise")}
+              className="mt-1.5 truncate px-2 font-mono text-[11px] text-muted-foreground"
+            >
+              {root}
+            </motion.p>
+          )}
+        </AnimatePresence>
       </div>
       <T3Composer
         placeholder="Was soll der Agent tun?"

@@ -1,5 +1,7 @@
+import { AnimatePresence, motion } from "motion/react";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { presence } from "@/lib/motion-presets";
 import { parseJsonObject } from "./supabase-auth-format";
 
 interface Props {
@@ -26,11 +28,18 @@ export function SupabaseAuthJsonField({ id, label, value, onChange, disabled }: 
         onChange={(event) => onChange(event.target.value)}
         disabled={disabled}
       />
-      {typeof parsed === "string" && (
-        <p role="alert" className="text-xs text-destructive">
-          {parsed}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {typeof parsed === "string" && (
+          <motion.p
+            key="presence"
+            {...presence("drop")}
+            role="alert"
+            className="text-xs text-destructive"
+          >
+            {parsed}
+          </motion.p>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

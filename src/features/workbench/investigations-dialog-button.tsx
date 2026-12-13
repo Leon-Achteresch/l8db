@@ -1,8 +1,10 @@
 import { useNavigate } from "@tanstack/react-router";
 import { FolderClock } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { InlineError } from "@/components/motion/inline-error";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,6 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useActiveConnection, useConnectionsStore } from "@/lib/connections";
 import { useActiveDatabase } from "@/lib/db-selection";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { navigateToTab } from "@/lib/tab-navigation";
 import { tabKey } from "@/lib/table-tabs";
 import { useActiveWorkspaceTab } from "@/lib/use-active-workspace-tab";
@@ -128,23 +131,33 @@ export function InvestigationsDialogButton() {
             >
               {selected ? "Mit aktuellen Tabs aktualisieren" : "Aktuelle Tabs speichern"}
             </Button>
-            {selected && (
-              <Button size="sm" variant="outline" onClick={reset}>
-                Neuer Arbeitsstand
-              </Button>
-            )}
+            <AnimatePresence initial={false}>
+              {selected && (
+                <PresenceButton key="presence" size="sm" variant="outline" onClick={reset}>
+                  Neuer Arbeitsstand
+                </PresenceButton>
+              )}
+            </AnimatePresence>
           </div>
-          {loading && (
-            <p role="status" className="text-sm">
-              Arbeitsstände werden geladen…
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {loading && (
+              <motion.p key="presence" {...appear("rise")} role="status" className="text-sm">
+                Arbeitsstände werden geladen…
+              </motion.p>
+            )}
+          </AnimatePresence>
           <InlineError className="text-sm text-destructive">{error}</InlineError>
-          {!loading && !records.length && (
-            <p className="py-4 text-sm text-muted-foreground">
-              Noch keine Arbeitsstände für diese Datenbank.
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {!loading && !records.length && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="py-4 text-sm text-muted-foreground"
+              >
+                Noch keine Arbeitsstände für diese Datenbank.
+              </motion.p>
+            )}
+          </AnimatePresence>
           <div className="max-h-80 space-y-3 overflow-auto">
             {records.map((entry) => (
               <div key={entry.id} className="border-t pt-3">

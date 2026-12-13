@@ -1,7 +1,10 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import type { BucketResource } from "@/lib/db";
+import { appear } from "@/lib/motion-presets";
 import { ConfirmActionDialog } from "./confirm-action-dialog";
 import { SettingsCard } from "./settings-card";
 import { useBucketConfig } from "./use-bucket-config";
@@ -67,24 +70,35 @@ export function RawConfigSettings({
           onChange={(event) => setDraft(event.target.value)}
         />
       )}
-      {invalid && <p className="text-xs text-destructive">Kein gültiges XML.</p>}
-      {!locked && (
-        <div className="flex gap-2">
-          <Button size="sm" disabled={config.busy || !draft.trim()} onClick={save}>
-            Speichern
-          </Button>
-          {deletable && config.data && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={config.busy}
-              onClick={() => setRemoving(true)}
-            >
-              Entfernen
+      <AnimatePresence initial={false}>
+        {invalid && (
+          <motion.p key="presence" {...appear("drop")} className="text-xs text-destructive">
+            Kein gültiges XML.
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {!locked && (
+          <motion.div key="presence" {...appear("rise")} className="flex gap-2">
+            <Button size="sm" disabled={config.busy || !draft.trim()} onClick={save}>
+              Speichern
             </Button>
-          )}
-        </div>
-      )}
+            <AnimatePresence initial={false}>
+              {deletable && config.data && (
+                <PresenceButton
+                  key="presence"
+                  size="sm"
+                  variant="outline"
+                  disabled={config.busy}
+                  onClick={() => setRemoving(true)}
+                >
+                  Entfernen
+                </PresenceButton>
+              )}
+            </AnimatePresence>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <ConfirmActionDialog
         open={removing}
         title={`${title} entfernen?`}

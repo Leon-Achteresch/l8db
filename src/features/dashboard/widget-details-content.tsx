@@ -1,4 +1,5 @@
 import { CodeIcon, DownloadIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ import { type DatasetShape, DEFAULT_OPTIONS, DETAIL_LIMIT } from "@/lib/dashboar
 import { exportRowsCsv } from "@/lib/dashboards/csv";
 import { applyMasks } from "@/lib/masking";
 import { useActiveMasks } from "@/lib/masking-display";
+import { presence } from "@/lib/motion-presets";
 import { DataTable } from "./charts/data-table";
 import { useSqlQuery } from "./use-dataset-query";
 import { useWidgetDetailsStore } from "./widget-details-store";
@@ -64,11 +66,17 @@ export function WidgetDetailsContent() {
             <CodeIcon /> {showSql ? "SQL ausblenden" : "SQL anzeigen"}
           </Button>
         </div>
-        {showSql && request && (
-          <pre className="max-h-40 overflow-auto rounded-md bg-muted px-3 py-2 font-mono text-xs">
-            {request.sql}
-          </pre>
-        )}
+        <AnimatePresence initial={false}>
+          {showSql && request && (
+            <motion.pre
+              key="presence"
+              {...presence("rise")}
+              className="max-h-40 overflow-auto rounded-md bg-muted px-3 py-2 font-mono text-xs"
+            >
+              {request.sql}
+            </motion.pre>
+          )}
+        </AnimatePresence>
         <div className="min-h-64 flex-1 overflow-hidden rounded-md border">
           {query.isError ? (
             <p role="alert" className="p-3 text-xs text-destructive">

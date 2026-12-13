@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -8,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { presence } from "@/lib/motion-presets";
 
 const transactionLabels = {
   assigned: "Verwaltete Transaktion zugeordnet",
@@ -53,12 +55,14 @@ export function PostgresTransactionContextDialog({
             <dt className="text-xs text-muted-foreground">Isolationslevel</dt>
             <dd>Unbekannt</dd>
           </div>
-          {hasResult && (
-            <div>
-              <dt className="text-xs text-muted-foreground">Vorhandenes Ergebnis</dt>
-              <dd>Transaktionszuordnung unbekannt</dd>
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {hasResult && (
+              <motion.div key="presence" {...presence("rise")}>
+                <dt className="text-xs text-muted-foreground">Vorhandenes Ergebnis</dt>
+                <dd>Transaktionszuordnung unbekannt</dd>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </dl>
         <DialogFooter>
           <DialogClose asChild>

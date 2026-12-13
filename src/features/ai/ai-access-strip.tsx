@@ -1,4 +1,5 @@
 import { Check, ChevronDown, Database, Lock } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
 import {
   DropdownMenu,
@@ -8,6 +9,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 
 export type AiAccessLevel = "locked" | "read" | "write" | "ddl";
@@ -85,11 +87,17 @@ export function AiAccessStrip({
           >
             <Database className="size-3.5 shrink-0 text-muted-foreground" />
             <span className="truncate">{connectionLabel}</span>
-            {production && (
-              <span className="shrink-0 rounded-full bg-red-500/15 px-1.5 text-[10px] font-semibold text-red-700 dark:text-red-300">
-                Produktion
-              </span>
-            )}
+            <AnimatePresence initial={false}>
+              {production && (
+                <motion.span
+                  key="presence"
+                  {...presence("fade")}
+                  className="shrink-0 rounded-full bg-red-500/15 px-1.5 text-[10px] font-semibold text-red-700 dark:text-red-300"
+                >
+                  Produktion
+                </motion.span>
+              )}
+            </AnimatePresence>
           </button>
         </PopoverTrigger>
         <PopoverContent

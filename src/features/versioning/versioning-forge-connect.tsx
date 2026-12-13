@@ -1,9 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { ExternalLinkIcon, KeyRoundIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { InlineError } from "@/components/motion/inline-error";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { appear } from "@/lib/motion-presets";
 import {
   FORGE_LABELS,
   type ForgeInfo,
@@ -82,9 +85,17 @@ export function VersioningForgeConnect({
           className="font-mono text-[11px]"
         />
       </label>
-      {selected && (
-        <p className="text-[11px] leading-relaxed text-muted-foreground">{SCOPES[selected]}</p>
-      )}
+      <AnimatePresence initial={false}>
+        {selected && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            className="text-[11px] leading-relaxed text-muted-foreground"
+          >
+            {SCOPES[selected]}
+          </motion.p>
+        )}
+      </AnimatePresence>
       <InlineError className="text-[11px] leading-relaxed text-destructive">
         {info.problem}
       </InlineError>
@@ -93,17 +104,20 @@ export function VersioningForgeConnect({
           <KeyRoundIcon className="size-3.5" />
           Verbinden
         </Button>
-        {info.tokenUrl && (
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={() => void workspace.run(() => openForgeUrl(info.tokenUrl ?? ""))}
-          >
-            <ExternalLinkIcon className="size-3.5" />
-            Token erstellen
-          </Button>
-        )}
+        <AnimatePresence initial={false}>
+          {info.tokenUrl && (
+            <PresenceButton
+              key="presence"
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => void workspace.run(() => openForgeUrl(info.tokenUrl ?? ""))}
+            >
+              <ExternalLinkIcon className="size-3.5" />
+              Token erstellen
+            </PresenceButton>
+          )}
+        </AnimatePresence>
       </div>
     </form>
   );

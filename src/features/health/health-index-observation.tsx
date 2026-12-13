@@ -1,6 +1,8 @@
+import { AnimatePresence, motion } from "motion/react";
 import { NewBadge } from "@/components/new-badge";
 import type { IndexObservation } from "@/lib/db/health";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 
 const utcFormat = new Intl.DateTimeFormat("de-DE", {
   dateStyle: "medium",
@@ -30,12 +32,20 @@ export function HealthIndexObservation({ observation }: { observation?: IndexObs
           {label && resetAt ? <time dateTime={resetAt}>{label}</time> : "Unbekannt"}
         </dd>
       </dl>
-      {observation?.tracksCounts === false && (
-        <p className="text-muted-foreground">Statistikerfassung in dieser Sitzung deaktiviert.</p>
-      )}
-      {observation?.tracksCounts == null && (
-        <p className="text-muted-foreground">Statistikerfassung unbekannt.</p>
-      )}
+      <AnimatePresence initial={false}>
+        {observation?.tracksCounts === false && (
+          <motion.p key="presence" {...appear("rise")} className="text-muted-foreground">
+            Statistikerfassung in dieser Sitzung deaktiviert.
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {observation?.tracksCounts == null && (
+          <motion.p key="presence" {...appear("rise")} className="text-muted-foreground">
+            Statistikerfassung unbekannt.
+          </motion.p>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

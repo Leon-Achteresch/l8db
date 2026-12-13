@@ -15,6 +15,7 @@ import {
   ShapesIcon,
   TimerIcon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { IconButton } from "@/components/icon-button";
 import {
@@ -58,6 +59,7 @@ import {
   useDashboardPalette,
 } from "@/lib/dashboards";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear, presence } from "@/lib/motion-presets";
 import { useHasNewFeatures } from "@/lib/new-features";
 import { cn } from "@/lib/utils";
 import { PeriodPicker } from "./period-picker";
@@ -126,12 +128,18 @@ export function DashboardToolbar({
   return (
     <div className="dashboard-toolbar @container/toolbar flex h-11 min-w-0 shrink-0 items-center gap-2 overflow-hidden px-3">
       <div className="flex min-w-0 items-center gap-0.5">
-        {database && !compact && (
-          <span className="mr-1 hidden max-w-40 shrink-0 items-center gap-2 truncate text-sm text-muted-foreground @2xl/toolbar:flex">
-            <span className="truncate">{database}</span>
-            <span className="text-muted-foreground/50">/</span>
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {database && !compact && (
+            <motion.span
+              key="presence"
+              {...appear("rise")}
+              className="mr-1 hidden max-w-40 shrink-0 items-center gap-2 truncate text-sm text-muted-foreground @2xl/toolbar:flex"
+            >
+              <span className="truncate">{database}</span>
+              <span className="text-muted-foreground/50">/</span>
+            </motion.span>
+          )}
+        </AnimatePresence>
         <span className="mr-1 grid size-6 shrink-0 place-items-center rounded-md bg-primary/10 text-primary">
           <LayoutDashboardIcon className="size-3.5" />
         </span>
@@ -154,7 +162,13 @@ export function DashboardToolbar({
                 editing && !compact && "w-7 px-0",
               )}
             >
-              {!(editing && !compact) && <span className="truncate">{dashboard.name}</span>}
+              <AnimatePresence initial={false}>
+                {!(editing && !compact) && (
+                  <motion.span key="presence" {...appear("fade")} className="truncate">
+                    {dashboard.name}
+                  </motion.span>
+                )}
+              </AnimatePresence>
               <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
             </Button>
           </DropdownMenuTrigger>
@@ -184,22 +198,30 @@ export function DashboardToolbar({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        {dashboard.filePath && (
-          <span
-            title={dashboard.filePath}
-            className="ml-1 max-w-48 truncate rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground"
-          >
-            {fileLabel(dashboard.filePath)}
-          </span>
-        )}
-        {dashboard.mcpId && (
-          <span
-            title="Über den l8db-MCP von einem KI-Assistenten angelegt. Änderungen werden in beide Richtungen synchronisiert."
-            className="ml-1 rounded border border-primary/40 px-1.5 py-0.5 text-[10px] font-medium text-primary"
-          >
-            MCP
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {dashboard.filePath && (
+            <motion.span
+              key="presence"
+              {...appear("fade")}
+              title={dashboard.filePath}
+              className="ml-1 max-w-48 truncate rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground"
+            >
+              {fileLabel(dashboard.filePath)}
+            </motion.span>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {dashboard.mcpId && (
+            <motion.span
+              key="presence"
+              {...appear("fade")}
+              title="Über den l8db-MCP von einem KI-Assistenten angelegt. Änderungen werden in beide Richtungen synchronisiert."
+              className="ml-1 rounded border border-primary/40 px-1.5 py-0.5 text-[10px] font-medium text-primary"
+            >
+              MCP
+            </motion.span>
+          )}
+        </AnimatePresence>
       </div>
       {!compact && (
         <>
@@ -245,11 +267,17 @@ export function DashboardToolbar({
                 </SelectContent>
               </Select>
             </div>
-            {updatedAt && (
-              <span className="hidden text-xs tabular-nums text-muted-foreground @[1180px]/toolbar:inline">
-                Aktualisiert {TIME.format(updatedAt)}
-              </span>
-            )}
+            <AnimatePresence initial={false}>
+              {updatedAt && (
+                <motion.span
+                  key="presence"
+                  {...presence("fade")}
+                  className="hidden text-xs tabular-nums text-muted-foreground @[1180px]/toolbar:inline"
+                >
+                  Aktualisiert {TIME.format(updatedAt)}
+                </motion.span>
+              )}
+            </AnimatePresence>
             <IconButton
               variant="ghost"
               size="icon-sm"

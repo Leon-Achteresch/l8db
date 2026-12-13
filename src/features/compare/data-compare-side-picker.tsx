@@ -1,8 +1,8 @@
 import { GitCompare, Layers, Loader, Lock, Table } from "lucide";
 import { DatabaseIcon, GitCompareIcon, LayersIcon, LoaderIcon, TableIcon } from "lucide-react";
 import { MorphIcon } from "morphicons/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
-
 import { ProviderLogo } from "@/components/provider-logo";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,6 +18,7 @@ import { providerFor } from "@/lib/connection-url";
 import { type SavedConnection, useConnectionsStore, visibleSchemas } from "@/lib/connections";
 import { listDatabases, listSchemas, listTables } from "@/lib/db";
 import { databaseFromConnectionString } from "@/lib/db-selection";
+import { appear, presence } from "@/lib/motion-presets";
 import { ensurePassword } from "@/lib/password-prompt";
 import { capabilitiesFor } from "@/lib/providers";
 import { effectiveConnectionString } from "@/lib/ssh";
@@ -170,45 +171,59 @@ export function DataCompareSidePicker({
         <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           {title}
         </span>
-        {lockConnection && (
-          <span className="ml-auto flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
-            <ProviderLogo
-              providerId={providerFor(lockConnection).id}
-              kind={lockConnection.kind}
-              className="size-3.5"
-            />
-            <span className="truncate">{lockConnection.name}</span>
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {lockConnection && (
+            <motion.span
+              key="presence"
+              {...presence("rise")}
+              className="ml-auto flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground"
+            >
+              <ProviderLogo
+                providerId={providerFor(lockConnection).id}
+                kind={lockConnection.kind}
+                className="size-3.5"
+              />
+              <span className="truncate">{lockConnection.name}</span>
+            </motion.span>
+          )}
+        </AnimatePresence>
       </div>
-      {loadError && <span className="text-xs text-destructive">{loadError}</span>}
+      <AnimatePresence initial={false}>
+        {loadError && (
+          <motion.span key="presence" {...presence("drop")} className="text-xs text-destructive">
+            {loadError}
+          </motion.span>
+        )}
+      </AnimatePresence>
 
       <div className="flex flex-col gap-2">
-        {!lockConnection && (
-          <div className="flex flex-col gap-1">
-            <Label className="flex items-center gap-1.5 text-xs">
-              <GitCompareIcon className="size-3.5 text-muted-foreground" />
-              Verbindung
-            </Label>
-            <Select value={value.connectionId ?? ""} onValueChange={handleConnection}>
-              <SelectTrigger className="h-8 w-full min-w-0 text-xs">
-                <SelectValue placeholder="Verbindung wählen" />
-              </SelectTrigger>
-              <SelectContent searchable>
-                {usable.map((item) => (
-                  <SelectItem key={item.id} value={item.id} className="text-xs">
-                    <ProviderLogo
-                      providerId={providerFor(item).id}
-                      kind={item.kind}
-                      className="size-3.5"
-                    />
-                    {item.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {!lockConnection && (
+            <motion.div key="presence" {...appear("rise")} className="flex flex-col gap-1">
+              <Label className="flex items-center gap-1.5 text-xs">
+                <GitCompareIcon className="size-3.5 text-muted-foreground" />
+                Verbindung
+              </Label>
+              <Select value={value.connectionId ?? ""} onValueChange={handleConnection}>
+                <SelectTrigger className="h-8 w-full min-w-0 text-xs">
+                  <SelectValue placeholder="Verbindung wählen" />
+                </SelectTrigger>
+                <SelectContent searchable>
+                  {usable.map((item) => (
+                    <SelectItem key={item.id} value={item.id} className="text-xs">
+                      <ProviderLogo
+                        providerId={providerFor(item).id}
+                        kind={item.kind}
+                        className="size-3.5"
+                      />
+                      {item.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <div className="flex flex-col gap-1">
           <Label className="flex items-center gap-1.5 text-xs">

@@ -1,4 +1,5 @@
 import { Copy } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -25,6 +26,7 @@ import {
   type SupabaseAuthLinkType,
   supabaseStudioAuthGenerateLink,
 } from "@/lib/db/supabase-studio-auth";
+import { appear, presence } from "@/lib/motion-presets";
 
 const LINK_TYPES: { value: SupabaseAuthLinkType; label: string }[] = [
   { value: "magiclink", label: "Magic Link" },
@@ -142,38 +144,42 @@ export function SupabaseAuthLinkDialog({
               disabled={busy}
             />
           </div>
-          {kind.startsWith("email_change") && (
-            <div className="grid gap-1.5">
-              <Label htmlFor="supabase-auth-link-new-email" className="text-xs">
-                Neue E-Mail-Adresse
-              </Label>
-              <Input
-                id="supabase-auth-link-new-email"
-                type="email"
-                value={newEmail}
-                onChange={(event) => setNewEmail(event.target.value)}
-                required
-                disabled={busy}
-              />
-            </div>
-          )}
-          {kind === "signup" && (
-            <div className="grid gap-1.5">
-              <Label htmlFor="supabase-auth-link-password" className="text-xs">
-                Passwort
-              </Label>
-              <Input
-                id="supabase-auth-link-password"
-                type="password"
-                autoComplete="new-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                minLength={6}
-                required
-                disabled={busy}
-              />
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {kind.startsWith("email_change") && (
+              <motion.div key="presence" {...appear("rise")} className="grid gap-1.5">
+                <Label htmlFor="supabase-auth-link-new-email" className="text-xs">
+                  Neue E-Mail-Adresse
+                </Label>
+                <Input
+                  id="supabase-auth-link-new-email"
+                  type="email"
+                  value={newEmail}
+                  onChange={(event) => setNewEmail(event.target.value)}
+                  required
+                  disabled={busy}
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {kind === "signup" && (
+              <motion.div key="presence" {...appear("rise")} className="grid gap-1.5">
+                <Label htmlFor="supabase-auth-link-password" className="text-xs">
+                  Passwort
+                </Label>
+                <Input
+                  id="supabase-auth-link-password"
+                  type="password"
+                  autoComplete="new-password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  minLength={6}
+                  required
+                  disabled={busy}
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
           <div className="grid gap-1.5">
             <Label htmlFor="supabase-auth-link-redirect" className="text-xs">
               Weiterleitungs-URL (optional)
@@ -187,28 +193,34 @@ export function SupabaseAuthLinkDialog({
             />
           </div>
         </form>
-        {fields.some(([, value]) => value) && (
-          <dl className="grid gap-2 rounded-lg bg-muted/40 p-3 text-xs">
-            {fields
-              .filter(([, value]) => value)
-              .map(([label, value]) => (
-                <div key={label} className="flex items-start gap-2">
-                  <div className="min-w-0 flex-1">
-                    <dt className="text-muted-foreground">{label}</dt>
-                    <dd className="mt-0.5 font-mono break-all">{value}</dd>
+        <AnimatePresence initial={false}>
+          {fields.some(([, value]) => value) && (
+            <motion.dl
+              key="presence"
+              {...presence("rise")}
+              className="grid gap-2 rounded-lg bg-muted/40 p-3 text-xs"
+            >
+              {fields
+                .filter(([, value]) => value)
+                .map(([label, value]) => (
+                  <div key={label} className="flex items-start gap-2">
+                    <div className="min-w-0 flex-1">
+                      <dt className="text-muted-foreground">{label}</dt>
+                      <dd className="mt-0.5 font-mono break-all">{value}</dd>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`${label} kopieren`}
+                      onClick={() => void copyWithToast(value ?? "", label)}
+                    >
+                      <Copy className="size-3.5" />
+                    </Button>
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={`${label} kopieren`}
-                    onClick={() => void copyWithToast(value ?? "", label)}
-                  >
-                    <Copy className="size-3.5" />
-                  </Button>
-                </div>
-              ))}
-          </dl>
-        )}
+                ))}
+            </motion.dl>
+          )}
+        </AnimatePresence>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
             Schließen

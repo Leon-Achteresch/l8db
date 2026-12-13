@@ -1,4 +1,5 @@
 import { SendIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { SegmentedControl } from "@/components/motion/segmented-control";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { useAutomationStore } from "@/lib/automation/store";
 import { toast } from "@/lib/automation/toast";
 import { type ChannelRef, testAutomationChannel, type WebhookKind } from "@/lib/db/automation";
+import { appear } from "@/lib/motion-presets";
 import { ChipsInput } from "./chips-input";
 import { FormRow } from "./form-row";
 import { useStepForm } from "./step-form-context";
@@ -101,68 +103,76 @@ export function ChannelFields({ value, onChange, fieldPrefix = "" }: Props) {
         </Button>
       </div>
 
-      {value.type === "native" && (
-        <p className="text-xs text-pretty text-muted-foreground">
-          Erscheint als Mitteilung des Betriebssystems, auch wenn l8db im Hintergrund läuft.
-        </p>
-      )}
-
-      {value.type === "email" && (
-        <div className="flex flex-col gap-4">
-          <FormRow
-            label="SMTP-Profil"
-            error={issue("profileId")}
-            warning={hint("profileId")}
-            bind={false}
+      <AnimatePresence initial={false}>
+        {value.type === "native" && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            className="text-xs text-pretty text-muted-foreground"
           >
-            {profiles.length ? (
-              <Select
-                value={value.profileId}
-                onValueChange={(profileId) => onChange({ ...value, profileId })}
-              >
-                <SelectTrigger aria-label="SMTP-Profil" className="w-full rounded-lg">
-                  <SelectValue placeholder="Profil wählen" />
-                </SelectTrigger>
-                <SelectContent>
-                  {profiles.map((profile) => (
-                    <SelectItem key={profile.id} value={profile.id}>
-                      {profile.name}
-                      <span className="text-muted-foreground">{profile.from}</span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : (
-              missing("SMTP-Profil")
-            )}
-          </FormRow>
-          <FormRow label="An" error={issue("to")} warning={hint("to")}>
-            <ChipsInput
-              value={value.to}
-              itemLabel="Empfänger"
-              placeholder="name@firma.de"
-              validate={(entry) =>
-                entry.includes("${") || EMAIL.test(entry)
-                  ? null
-                  : `„${entry}“ ist keine E-Mail-Adresse.`
-              }
-              onChange={(to) => onChange({ ...value, to })}
-            />
-          </FormRow>
-          <FormRow label="Kopie (CC)">
-            <ChipsInput
-              value={value.cc}
-              itemLabel="Empfänger"
-              validate={(entry) =>
-                entry.includes("${") || EMAIL.test(entry)
-                  ? null
-                  : `„${entry}“ ist keine E-Mail-Adresse.`
-              }
-              onChange={(cc) => onChange({ ...value, cc })}
-            />
-          </FormRow>
-        </div>
-      )}
+            Erscheint als Mitteilung des Betriebssystems, auch wenn l8db im Hintergrund läuft.
+          </motion.p>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence initial={false}>
+        {value.type === "email" && (
+          <motion.div key="presence" {...appear("rise")} className="flex flex-col gap-4">
+            <FormRow
+              label="SMTP-Profil"
+              error={issue("profileId")}
+              warning={hint("profileId")}
+              bind={false}
+            >
+              {profiles.length ? (
+                <Select
+                  value={value.profileId}
+                  onValueChange={(profileId) => onChange({ ...value, profileId })}
+                >
+                  <SelectTrigger aria-label="SMTP-Profil" className="w-full rounded-lg">
+                    <SelectValue placeholder="Profil wählen" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {profiles.map((profile) => (
+                      <SelectItem key={profile.id} value={profile.id}>
+                        {profile.name}
+                        <span className="text-muted-foreground">{profile.from}</span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                missing("SMTP-Profil")
+              )}
+            </FormRow>
+            <FormRow label="An" error={issue("to")} warning={hint("to")}>
+              <ChipsInput
+                value={value.to}
+                itemLabel="Empfänger"
+                placeholder="name@firma.de"
+                validate={(entry) =>
+                  entry.includes("${") || EMAIL.test(entry)
+                    ? null
+                    : `„${entry}“ ist keine E-Mail-Adresse.`
+                }
+                onChange={(to) => onChange({ ...value, to })}
+              />
+            </FormRow>
+            <FormRow label="Kopie (CC)">
+              <ChipsInput
+                value={value.cc}
+                itemLabel="Empfänger"
+                validate={(entry) =>
+                  entry.includes("${") || EMAIL.test(entry)
+                    ? null
+                    : `„${entry}“ ist keine E-Mail-Adresse.`
+                }
+                onChange={(cc) => onChange({ ...value, cc })}
+              />
+            </FormRow>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {value.type === "webhook" && (
         <FormRow label="Ziel" error={issue("webhookId")} warning={hint("webhookId")} bind={false}>

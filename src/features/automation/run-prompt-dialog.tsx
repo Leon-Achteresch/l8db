@@ -1,4 +1,5 @@
 import { PlayIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,6 +24,7 @@ import { Switch } from "@/components/ui/switch";
 import { useAutomationStore } from "@/lib/automation/store";
 import { toast } from "@/lib/automation/toast";
 import type { Variable } from "@/lib/db/automation";
+import { presence } from "@/lib/motion-presets";
 
 const INPUT_TYPES: Partial<Record<Variable["kind"], string>> = {
   number: "number",
@@ -86,23 +88,25 @@ export function RunPromptDialog() {
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-4">
-            {task && task.environments.length > 0 && (
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="run-environment">Umgebung</Label>
-                <Select value={environment ?? ""} onValueChange={setEnvironment}>
-                  <SelectTrigger id="run-environment" className="w-full">
-                    <SelectValue placeholder="Umgebung wählen" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {task.environments.map((entry) => (
-                      <SelectItem key={entry.name} value={entry.name}>
-                        {entry.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
+            <AnimatePresence initial={false}>
+              {task && task.environments.length > 0 && (
+                <motion.div key="presence" {...presence("rise")} className="flex flex-col gap-1.5">
+                  <Label htmlFor="run-environment">Umgebung</Label>
+                  <Select value={environment ?? ""} onValueChange={setEnvironment}>
+                    <SelectTrigger id="run-environment" className="w-full">
+                      <SelectValue placeholder="Umgebung wählen" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {task.environments.map((entry) => (
+                        <SelectItem key={entry.name} value={entry.name}>
+                          {entry.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </motion.div>
+              )}
+            </AnimatePresence>
             {prompted.map((variable) => {
               const id = `run-var-${variable.name}`;
               const value = values[variable.name] ?? "";

@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ShieldCheck } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { InlineError } from "@/components/motion/inline-error";
 import { Switch } from "@/components/ui/switch";
@@ -9,6 +10,7 @@ import {
   supabaseStudioSettingsSslEnforcement,
   supabaseStudioSettingsUpdateSslEnforcement,
 } from "@/lib/db/supabase-studio-settings";
+import { appear } from "@/lib/motion-presets";
 
 export function SupabaseSettingsNetwork({ reference }: { reference: string }) {
   const queryClient = useQueryClient();
@@ -73,9 +75,17 @@ export function SupabaseSettingsNetwork({ reference }: { reference: string }) {
           />
         )}
       </div>
-      {ssl.data?.appliedSuccessfully === false && (
-        <p className="mt-2 text-xs text-muted-foreground">Änderung wird noch angewendet.</p>
-      )}
+      <AnimatePresence initial={false}>
+        {ssl.data?.appliedSuccessfully === false && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            className="mt-2 text-xs text-muted-foreground"
+          >
+            Änderung wird noch angewendet.
+          </motion.p>
+        )}
+      </AnimatePresence>
       <div className="mt-3 rounded-lg bg-background/50 p-3">
         <p className="text-xs font-medium">Netzwerkbeschränkungen</p>
         {network.isPending ? (
@@ -95,9 +105,17 @@ export function SupabaseSettingsNetwork({ reference }: { reference: string }) {
             ))}
           </ul>
         )}
-        {network.data?.status && (
-          <p className="mt-1 text-[11px] text-muted-foreground">Status: {network.data.status}</p>
-        )}
+        <AnimatePresence initial={false}>
+          {network.data?.status && (
+            <motion.p
+              key="presence"
+              {...appear("rise")}
+              className="mt-1 text-[11px] text-muted-foreground"
+            >
+              Status: {network.data.status}
+            </motion.p>
+          )}
+        </AnimatePresence>
       </div>
       <InlineError className="mt-2 text-xs text-destructive">{error}</InlineError>
       {pending !== null && (

@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
@@ -7,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { appwriteCreateUser } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 
 export function AppwriteUserCreateView({ id }: { id: string }) {
   const queryClient = useQueryClient();
@@ -84,11 +86,18 @@ export function AppwriteUserCreateView({ id }: { id: string }) {
         </Button>
       </div>
       <InlineError className="mt-2 text-xs text-destructive">{error}</InlineError>
-      {success && (
-        <p role="status" className="mt-2 text-xs text-muted-foreground">
-          {success}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {success && (
+          <motion.p
+            key="presence"
+            {...presence("rise")}
+            role="status"
+            className="mt-2 text-xs text-muted-foreground"
+          >
+            {success}
+          </motion.p>
+        )}
+      </AnimatePresence>
     </form>
   );
 }

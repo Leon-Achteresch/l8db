@@ -1,6 +1,6 @@
 import { LoaderIcon, OctagonAlertIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
-
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { appear, presence } from "@/lib/motion-presets";
 import type { TargetRun } from "@/lib/multi-target";
 import type { PendingConfirmation } from "./use-multi-target-run";
 
@@ -64,12 +65,18 @@ export function MultiTargetConfirmDialog({
             einzeln. Ein Fehler auf einem Ziel stoppt die anderen nicht.
           </DialogDescription>
         </DialogHeader>
-        {gate && gate.production.length > 0 && (
-          <div className="flex items-center gap-2 rounded-md border border-destructive/60 bg-destructive/10 px-3 py-2 text-sm font-medium text-destructive">
-            <OctagonAlertIcon className="size-4 shrink-0" />
-            {gate.production.length} Ziele liegen in Produktion.
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {gate && gate.production.length > 0 && (
+            <motion.div
+              key="presence"
+              {...presence("drop")}
+              className="flex items-center gap-2 rounded-md border border-destructive/60 bg-destructive/10 px-3 py-2 text-sm font-medium text-destructive"
+            >
+              <OctagonAlertIcon className="size-4 shrink-0" />
+              {gate.production.length} Ziele liegen in Produktion.
+            </motion.div>
+          )}
+        </AnimatePresence>
         <pre className="max-h-24 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted/50 p-2 font-mono text-xs">
           {pending?.sql}
         </pre>
@@ -104,38 +111,52 @@ export function MultiTargetConfirmDialog({
             </li>
           ))}
         </ul>
-        {canCount && (
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7 text-xs"
-              disabled={pending?.counting}
-              onClick={onCount}
+        <AnimatePresence initial={false}>
+          {canCount && (
+            <motion.div
+              key="presence"
+              {...presence("rise")}
+              className="flex items-center gap-2 text-xs text-muted-foreground"
             >
-              {pending?.counting && <LoaderIcon className="size-3 animate-spin" />}
-              Betroffene Zeilen je Ziel zählen
-            </Button>
-            {pending?.countReason && <span>{pending.countReason}</span>}
-          </div>
-        )}
-        {required !== null && (
-          <div className="grid gap-1.5 text-sm">
-            <label htmlFor="multi-target-confirmation">
-              Zum Bestätigen die Anzahl der Ziele <strong className="font-mono">{required}</strong>{" "}
-              eingeben
-            </label>
-            <Input
-              id="multi-target-confirmation"
-              autoFocus
-              value={typed}
-              onChange={(event) => setTyped(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && matches) finish(true);
-              }}
-            />
-          </div>
-        )}
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 text-xs"
+                disabled={pending?.counting}
+                onClick={onCount}
+              >
+                {pending?.counting && <LoaderIcon className="size-3 animate-spin" />}
+                Betroffene Zeilen je Ziel zählen
+              </Button>
+              <AnimatePresence initial={false}>
+                {pending?.countReason && (
+                  <motion.span key="presence" {...appear("fade")}>
+                    {pending.countReason}
+                  </motion.span>
+                )}
+              </AnimatePresence>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {required !== null && (
+            <motion.div key="presence" {...presence("rise")} className="grid gap-1.5 text-sm">
+              <label htmlFor="multi-target-confirmation">
+                Zum Bestätigen die Anzahl der Ziele{" "}
+                <strong className="font-mono">{required}</strong> eingeben
+              </label>
+              <Input
+                id="multi-target-confirmation"
+                autoFocus
+                value={typed}
+                onChange={(event) => setTyped(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && matches) finish(true);
+                }}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
         <DialogFooter>
           <Button variant="outline" onClick={() => finish(false)}>
             Abbrechen

@@ -5,6 +5,7 @@ import { writeTextFile } from "@tauri-apps/plugin-fs";
 import { CircleCheck, CircleHelp, CircleX, LoaderCircle } from "lucide";
 import { Download, Pencil, Plus, Settings2, Trash2 } from "lucide-react";
 import { MorphIcon } from "morphicons/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { IconButton } from "@/components/icon-button";
@@ -88,6 +89,7 @@ import { databaseFromConnectionString, useDbSelectionStore } from "@/lib/db-sele
 import { isProduction, isProductionLocked } from "@/lib/environments";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { IMPORT_FILE_EXTENSIONS } from "@/lib/import-file";
+import { appear, presence } from "@/lib/motion-presets";
 import { useHasNewFeatures } from "@/lib/new-features";
 import { useOrganizationStore } from "@/lib/organization-state";
 import { useQueryHistoryStore } from "@/lib/query-history";
@@ -1400,36 +1402,42 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
           onRemove={(id) => setMentioned((ids) => ids.filter((entry) => entry !== id))}
         />
       )}
-      {images.length + preparing > 0 && (
-        <div className="mb-2">
-          <AiImageChips
-            images={images}
-            preparing={preparing}
-            onRemove={(id) => setImages((current) => current.filter((image) => image.id !== id))}
-          />
-        </div>
-      )}
-      {documents.length + reading > 0 && (
-        <div className="mb-2">
-          <AiDocumentChips
-            documents={documents}
-            reading={reading}
-            onRemove={(id) =>
-              setDocuments((current) => current.filter((document) => document.id !== id))
-            }
-          />
-        </div>
-      )}
-      {attachments.length > 0 && (
-        <div className="mb-2">
-          <AiAttachmentChips
-            files={attachments}
-            onRemove={(path) =>
-              setAttachments((files) => files.filter((file) => file.path !== path))
-            }
-          />
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {images.length + preparing > 0 && (
+          <motion.div key="presence" {...appear("rise")} className="mb-2">
+            <AiImageChips
+              images={images}
+              preparing={preparing}
+              onRemove={(id) => setImages((current) => current.filter((image) => image.id !== id))}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {documents.length + reading > 0 && (
+          <motion.div key="presence" {...appear("rise")} className="mb-2">
+            <AiDocumentChips
+              documents={documents}
+              reading={reading}
+              onRemove={(id) =>
+                setDocuments((current) => current.filter((document) => document.id !== id))
+              }
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {attachments.length > 0 && (
+          <motion.div key="presence" {...appear("rise")} className="mb-2">
+            <AiAttachmentChips
+              files={attachments}
+              onRemove={(path) =>
+                setAttachments((files) => files.filter((file) => file.path !== path))
+              }
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
       {queue.length > 0 && (
         <AiQueue
           entries={queue}
@@ -1555,24 +1563,28 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
                   />
                 </PopoverContent>
               </Popover>
-              {minimized && active && (
-                <span
-                  title={`Zugriff: ${level === "write" ? "Daten ändern" : level === "ddl" ? "Schema ändern" : level === "locked" ? "Schreibgeschützt" : "Nur lesen"}`}
-                  className="flex max-w-32 shrink-0 items-center gap-1.5 pr-1 text-xs font-medium text-muted-foreground group-data-active/mini:hidden"
-                >
-                  <span
-                    className={cn(
-                      "size-2 shrink-0 rounded-full",
-                      level === "write"
-                        ? "bg-amber-500"
-                        : level === "ddl"
-                          ? "bg-red-500"
-                          : "bg-emerald-500",
-                    )}
-                  />
-                  <span className="truncate">{active.name}</span>
-                </span>
-              )}
+              <AnimatePresence initial={false}>
+                {minimized && active && (
+                  <motion.span
+                    key="presence"
+                    {...presence("rise")}
+                    title={`Zugriff: ${level === "write" ? "Daten ändern" : level === "ddl" ? "Schema ändern" : level === "locked" ? "Schreibgeschützt" : "Nur lesen"}`}
+                    className="flex max-w-32 shrink-0 items-center gap-1.5 pr-1 text-xs font-medium text-muted-foreground group-data-active/mini:hidden"
+                  >
+                    <span
+                      className={cn(
+                        "size-2 shrink-0 rounded-full",
+                        level === "write"
+                          ? "bg-amber-500"
+                          : level === "ddl"
+                            ? "bg-red-500"
+                            : "bg-emerald-500",
+                      )}
+                    />
+                    <span className="truncate">{active.name}</span>
+                  </motion.span>
+                )}
+              </AnimatePresence>
             </>
           }
           trailingAction={
@@ -1651,52 +1663,60 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
     "group-not-data-active/mini:mx-4 group-not-data-active/mini:mt-2 group-not-data-active/mini:rounded-2xl group-not-data-active/mini:border group-not-data-active/mini:border-destructive/25 group-not-data-active/mini:bg-background/90 group-not-data-active/mini:shadow-lg group-not-data-active/mini:shadow-black/10 group-not-data-active/mini:backdrop-blur-md";
   const main = (
     <>
-      {!fullPage && (
-        <div>
-          <AiPanelHeader
-            title={session?.title || "KI-Assistent"}
-            icon={session?.icon}
-            titleNew={titleFeature.isNew}
-            titleRef={titleFeature.ref}
-            view={view}
-            minimized={minimized}
-            busy={busy}
-            minimizeNew={minimizeFeature.isNew}
-            minimizeRef={minimizeFeature.ref}
-            onBack={() => setView("chat")}
-            onNew={newChat}
-            onHistory={() => setView("history")}
-            onSettings={() => setView("settings")}
-            t3={t3Button}
-            onHandoff={canHandoff ? () => void handoff() : undefined}
-            handoffNew={handoffFeature.isNew}
-            handoffRef={handoffFeature.ref}
-            onFullPage={() => void navigate({ to: "/ai" })}
-            onMinimize={() => state.setMinimized(true)}
-            onRestore={() => state.setMinimized(false)}
-            onClose={() => {
-              state.setOpen(false);
-              document.getElementById("ai-workspace-trigger")?.focus();
-            }}
-          />
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {!fullPage && (
+          <motion.div key="presence" {...appear("rise")}>
+            <AiPanelHeader
+              title={session?.title || "KI-Assistent"}
+              icon={session?.icon}
+              titleNew={titleFeature.isNew}
+              titleRef={titleFeature.ref}
+              view={view}
+              minimized={minimized}
+              busy={busy}
+              minimizeNew={minimizeFeature.isNew}
+              minimizeRef={minimizeFeature.ref}
+              onBack={() => setView("chat")}
+              onNew={newChat}
+              onHistory={() => setView("history")}
+              onSettings={() => setView("settings")}
+              t3={t3Button}
+              onHandoff={canHandoff ? () => void handoff() : undefined}
+              handoffNew={handoffFeature.isNew}
+              handoffRef={handoffFeature.ref}
+              onFullPage={() => void navigate({ to: "/ai" })}
+              onMinimize={() => state.setMinimized(true)}
+              onRestore={() => state.setMinimized(false)}
+              onClose={() => {
+                state.setOpen(false);
+                document.getElementById("ai-workspace-trigger")?.focus();
+              }}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
       {!fullPage && !minimized && view === "chat" && figures.length > 0 && (
         <AiPanelTabs tab={tab} count={figures.length} onTab={setPanelTab} />
       )}
-      {fullPage && view === "chat" && thread.length > 0 && (
-        <div className="flex h-12 shrink-0 items-center px-5">
-          <h2 className="flex min-w-0 items-center gap-2 text-[13px] font-semibold">
-            {session?.icon && (
-              <span ref={titleFeature.ref} className="grid shrink-0">
-                <AiChatIcon name={session.icon} className="size-3.5 text-muted-foreground" />
-              </span>
-            )}
-            <span className="truncate">{session?.title}</span>
-            {titleFeature.isNew && <NewBadge />}
-          </h2>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {fullPage && view === "chat" && thread.length > 0 && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="flex h-12 shrink-0 items-center px-5"
+          >
+            <h2 className="flex min-w-0 items-center gap-2 text-[13px] font-semibold">
+              {session?.icon && (
+                <span ref={titleFeature.ref} className="grid shrink-0">
+                  <AiChatIcon name={session.icon} className="size-3.5 text-muted-foreground" />
+                </span>
+              )}
+              <span className="truncate">{session?.title}</span>
+              {titleFeature.isNew && <NewBadge />}
+            </h2>
+          </motion.div>
+        )}
+      </AnimatePresence>
       {view === "settings" ? (
         <div className="min-h-0 flex-1 overflow-auto">
           <AiSettings
@@ -1763,19 +1783,31 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
                 />
               </div>
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">{main}</div>
-              {shelf && view === "chat" && (
-                <div className="flex w-[25rem] shrink-0 flex-col bg-muted/30">
-                  <div className="flex h-12 shrink-0 items-center gap-2 px-4">
-                    <h2 className="text-[13px] font-semibold">Ergebnisse</h2>
-                    {figures.length > 0 && (
-                      <span className="rounded-md bg-primary/10 px-1.5 text-[11px] font-semibold tabular-nums text-primary">
-                        {figures.length}
-                      </span>
-                    )}
-                  </div>
-                  <AiResultsShelf figures={figures} />
-                </div>
-              )}
+              <AnimatePresence initial={false}>
+                {shelf && view === "chat" && (
+                  <motion.div
+                    key="presence"
+                    {...presence("rise")}
+                    className="flex w-[25rem] shrink-0 flex-col bg-muted/30"
+                  >
+                    <div className="flex h-12 shrink-0 items-center gap-2 px-4">
+                      <h2 className="text-[13px] font-semibold">Ergebnisse</h2>
+                      <AnimatePresence initial={false}>
+                        {figures.length > 0 && (
+                          <motion.span
+                            key="presence"
+                            {...presence("fade")}
+                            className="rounded-md bg-primary/10 px-1.5 text-[11px] font-semibold tabular-nums text-primary"
+                          >
+                            {figures.length}
+                          </motion.span>
+                        )}
+                      </AnimatePresence>
+                    </div>
+                    <AiResultsShelf figures={figures} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </>
           ) : (
             main

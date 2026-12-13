@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { CircleCheckIcon, RefreshCwIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,7 @@ import { useActiveConnection } from "@/lib/connections";
 import { type HealthCategory, runDatabaseHealthChecks } from "@/lib/db";
 import { useActiveCapabilities, useActiveDatabase } from "@/lib/db-selection";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear, presence } from "@/lib/motion-presets";
 import { effectiveConnectionString } from "@/lib/ssh";
 import { tabStateKey, useTabState } from "@/lib/tab-state";
 import { cn } from "@/lib/utils";
@@ -79,11 +81,17 @@ export function HealthView() {
       >
         <h1 className="text-sm font-semibold">Health & Advisor</h1>
         {isNew && <NewBadge />}
-        {report.data && (
-          <span className="font-mono text-[10px] tracking-widest text-muted-foreground uppercase tabular-nums">
-            {checks.length} Prüfungen · {report.data.durationMs} ms
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {report.data && (
+            <motion.span
+              key="presence"
+              {...presence("fade")}
+              className="font-mono text-[10px] tracking-widest text-muted-foreground uppercase tabular-nums"
+            >
+              {checks.length} Prüfungen · {report.data.durationMs} ms
+            </motion.span>
+          )}
+        </AnimatePresence>
         <span className="flex-1" />
         <div className="flex items-center rounded-full bg-muted/60 p-0.5">
           {[null, ...CATEGORIES].map((value) => (
@@ -114,55 +122,71 @@ export function HealthView() {
           {report.isFetching ? <Spinner /> : <RefreshCwIcon />}
         </Button>
       </div>
-      {report.isSuccess && visible.length > 0 && (
-        <div className="shrink-0 px-5 pb-4">
-          <div className="flex flex-wrap gap-x-6 gap-y-3">
-            {groups.map(({ group, items }) => (
-              <div key={group} className="min-w-20">
-                <div
-                  className={cn(
-                    "text-2xl font-medium tabular-nums",
-                    items.length === 0 && "text-muted-foreground",
-                  )}
-                >
-                  {items.length}
-                </div>
-                <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <span className={cn("size-1.5 rounded-full", GROUP_DOT[group])} />
-                  {GROUP_LABEL[group]}
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="mt-3 flex h-1.5 gap-0.5">
-            {groups.map(
-              ({ group, items }) =>
-                items.length > 0 && (
-                  <span
-                    key={group}
-                    style={{ flexGrow: items.length }}
+      <AnimatePresence initial={false}>
+        {report.isSuccess && visible.length > 0 && (
+          <motion.div key="presence" {...presence("rise")} className="shrink-0 px-5 pb-4">
+            <div className="flex flex-wrap gap-x-6 gap-y-3">
+              {groups.map(({ group, items }) => (
+                <div key={group} className="min-w-20">
+                  <div
                     className={cn(
-                      "basis-0 rounded-[3px]",
-                      GROUP_DOT[group],
-                      group === "ok" && "opacity-40",
+                      "text-2xl font-medium tabular-nums",
+                      items.length === 0 && "text-muted-foreground",
                     )}
-                  />
-                ),
-            )}
-          </div>
-        </div>
-      )}
+                  >
+                    {items.length}
+                  </div>
+                  <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <span className={cn("size-1.5 rounded-full", GROUP_DOT[group])} />
+                    {GROUP_LABEL[group]}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 flex h-1.5 gap-0.5">
+              {groups.map(
+                ({ group, items }) =>
+                  items.length > 0 && (
+                    <span
+                      key={group}
+                      style={{ flexGrow: items.length }}
+                      className={cn(
+                        "basis-0 rounded-[3px]",
+                        GROUP_DOT[group],
+                        group === "ok" && "opacity-40",
+                      )}
+                    />
+                  ),
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <ScrollArea className="min-h-0 flex-1">
         <div className="flex flex-col gap-4 px-3 pb-4">
-          {report.isLoading && (
-            <div className="flex items-center gap-2 px-2 text-sm text-muted-foreground">
-              <Spinner />
-              Prüfungen laufen…
-            </div>
-          )}
-          {report.isError && (
-            <p className="px-2 text-sm text-destructive">{String(report.error)}</p>
-          )}
+          <AnimatePresence initial={false}>
+            {report.isLoading && (
+              <motion.div
+                key="presence"
+                {...appear("rise")}
+                className="flex items-center gap-2 px-2 text-sm text-muted-foreground"
+              >
+                <Spinner />
+                Prüfungen laufen…
+              </motion.div>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {report.isError && (
+              <motion.p
+                key="presence"
+                {...appear("drop")}
+                className="px-2 text-sm text-destructive"
+              >
+                {String(report.error)}
+              </motion.p>
+            )}
+          </AnimatePresence>
           {report.isSuccess && visible.length === 0 && (
             <Empty>
               <EmptyHeader>

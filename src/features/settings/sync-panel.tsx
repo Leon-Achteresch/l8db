@@ -4,8 +4,10 @@ import {
   CloudUploadIcon,
   RefreshCwIcon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -24,6 +26,7 @@ import { SyncPreviewDialog } from "@/features/settings/sync-preview-dialog";
 import { SyncProviderForm } from "@/features/settings/sync-provider-form";
 import { SyncSecretConflictDialog } from "@/features/settings/sync-secret-conflict-dialog";
 import { SyncSecurityRow } from "@/features/settings/sync-security-row";
+import { presence } from "@/lib/motion-presets";
 import { errorMessage, performSync } from "@/lib/sync/controller";
 import {
   type DowngradeReason,
@@ -155,11 +158,19 @@ export function SyncPanel() {
                   <CloudDownloadIcon className="size-3.5" />
                   Herunterladen
                 </Button>
-                {running && (
-                  <Button size="sm" variant="ghost" onClick={() => controller.current?.abort()}>
-                    Abbrechen
-                  </Button>
-                )}
+                <AnimatePresence initial={false}>
+                  {running && (
+                    <PresenceButton
+                      key="presence"
+                      exit={false}
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => controller.current?.abort()}
+                    >
+                      Abbrechen
+                    </PresenceButton>
+                  )}
+                </AnimatePresence>
                 <Button size="sm" variant="ghost" onClick={() => setBackupsOpen(true)}>
                   <ArchiveRestoreIcon className="size-3.5" />
                   Sicherungen
@@ -172,7 +183,13 @@ export function SyncPanel() {
                   {state.lastRemoteEncrypted ? " · Server-Datei verschlüsselt" : ""}
                   {state.lastMessage ? ` · ${state.lastMessage}` : ""}
                 </div>
-                {state.lastError && <div className="text-destructive">{state.lastError}</div>}
+                <AnimatePresence initial={false}>
+                  {state.lastError && (
+                    <motion.div key="presence" {...presence("drop")} className="text-destructive">
+                      {state.lastError}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             </>
           )}
@@ -207,18 +224,21 @@ export function SyncPanel() {
             <Button variant="outline" onClick={() => setDowngrade(null)}>
               Abbrechen
             </Button>
-            {downgrade?.reason === "plain" && state.storedSecrets.passphrase && (
-              <Button
-                onClick={() => {
-                  const mode = downgrade.mode;
-                  setDowngrade(null);
-                  state.configure({ encryptAll: true });
-                  void run(mode);
-                }}
-              >
-                Verschlüsselung aktivieren
-              </Button>
-            )}
+            <AnimatePresence initial={false}>
+              {downgrade?.reason === "plain" && state.storedSecrets.passphrase && (
+                <PresenceButton
+                  key="presence"
+                  onClick={() => {
+                    const mode = downgrade.mode;
+                    setDowngrade(null);
+                    state.configure({ encryptAll: true });
+                    void run(mode);
+                  }}
+                >
+                  Verschlüsselung aktivieren
+                </PresenceButton>
+              )}
+            </AnimatePresence>
             <Button
               variant="destructive"
               onClick={() => {

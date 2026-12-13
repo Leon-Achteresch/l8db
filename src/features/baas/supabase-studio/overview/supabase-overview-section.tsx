@@ -2,11 +2,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Database, ExternalLink, RefreshCw } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { supabaseStudioSettingsOverviewStats } from "@/lib/db/supabase-studio-settings";
 import { studioTablesList } from "@/lib/db/supabase-studio-tables";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { BaasHomeAtlas } from "../../baas-home-atlas";
 import { BaasHomeHeader } from "../../baas-home-header";
 import { BaasSidebarPortal } from "../../baas-sidebar-portal";
@@ -211,12 +213,18 @@ export function SupabaseOverviewSection({ project, capabilities }: SupabaseStudi
           keyType={keyType}
           onOpen={(id) => void openSection(id)}
         />
-        {!statsEnabled && (
-          <p className="mt-4 text-xs text-muted-foreground">
-            Kennzahlen benötigen SQL-Zugriff (Secret Key einer selbst gehosteten Instanz) oder einen
-            Supabase-Zugangstoken.
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {!statsEnabled && (
+            <motion.p
+              key="presence"
+              {...appear("rise")}
+              className="mt-4 text-xs text-muted-foreground"
+            >
+              Kennzahlen benötigen SQL-Zugriff (Secret Key einer selbst gehosteten Instanz) oder
+              einen Supabase-Zugangstoken.
+            </motion.p>
+          )}
+        </AnimatePresence>
         {errors.map((error) => (
           <p key={error} role="alert" className="mt-2 text-xs text-destructive">
             {error}

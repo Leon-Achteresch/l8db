@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Copy, Download, Eye, FileText, Link2, MoveRight, Trash2, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,7 @@ import {
   supabaseStudioStoragePublicUrl,
   supabaseStudioStorageSignedUrl,
 } from "@/lib/db/supabase-studio-storage";
+import { appear } from "@/lib/motion-presets";
 import { BaasFilePreview } from "../../baas-file-preview";
 import { formatBytes, formatDate, storageQueryKey } from "./storage-format";
 
@@ -161,22 +163,24 @@ export function SupabaseStorageObjectPanel({
           <Trash2 className="size-3.5" /> Löschen
         </Button>
       </div>
-      {bucket.public && publicUrl.data && (
-        <div className="space-y-1.5">
-          <p className="text-xs font-medium">Öffentliche URL</p>
-          <div className="flex gap-1">
-            <Input readOnly value={publicUrl.data} className="h-8 font-mono text-[11px]" />
-            <Button
-              size="icon-sm"
-              variant="outline"
-              aria-label="Öffentliche URL kopieren"
-              onClick={() => void copyWithToast(publicUrl.data, "Öffentliche URL")}
-            >
-              <Copy className="size-3.5" />
-            </Button>
-          </div>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {bucket.public && publicUrl.data && (
+          <motion.div key="presence" {...appear("rise")} className="space-y-1.5">
+            <p className="text-xs font-medium">Öffentliche URL</p>
+            <div className="flex gap-1">
+              <Input readOnly value={publicUrl.data} className="h-8 font-mono text-[11px]" />
+              <Button
+                size="icon-sm"
+                variant="outline"
+                aria-label="Öffentliche URL kopieren"
+                onClick={() => void copyWithToast(publicUrl.data, "Öffentliche URL")}
+              >
+                <Copy className="size-3.5" />
+              </Button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <div className="space-y-1.5">
         <p className="text-xs font-medium">Signierte URL</p>
         <div className="flex gap-1">

@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
@@ -6,6 +7,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { formatBytes } from "@/lib/backup";
 import { s3PreviewObject } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import {
   IMAGE_PREVIEW_LIMIT,
   initialPreviewLimit,
@@ -103,11 +105,17 @@ export function ObjectPreview({
           {content.text}
         </pre>
       )}
-      {content.kind === "pdf" && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          PDF über „Im Browser öffnen“ im Kontextmenü anzeigen.
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {content.kind === "pdf" && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            className="mt-2 text-xs text-muted-foreground"
+          >
+            PDF über „Im Browser öffnen“ im Kontextmenü anzeigen.
+          </motion.p>
+        )}
+      </AnimatePresence>
       {next !== null && (
         <Button
           ref={content.kind === "image" ? imageFeature.ref : undefined}

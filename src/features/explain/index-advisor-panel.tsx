@@ -1,10 +1,12 @@
 import { CopyIcon, LightbulbIcon, LoaderCircleIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { copyText } from "@/lib/clipboard";
 import { adviseIndexes, type ExplainNode, type IndexAdvice } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { showCopiedMessage } from "@/lib/workspace-status";
 
 interface IndexAdvisorPanelProps {
@@ -54,55 +56,70 @@ export function IndexAdvisorPanel({ plan, connectionString, database }: IndexAdv
           {current?.advice ? "Erneut prüfen" : "Indizes prüfen"}
         </Button>
       </div>
-      {current?.error && (
-        <p role="alert" className="mt-2 text-xs text-destructive">
-          {current.error}
-        </p>
-      )}
-      {current?.advice?.length === 0 && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          Keine ausreichend begründeten Indexkandidaten gefunden.
-        </p>
-      )}
-      {current?.advice && current.advice.length > 0 && (
-        <div className="mt-3 space-y-2">
-          {current.advice.map((item) => (
-            <div
-              key={`${item.schema}.${item.table}.${item.column}`}
-              className="rounded border p-2 text-xs"
-            >
-              <div className="font-medium">
-                {item.schema}.{item.table} · {item.column}
+      <AnimatePresence initial={false}>
+        {current?.error && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="mt-2 text-xs text-destructive"
+          >
+            {current.error}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {current?.advice?.length === 0 && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            className="mt-2 text-xs text-muted-foreground"
+          >
+            Keine ausreichend begründeten Indexkandidaten gefunden.
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {current?.advice && current.advice.length > 0 && (
+          <motion.div key="presence" {...appear("rise")} className="mt-3 space-y-2">
+            {current.advice.map((item) => (
+              <div
+                key={`${item.schema}.${item.table}.${item.column}`}
+                className="rounded border p-2 text-xs"
+              >
+                <div className="font-medium">
+                  {item.schema}.{item.table} · {item.column}
+                </div>
+                <div className="mt-1 text-muted-foreground">
+                  Geschätzt {item.estimatedResultRows.toLocaleString("de-DE")} von{" "}
+                  {item.estimatedTableRows.toLocaleString("de-DE")} Zeilen ·{" "}
+                  {Math.round(item.selectivity * 100)} %
+                </div>
+                <div className="mt-2 flex items-start gap-2">
+                  <code className="min-w-0 flex-1 break-all rounded bg-muted px-2 py-1">
+                    {item.sql}
+                  </code>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className="size-7 shrink-0"
+                    title="SQL kopieren"
+                    onClick={() =>
+                      void copyText(item.sql).then(() => showCopiedMessage("SQL kopiert."))
+                    }
+                  >
+                    <CopyIcon className="size-3.5" />
+                  </Button>
+                </div>
               </div>
-              <div className="mt-1 text-muted-foreground">
-                Geschätzt {item.estimatedResultRows.toLocaleString("de-DE")} von{" "}
-                {item.estimatedTableRows.toLocaleString("de-DE")} Zeilen ·{" "}
-                {Math.round(item.selectivity * 100)} %
-              </div>
-              <div className="mt-2 flex items-start gap-2">
-                <code className="min-w-0 flex-1 break-all rounded bg-muted px-2 py-1">
-                  {item.sql}
-                </code>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="size-7 shrink-0"
-                  title="SQL kopieren"
-                  onClick={() =>
-                    void copyText(item.sql).then(() => showCopiedMessage("SQL kopiert."))
-                  }
-                >
-                  <CopyIcon className="size-3.5" />
-                </Button>
-              </div>
-            </div>
-          ))}
-          <p className="text-xs text-muted-foreground">
-            Vorschläge vor Ausführung mit realer Last und Schreibkosten prüfen. Es wird kein Index
-            automatisch erstellt.
-          </p>
-        </div>
-      )}
+            ))}
+            <p className="text-xs text-muted-foreground">
+              Vorschläge vor Ausführung mit realer Last und Schreibkosten prüfen. Es wird kein Index
+              automatisch erstellt.
+            </p>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   );
 }

@@ -1,4 +1,5 @@
 import { Plus, Sparkles, Trash2 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { NewBadge } from "@/components/new-badge";
@@ -16,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { forgetEditorKnowledge } from "@/lib/ai/editor/context";
 import { type AiKnowledge, aiKnowledgeGet, aiKnowledgeSet } from "@/lib/db/ai";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear, presence } from "@/lib/motion-presets";
 import { AiDataRules } from "./ai-data-rules";
 import { AiKnowledgeTable } from "./ai-knowledge-table";
 
@@ -120,25 +122,31 @@ export function AiKnowledgeDialog({
             Gute Beschreibungen machen Antworten deutlich genauer.
           </DialogDescription>
         </DialogHeader>
-        {onGenerate && (
-          <div className="flex items-center gap-3 rounded-lg border bg-muted/30 p-3 text-xs">
-            <Sparkles className="size-4 shrink-0 text-primary" />
-            <p className="flex-1">
-              Die KI kann alle Tabellen ansehen und Beschreibungen selbst erzeugen. Du kannst sie
-              danach hier prüfen und anpassen.
-            </p>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                onGenerate();
-                onOpenChange(false);
-              }}
+        <AnimatePresence initial={false}>
+          {onGenerate && (
+            <motion.div
+              key="presence"
+              {...presence("rise")}
+              className="flex items-center gap-3 rounded-lg border bg-muted/30 p-3 text-xs"
             >
-              Mit KI erzeugen
-            </Button>
-          </div>
-        )}
+              <Sparkles className="size-4 shrink-0 text-primary" />
+              <p className="flex-1">
+                Die KI kann alle Tabellen ansehen und Beschreibungen selbst erzeugen. Du kannst sie
+                danach hier prüfen und anpassen.
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  onGenerate();
+                  onOpenChange(false);
+                }}
+              >
+                Mit KI erzeugen
+              </Button>
+            </motion.div>
+          )}
+        </AnimatePresence>
         <section ref={rulesFeature.ref} className="space-y-2" aria-label="Regeln">
           <h3 className="flex items-center gap-2 text-sm font-medium">
             Regeln
@@ -189,12 +197,18 @@ export function AiKnowledgeDialog({
               Begriff
             </Button>
           </div>
-          {!knowledge.glossary.length && (
-            <p className="text-xs text-muted-foreground">
-              Zum Beispiel „Umsatz = Summe von orders.total ohne Stornos“ oder „aktive Kunden =
-              Bestellung in den letzten 90 Tagen“.
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {!knowledge.glossary.length && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="text-xs text-muted-foreground"
+              >
+                Zum Beispiel „Umsatz = Summe von orders.total ohne Stornos“ oder „aktive Kunden =
+                Bestellung in den letzten 90 Tagen“.
+              </motion.p>
+            )}
+          </AnimatePresence>
           {knowledge.glossary.map((entry, index) => (
             <div key={String(index)} className="flex items-start gap-2">
               <Input

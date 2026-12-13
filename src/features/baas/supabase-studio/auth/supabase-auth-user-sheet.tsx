@@ -1,7 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, CheckCircle2, KeyRound, Link2, LogOut, Trash2 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { PresenceButton } from "@/components/motion/presence-button";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -42,6 +44,7 @@ import {
   supabaseStudioAuthUpdateUser,
   supabaseStudioAuthUser,
 } from "@/lib/db/supabase-studio-auth";
+import { presence } from "@/lib/motion-presets";
 import { formatAuthDate, formatJson, isAuthBanned, parseJsonObject } from "./supabase-auth-format";
 import { SupabaseAuthJsonField } from "./supabase-auth-json-field";
 import { SupabaseAuthLinkDialog } from "./supabase-auth-link-dialog";
@@ -228,26 +231,34 @@ export function SupabaseAuthUserSheet({ reference, userId, capabilities, onClose
                 )}
               </div>
               <div className="flex flex-wrap gap-2">
-                {user.email && !user.email_confirmed_at && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => void update({ email_confirm: true }, "E-Mail bestätigt.")}
-                  >
-                    <CheckCircle2 className="size-3.5" /> E-Mail bestätigen
-                  </Button>
-                )}
-                {user.phone && !user.phone_confirmed_at && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => void update({ phone_confirm: true }, "Telefon bestätigt.")}
-                  >
-                    <CheckCircle2 className="size-3.5" /> Telefon bestätigen
-                  </Button>
-                )}
+                <AnimatePresence initial={false}>
+                  {user.email && !user.email_confirmed_at && (
+                    <PresenceButton
+                      key="presence"
+                      exit={false}
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => void update({ email_confirm: true }, "E-Mail bestätigt.")}
+                    >
+                      <CheckCircle2 className="size-3.5" /> E-Mail bestätigen
+                    </PresenceButton>
+                  )}
+                </AnimatePresence>
+                <AnimatePresence initial={false}>
+                  {user.phone && !user.phone_confirmed_at && (
+                    <PresenceButton
+                      key="presence"
+                      exit={false}
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => void update({ phone_confirm: true }, "Telefon bestätigt.")}
+                    >
+                      <CheckCircle2 className="size-3.5" /> Telefon bestätigen
+                    </PresenceButton>
+                  )}
+                </AnimatePresence>
                 <Button
                   size="sm"
                   variant="outline"
@@ -517,19 +528,25 @@ export function SupabaseAuthUserSheet({ reference, userId, capabilities, onClose
                     : `Faktor ${confirm?.kind === "factor" ? confirm.name : ""} wird entfernt. Der Benutzer muss MFA neu einrichten.`}
               </AlertDialogDescription>
             </AlertDialogHeader>
-            {confirm?.kind === "delete" && (
-              <div className="flex items-center gap-2 text-xs">
-                <Checkbox
-                  id="supabase-auth-soft-delete"
-                  checked={softDelete}
-                  onCheckedChange={(checked) => setSoftDelete(checked === true)}
-                  disabled={busy}
-                />
-                <Label htmlFor="supabase-auth-soft-delete" className="text-xs">
-                  Vorläufig löschen (Soft Delete)
-                </Label>
-              </div>
-            )}
+            <AnimatePresence initial={false}>
+              {confirm?.kind === "delete" && (
+                <motion.div
+                  key="presence"
+                  {...presence("rise")}
+                  className="flex items-center gap-2 text-xs"
+                >
+                  <Checkbox
+                    id="supabase-auth-soft-delete"
+                    checked={softDelete}
+                    onCheckedChange={(checked) => setSoftDelete(checked === true)}
+                    disabled={busy}
+                  />
+                  <Label htmlFor="supabase-auth-soft-delete" className="text-xs">
+                    Vorläufig löschen (Soft Delete)
+                  </Label>
+                </motion.div>
+              )}
+            </AnimatePresence>
             <AlertDialogFooter>
               <AlertDialogCancel disabled={busy}>Abbrechen</AlertDialogCancel>
               <AlertDialogAction

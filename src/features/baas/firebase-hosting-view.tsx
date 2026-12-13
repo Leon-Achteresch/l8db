@@ -1,11 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ChevronLeft, ChevronRight, ExternalLink, Globe2, RefreshCw } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { firebaseHostingReleases, firebaseHostingSites } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 
 export function FirebaseHostingView({ projectId }: { projectId: string }) {
   const feature = useNewFeatureVisibility<HTMLDivElement>("baas.firebase.hosting");
@@ -97,112 +99,128 @@ export function FirebaseHostingView({ projectId }: { projectId: string }) {
               ))}
             </div>
           )}
-          {(pages.length > 1 || sites.data.nextPageToken) && (
-            <div className="mt-3 flex justify-end gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={pages.length === 1}
-                onClick={() => changeSitePage(null)}
+          <AnimatePresence initial={false}>
+            {(pages.length > 1 || sites.data.nextPageToken) && (
+              <motion.div
+                key="presence"
+                {...appear("rise")}
+                className="mt-3 flex justify-end gap-2"
               >
-                <ChevronLeft className="size-3.5" /> Zurück
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!sites.data.nextPageToken}
-                onClick={() => {
-                  const nextPageToken = sites.data.nextPageToken;
-                  if (nextPageToken) changeSitePage(nextPageToken);
-                }}
-              >
-                Weiter <ChevronRight className="size-3.5" />
-              </Button>
-            </div>
-          )}
-          {selectedSite && (
-            <div className="mt-4 border-t pt-4">
-              <div className="flex items-center justify-between gap-3">
-                <div ref={releaseFeature.ref} className="flex items-center gap-2">
-                  <h4 className="text-xs font-medium">
-                    Releases · {selectedSite.name.split("/").at(-1)}
-                  </h4>
-                  {releaseFeature.isNew && <NewBadge />}
-                </div>
                 <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Hosting-Releases aktualisieren"
-                  onClick={() => void releases.refetch()}
-                  disabled={releases.isFetching}
+                  variant="outline"
+                  size="sm"
+                  disabled={pages.length === 1}
+                  onClick={() => changeSitePage(null)}
                 >
-                  <RefreshCw className={`size-3.5 ${releases.isFetching ? "animate-spin" : ""}`} />
+                  <ChevronLeft className="size-3.5" /> Zurück
                 </Button>
-              </div>
-              {releases.isPending ? (
-                <p className="mt-3 text-xs text-muted-foreground">Releases werden geladen…</p>
-              ) : releases.isError ? (
-                <p role="alert" className="mt-3 text-xs text-destructive">
-                  {String(releases.error)}
-                </p>
-              ) : (
-                <>
-                  {releases.data.releases.length === 0 ? (
-                    <p className="mt-3 text-xs text-muted-foreground">
-                      Keine Releases auf dieser Seite.
-                    </p>
-                  ) : (
-                    <div className="mt-3 divide-y">
-                      {releases.data.releases.map((release) => (
-                        <div key={release.name} className="py-2.5 first:pt-0">
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <span className="font-medium">{release.type ?? "Release"}</span>
-                            <span className="text-muted-foreground">
-                              {release.releaseTime
-                                ? new Date(release.releaseTime).toLocaleString("de-DE")
-                                : "Zeit unbekannt"}
-                            </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!sites.data.nextPageToken}
+                  onClick={() => {
+                    const nextPageToken = sites.data.nextPageToken;
+                    if (nextPageToken) changeSitePage(nextPageToken);
+                  }}
+                >
+                  Weiter <ChevronRight className="size-3.5" />
+                </Button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {selectedSite && (
+              <motion.div key="presence" {...appear("rise")} className="mt-4 border-t pt-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div ref={releaseFeature.ref} className="flex items-center gap-2">
+                    <h4 className="text-xs font-medium">
+                      Releases · {selectedSite.name.split("/").at(-1)}
+                    </h4>
+                    {releaseFeature.isNew && <NewBadge />}
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Hosting-Releases aktualisieren"
+                    onClick={() => void releases.refetch()}
+                    disabled={releases.isFetching}
+                  >
+                    <RefreshCw
+                      className={`size-3.5 ${releases.isFetching ? "animate-spin" : ""}`}
+                    />
+                  </Button>
+                </div>
+                {releases.isPending ? (
+                  <p className="mt-3 text-xs text-muted-foreground">Releases werden geladen…</p>
+                ) : releases.isError ? (
+                  <p role="alert" className="mt-3 text-xs text-destructive">
+                    {String(releases.error)}
+                  </p>
+                ) : (
+                  <>
+                    {releases.data.releases.length === 0 ? (
+                      <p className="mt-3 text-xs text-muted-foreground">
+                        Keine Releases auf dieser Seite.
+                      </p>
+                    ) : (
+                      <div className="mt-3 divide-y">
+                        {releases.data.releases.map((release) => (
+                          <div key={release.name} className="py-2.5 first:pt-0">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <span className="font-medium">{release.type ?? "Release"}</span>
+                              <span className="text-muted-foreground">
+                                {release.releaseTime
+                                  ? new Date(release.releaseTime).toLocaleString("de-DE")
+                                  : "Zeit unbekannt"}
+                              </span>
+                            </div>
+                            {release.message && (
+                              <p className="mt-1 break-words text-xs">{release.message}</p>
+                            )}
+                            {release.version?.name && (
+                              <p className="mt-1 truncate font-mono text-[10px] text-muted-foreground">
+                                {release.version.name}
+                              </p>
+                            )}
                           </div>
-                          {release.message && (
-                            <p className="mt-1 break-words text-xs">{release.message}</p>
-                          )}
-                          {release.version?.name && (
-                            <p className="mt-1 truncate font-mono text-[10px] text-muted-foreground">
-                              {release.version.name}
-                            </p>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {(releasePages.length > 1 || releases.data.nextPageToken) && (
-                    <div className="mt-3 flex justify-end gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={releasePages.length === 1}
-                        onClick={() => setReleasePages((current) => current.slice(0, -1))}
-                      >
-                        <ChevronLeft className="size-3.5" /> Zurück
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={!releases.data.nextPageToken}
-                        onClick={() => {
-                          const nextPageToken = releases.data.nextPageToken;
-                          if (nextPageToken)
-                            setReleasePages((current) => [...current, nextPageToken]);
-                        }}
-                      >
-                        Weiter <ChevronRight className="size-3.5" />
-                      </Button>
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-          )}
+                        ))}
+                      </div>
+                    )}
+                    <AnimatePresence initial={false}>
+                      {(releasePages.length > 1 || releases.data.nextPageToken) && (
+                        <motion.div
+                          key="presence"
+                          {...appear("rise")}
+                          className="mt-3 flex justify-end gap-2"
+                        >
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={releasePages.length === 1}
+                            onClick={() => setReleasePages((current) => current.slice(0, -1))}
+                          >
+                            <ChevronLeft className="size-3.5" /> Zurück
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={!releases.data.nextPageToken}
+                            onClick={() => {
+                              const nextPageToken = releases.data.nextPageToken;
+                              if (nextPageToken)
+                                setReleasePages((current) => [...current, nextPageToken]);
+                            }}
+                          >
+                            Weiter <ChevronRight className="size-3.5" />
+                          </Button>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </>
       )}
     </section>

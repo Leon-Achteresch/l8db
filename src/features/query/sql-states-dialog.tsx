@@ -1,7 +1,9 @@
 import { useNavigate } from "@tanstack/react-router";
 import { GitBranch } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,6 +16,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { useEditorCheckpoints } from "@/lib/ai/editor/checkpoints";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { useTableTabs } from "@/lib/table-tabs";
 import { createQueryVariant } from "@/lib/workbench/query-variants";
 import {
@@ -149,18 +152,22 @@ export function SqlStatesDialog({
         </form>
         <div className="flex min-h-0 flex-col gap-3 overflow-auto sm:flex-row">
           <div className="max-h-60 shrink-0 space-y-1 overflow-auto sm:w-64">
-            {variant && (
-              <Button
-                className="w-full justify-start truncate"
-                size="sm"
-                variant="ghost"
-                onClick={() =>
-                  setSelected({ name: `Original: ${variant.title}`, sql: variant.sql })
-                }
-              >
-                Original der Variante vergleichen
-              </Button>
-            )}
+            <AnimatePresence initial={false}>
+              {variant && (
+                <PresenceButton
+                  key="presence"
+                  exit={false}
+                  className="w-full justify-start truncate"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    setSelected({ name: `Original: ${variant.title}`, sql: variant.sql })
+                  }
+                >
+                  Original der Variante vergleichen
+                </PresenceButton>
+              )}
+            </AnimatePresence>
             {success.records[0] && (
               <Button
                 ref={successFeature.ref}
@@ -172,21 +179,41 @@ export function SqlStatesDialog({
                 Letzten Erfolg vergleichen {successFeature.isNew && <NewBadge />}
               </Button>
             )}
-            {(checkpoints.loading || success.loading) && (
-              <p role="status" className="text-xs text-muted-foreground">
-                Stände werden geladen…
-              </p>
-            )}
-            {(checkpoints.error || success.error) && (
-              <p role="alert" className="text-xs text-destructive">
-                {checkpoints.error || success.error}
-              </p>
-            )}
-            {!checkpoints.loading && !checkpoints.records.length && (
-              <p className="py-2 text-xs text-muted-foreground">
-                Noch kein benannter Stand. Speichere deinen aktuellen SQL-Text oben.
-              </p>
-            )}
+            <AnimatePresence initial={false}>
+              {(checkpoints.loading || success.loading) && (
+                <motion.p
+                  key="presence"
+                  {...appear("rise")}
+                  role="status"
+                  className="text-xs text-muted-foreground"
+                >
+                  Stände werden geladen…
+                </motion.p>
+              )}
+            </AnimatePresence>
+            <AnimatePresence initial={false}>
+              {(checkpoints.error || success.error) && (
+                <motion.p
+                  key="presence"
+                  {...appear("drop")}
+                  role="alert"
+                  className="text-xs text-destructive"
+                >
+                  {checkpoints.error || success.error}
+                </motion.p>
+              )}
+            </AnimatePresence>
+            <AnimatePresence initial={false}>
+              {!checkpoints.loading && !checkpoints.records.length && (
+                <motion.p
+                  key="presence"
+                  {...appear("rise")}
+                  className="py-2 text-xs text-muted-foreground"
+                >
+                  Noch kein benannter Stand. Speichere deinen aktuellen SQL-Text oben.
+                </motion.p>
+              )}
+            </AnimatePresence>
             {checkpoints.records.map((entry) => (
               <div key={entry.id} className="flex items-center gap-1">
                 <button
@@ -215,7 +242,13 @@ export function SqlStatesDialog({
                 </Button>
               </div>
             ))}
-            {ai.length > 0 && <p className="pt-3 text-xs font-medium">KI-Stände dieser Sitzung</p>}
+            <AnimatePresence initial={false}>
+              {ai.length > 0 && (
+                <motion.p key="presence" {...appear("rise")} className="pt-3 text-xs font-medium">
+                  KI-Stände dieser Sitzung
+                </motion.p>
+              )}
+            </AnimatePresence>
             {ai.map((entry) => (
               <div key={entry.id} className="flex items-center gap-1">
                 <Button

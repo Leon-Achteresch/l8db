@@ -12,6 +12,7 @@ import {
   Upload,
   Users,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
@@ -44,6 +45,7 @@ import {
   pocketbaseUploadFile,
 } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear, presence } from "@/lib/motion-presets";
 import { BaasFilePreview } from "./baas-file-preview";
 
 function displayValue(value: unknown): string {
@@ -295,11 +297,17 @@ export function PocketBaseCollectionsView({ id }: { id: string }) {
       <div className="flex items-center gap-2">
         <Database className="size-4 text-muted-foreground" />
         <h3 className="text-sm font-semibold">Collections</h3>
-        {collections.data && (
-          <span className="ml-auto text-xs text-muted-foreground">
-            {collections.data.total_items}
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {collections.data && (
+            <motion.span
+              key="presence"
+              {...presence("fade")}
+              className="ml-auto text-xs text-muted-foreground"
+            >
+              {collections.data.total_items}
+            </motion.span>
+          )}
+        </AnimatePresence>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -311,11 +319,18 @@ export function PocketBaseCollectionsView({ id }: { id: string }) {
         </Button>
       </div>
       <InlineError className="mt-3 text-xs text-destructive">{actionError}</InlineError>
-      {actionSuccess && (
-        <p role="status" className="mt-3 text-xs text-muted-foreground">
-          {actionSuccess}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {actionSuccess && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            role="status"
+            className="mt-3 text-xs text-muted-foreground"
+          >
+            {actionSuccess}
+          </motion.p>
+        )}
+      </AnimatePresence>
       <div ref={collectionFeature.ref} className="mt-4 flex flex-wrap items-center gap-2">
         <Button
           size="sm"
@@ -329,35 +344,41 @@ export function PocketBaseCollectionsView({ id }: { id: string }) {
         </Button>
         {collectionFeature.isNew && <NewBadge />}
       </div>
-      {collectionEditor && (
-        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border bg-background/60 p-3">
-          <Input
-            aria-label="Collection-Name"
-            placeholder="Collection-Name"
-            className="h-8 w-52 text-xs"
-            value={collectionEditor.name}
-            onChange={(event) =>
-              setCollectionEditor({ ...collectionEditor, name: event.target.value })
-            }
-            disabled={busy}
-          />
-          <Button
-            size="sm"
-            disabled={busy || !collectionEditor.name.trim()}
-            onClick={() => void saveCollection()}
+      <AnimatePresence initial={false}>
+        {collectionEditor && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border bg-background/60 p-3"
           >
-            {busy ? "Speichert…" : "Speichern"}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={busy}
-            onClick={() => setCollectionEditor(null)}
-          >
-            Abbrechen
-          </Button>
-        </div>
-      )}
+            <Input
+              aria-label="Collection-Name"
+              placeholder="Collection-Name"
+              className="h-8 w-52 text-xs"
+              value={collectionEditor.name}
+              onChange={(event) =>
+                setCollectionEditor({ ...collectionEditor, name: event.target.value })
+              }
+              disabled={busy}
+            />
+            <Button
+              size="sm"
+              disabled={busy || !collectionEditor.name.trim()}
+              onClick={() => void saveCollection()}
+            >
+              {busy ? "Speichert…" : "Speichern"}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => setCollectionEditor(null)}
+            >
+              Abbrechen
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
       {collections.isPending ? (
         <p className="mt-5 text-xs text-muted-foreground">Collections werden geladen…</p>
       ) : collections.isError ? (
@@ -390,45 +411,51 @@ export function PocketBaseCollectionsView({ id }: { id: string }) {
               </button>
             ))}
           </div>
-          {collections.data.total_pages > 1 && (
-            <div className="mt-3 flex items-center justify-end gap-2">
-              <Button
-                variant="outline"
-                size="icon-sm"
-                aria-label="Vorherige Collections"
-                disabled={collectionPage === 1}
-                onClick={() => {
-                  setCollectionPage((value) => value - 1);
-                  setCollectionId(null);
-                  setRecordPage(1);
-                  setPreview(null);
-                  setEditor(null);
-                  setAuthEditor(false);
-                }}
+          <AnimatePresence initial={false}>
+            {collections.data.total_pages > 1 && (
+              <motion.div
+                key="presence"
+                {...presence("rise")}
+                className="mt-3 flex items-center justify-end gap-2"
               >
-                <ChevronLeft className="size-3.5" />
-              </Button>
-              <span className="text-xs text-muted-foreground">
-                {collectionPage} / {collections.data.total_pages}
-              </span>
-              <Button
-                variant="outline"
-                size="icon-sm"
-                aria-label="Weitere Collections"
-                disabled={collectionPage >= collections.data.total_pages}
-                onClick={() => {
-                  setCollectionPage((value) => value + 1);
-                  setCollectionId(null);
-                  setRecordPage(1);
-                  setPreview(null);
-                  setEditor(null);
-                  setAuthEditor(false);
-                }}
-              >
-                <ChevronRight className="size-3.5" />
-              </Button>
-            </div>
-          )}
+                <Button
+                  variant="outline"
+                  size="icon-sm"
+                  aria-label="Vorherige Collections"
+                  disabled={collectionPage === 1}
+                  onClick={() => {
+                    setCollectionPage((value) => value - 1);
+                    setCollectionId(null);
+                    setRecordPage(1);
+                    setPreview(null);
+                    setEditor(null);
+                    setAuthEditor(false);
+                  }}
+                >
+                  <ChevronLeft className="size-3.5" />
+                </Button>
+                <span className="text-xs text-muted-foreground">
+                  {collectionPage} / {collections.data.total_pages}
+                </span>
+                <Button
+                  variant="outline"
+                  size="icon-sm"
+                  aria-label="Weitere Collections"
+                  disabled={collectionPage >= collections.data.total_pages}
+                  onClick={() => {
+                    setCollectionPage((value) => value + 1);
+                    setCollectionId(null);
+                    setRecordPage(1);
+                    setPreview(null);
+                    setEditor(null);
+                    setAuthEditor(false);
+                  }}
+                >
+                  <ChevronRight className="size-3.5" />
+                </Button>
+              </motion.div>
+            )}
+          </AnimatePresence>
           <div className="mt-5 border-t pt-4">
             <div className="flex flex-wrap items-center gap-2">
               <h4 className="text-sm font-semibold">{selected?.name}</h4>
@@ -438,40 +465,58 @@ export function PocketBaseCollectionsView({ id }: { id: string }) {
               <span className="text-xs text-muted-foreground">
                 {selected?.fields.length ?? 0} Felder
               </span>
-              {fileFields.length > 0 && (
-                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                  <Archive className="size-3" /> {fileFields.length} Dateifelder
-                </span>
-              )}
-              {records.data && (
-                <span className="ml-auto text-xs text-muted-foreground">
-                  {records.data.total_items} Datensätze
-                </span>
-              )}
-              {selected && !selected.system && (
-                <div className="flex items-center gap-1">
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Collection umbenennen"
-                    onClick={() =>
-                      setCollectionEditor({ collectionId: selected.id, name: selected.name })
-                    }
+              <AnimatePresence initial={false}>
+                {fileFields.length > 0 && (
+                  <motion.span
+                    key="presence"
+                    {...presence("rise")}
+                    className="inline-flex items-center gap-1 text-xs text-muted-foreground"
                   >
-                    <Pencil className="size-3.5" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Collection löschen"
-                    onClick={() =>
-                      setCollectionDeleteTarget({ id: selected.id, name: selected.name })
-                    }
+                    <Archive className="size-3" /> {fileFields.length} Dateifelder
+                  </motion.span>
+                )}
+              </AnimatePresence>
+              <AnimatePresence initial={false}>
+                {records.data && (
+                  <motion.span
+                    key="presence"
+                    {...presence("fade")}
+                    className="ml-auto text-xs text-muted-foreground"
                   >
-                    <Trash2 className="size-3.5" />
-                  </Button>
-                </div>
-              )}
+                    {records.data.total_items} Datensätze
+                  </motion.span>
+                )}
+              </AnimatePresence>
+              <AnimatePresence initial={false}>
+                {selected && !selected.system && (
+                  <motion.div
+                    key="presence"
+                    {...appear("rise")}
+                    className="flex items-center gap-1"
+                  >
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Collection umbenennen"
+                      onClick={() =>
+                        setCollectionEditor({ collectionId: selected.id, name: selected.name })
+                      }
+                    >
+                      <Pencil className="size-3.5" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Collection löschen"
+                      onClick={() =>
+                        setCollectionDeleteTarget({ id: selected.id, name: selected.name })
+                      }
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
               {selected && (
                 <div ref={manageFeature.ref} className="ml-auto flex items-center gap-2">
                   <Button
@@ -550,34 +595,45 @@ export function PocketBaseCollectionsView({ id }: { id: string }) {
                 </div>
               </div>
             )}
-            {editor && (
-              <div className="mt-4 rounded-xl border bg-background/60 p-3">
-                <p className="text-xs font-medium">
-                  {editor.recordId
-                    ? `Datensatz ${editor.recordId} bearbeiten`
-                    : "Datensatz erstellen"}
-                </p>
-                <p className="mt-1 text-[11px] text-muted-foreground">
-                  Sichtbare Felder als JSON-Objekt eingeben. Dateifelder werden unten separat
-                  verwaltet.
-                </p>
-                <Textarea
-                  aria-label="Datensatzfelder als JSON"
-                  className="mt-3 min-h-36 font-mono text-xs"
-                  value={editor.draft}
-                  onChange={(event) => setEditor({ ...editor, draft: event.target.value })}
-                  disabled={busy}
-                />
-                <div className="mt-3 flex gap-2">
-                  <Button size="sm" onClick={() => void saveRecord()} disabled={busy}>
-                    {busy ? "Speichert…" : "Speichern"}
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setEditor(null)} disabled={busy}>
-                    Abbrechen
-                  </Button>
-                </div>
-              </div>
-            )}
+            <AnimatePresence initial={false}>
+              {editor && (
+                <motion.div
+                  key="presence"
+                  {...appear("rise")}
+                  className="mt-4 rounded-xl border bg-background/60 p-3"
+                >
+                  <p className="text-xs font-medium">
+                    {editor.recordId
+                      ? `Datensatz ${editor.recordId} bearbeiten`
+                      : "Datensatz erstellen"}
+                  </p>
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    Sichtbare Felder als JSON-Objekt eingeben. Dateifelder werden unten separat
+                    verwaltet.
+                  </p>
+                  <Textarea
+                    aria-label="Datensatzfelder als JSON"
+                    className="mt-3 min-h-36 font-mono text-xs"
+                    value={editor.draft}
+                    onChange={(event) => setEditor({ ...editor, draft: event.target.value })}
+                    disabled={busy}
+                  />
+                  <div className="mt-3 flex gap-2">
+                    <Button size="sm" onClick={() => void saveRecord()} disabled={busy}>
+                      {busy ? "Speichert…" : "Speichern"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setEditor(null)}
+                      disabled={busy}
+                    >
+                      Abbrechen
+                    </Button>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
             {records.isPending ? (
               <p className="mt-4 text-xs text-muted-foreground">Datensätze werden geladen…</p>
             ) : records.isError ? (
@@ -745,37 +801,43 @@ export function PocketBaseCollectionsView({ id }: { id: string }) {
                 })}
               </div>
             )}
-            {records.data && records.data.total_pages > 1 && (
-              <div className="mt-4 flex items-center justify-end gap-2 border-t pt-3">
-                <Button
-                  variant="outline"
-                  size="icon-sm"
-                  aria-label="Vorherige Datensätze"
-                  disabled={recordPage === 1}
-                  onClick={() => {
-                    setRecordPage((value) => value - 1);
-                    setPreview(null);
-                  }}
+            <AnimatePresence initial={false}>
+              {records.data && records.data.total_pages > 1 && (
+                <motion.div
+                  key="presence"
+                  {...appear("rise")}
+                  className="mt-4 flex items-center justify-end gap-2 border-t pt-3"
                 >
-                  <ChevronLeft className="size-3.5" />
-                </Button>
-                <span className="text-xs text-muted-foreground">
-                  {recordPage} / {records.data.total_pages}
-                </span>
-                <Button
-                  variant="outline"
-                  size="icon-sm"
-                  aria-label="Weitere Datensätze"
-                  disabled={recordPage >= records.data.total_pages}
-                  onClick={() => {
-                    setRecordPage((value) => value + 1);
-                    setPreview(null);
-                  }}
-                >
-                  <ChevronRight className="size-3.5" />
-                </Button>
-              </div>
-            )}
+                  <Button
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label="Vorherige Datensätze"
+                    disabled={recordPage === 1}
+                    onClick={() => {
+                      setRecordPage((value) => value - 1);
+                      setPreview(null);
+                    }}
+                  >
+                    <ChevronLeft className="size-3.5" />
+                  </Button>
+                  <span className="text-xs text-muted-foreground">
+                    {recordPage} / {records.data.total_pages}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label="Weitere Datensätze"
+                    disabled={recordPage >= records.data.total_pages}
+                    onClick={() => {
+                      setRecordPage((value) => value + 1);
+                      setPreview(null);
+                    }}
+                  >
+                    <ChevronRight className="size-3.5" />
+                  </Button>
+                </motion.div>
+              )}
+            </AnimatePresence>
             {preview && preview.collectionId === selected?.id && (
               <BaasFilePreview
                 key={`${preview.collectionId}:${preview.recordId}:${preview.name}`}

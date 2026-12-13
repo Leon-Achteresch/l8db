@@ -154,6 +154,29 @@
   to { opacity: 0; transform: scale(0.97); }
 }
 
+[data-slot="button"][data-presence="enter"] {
+  animation: action-arrive 220ms var(--motion-snap);
+}
+
+[data-slot="button"][data-presence="exit"] {
+  animation: action-leave 130ms cubic-bezier(0.4, 0, 1, 1) both;
+  pointer-events: none;
+}
+
+@keyframes action-arrive {
+  from {
+    transform: scale(0.9);
+    opacity: 0;
+  }
+}
+
+@keyframes action-leave {
+  to {
+    transform: scale(0.94);
+    opacity: 0;
+  }
+}
+
 @keyframes setting-changed {
   from {
     scale: 1 0.3;

@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Ban } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { InlineError } from "@/components/motion/inline-error";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import {
   Sheet,
   SheetContent,
@@ -15,6 +16,7 @@ import {
   type ConvexStudioTarget,
   convexScheduledJobArgs,
 } from "@/lib/db/convex-studio-schedules";
+import { presence } from "@/lib/motion-presets";
 import {
   formatJson,
   formatRelative,
@@ -59,40 +61,54 @@ export function ConvexScheduledJobSheet({ target, job, onCancel, onClose }: Prop
           <SheetTitle className="font-mono text-sm">{job?.function}</SheetTitle>
           <SheetDescription>Geplante Funktion</SheetDescription>
         </SheetHeader>
-        {job && (
-          <div className="space-y-4 px-4 pb-4 text-xs">
-            <dl className="grid grid-cols-[140px_minmax(0,1fr)] gap-x-3 gap-y-1.5">
-              {rows.map(([label, text]) => (
-                <div key={label} className="contents">
-                  <dt className="text-muted-foreground">{label}</dt>
-                  <dd className="font-mono break-all whitespace-pre-wrap">{text}</dd>
+        <AnimatePresence initial={false}>
+          {job && (
+            <motion.div
+              key="presence"
+              {...presence("rise")}
+              className="space-y-4 px-4 pb-4 text-xs"
+            >
+              <dl className="grid grid-cols-[140px_minmax(0,1fr)] gap-x-3 gap-y-1.5">
+                {rows.map(([label, text]) => (
+                  <div key={label} className="contents">
+                    <dt className="text-muted-foreground">{label}</dt>
+                    <dd className="font-mono break-all whitespace-pre-wrap">{text}</dd>
+                  </div>
+                ))}
+              </dl>
+              <InlineError className="rounded-md bg-destructive/10 p-2 text-destructive">
+                {job.error}
+              </InlineError>
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 font-medium">
+                  Argumente {args.isFetching && <Badge variant="outline">lädt…</Badge>}
                 </div>
-              ))}
-            </dl>
-            <InlineError className="rounded-md bg-destructive/10 p-2 text-destructive">
-              {job.error}
-            </InlineError>
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 font-medium">
-                Argumente {args.isFetching && <Badge variant="outline">lädt…</Badge>}
+                {args.isError ? (
+                  <p role="alert" className="text-destructive">
+                    {String(args.error)}
+                  </p>
+                ) : (
+                  <pre className="max-h-96 overflow-auto rounded-md bg-muted/40 p-2 font-mono">
+                    {formatJson(value)}
+                  </pre>
+                )}
               </div>
-              {args.isError ? (
-                <p role="alert" className="text-destructive">
-                  {String(args.error)}
-                </p>
-              ) : (
-                <pre className="max-h-96 overflow-auto rounded-md bg-muted/40 p-2 font-mono">
-                  {formatJson(value)}
-                </pre>
-              )}
-            </div>
-            {(job.state === "pending" || job.state === "inProgress") && (
-              <Button size="sm" variant="destructive" onClick={() => onCancel(job)}>
-                <Ban className="size-3.5" /> Abbrechen
-              </Button>
-            )}
-          </div>
-        )}
+              <AnimatePresence initial={false}>
+                {(job.state === "pending" || job.state === "inProgress") && (
+                  <PresenceButton
+                    key="presence"
+                    exit={false}
+                    size="sm"
+                    variant="destructive"
+                    onClick={() => onCancel(job)}
+                  >
+                    <Ban className="size-3.5" /> Abbrechen
+                  </PresenceButton>
+                )}
+              </AnimatePresence>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </SheetContent>
     </Sheet>
   );

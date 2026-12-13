@@ -2,15 +2,64 @@ import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { memo, useCallback, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { InlineError } from "@/components/motion/inline-error";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { presence } from "@/lib/motion-presets";
+import { appear, presence } from "@/lib/motion-presets";
 import "@/index.css";
 
 const ROWS = Array.from({ length: 500 }, (_, index) => index);
 const FIELDS = Array.from({ length: 60 }, (_, index) => index);
 const ERRORS = Array.from({ length: 24 }, (_, index) => index);
+const SLOTS = Array.from({ length: 8 }, (_, index) => index);
+
+function ViewSlot({ slot, extended }: { slot: number; extended: boolean }) {
+  return (
+    <div className="flex h-32 flex-col items-start gap-1 text-xs">
+      <AnimatePresence initial={false}>
+        {extended && (
+          <motion.div
+            key="presence"
+            data-kind="rise"
+            {...presence("rise")}
+            className="rounded-md bg-muted/40 p-1"
+          >
+            Abschnitt {slot}
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {extended && (
+          <motion.p key="presence" data-kind="rise" {...presence("rise")}>
+            Hinweis {slot}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {extended && (
+          <motion.p key="presence" data-kind="appear" {...appear("rise")}>
+            Stand {slot}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {extended && (
+          <PresenceButton key="presence" data-kind="pop" size="sm" variant="outline">
+            Aktion
+          </PresenceButton>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {extended && (
+          <motion.span key="presence" data-kind="fade" {...presence("fade")}>
+            {slot} Zeilen
+          </motion.span>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
 
 const Row = memo(function Row({
   row,
@@ -32,6 +81,8 @@ const Row = memo(function Row({
 function App() {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [failed, setFailed] = useState(false);
+  const [extended, setExtended] = useState(false);
+  const [tick, setTick] = useState(0);
   const all = selected.size === ROWS.length;
   const toggle = useCallback((row: number, checked: boolean) => {
     setSelected((current) => {
@@ -51,6 +102,7 @@ function App() {
           onClick={() => {
             setSelected(new Set());
             setFailed(false);
+            setExtended(false);
           }}
         >
           Zurücksetzen
@@ -75,6 +127,7 @@ function App() {
           <TabsList>
             <TabsTrigger value="rows">Zeilen</TabsTrigger>
             <TabsTrigger value="form">Formular</TabsTrigger>
+            <TabsTrigger value="view">Ansicht</TabsTrigger>
           </TabsList>
           <TabsContent value="rows" className="flex min-h-0 flex-col gap-2">
             <div className="flex h-8 items-center gap-2">
@@ -138,6 +191,28 @@ function App() {
                     {failed ? `Feld ${field} fehlt` : null}
                   </InlineError>
                 </div>
+              ))}
+            </div>
+          </TabsContent>
+          <TabsContent value="view" className="min-h-0 overflow-auto">
+            <div className="flex gap-3 text-xs">
+              <button
+                type="button"
+                data-testid="toggle-view"
+                onClick={() => setExtended(!extended)}
+              >
+                Modus
+              </button>
+              <button type="button" data-testid="tick" onClick={() => setTick(tick + 1)}>
+                Stand {tick}
+              </button>
+            </div>
+            <div
+              className="grid gap-2 pt-2"
+              style={{ gridTemplateColumns: "repeat(8, minmax(0, 1fr))" }}
+            >
+              {SLOTS.map((slot) => (
+                <ViewSlot key={slot} slot={slot} extended={extended} />
               ))}
             </div>
           </TabsContent>

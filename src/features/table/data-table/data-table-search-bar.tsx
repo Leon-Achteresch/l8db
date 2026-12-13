@@ -1,7 +1,9 @@
 import { ArrowDownIcon, ArrowUpIcon, SearchIcon, XIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import type { RefObject } from "react";
 import { RegexSearchHelper } from "@/components/regex-search-helper";
 import { describeGridSearch } from "@/lib/grid-search";
+import { appear } from "@/lib/motion-presets";
 import { describeRegexError, insertRegexPattern } from "@/lib/regex-search";
 import { cn } from "@/lib/utils";
 import type { useGridSearch } from "./use-grid-search";
@@ -114,12 +116,18 @@ export function DataTableSearchBar({ search, loadedRowCount, visibleColumnCount 
           matchCount={matches.length}
         />
       )}
-      {searchMode === "rows" && (
-        <span className="shrink-0 text-[11px] text-muted-foreground">
-          {loadedRowCount} geladene {loadedRowCount === 1 ? "Zeile" : "Zeilen"} ·{" "}
-          {visibleColumnCount} sichtbare Spalten
-        </span>
-      )}
+      <AnimatePresence initial={false}>
+        {searchMode === "rows" && (
+          <motion.span
+            key="presence"
+            {...appear("fade")}
+            className="shrink-0 text-[11px] text-muted-foreground"
+          >
+            {loadedRowCount} geladene {loadedRowCount === 1 ? "Zeile" : "Zeilen"} ·{" "}
+            {visibleColumnCount} sichtbare Spalten
+          </motion.span>
+        )}
+      </AnimatePresence>
       <button
         type="button"
         title="Vorheriger Treffer"

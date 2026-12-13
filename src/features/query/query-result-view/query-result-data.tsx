@@ -1,5 +1,7 @@
 import { FilterXIcon, RefreshCwIcon, TableIcon } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import { useDeferredValue } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { DataTable } from "@/features/table/data-table";
 import { TableDataError } from "@/features/table/table-data-error";
@@ -48,19 +50,22 @@ export function QueryResultData({ model, text, columns, onShowClassic }: QueryRe
           error={model.error}
           actions={
             <>
-              {(filter.trim() !== "" || sorting.length > 0) && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    handleFilterChange("", false);
-                    setSorting([]);
-                  }}
-                >
-                  <FilterXIcon />
-                  Filter & Sortierung zurücksetzen
-                </Button>
-              )}
+              <AnimatePresence initial={false}>
+                {(filter.trim() !== "" || sorting.length > 0) && (
+                  <PresenceButton
+                    key="presence"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      handleFilterChange("", false);
+                      setSorting([]);
+                    }}
+                  >
+                    <FilterXIcon />
+                    Filter & Sortierung zurücksetzen
+                  </PresenceButton>
+                )}
+              </AnimatePresence>
               <Button size="sm" variant="ghost" onClick={() => void model.refetch()}>
                 <RefreshCwIcon />
                 Erneut versuchen

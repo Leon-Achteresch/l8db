@@ -6,6 +6,7 @@ import {
   DraftingCompassIcon,
   EyeOffIcon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
@@ -30,6 +31,7 @@ import {
 } from "@/lib/branching/model";
 import { type BranchKind, type BranchMethod, branchingColumns, branchingRun } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear, presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { VersioningSelect } from "../versioning-select";
 import type { BranchingWorkspace } from "./use-branching";
@@ -197,7 +199,13 @@ export function BranchCreateDialog({
               aria-invalid={Boolean(nameError)}
               className="font-mono"
             />
-            {nameError && <span className="text-destructive">{nameError}</span>}
+            <AnimatePresence initial={false}>
+              {nameError && (
+                <motion.span key="presence" {...presence("fade")} className="text-destructive">
+                  {nameError}
+                </motion.span>
+              )}
+            </AnimatePresence>
           </label>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5 text-xs">
@@ -269,69 +277,81 @@ export function BranchCreateDialog({
               </button>
             ))}
           </fieldset>
-          {kind === "full" && !snapshot && (
-            <div className="space-y-1.5 text-xs">
-              <span className="font-medium">Kopierverfahren</span>
-              <VersioningSelect
-                hideLabel
-                label="Kopierverfahren"
-                value={method}
-                onChange={(value) => setMethod(value as BranchMethod)}
-                options={METHOD_OPTIONS}
-              />
-              {method !== "stream" && (sourceInfo?.sessions ?? 0) > 0 && (
-                <span className="block text-[11px] text-muted-foreground">
-                  „{source}“ hat {sourceInfo?.sessions} offene Verbindungen.{" "}
-                  {method === "clone"
-                    ? "Ein Sofort-Klon braucht eine unbenutzte Quelle."
-                    : "Es wird automatisch der Datenstrom verwendet."}
-                </span>
-              )}
-            </div>
-          )}
-          {kind === "anonymized" && (
-            <div
-              className={cn(
-                "space-y-1.5 rounded-lg p-3 text-[11px] leading-relaxed",
-                coverageOpen && !columns.isLoading
-                  ? "bg-amber-500/5 text-amber-800 dark:text-amber-200"
-                  : "bg-muted/40 text-muted-foreground",
-              )}
-            >
-              {snapshot ? (
-                <p>Die Regeln werden beim Anlegen gegen den Katalog der Sicherung geprüft.</p>
-              ) : columns.isLoading ? (
-                <p>Spalten werden auf personenbezogene Daten geprüft …</p>
-              ) : columns.error ? (
-                <p>{String(columns.error)}</p>
-              ) : missing.length || invalid.length ? (
-                <>
-                  <p className="flex items-center gap-1.5 font-medium">
-                    <CircleAlertIcon className="size-3.5" />
-                    {missing.length
-                      ? `${missing.length} personenbezogene Spalten ohne Regel`
-                      : "Ungültige Regeln"}
+          <AnimatePresence initial={false}>
+            {kind === "full" && !snapshot && (
+              <motion.div key="presence" {...appear("rise")} className="space-y-1.5 text-xs">
+                <span className="font-medium">Kopierverfahren</span>
+                <VersioningSelect
+                  hideLabel
+                  label="Kopierverfahren"
+                  value={method}
+                  onChange={(value) => setMethod(value as BranchMethod)}
+                  options={METHOD_OPTIONS}
+                />
+                <AnimatePresence initial={false}>
+                  {method !== "stream" && (sourceInfo?.sessions ?? 0) > 0 && (
+                    <motion.span
+                      key="presence"
+                      {...presence("rise")}
+                      className="block text-[11px] text-muted-foreground"
+                    >
+                      „{source}“ hat {sourceInfo?.sessions} offene Verbindungen.{" "}
+                      {method === "clone"
+                        ? "Ein Sofort-Klon braucht eine unbenutzte Quelle."
+                        : "Es wird automatisch der Datenstrom verwendet."}
+                    </motion.span>
+                  )}
+                </AnimatePresence>
+              </motion.div>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {kind === "anonymized" && (
+              <motion.div
+                key="presence"
+                {...appear("rise")}
+                className={cn(
+                  "space-y-1.5 rounded-lg p-3 text-[11px] leading-relaxed",
+                  coverageOpen && !columns.isLoading
+                    ? "bg-amber-500/5 text-amber-800 dark:text-amber-200"
+                    : "bg-muted/40 text-muted-foreground",
+                )}
+              >
+                {snapshot ? (
+                  <p>Die Regeln werden beim Anlegen gegen den Katalog der Sicherung geprüft.</p>
+                ) : columns.isLoading ? (
+                  <p>Spalten werden auf personenbezogene Daten geprüft …</p>
+                ) : columns.error ? (
+                  <p>{String(columns.error)}</p>
+                ) : missing.length || invalid.length ? (
+                  <>
+                    <p className="flex items-center gap-1.5 font-medium">
+                      <CircleAlertIcon className="size-3.5" />
+                      {missing.length
+                        ? `${missing.length} personenbezogene Spalten ohne Regel`
+                        : "Ungültige Regeln"}
+                    </p>
+                    <p className="font-mono">
+                      {[
+                        ...missing.slice(0, 6).map((column) => `${column.table}.${column.column}`),
+                        ...invalid.slice(0, 4),
+                      ].join(", ")}
+                      {missing.length > 6 ? ` +${missing.length - 6}` : ""}
+                    </p>
+                    <Button type="button" size="sm" variant="outline" onClick={onPolicies}>
+                      Regeln festlegen
+                    </Button>
+                  </>
+                ) : (
+                  <p className="flex items-center gap-1.5">
+                    <CheckCircle2Icon className="size-3.5 text-emerald-600" />
+                    {rules.length} Regeln decken alle erkannten personenbezogenen Spalten ab
+                    {strict ? " (Teamregeln)" : ""}.
                   </p>
-                  <p className="font-mono">
-                    {[
-                      ...missing.slice(0, 6).map((column) => `${column.table}.${column.column}`),
-                      ...invalid.slice(0, 4),
-                    ].join(", ")}
-                    {missing.length > 6 ? ` +${missing.length - 6}` : ""}
-                  </p>
-                  <Button type="button" size="sm" variant="outline" onClick={onPolicies}>
-                    Regeln festlegen
-                  </Button>
-                </>
-              ) : (
-                <p className="flex items-center gap-1.5">
-                  <CheckCircle2Icon className="size-3.5 text-emerald-600" />
-                  {rules.length} Regeln decken alle erkannten personenbezogenen Spalten ab
-                  {strict ? " (Teamregeln)" : ""}.
-                </p>
-              )}
-            </div>
-          )}
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
           <div className="grid items-end gap-3 sm:grid-cols-2">
             <div className="space-y-1.5 text-xs">
               <span className="font-medium">Ablauf</span>

@@ -1,6 +1,8 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo } from "react";
 import { type StudioTable, studioTablesList } from "@/lib/db/supabase-studio-tables";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import type { StudioTableRef } from "./supabase-tables-utils";
 import { layoutTiles } from "./table-map-layout";
@@ -98,13 +100,15 @@ export function SupabaseTablesMap({
       </ul>
       <figcaption className="flex flex-wrap justify-between gap-2 text-[11px] text-muted-foreground">
         <span>Fläche und Farbe zeigen die geschätzte Zeilenzahl. Gestrichelt: ohne RLS.</span>
-        {(hidden > 0 || tables.data?.has_more) && (
-          <span>
-            {tables.data?.has_more
-              ? "Gezeigt werden die ersten 100 Tabellen nach Name, weitere in der Liste links"
-              : `${hidden} kleinere Tabellen nur in der Liste links`}
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {(hidden > 0 || tables.data?.has_more) && (
+            <motion.span key="presence" {...presence("fade")}>
+              {tables.data?.has_more
+                ? "Gezeigt werden die ersten 100 Tabellen nach Name, weitere in der Liste links"
+                : `${hidden} kleinere Tabellen nur in der Liste links`}
+            </motion.span>
+          )}
+        </AnimatePresence>
       </figcaption>
     </figure>
   );

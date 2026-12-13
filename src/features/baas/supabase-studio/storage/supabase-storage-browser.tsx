@@ -37,7 +37,7 @@ import {
   supabaseStudioStorageObjects,
   supabaseStudioStorageUpload,
 } from "@/lib/db/supabase-studio-storage";
-import { presence } from "@/lib/motion-presets";
+import { appear, presence } from "@/lib/motion-presets";
 import { BaasEmptyState } from "../../baas-empty-state";
 import { formatBytes, formatDate, storageQueryKey, validStorageName } from "./storage-format";
 import { SupabaseStorageConfirmDialog } from "./supabase-storage-confirm-dialog";
@@ -367,35 +367,41 @@ export function SupabaseStorageBrowser({
               </tbody>
             </table>
           )}
-          {objects.data && (offset > 0 || objects.data.has_more) && (
-            <div className="flex items-center justify-end gap-2 border-t px-3 py-2">
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={offset === 0}
-                onClick={() => {
-                  setOffset((value) => Math.max(0, value - PAGE));
-                  setSelected(new Set());
-                }}
+          <AnimatePresence initial={false}>
+            {objects.data && (offset > 0 || objects.data.has_more) && (
+              <motion.div
+                key="presence"
+                {...appear("rise")}
+                className="flex items-center justify-end gap-2 border-t px-3 py-2"
               >
-                <ChevronLeft className="size-3" /> Zurück
-              </Button>
-              <span className="text-xs text-muted-foreground">
-                {offset + 1}–{offset + rows.length}
-              </span>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!objects.data.has_more}
-                onClick={() => {
-                  setOffset((value) => value + PAGE);
-                  setSelected(new Set());
-                }}
-              >
-                Weiter <ChevronRight className="size-3" />
-              </Button>
-            </div>
-          )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={offset === 0}
+                  onClick={() => {
+                    setOffset((value) => Math.max(0, value - PAGE));
+                    setSelected(new Set());
+                  }}
+                >
+                  <ChevronLeft className="size-3" /> Zurück
+                </Button>
+                <span className="text-xs text-muted-foreground">
+                  {offset + 1}–{offset + rows.length}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!objects.data.has_more}
+                  onClick={() => {
+                    setOffset((value) => value + PAGE);
+                    setSelected(new Set());
+                  }}
+                >
+                  Weiter <ChevronRight className="size-3" />
+                </Button>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
         {active && (
           <SupabaseStorageObjectPanel

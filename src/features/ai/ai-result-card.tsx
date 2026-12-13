@@ -1,10 +1,12 @@
 import { ArrowUpRight, ChartLine, ChevronDown, Table2 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useMemo, useState } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { useAiFigures } from "@/lib/ai/figures";
 import { aiChartConfig, aiRowsLabel, parseAiTable } from "@/lib/ai/result";
 import type { AiRichBlock } from "@/lib/ai/rich";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 import { buildChartData } from "@/lib/result-chart";
 import { cn } from "@/lib/utils";
 import { AiResultActions } from "./ai-result-actions";
@@ -148,11 +150,17 @@ export function AiResultCard({ block, inShelf = false }: { block: ToolBlock; inS
           </button>
         )}
       </div>
-      {sqlOpen && block.sql && (
-        <pre className="mx-2 mb-2 max-h-48 overflow-auto rounded-xl bg-muted/70 px-3 py-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-foreground/80">
-          {block.sql}
-        </pre>
-      )}
+      <AnimatePresence initial={false}>
+        {sqlOpen && block.sql && (
+          <motion.pre
+            key="presence"
+            {...presence("rise")}
+            className="mx-2 mb-2 max-h-48 overflow-auto rounded-xl bg-muted/70 px-3 py-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-foreground/80"
+          >
+            {block.sql}
+          </motion.pre>
+        )}
+      </AnimatePresence>
     </figure>
   );
 }

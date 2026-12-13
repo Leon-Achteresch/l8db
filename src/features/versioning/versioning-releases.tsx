@@ -6,6 +6,7 @@ import {
   Trash2Icon,
   Undo2Icon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { versioningRepository } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear, presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { derivedTouches } from "@/lib/versioning/change-plan";
 import {
@@ -445,42 +447,54 @@ export function VersioningReleases({
               </Button>
             </div>
           </div>
-          {migration && (
-            <div className="space-y-2 rounded-lg bg-muted/25 p-3">
-              <p className="text-xs font-medium">
-                {migration.changes.filter((change) => change.generated).length} von{" "}
-                {migration.changes.length} Änderungen automatisch erzeugt
-              </p>
-              {migration.changes.map((change) => (
-                <p key={change.label} className="text-[11px] text-muted-foreground">
-                  {change.status === "added"
-                    ? "Neu"
-                    : change.status === "removed"
-                      ? "Entfernt"
-                      : "Geändert"}{" "}
-                  · {change.label} · {change.generated ? "SQL erzeugt" : "Manuell ergänzen"}
+          <AnimatePresence initial={false}>
+            {migration && (
+              <motion.div
+                key="presence"
+                {...presence("rise")}
+                className="space-y-2 rounded-lg bg-muted/25 p-3"
+              >
+                <p className="text-xs font-medium">
+                  {migration.changes.filter((change) => change.generated).length} von{" "}
+                  {migration.changes.length} Änderungen automatisch erzeugt
                 </p>
-              ))}
-              {migration.issues.map((issue) => (
-                <p
-                  key={issue.label}
-                  className="text-[11px] leading-relaxed text-amber-700 dark:text-amber-300"
-                >
-                  {issue.label}: {issue.reason}
-                </p>
-              ))}
-              {migration.issues.length > 0 && (
-                <label className="flex items-start gap-2 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={manualReviewed}
-                    onChange={(event) => setManualReviewed(event.target.checked)}
-                  />
-                  Alle offenen Punkte im SQL ergänzt und geprüft
-                </label>
-              )}
-            </div>
-          )}
+                {migration.changes.map((change) => (
+                  <p key={change.label} className="text-[11px] text-muted-foreground">
+                    {change.status === "added"
+                      ? "Neu"
+                      : change.status === "removed"
+                        ? "Entfernt"
+                        : "Geändert"}{" "}
+                    · {change.label} · {change.generated ? "SQL erzeugt" : "Manuell ergänzen"}
+                  </p>
+                ))}
+                {migration.issues.map((issue) => (
+                  <p
+                    key={issue.label}
+                    className="text-[11px] leading-relaxed text-amber-700 dark:text-amber-300"
+                  >
+                    {issue.label}: {issue.reason}
+                  </p>
+                ))}
+                <AnimatePresence initial={false}>
+                  {migration.issues.length > 0 && (
+                    <motion.label
+                      key="presence"
+                      {...presence("rise")}
+                      className="flex items-start gap-2 text-xs"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={manualReviewed}
+                        onChange={(event) => setManualReviewed(event.target.checked)}
+                      />
+                      Alle offenen Punkte im SQL ergänzt und geprüft
+                    </motion.label>
+                  )}
+                </AnimatePresence>
+              </motion.div>
+            )}
+          </AnimatePresence>
           <details className="rounded-lg bg-muted/20 p-3">
             <summary className="cursor-pointer text-xs font-medium">
               Betriebsplan und Datenprüfungen
@@ -536,18 +550,24 @@ export function VersioningReleases({
         </div>
       ) : (
         <>
-          {!releases.length && (
-            <div className="flex flex-col items-center gap-3 py-12 text-center">
-              <TagIcon className="size-7 text-muted-foreground" strokeWidth={1.4} />
-              <p className="text-xs font-medium">Der erste Stand beginnt hier</p>
-              <p className="max-w-64 text-[11px] leading-relaxed text-muted-foreground">
-                Nimm deine Definitionen auf und erstelle daraus eine Baseline.
-              </p>
-              <Button size="sm" variant="ghost" onClick={() => void run(prepare)}>
-                Baseline vorbereiten
-              </Button>
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {!releases.length && (
+              <motion.div
+                key="presence"
+                {...appear("rise")}
+                className="flex flex-col items-center gap-3 py-12 text-center"
+              >
+                <TagIcon className="size-7 text-muted-foreground" strokeWidth={1.4} />
+                <p className="text-xs font-medium">Der erste Stand beginnt hier</p>
+                <p className="max-w-64 text-[11px] leading-relaxed text-muted-foreground">
+                  Nimm deine Definitionen auf und erstelle daraus eine Baseline.
+                </p>
+                <Button size="sm" variant="ghost" onClick={() => void run(prepare)}>
+                  Baseline vorbereiten
+                </Button>
+              </motion.div>
+            )}
+          </AnimatePresence>
           <div className="max-h-64 space-y-1 overflow-auto">
             {[...releases].reverse().map((release) => (
               <button
@@ -577,115 +597,119 @@ export function VersioningReleases({
               </button>
             ))}
           </div>
-          {chosen && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-semibold">{chosen.id}</h3>
-                <span className="text-[11px] text-muted-foreground">
-                  {chosen.migrations.length} Migrationen
-                </span>
-              </div>
-              <p className="text-[11px] leading-relaxed text-muted-foreground">
-                {chosen.objects
-                  .map(
-                    (entry) =>
-                      `${entry.object.selection.schema}.${entry.object.selection.objectName}`,
-                  )
-                  .join(" · ")}
-              </p>
-              <pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-muted/30 p-3 font-mono text-[11px] leading-relaxed">
-                {chosen.migrations.map((entry) => entry.sql).join("\n\n") ||
-                  "Baseline · bestehender Ausgangsstand ohne Migration"}
-              </pre>
-              {changes.has(releasePath(chosen.id)) || !workspace.status?.head ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    void run(async () => {
-                      await versioningRepository({
-                        action: "commit",
-                        repo,
-                        name: `Database release ${chosen.id}`,
-                        paths: [
-                          PROJECT_PATH,
-                          releasePath(chosen.id),
-                          ...chosen.objects.flatMap((item) => [
-                            item.object.path,
-                            ...(item.object.bodyPath ? [item.object.bodyPath] : []),
-                          ]),
-                          ...changedFiles(workspace.status?.changes ?? "").keys(),
-                        ].filter(
-                          (file) =>
-                            file === PROJECT_PATH ||
-                            file === releasePath(chosen.id) ||
-                            file.startsWith("database/objects/"),
-                        ),
-                      });
-                      await refresh();
-                    }, "Release committet")
-                  }
-                >
-                  Release committen
-                </Button>
-              ) : (
-                <Button size="sm" onClick={() => onRollout(chosen.id)}>
-                  Rollout für {chosen.id} planen
-                </Button>
-              )}
-              {revertFrom.map((tip) => (
-                <div key={tip.id} className="flex items-start gap-3 rounded-lg bg-muted/30 p-3">
-                  <Undo2Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                  <div className="min-w-0 flex-1 text-[11px] leading-relaxed">
-                    <p className="font-medium">
-                      {tip.id} auf den Stand von {chosen.id} zurücknehmen
-                    </p>
-                    <p className="text-muted-foreground">
-                      Setzt die Definitionen auf {chosen.id} zurück und bereitet auf der Linie{" "}
-                      {releaseTrack(tip)} einen neuen Release nach {tip.id} mit dem passenden SQL
-                      vor. Ausgerollt wird er wie jeder Release, zuerst auf Test.
-                    </p>
-                  </div>
+          <AnimatePresence initial={false}>
+            {chosen && (
+              <motion.div key="presence" {...appear("rise")} className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-semibold">{chosen.id}</h3>
+                  <span className="text-[11px] text-muted-foreground">
+                    {chosen.migrations.length} Migrationen
+                  </span>
+                </div>
+                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                  {chosen.objects
+                    .map(
+                      (entry) =>
+                        `${entry.object.selection.schema}.${entry.object.selection.objectName}`,
+                    )
+                    .join(" · ")}
+                </p>
+                <pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-muted/30 p-3 font-mono text-[11px] leading-relaxed">
+                  {chosen.migrations.map((entry) => entry.sql).join("\n\n") ||
+                    "Baseline · bestehender Ausgangsstand ohne Migration"}
+                </pre>
+                {changes.has(releasePath(chosen.id)) || !workspace.status?.head ? (
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-7 text-[11px]"
                     onClick={() =>
-                      void run(
-                        () => rollback(chosen, tip),
-                        `Rücknahme von ${tip.id} vorbereitet. SQL prüfen und committen.`,
-                      )
+                      void run(async () => {
+                        await versioningRepository({
+                          action: "commit",
+                          repo,
+                          name: `Database release ${chosen.id}`,
+                          paths: [
+                            PROJECT_PATH,
+                            releasePath(chosen.id),
+                            ...chosen.objects.flatMap((item) => [
+                              item.object.path,
+                              ...(item.object.bodyPath ? [item.object.bodyPath] : []),
+                            ]),
+                            ...changedFiles(workspace.status?.changes ?? "").keys(),
+                          ].filter(
+                            (file) =>
+                              file === PROJECT_PATH ||
+                              file === releasePath(chosen.id) ||
+                              file.startsWith("database/objects/"),
+                          ),
+                        });
+                        await refresh();
+                      }, "Release committet")
                     }
                   >
-                    Zurücknehmen…
+                    Release committen
                   </Button>
-                </div>
-              ))}
-              {chosen.safety && (
-                <details className="text-xs">
-                  <summary className="cursor-pointer">Betriebsplan · {chosen.safety.phase}</summary>
-                  <div className="mt-3 space-y-2">
-                    <p>{chosen.safety.notes || "Noch keine Betriebsnotizen"}</p>
-                    <p>
-                      {chosen.safety.compatibility === "maintenance"
-                        ? "Wartungsfenster erforderlich"
-                        : "Mit laufender Anwendung"}
-                    </p>
-                    <p>
-                      Vorprüfung:{" "}
-                      {chosen.safety.preconditions.map((check) => check.title).join(", ") ||
-                        "Keine"}
-                    </p>
-                    <p>
-                      Nachprüfung:{" "}
-                      {chosen.safety.postconditions.map((check) => check.title).join(", ") ||
-                        "Keine"}
-                    </p>
+                ) : (
+                  <Button size="sm" onClick={() => onRollout(chosen.id)}>
+                    Rollout für {chosen.id} planen
+                  </Button>
+                )}
+                {revertFrom.map((tip) => (
+                  <div key={tip.id} className="flex items-start gap-3 rounded-lg bg-muted/30 p-3">
+                    <Undo2Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                    <div className="min-w-0 flex-1 text-[11px] leading-relaxed">
+                      <p className="font-medium">
+                        {tip.id} auf den Stand von {chosen.id} zurücknehmen
+                      </p>
+                      <p className="text-muted-foreground">
+                        Setzt die Definitionen auf {chosen.id} zurück und bereitet auf der Linie{" "}
+                        {releaseTrack(tip)} einen neuen Release nach {tip.id} mit dem passenden SQL
+                        vor. Ausgerollt wird er wie jeder Release, zuerst auf Test.
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-[11px]"
+                      onClick={() =>
+                        void run(
+                          () => rollback(chosen, tip),
+                          `Rücknahme von ${tip.id} vorbereitet. SQL prüfen und committen.`,
+                        )
+                      }
+                    >
+                      Zurücknehmen…
+                    </Button>
                   </div>
-                </details>
-              )}
-            </div>
-          )}
+                ))}
+                {chosen.safety && (
+                  <details className="text-xs">
+                    <summary className="cursor-pointer">
+                      Betriebsplan · {chosen.safety.phase}
+                    </summary>
+                    <div className="mt-3 space-y-2">
+                      <p>{chosen.safety.notes || "Noch keine Betriebsnotizen"}</p>
+                      <p>
+                        {chosen.safety.compatibility === "maintenance"
+                          ? "Wartungsfenster erforderlich"
+                          : "Mit laufender Anwendung"}
+                      </p>
+                      <p>
+                        Vorprüfung:{" "}
+                        {chosen.safety.preconditions.map((check) => check.title).join(", ") ||
+                          "Keine"}
+                      </p>
+                      <p>
+                        Nachprüfung:{" "}
+                        {chosen.safety.postconditions.map((check) => check.title).join(", ") ||
+                          "Keine"}
+                      </p>
+                    </div>
+                  </details>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </>
       )}
     </div>

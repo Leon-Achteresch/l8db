@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -6,6 +7,7 @@ import { TableDataError } from "@/features/table/table-data-error";
 import { s3CreateFolder, s3RenameObject } from "@/lib/db";
 import { errorMessageOf } from "@/lib/error-details";
 import { useTableScrollState } from "@/lib/hooks/use-table-scroll-state";
+import { appear } from "@/lib/motion-presets";
 import { IS_MAC } from "@/lib/platform";
 import { setBucketDropHandler } from "@/lib/storage/drop-target";
 import { basename, parentPrefix } from "@/lib/storage/s3";
@@ -242,9 +244,14 @@ export function ObjectBrowser({
             {mode !== "search" && truncated && !listing.hasNextPage
               ? " · Liste unvollständig: Der Anbieter liefert keine neue Seitenmarke."
               : ""}
-            {listing.isFetchNextPageError && (
-              <span role="alert"> · Nachladen fehlgeschlagen: {errorMessageOf(listing.error)}</span>
-            )}
+            <AnimatePresence initial={false}>
+              {listing.isFetchNextPageError && (
+                <motion.span key="presence" {...appear("fade")} role="alert">
+                  {" "}
+                  · Nachladen fehlgeschlagen: {errorMessageOf(listing.error)}
+                </motion.span>
+              )}
+            </AnimatePresence>
           </span>
           {listing.hasNextPage ? (
             <Button
@@ -257,9 +264,13 @@ export function ObjectBrowser({
               {listing.isFetchNextPageError ? "Erneut versuchen" : "Weitere laden"}
             </Button>
           ) : null}
-          {!actions.readOnly && (
-            <span className="hidden lg:inline">Dateien hierher ziehen zum Hochladen</span>
-          )}
+          <AnimatePresence initial={false}>
+            {!actions.readOnly && (
+              <motion.span key="presence" {...appear("fade")} className="hidden lg:inline">
+                Dateien hierher ziehen zum Hochladen
+              </motion.span>
+            )}
+          </AnimatePresence>
           <TransferProgress bucket={bucket} />
         </footer>
       </div>

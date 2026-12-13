@@ -1,13 +1,16 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Cloud, ExternalLink, Plus, RefreshCw } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { InlineError } from "@/components/motion/inline-error";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { appwriteConnect, appwriteDisconnect, appwriteProfiles } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { AppwriteProjectView } from "./appwrite-project-view";
 import { BaasDisconnectButton } from "./baas-disconnect-button";
 import { disconnectDescription } from "./disconnect-baas";
@@ -72,11 +75,18 @@ export function AppwriteView({ initialId }: { initialId?: string }) {
             Projekte, Storage, TablesDB mit Zeilen, Funktionen, Nutzer und Sites.
           </p>
         </div>
-        {selected && (
-          <Button variant="outline" size="sm" onClick={() => setAdding((value) => !value)}>
-            <Plus className="size-3.5" /> Projekt hinzufügen
-          </Button>
-        )}
+        <AnimatePresence initial={false}>
+          {selected && (
+            <PresenceButton
+              key="presence"
+              variant="outline"
+              size="sm"
+              onClick={() => setAdding((value) => !value)}
+            >
+              <Plus className="size-3.5" /> Projekt hinzufügen
+            </PresenceButton>
+          )}
+        </AnimatePresence>
       </header>
 
       {profiles.isPending ? (
@@ -87,69 +97,75 @@ export function AppwriteView({ initialId }: { initialId?: string }) {
         </p>
       ) : (
         <>
-          {(!selected || adding) && (
-            <section className="mb-6 max-w-xl rounded-2xl border bg-card p-6">
-              <div className="mb-5 flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                <Cloud className="size-5" />
-              </div>
-              <h2 className="text-lg font-semibold">Appwrite-Projekt verbinden</h2>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                Appwrite verwendet API-Schlüssel pro Projekt. Gib den API-Endpunkt, die Projekt-ID
-                und einen Schlüssel mit Leserechten für die gewünschten Dienste ein. Der Schlüssel
-                wird im OS-Schlüsselbund gespeichert.
-              </p>
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void connect();
-                }}
-                className="mt-5 flex flex-col gap-3"
+          <AnimatePresence initial={false}>
+            {(!selected || adding) && (
+              <motion.section
+                key="presence"
+                {...appear("rise")}
+                className="mb-6 max-w-xl rounded-2xl border bg-card p-6"
               >
-                <Input
-                  type="url"
-                  value={endpoint}
-                  onChange={(event) => setEndpoint(event.target.value)}
-                  placeholder="https://fra.cloud.appwrite.io/v1"
-                  aria-label="Appwrite API-Endpunkt"
-                  autoComplete="url"
-                  required
-                />
-                <Input
-                  value={projectId}
-                  onChange={(event) => setProjectId(event.target.value)}
-                  placeholder="Projekt-ID"
-                  aria-label="Appwrite Projekt-ID"
-                  autoComplete="off"
-                  spellCheck={false}
-                  required
-                />
-                <Input
-                  type="password"
-                  value={apiKey}
-                  onChange={(event) => setApiKey(event.target.value)}
-                  placeholder="API-Schlüssel"
-                  aria-label="Appwrite API-Schlüssel"
-                  autoComplete="off"
-                  spellCheck={false}
-                  required
-                />
-                <Button
-                  type="submit"
-                  disabled={busy || !endpoint || !projectId || !apiKey}
-                  className="self-start"
+                <div className="mb-5 flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                  <Cloud className="size-5" />
+                </div>
+                <h2 className="text-lg font-semibold">Appwrite-Projekt verbinden</h2>
+                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                  Appwrite verwendet API-Schlüssel pro Projekt. Gib den API-Endpunkt, die Projekt-ID
+                  und einen Schlüssel mit Leserechten für die gewünschten Dienste ein. Der Schlüssel
+                  wird im OS-Schlüsselbund gespeichert.
+                </p>
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void connect();
+                  }}
+                  className="mt-5 flex flex-col gap-3"
                 >
-                  {busy ? "Verbinde…" : "Projekt verbinden"}
-                </Button>
-              </form>
-              <button
-                type="button"
-                onClick={() => void openUrl("https://appwrite.io/docs/partners/project/api-keys")}
-                className="mt-4 inline-flex items-center gap-1 text-xs text-primary underline"
-              >
-                API-Schlüssel in Appwrite erstellen <ExternalLink className="size-3" />
-              </button>
-            </section>
-          )}
+                  <Input
+                    type="url"
+                    value={endpoint}
+                    onChange={(event) => setEndpoint(event.target.value)}
+                    placeholder="https://fra.cloud.appwrite.io/v1"
+                    aria-label="Appwrite API-Endpunkt"
+                    autoComplete="url"
+                    required
+                  />
+                  <Input
+                    value={projectId}
+                    onChange={(event) => setProjectId(event.target.value)}
+                    placeholder="Projekt-ID"
+                    aria-label="Appwrite Projekt-ID"
+                    autoComplete="off"
+                    spellCheck={false}
+                    required
+                  />
+                  <Input
+                    type="password"
+                    value={apiKey}
+                    onChange={(event) => setApiKey(event.target.value)}
+                    placeholder="API-Schlüssel"
+                    aria-label="Appwrite API-Schlüssel"
+                    autoComplete="off"
+                    spellCheck={false}
+                    required
+                  />
+                  <Button
+                    type="submit"
+                    disabled={busy || !endpoint || !projectId || !apiKey}
+                    className="self-start"
+                  >
+                    {busy ? "Verbinde…" : "Projekt verbinden"}
+                  </Button>
+                </form>
+                <button
+                  type="button"
+                  onClick={() => void openUrl("https://appwrite.io/docs/partners/project/api-keys")}
+                  className="mt-4 inline-flex items-center gap-1 text-xs text-primary underline"
+                >
+                  API-Schlüssel in Appwrite erstellen <ExternalLink className="size-3" />
+                </button>
+              </motion.section>
+            )}
+          </AnimatePresence>
           {selected && (
             <>
               <div className="mb-6 flex flex-wrap items-center justify-between gap-3">

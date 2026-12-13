@@ -1,4 +1,5 @@
 import { PuzzleIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import gt from "semver/functions/gt";
 import { NewBadge } from "@/components/new-badge";
 import { Badge } from "@/components/ui/badge";
@@ -7,6 +8,7 @@ import { Spinner } from "@/components/ui/spinner";
 import type { ExtensionDescriptor } from "@/lib/extensions/contracts";
 import type { MarketExtension } from "@/lib/extensions/market";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 import { PASSWORD_MANAGER_ID } from "./password-manager";
 
 export function ExtensionMarketCard({
@@ -47,9 +49,17 @@ export function ExtensionMarketCard({
           {openbao.isNew && <NewBadge />}
           <Badge variant="outline">{community ? "Community" : "Offiziell"}</Badge>
           <span className="text-xs text-muted-foreground tabular-nums">v{entry.version}</span>
-          {community && (
-            <span className="text-xs text-muted-foreground">von {entry.publisher}</span>
-          )}
+          <AnimatePresence initial={false}>
+            {community && (
+              <motion.span
+                key="presence"
+                {...presence("fade")}
+                className="text-xs text-muted-foreground"
+              >
+                von {entry.publisher}
+              </motion.span>
+            )}
+          </AnimatePresence>
         </div>
         <p className="mt-0.5 text-xs text-pretty text-muted-foreground">{entry.description}</p>
       </div>

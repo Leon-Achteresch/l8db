@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Database, FileJson, Folder, RefreshCw } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,6 +12,7 @@ import {
   firebaseFirestoreDocuments,
 } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear, presence } from "@/lib/motion-presets";
 
 function displayValue(value: unknown): unknown {
   if (!value || typeof value !== "object") return value;
@@ -169,11 +172,17 @@ export function FirebaseFirestoreView({ projectId }: { projectId: string }) {
               </button>
             ))}
           </div>
-          {databases.data.unreachable.length > 0 && (
-            <p className="mt-3 text-xs text-muted-foreground">
-              {databases.data.unreachable.length} Datenbank(en) nicht erreichbar.
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {databases.data.unreachable.length > 0 && (
+              <motion.p
+                key="presence"
+                {...presence("rise")}
+                className="mt-3 text-xs text-muted-foreground"
+              >
+                {databases.data.unreachable.length} Datenbank(en) nicht erreichbar.
+              </motion.p>
+            )}
+          </AnimatePresence>
           {database && (
             <>
               <p className="mt-3 text-xs text-muted-foreground">
@@ -181,16 +190,19 @@ export function FirebaseFirestoreView({ projectId }: { projectId: string }) {
               </p>
               <div className="mt-4 border-t pt-4">
                 <div className="flex min-w-0 items-center gap-2">
-                  {(collectionPath || selectedDocument) && (
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="Firestore zurück"
-                      onClick={goBack}
-                    >
-                      <ChevronLeft className="size-4" />
-                    </Button>
-                  )}
+                  <AnimatePresence initial={false}>
+                    {(collectionPath || selectedDocument) && (
+                      <PresenceButton
+                        key="presence"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="Firestore zurück"
+                        onClick={goBack}
+                      >
+                        <ChevronLeft className="size-4" />
+                      </PresenceButton>
+                    )}
+                  </AnimatePresence>
                   <p className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
                     /{databaseId}/
                     {selectedDocument ? documentPath(selectedDocument) : (collectionPath ?? "")}
@@ -211,36 +223,48 @@ export function FirebaseFirestoreView({ projectId }: { projectId: string }) {
                     <RefreshCw className="size-3.5" />
                   </Button>
                 </div>
-                {selectedDocument && (
-                  <div className="mt-4 rounded-xl border bg-background/50 p-3">
-                    <div className="flex items-center gap-2 text-xs font-medium">
-                      <FileJson className="size-3.5" /> {selectedDocument.name.split("/").at(-1)}
-                    </div>
-                    {!selectedDocument.createTime && (
+                <AnimatePresence initial={false}>
+                  {selectedDocument && (
+                    <motion.div
+                      key="presence"
+                      {...appear("rise")}
+                      className="mt-4 rounded-xl border bg-background/50 p-3"
+                    >
+                      <div className="flex items-center gap-2 text-xs font-medium">
+                        <FileJson className="size-3.5" /> {selectedDocument.name.split("/").at(-1)}
+                      </div>
+                      <AnimatePresence initial={false}>
+                        {!selectedDocument.createTime && (
+                          <motion.p
+                            key="presence"
+                            {...appear("rise")}
+                            className="mt-2 text-[11px] text-muted-foreground"
+                          >
+                            Übergeordnetes Dokument ohne eigene Daten
+                          </motion.p>
+                        )}
+                      </AnimatePresence>
                       <p className="mt-2 text-[11px] text-muted-foreground">
-                        Übergeordnetes Dokument ohne eigene Daten
+                        Aktualisiert:{" "}
+                        {selectedDocument.updateTime
+                          ? new Date(selectedDocument.updateTime).toLocaleString("de-DE")
+                          : "Nicht angegeben"}
                       </p>
-                    )}
-                    <p className="mt-2 text-[11px] text-muted-foreground">
-                      Aktualisiert:{" "}
-                      {selectedDocument.updateTime
-                        ? new Date(selectedDocument.updateTime).toLocaleString("de-DE")
-                        : "Nicht angegeben"}
-                    </p>
-                    <pre className="mt-3 max-h-72 overflow-auto rounded-lg bg-muted/50 p-3 text-[11px] leading-relaxed">
-                      {JSON.stringify(
-                        Object.fromEntries(
-                          Object.entries(selectedDocument.fields).map(([key, value]) => [
-                            key,
-                            displayValue(value),
-                          ]),
-                        ),
-                        null,
-                        2,
-                      )}
-                    </pre>
-                  </div>
-                )}
+                      <pre className="mt-3 max-h-72 overflow-auto rounded-lg bg-muted/50 p-3 text-[11px] leading-relaxed">
+                        {JSON.stringify(
+                          Object.fromEntries(
+                            Object.entries(selectedDocument.fields).map(([key, value]) => [
+                              key,
+                              displayValue(value),
+                            ]),
+                          ),
+                          null,
+                          2,
+                        )}
+                      </pre>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
                 {(!collectionPath || selectedDocument) &&
                   (collections.isPending ? (
                     <p className="mt-4 text-xs text-muted-foreground">
@@ -275,30 +299,36 @@ export function FirebaseFirestoreView({ projectId }: { projectId: string }) {
                           ))}
                         </div>
                       )}
-                      {(collectionPages.length > 1 || collections.data.nextPageToken) && (
-                        <div className="mt-3 flex justify-end gap-2">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={collectionPages.length === 1}
-                            onClick={() => setCollectionPages((pages) => pages.slice(0, -1))}
+                      <AnimatePresence initial={false}>
+                        {(collectionPages.length > 1 || collections.data.nextPageToken) && (
+                          <motion.div
+                            key="presence"
+                            {...appear("rise")}
+                            className="mt-3 flex justify-end gap-2"
                           >
-                            <ChevronLeft className="size-3.5" /> Zurück
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={!collections.data.nextPageToken}
-                            onClick={() => {
-                              const nextPageToken = collections.data.nextPageToken;
-                              if (nextPageToken)
-                                setCollectionPages((pages) => [...pages, nextPageToken]);
-                            }}
-                          >
-                            Weiter <ChevronRight className="size-3.5" />
-                          </Button>
-                        </div>
-                      )}
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={collectionPages.length === 1}
+                              onClick={() => setCollectionPages((pages) => pages.slice(0, -1))}
+                            >
+                              <ChevronLeft className="size-3.5" /> Zurück
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={!collections.data.nextPageToken}
+                              onClick={() => {
+                                const nextPageToken = collections.data.nextPageToken;
+                                if (nextPageToken)
+                                  setCollectionPages((pages) => [...pages, nextPageToken]);
+                              }}
+                            >
+                              Weiter <ChevronRight className="size-3.5" />
+                            </Button>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
                     </>
                   ))}
                 {collectionPath &&
@@ -342,35 +372,41 @@ export function FirebaseFirestoreView({ projectId }: { projectId: string }) {
                           ))}
                         </div>
                       )}
-                      {(documentPages.length > 1 || documents.data.nextPageToken) && (
-                        <div className="mt-3 flex justify-end gap-2">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={documentPages.length === 1}
-                            onClick={() => {
-                              setDocumentPages((pages) => pages.slice(0, -1));
-                              setSelectedDocument(null);
-                            }}
+                      <AnimatePresence initial={false}>
+                        {(documentPages.length > 1 || documents.data.nextPageToken) && (
+                          <motion.div
+                            key="presence"
+                            {...appear("rise")}
+                            className="mt-3 flex justify-end gap-2"
                           >
-                            <ChevronLeft className="size-3.5" /> Zurück
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={!documents.data.nextPageToken}
-                            onClick={() => {
-                              const nextPageToken = documents.data.nextPageToken;
-                              if (nextPageToken) {
-                                setDocumentPages((pages) => [...pages, nextPageToken]);
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={documentPages.length === 1}
+                              onClick={() => {
+                                setDocumentPages((pages) => pages.slice(0, -1));
                                 setSelectedDocument(null);
-                              }
-                            }}
-                          >
-                            Weiter <ChevronRight className="size-3.5" />
-                          </Button>
-                        </div>
-                      )}
+                              }}
+                            >
+                              <ChevronLeft className="size-3.5" /> Zurück
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={!documents.data.nextPageToken}
+                              onClick={() => {
+                                const nextPageToken = documents.data.nextPageToken;
+                                if (nextPageToken) {
+                                  setDocumentPages((pages) => [...pages, nextPageToken]);
+                                  setSelectedDocument(null);
+                                }
+                              }}
+                            >
+                              Weiter <ChevronRight className="size-3.5" />
+                            </Button>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
                     </>
                   ))}
               </div>

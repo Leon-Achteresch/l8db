@@ -1,7 +1,10 @@
 import { MessageSquarePlusIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { Fragment, useMemo, useState } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { appear } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import type { PullComment } from "@/lib/versioning/forge";
 import { reviewRows } from "@/lib/versioning/review";
@@ -61,19 +64,21 @@ export function VersioningReviewDiff({
     return <p className="px-3 py-4 text-[11px] text-muted-foreground">Inhalt unverändert.</p>;
   return (
     <div className="min-w-0 space-y-2">
-      {placed.loose.length > 0 && (
-        <div className="space-y-2">
-          <p className="text-[10px] text-muted-foreground">Kommentare zu älteren Ständen</p>
-          {placed.loose.map((thread) => (
-            <VersioningCommentThread
-              key={thread[0].thread}
-              comments={thread}
-              compact
-              onReply={onReply ? (body) => onReply(thread, body) : undefined}
-            />
-          ))}
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {placed.loose.length > 0 && (
+          <motion.div key="presence" {...appear("rise")} className="space-y-2">
+            <p className="text-[10px] text-muted-foreground">Kommentare zu älteren Ständen</p>
+            {placed.loose.map((thread) => (
+              <VersioningCommentThread
+                key={thread[0].thread}
+                comments={thread}
+                compact
+                onReply={onReply ? (body) => onReply(thread, body) : undefined}
+              />
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
       <div className="overflow-x-auto rounded-lg border border-border/60 bg-muted/10 font-mono text-[11px] leading-5">
         <table className="w-full border-collapse">
           <tbody>
@@ -182,11 +187,19 @@ export function VersioningReviewDiff({
           </tbody>
         </table>
       </div>
-      {rows.length > limit && (
-        <Button size="sm" variant="ghost" onClick={() => setLimit(limit + PAGE)}>
-          Weitere {Math.min(PAGE, rows.length - limit)} von {rows.length - limit} Zeilen anzeigen
-        </Button>
-      )}
+      <AnimatePresence initial={false}>
+        {rows.length > limit && (
+          <PresenceButton
+            key="presence"
+            exit={false}
+            size="sm"
+            variant="ghost"
+            onClick={() => setLimit(limit + PAGE)}
+          >
+            Weitere {Math.min(PAGE, rows.length - limit)} von {rows.length - limit} Zeilen anzeigen
+          </PresenceButton>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

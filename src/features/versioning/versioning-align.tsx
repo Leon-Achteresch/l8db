@@ -1,7 +1,9 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear, presence } from "@/lib/motion-presets";
 import type { AlignmentDraft } from "@/lib/versioning/align";
 import type { DatabaseRelease, DatabaseTarget } from "@/lib/versioning/types";
 import { VersioningSelect } from "./versioning-select";
@@ -67,40 +69,57 @@ export function VersioningAlign({
       >
         Vorschau
       </Button>
-      {draft && (
-        <div className="space-y-2">
-          <p>
-            {draft.open.length} offene Änderungen bis {draft.standard} · {draft.variances.length}{" "}
-            Abweichungen werden auf {draft.from} zurückgeführt
-          </p>
-          {draft.variances.length > 0 && (
-            <p className="font-mono text-[11px]">{draft.variances.join(", ")}</p>
-          )}
-          {draft.issues.map((issue) => (
-            <p key={issue.label} className="text-amber-600 dark:text-amber-400">
-              {issue.label}: {issue.reason}
+      <AnimatePresence initial={false}>
+        {draft && (
+          <motion.div key="presence" {...presence("rise")} className="space-y-2">
+            <p>
+              {draft.open.length} offene Änderungen bis {draft.standard} · {draft.variances.length}{" "}
+              Abweichungen werden auf {draft.from} zurückgeführt
             </p>
-          ))}
-          {draft.sql && (
-            <pre className="max-h-64 overflow-auto whitespace-pre-wrap text-[11px]">
-              {draft.sql}
-            </pre>
-          )}
-          <ol className="list-decimal space-y-1 pl-4 text-muted-foreground">
-            <li>Angleich-Änderung speichern und committen, dann als Einzeländerung ausrollen.</li>
-            <li>Abschließen: Abweichungen entfernen, Linie main, Teamkonfiguration committen.</li>
-            <li>{draft.standard} wie gewohnt ausrollen.</li>
-          </ol>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" disabled={busy || !draft.change} onClick={() => onSave(draft)}>
-              Angleich-Änderung committen
-            </Button>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => onFinish(standard)}>
-              Abschließen
-            </Button>
-          </div>
-        </div>
-      )}
+            <AnimatePresence initial={false}>
+              {draft.variances.length > 0 && (
+                <motion.p key="presence" {...appear("rise")} className="font-mono text-[11px]">
+                  {draft.variances.join(", ")}
+                </motion.p>
+              )}
+            </AnimatePresence>
+            {draft.issues.map((issue) => (
+              <p key={issue.label} className="text-amber-600 dark:text-amber-400">
+                {issue.label}: {issue.reason}
+              </p>
+            ))}
+            <AnimatePresence initial={false}>
+              {draft.sql && (
+                <motion.pre
+                  key="presence"
+                  {...appear("rise")}
+                  className="max-h-64 overflow-auto whitespace-pre-wrap text-[11px]"
+                >
+                  {draft.sql}
+                </motion.pre>
+              )}
+            </AnimatePresence>
+            <ol className="list-decimal space-y-1 pl-4 text-muted-foreground">
+              <li>Angleich-Änderung speichern und committen, dann als Einzeländerung ausrollen.</li>
+              <li>Abschließen: Abweichungen entfernen, Linie main, Teamkonfiguration committen.</li>
+              <li>{draft.standard} wie gewohnt ausrollen.</li>
+            </ol>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" disabled={busy || !draft.change} onClick={() => onSave(draft)}>
+                Angleich-Änderung committen
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => onFinish(standard)}
+              >
+                Abschließen
+              </Button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <Button size="sm" variant="ghost" className="self-start" onClick={onClose}>
         Schließen
       </Button>

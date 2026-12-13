@@ -1,4 +1,5 @@
 import { MoreVerticalIcon, SquareIcon, UserIcon, XIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,6 +15,7 @@ import { formatDateTime, formatSeconds } from "@/features/monitor/monitor-view/f
 import { LocksTable } from "@/features/sessions/sessions-view/locks-table";
 import { copyWithToast } from "@/lib/clipboard";
 import type { SessionInfo } from "@/lib/db";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { LiveIndexBuildProgress } from "./live-index-build-progress";
 import { LiveQueryCard } from "./live-query-card";
@@ -75,9 +77,17 @@ export function LiveSessionDetails({ m, session }: { m: LiveMonitorState; sessio
                 {sessionStateLabel(session)}
               </Badge>
             </div>
-            {session.is_self && (
-              <p className="text-[11px] text-muted-foreground">Eigene Monitor-Verbindung</p>
-            )}
+            <AnimatePresence initial={false}>
+              {session.is_self && (
+                <motion.p
+                  key="presence"
+                  {...presence("rise")}
+                  className="text-[11px] text-muted-foreground"
+                >
+                  Eigene Monitor-Verbindung
+                </motion.p>
+              )}
+            </AnimatePresence>
           </div>
           <Button
             size="sm"

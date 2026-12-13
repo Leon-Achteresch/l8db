@@ -1,6 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { open } from "@tauri-apps/plugin-dialog";
 import { BookOpen, FolderOpen, Keyboard, Link2, Plus, Route, Upload } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { AppLogo } from "@/components/app-logo";
@@ -11,6 +12,7 @@ import { resolveOpenFiles } from "@/lib/db";
 import { runOpenFileActions } from "@/lib/file-open";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { emitHotkeyAction } from "@/lib/hotkeys";
+import { presence } from "@/lib/motion-presets";
 import { useHasNewFeatures } from "@/lib/new-features";
 import { useNotebookStore } from "@/lib/notebook/store";
 import { useTourStore } from "@/lib/tour/store";
@@ -127,24 +129,30 @@ export function ConnectionsEmptyState({
                 />
               </div>
             </section>
-            {recent.length > 0 && (
-              <section aria-labelledby="welcome-recent">
-                <h2 id="welcome-recent" className="mb-3 text-sm font-semibold">
-                  Zuletzt geöffnet
-                </h2>
-                <div className="space-y-1">
-                  {recent.slice(0, 5).map((entry) => (
-                    <WelcomeAction
-                      key={entry.path}
-                      icon={BookOpen}
-                      label={entry.name}
-                      description="Notebook"
-                      onClick={() => void openRecent(entry.path)}
-                    />
-                  ))}
-                </div>
-              </section>
-            )}
+            <AnimatePresence initial={false}>
+              {recent.length > 0 && (
+                <motion.section
+                  key="presence"
+                  {...presence("rise")}
+                  aria-labelledby="welcome-recent"
+                >
+                  <h2 id="welcome-recent" className="mb-3 text-sm font-semibold">
+                    Zuletzt geöffnet
+                  </h2>
+                  <div className="space-y-1">
+                    {recent.slice(0, 5).map((entry) => (
+                      <WelcomeAction
+                        key={entry.path}
+                        icon={BookOpen}
+                        label={entry.name}
+                        description="Notebook"
+                        onClick={() => void openRecent(entry.path)}
+                      />
+                    ))}
+                  </div>
+                </motion.section>
+              )}
+            </AnimatePresence>
           </div>
           <aside aria-label="Tastenkürzel und Hilfe" className="min-w-0 space-y-10">
             <WelcomeShortcuts />

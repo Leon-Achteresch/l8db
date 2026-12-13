@@ -12,6 +12,7 @@ import {
   TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,7 @@ import {
   useActiveSchema,
 } from "@/lib/db-selection";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 import { useSchemasQuery } from "@/lib/queries";
 import { activeRenames, buildSyncScript, renderSyncScript } from "@/lib/schema-compare/script";
 import {
@@ -372,18 +374,22 @@ export function SchemaCompareView({ tabId }: { tabId?: string } = {}) {
                       {selectedCount} ausgewählt
                     </span>
                   </div>
-                  {focus && (
-                    <button
-                      type="button"
-                      className="flex items-center gap-1 self-start rounded-md bg-accent px-1.5 py-0.5 text-xs"
-                      onClick={() => setFocus(null)}
-                    >
-                      {focus.type ? `${OBJECT_TYPE_META[focus.type].plural} · ` : ""}
-                      {STATUS_LABEL[focus.status]}
-                      <XIcon className="size-3" />
-                      <span className="sr-only">Filter aufheben</span>
-                    </button>
-                  )}
+                  <AnimatePresence initial={false}>
+                    {focus && (
+                      <motion.button
+                        key="presence"
+                        {...presence("pop")}
+                        type="button"
+                        className="flex items-center gap-1 self-start rounded-md bg-accent px-1.5 py-0.5 text-xs"
+                        onClick={() => setFocus(null)}
+                      >
+                        {focus.type ? `${OBJECT_TYPE_META[focus.type].plural} · ` : ""}
+                        {STATUS_LABEL[focus.status]}
+                        <XIcon className="size-3" />
+                        <span className="sr-only">Filter aufheben</span>
+                      </motion.button>
+                    )}
+                  </AnimatePresence>
                   {result.omitted ? (
                     <p
                       role="status"

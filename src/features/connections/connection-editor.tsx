@@ -6,6 +6,7 @@ import { BaasConnectForm } from "@/features/baas/baas-connect-form";
 import { BAAS_PROVIDERS, type BaasProvider } from "@/features/baas/baas-providers";
 import { serverLabel } from "@/lib/connection-groups";
 import { installsOwnDriver } from "@/lib/drivers";
+import { presence } from "@/lib/motion-presets";
 import { ConnectionDetailsStep } from "./connection-editor/details-step";
 import { ConnectionProviderStep } from "./connection-editor/provider-step";
 import { ConnectionTestResultStatus } from "./connection-editor/test-result-status";
@@ -57,8 +58,28 @@ export function ConnectionEditor({
       <header className="flex shrink-0 items-center justify-between gap-3 px-4 pt-3 pb-3">
         <div className="flex min-w-0 flex-1 items-center gap-3">
           {guided && !baas && <SetupStepper step={step} onStep={(next) => setStep(next)} />}
-          {title && <h2 className="truncate text-sm font-semibold tracking-tight">{title}</h2>}
-          {subtitle && <p className="truncate text-xs text-muted-foreground">{subtitle}</p>}
+          <AnimatePresence initial={false}>
+            {title && (
+              <motion.h2
+                key="presence"
+                {...presence("rise")}
+                className="truncate text-sm font-semibold tracking-tight"
+              >
+                {title}
+              </motion.h2>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {subtitle && (
+              <motion.p
+                key="presence"
+                {...presence("rise")}
+                className="truncate text-xs text-muted-foreground"
+              >
+                {subtitle}
+              </motion.p>
+            )}
+          </AnimatePresence>
         </div>
         <Button
           variant="ghost"
@@ -125,11 +146,13 @@ export function ConnectionEditor({
               </motion.div>
             </AnimatePresence>
           </fieldset>
-          {step === 2 && result.status !== "idle" && (
-            <div className="shrink-0 px-4 pt-2">
-              <ConnectionTestResultStatus result={result} elapsed={editor.elapsed} />
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {step === 2 && result.status !== "idle" && (
+              <motion.div key="presence" {...presence("rise")} className="shrink-0 px-4 pt-2">
+                <ConnectionTestResultStatus result={result} elapsed={editor.elapsed} />
+              </motion.div>
+            )}
+          </AnimatePresence>
           <footer
             data-tour="connection-save"
             className="flex shrink-0 items-center justify-between gap-2 px-4 py-3"

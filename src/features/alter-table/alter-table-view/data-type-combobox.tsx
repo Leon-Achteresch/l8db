@@ -1,4 +1,5 @@
 import { CheckIcon, ChevronsUpDownIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import {
   Command,
@@ -17,6 +18,7 @@ import {
   typeLength,
 } from "@/features/alter-table/alter-table-view/data-types";
 import type { DatabaseKind } from "@/lib/db";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 
 export interface DataTypeComboboxProps {
@@ -95,11 +97,17 @@ export function DataTypeCombobox({ value, onChange, kind, className }: DataTypeC
               ))}
             </CommandList>
           </Command>
-          {isCustom && (
-            <div className="border-t px-2 py-1.5 text-[10px] text-muted-foreground">
-              Aktuell: <span className="font-mono">{value}</span>
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {isCustom && (
+              <motion.div
+                key="presence"
+                {...presence("rise")}
+                className="border-t px-2 py-1.5 text-[10px] text-muted-foreground"
+              >
+                Aktuell: <span className="font-mono">{value}</span>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </PopoverContent>
       </Popover>
       {sized && (

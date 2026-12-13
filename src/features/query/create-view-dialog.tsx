@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,7 @@ import type { SavedConnection } from "@/lib/connections/types";
 import { executeQuery } from "@/lib/db";
 import { errorMessageOf } from "@/lib/error-details";
 import { identifierStyleForKind, quoteIdentifier } from "@/lib/export";
+import { presence } from "@/lib/motion-presets";
 import { useCapabilities } from "@/lib/providers";
 import { isConnectionQuery } from "@/lib/query-client";
 import {
@@ -127,24 +129,26 @@ export function CreateViewDialog({
               onChange={(event) => setName(event.target.value)}
             />
           </div>
-          {tempMode !== null && persistentAllowed && (
-            <div className="flex items-start gap-2">
-              <Checkbox
-                id="create-view-temporary"
-                className="mt-0.5"
-                checked={temporaryChoice}
-                onCheckedChange={(v) => setTemporaryChoice(Boolean(v))}
-              />
-              <Label htmlFor="create-view-temporary" className="text-xs font-normal leading-snug">
-                Temporär, nur für diese Sitzung
-                <span className="block text-muted-foreground">
-                  {tempMode === "native"
-                    ? "Wird als TEMP VIEW auf der Verbindung angelegt und verschwindet beim Trennen."
-                    : "Wird nicht in der Datenbank angelegt. l8db setzt die Abfrage beim Ausführen als CTE ein; die View verschwindet beim Trennen der Verbindung."}
-                </span>
-              </Label>
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {tempMode !== null && persistentAllowed && (
+              <motion.div key="presence" {...presence("rise")} className="flex items-start gap-2">
+                <Checkbox
+                  id="create-view-temporary"
+                  className="mt-0.5"
+                  checked={temporaryChoice}
+                  onCheckedChange={(v) => setTemporaryChoice(Boolean(v))}
+                />
+                <Label htmlFor="create-view-temporary" className="text-xs font-normal leading-snug">
+                  Temporär, nur für diese Sitzung
+                  <span className="block text-muted-foreground">
+                    {tempMode === "native"
+                      ? "Wird als TEMP VIEW auf der Verbindung angelegt und verschwindet beim Trennen."
+                      : "Wird nicht in der Datenbank angelegt. l8db setzt die Abfrage beim Ausführen als CTE ein; die View verschwindet beim Trennen der Verbindung."}
+                  </span>
+                </Label>
+              </motion.div>
+            )}
+          </AnimatePresence>
           {error ? <p className="text-xs break-words text-destructive">{error}</p> : null}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

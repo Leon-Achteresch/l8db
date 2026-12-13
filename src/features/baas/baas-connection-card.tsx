@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowUpRight, MoreHorizontal, Pencil, Play, Trash2 } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { IconMenu, IconMenuContent, IconMenuItem, IconMenuSeparator } from "@/components/icon-menu";
@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { SavedConnection } from "@/lib/connections/types";
 import { SPRING_LAYOUT } from "@/lib/ease";
+import { presence } from "@/lib/motion-presets";
 import { activateConnectionWithToast } from "@/lib/ssh";
 import { BAAS_PROVIDERS } from "./baas-providers";
 import { type BaasSection, DATABASE_LABEL, PROVIDER_SECTIONS, SECTION_INFO } from "./baas-sections";
@@ -135,14 +136,20 @@ export function BaasConnectionCard({
             <p className="truncate font-medium text-foreground/90">
               {DATABASE_LABEL[connection.provider]}
             </p>
-            {supabase && (
-              <p className="flex items-center gap-1 truncate text-muted-foreground">
-                <span
-                  className={`size-1.5 shrink-0 rounded-full ${database ? "bg-emerald-500" : "bg-muted-foreground/40"}`}
-                />
-                {database ? "Im SQL-Arbeitsplatz verbunden" : "Noch nicht verbunden"}
-              </p>
-            )}
+            <AnimatePresence initial={false}>
+              {supabase && (
+                <motion.p
+                  key="presence"
+                  {...presence("rise")}
+                  className="flex items-center gap-1 truncate text-muted-foreground"
+                >
+                  <span
+                    className={`size-1.5 shrink-0 rounded-full ${database ? "bg-emerald-500" : "bg-muted-foreground/40"}`}
+                  />
+                  {database ? "Im SQL-Arbeitsplatz verbunden" : "Noch nicht verbunden"}
+                </motion.p>
+              )}
+            </AnimatePresence>
           </div>
           {supabase ? (
             database ? (
@@ -161,24 +168,30 @@ export function BaasConnectionCard({
           )}
         </div>
 
-        {sections.length > 0 && (
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {sections.map((section) => {
-              const Icon = SECTION_INFO[section].icon;
-              return (
-                <button
-                  key={section}
-                  type="button"
-                  onClick={() => open(section)}
-                  className="inline-flex h-6 items-center gap-1 rounded-full border bg-background px-2 text-[11px] text-muted-foreground transition-colors hover:border-foreground/25 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Icon className="size-3" />
-                  {SECTION_INFO[section].label}
-                </button>
-              );
-            })}
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {sections.length > 0 && (
+            <motion.div
+              key="presence"
+              {...presence("rise")}
+              className="mt-2 flex flex-wrap gap-1.5"
+            >
+              {sections.map((section) => {
+                const Icon = SECTION_INFO[section].icon;
+                return (
+                  <button
+                    key={section}
+                    type="button"
+                    onClick={() => open(section)}
+                    className="inline-flex h-6 items-center gap-1 rounded-full border bg-background px-2 text-[11px] text-muted-foreground transition-colors hover:border-foreground/25 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Icon className="size-3" />
+                    {SECTION_INFO[section].label}
+                  </button>
+                );
+              })}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       <div className="mt-4 flex items-center justify-end border-t border-border/40 pt-3">

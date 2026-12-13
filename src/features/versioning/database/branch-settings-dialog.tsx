@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { expiryText, hoursFromNow, validBranchName } from "@/lib/branching/model";
 import { type BranchingDatabase, type BranchMeta, branchingUpdate } from "@/lib/db";
+import { presence } from "@/lib/motion-presets";
 import { VersioningSelect } from "../versioning-select";
 import type { BranchingWorkspace } from "./use-branching";
 
@@ -87,17 +89,31 @@ export function BranchSettingsDialog({
               className="font-mono"
               disabled={locked}
             />
-            {nameError && <span className="text-destructive">{nameError}</span>}
-            {locked && (
-              <span className="text-muted-foreground">
-                Geschützte Branches lassen sich nicht umbenennen.
-              </span>
-            )}
-            {renamed && database.sessions > 0 && (
-              <span className="text-amber-700 dark:text-amber-300">
-                Umbenennen gelingt nur ohne offene Verbindungen ({database.sessions}).
-              </span>
-            )}
+            <AnimatePresence initial={false}>
+              {nameError && (
+                <motion.span key="presence" {...presence("fade")} className="text-destructive">
+                  {nameError}
+                </motion.span>
+              )}
+            </AnimatePresence>
+            <AnimatePresence initial={false}>
+              {locked && (
+                <motion.span key="presence" {...presence("fade")} className="text-muted-foreground">
+                  Geschützte Branches lassen sich nicht umbenennen.
+                </motion.span>
+              )}
+            </AnimatePresence>
+            <AnimatePresence initial={false}>
+              {renamed && database.sessions > 0 && (
+                <motion.span
+                  key="presence"
+                  {...presence("fade")}
+                  className="text-amber-700 dark:text-amber-300"
+                >
+                  Umbenennen gelingt nur ohne offene Verbindungen ({database.sessions}).
+                </motion.span>
+              )}
+            </AnimatePresence>
           </label>
           <div className="space-y-1.5 text-xs">
             <span className="font-medium">Ablauf</span>
@@ -118,20 +134,26 @@ export function BranchSettingsDialog({
             </span>
             <Switch checked={locked} onCheckedChange={setLocked} aria-label="Branch schützen" />
           </label>
-          {unlocking && (
-            <label className="block space-y-1.5 text-xs">
-              <span className="text-muted-foreground">
-                Schutz aufheben: <span className="font-mono text-foreground">{database.name}</span>{" "}
-                eingeben
-              </span>
-              <Input
-                value={confirm}
-                onChange={(event) => setConfirm(event.target.value)}
-                className="font-mono"
-                aria-label="Name zur Bestätigung"
-              />
-            </label>
-          )}
+          <AnimatePresence initial={false}>
+            {unlocking && (
+              <motion.label
+                key="presence"
+                {...presence("rise")}
+                className="block space-y-1.5 text-xs"
+              >
+                <span className="text-muted-foreground">
+                  Schutz aufheben:{" "}
+                  <span className="font-mono text-foreground">{database.name}</span> eingeben
+                </span>
+                <Input
+                  value={confirm}
+                  onChange={(event) => setConfirm(event.target.value)}
+                  className="font-mono"
+                  aria-label="Name zur Bestätigung"
+                />
+              </motion.label>
+            )}
+          </AnimatePresence>
           <DialogFooter>
             <Button type="button" variant="ghost" size="sm" onClick={onClose}>
               Abbrechen

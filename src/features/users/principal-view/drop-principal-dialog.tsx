@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import {
   AlertDialog,
@@ -11,6 +12,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { PrincipalKind } from "@/lib/db";
+import { presence } from "@/lib/motion-presets";
 
 interface DropPrincipalDialogProps {
   open: boolean;
@@ -43,12 +45,18 @@ export function DropPrincipalDialog({
           <AlertDialogTitle>{name} löschen?</AlertDialogTitle>
           <AlertDialogDescription className="font-mono text-xs">{statement}</AlertDialogDescription>
         </AlertDialogHeader>
-        {label && (
-          <label className="flex cursor-pointer items-center gap-2 text-[13px]">
-            <Checkbox checked={cascade} onCheckedChange={(on) => setCascade(on === true)} />
-            {label}
-          </label>
-        )}
+        <AnimatePresence initial={false}>
+          {label && (
+            <motion.label
+              key="presence"
+              {...presence("rise")}
+              className="flex cursor-pointer items-center gap-2 text-[13px]"
+            >
+              <Checkbox checked={cascade} onCheckedChange={(on) => setCascade(on === true)} />
+              {label}
+            </motion.label>
+          )}
+        </AnimatePresence>
         <AlertDialogFooter>
           <AlertDialogCancel>Abbrechen</AlertDialogCancel>
           <AlertDialogAction variant="destructive" onClick={() => onDrop(cascade)}>

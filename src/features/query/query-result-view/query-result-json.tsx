@@ -1,7 +1,9 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useDeferredValue, useMemo, useState } from "react";
 import { Input } from "@/components/ui/input";
 import type { QueryResult } from "@/lib/db";
 import { rowsContainingText } from "@/lib/grid-search";
+import { presence } from "@/lib/motion-presets";
 import { useQueryWorkspace } from "@/lib/query-workspace";
 import { QueryJsonRows } from "../query-json-rows";
 
@@ -32,29 +34,41 @@ export function QueryResultJson({
         }
       }}
     >
-      {searchOpen && (
-        <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1.5">
-          <Input
-            autoFocus
-            className="h-7 w-48 text-xs"
-            aria-label="Ergebnisse durchsuchen"
-            placeholder="Ergebnisse durchsuchen…"
-            value={search}
-            onChange={(e) => onSearchChange(e.target.value)}
-            onFocus={(e) => e.currentTarget.select()}
-            onKeyDown={(e) => {
-              if (e.key !== "Escape") return;
-              onSearchChange("");
-              setSearchOpen(false);
-            }}
-          />
-          {term && (
-            <span className="text-[10px] tabular-nums text-muted-foreground">
-              {rows.length} / {result.rows.length} Zeilen
-            </span>
-          )}
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {searchOpen && (
+          <motion.div
+            key="presence"
+            {...presence("rise")}
+            className="flex shrink-0 items-center gap-2 border-b px-3 py-1.5"
+          >
+            <Input
+              autoFocus
+              className="h-7 w-48 text-xs"
+              aria-label="Ergebnisse durchsuchen"
+              placeholder="Ergebnisse durchsuchen…"
+              value={search}
+              onChange={(e) => onSearchChange(e.target.value)}
+              onFocus={(e) => e.currentTarget.select()}
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                onSearchChange("");
+                setSearchOpen(false);
+              }}
+            />
+            <AnimatePresence initial={false}>
+              {term && (
+                <motion.span
+                  key="presence"
+                  {...presence("fade")}
+                  className="text-[10px] tabular-nums text-muted-foreground"
+                >
+                  {rows.length} / {result.rows.length} Zeilen
+                </motion.span>
+              )}
+            </AnimatePresence>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <QueryJsonRows rows={rows} columnCount={result.columns.length} fontSize={fontSize} />
     </div>
   );

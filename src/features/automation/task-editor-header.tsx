@@ -7,6 +7,7 @@ import {
   TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useId, useState } from "react";
 import { IconButton } from "@/components/icon-button";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ValidationIssue } from "@/lib/db/automation";
+import { appear } from "@/lib/motion-presets";
 import { detectShortcutPlatform } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 
@@ -124,11 +126,17 @@ export function TaskEditorHeader({
                     ? `${warnings} ${warnings === 1 ? "Hinweis" : "Hinweise"}`
                     : "Bereit"}
               </span>
-              {errors.length > 0 && warnings > 0 && (
-                <span className="font-normal text-muted-foreground tabular-nums">
-                  · {warnings} {warnings === 1 ? "Hinweis" : "Hinweise"}
-                </span>
-              )}
+              <AnimatePresence initial={false}>
+                {errors.length > 0 && warnings > 0 && (
+                  <motion.span
+                    key="presence"
+                    {...appear("fade")}
+                    className="font-normal text-muted-foreground tabular-nums"
+                  >
+                    · {warnings} {warnings === 1 ? "Hinweis" : "Hinweise"}
+                  </motion.span>
+                )}
+              </AnimatePresence>
             </button>
           </PopoverTrigger>
           <PopoverContent align="start" className="w-96 p-1">

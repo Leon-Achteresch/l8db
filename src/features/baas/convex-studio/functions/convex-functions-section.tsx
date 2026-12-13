@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { convexStudioFunctionsList } from "@/lib/db/convex-studio-functions";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { BaasSectionHeader } from "../../baas-section-header";
 import { BaasSidebarPortal } from "../../baas-sidebar-portal";
 import type { ConvexStudioSectionProps } from "../convex-studio-sections";
@@ -63,14 +65,25 @@ export function ConvexFunctionsSection({ deployment }: ConvexStudioSectionProps)
           </>
         }
       />
-      {catalog.isError && (
-        <p role="alert" className="text-xs text-destructive">
-          {String(catalog.error)}
-        </p>
-      )}
-      {catalog.data?.truncated && (
-        <p className="text-xs text-amber-600">Liste auf 5000 Funktionen begrenzt.</p>
-      )}
+      <AnimatePresence initial={false}>
+        {catalog.isError && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="text-xs text-destructive"
+          >
+            {String(catalog.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {catalog.data?.truncated && (
+          <motion.p key="presence" {...appear("rise")} className="text-xs text-amber-600">
+            Liste auf 5000 Funktionen begrenzt.
+          </motion.p>
+        )}
+      </AnimatePresence>
       <BaasSidebarPortal>
         <ConvexFunctionTree
           modules={modules}

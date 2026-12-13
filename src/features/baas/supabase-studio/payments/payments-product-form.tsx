@@ -1,6 +1,8 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { presence } from "@/lib/motion-presets";
 import { usePaymentMutation } from "./use-payment-mutation";
 
 export function PaymentsProductForm({ reference }: { reference: string }) {
@@ -44,11 +46,18 @@ export function PaymentsProductForm({ reference }: { reference: string }) {
       <Button size="sm" type="submit" disabled={!valid || create.isPending}>
         {create.isPending ? "Wird angelegt…" : "Produkt anlegen"}
       </Button>
-      {create.isError && (
-        <p role="alert" className="w-full text-xs text-destructive">
-          {String(create.error)} Erneut absenden wiederholt dieselbe Anfrage ohne Duplikat.
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {create.isError && (
+          <motion.p
+            key="presence"
+            {...presence("drop")}
+            role="alert"
+            className="w-full text-xs text-destructive"
+          >
+            {String(create.error)} Erneut absenden wiederholt dieselbe Anfrage ohne Duplikat.
+          </motion.p>
+        )}
+      </AnimatePresence>
     </form>
   );
 }

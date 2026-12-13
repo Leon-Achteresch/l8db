@@ -1,9 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { LayersIcon, LinkIcon, PlusIcon, UnlinkIcon } from "lucide-react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
-
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -11,6 +11,7 @@ import { useActiveConnection } from "@/lib/connections";
 import { detachPartition } from "@/lib/db";
 import { useActiveDatabase } from "@/lib/db-selection";
 import { SPRING_LAYOUT } from "@/lib/ease";
+import { appear } from "@/lib/motion-presets";
 import { usePartitionInfoQuery } from "@/lib/queries";
 import { effectiveConnectionString } from "@/lib/ssh";
 import { AttachPartitionDialog } from "./table-partitions-panel/attach-partition-dialog";
@@ -87,22 +88,32 @@ export function TablePartitionsPanel({ schema, table }: TablePartitionsPanelProp
             {data.strategy}
           </Badge>
         )}
-        {data.partition_key && (
-          <span className="truncate font-mono text-xs text-muted-foreground">
-            {data.partition_key}
-          </span>
-        )}
-        {!data.read_only && (
-          <Button
-            size="sm"
-            variant="ghost"
-            className="ml-auto h-7 gap-1.5 px-2.5 text-xs"
-            onClick={() => setDialogOpen(true)}
-          >
-            <PlusIcon className="size-3.5" />
-            Partition anhängen
-          </Button>
-        )}
+        <AnimatePresence initial={false}>
+          {data.partition_key && (
+            <motion.span
+              key="presence"
+              {...appear("fade")}
+              className="truncate font-mono text-xs text-muted-foreground"
+            >
+              {data.partition_key}
+            </motion.span>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {!data.read_only && (
+            <PresenceButton
+              key="presence"
+              exit={false}
+              size="sm"
+              variant="ghost"
+              className="ml-auto h-7 gap-1.5 px-2.5 text-xs"
+              onClick={() => setDialogOpen(true)}
+            >
+              <PlusIcon className="size-3.5" />
+              Partition anhängen
+            </PresenceButton>
+          )}
+        </AnimatePresence>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
         {data.partitions.length === 0 ? (

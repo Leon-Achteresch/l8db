@@ -1,4 +1,5 @@
 import { Plus, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { StudioFilterOperator, StudioRowFilter } from "@/lib/db/supabase-studio-tables";
+import { appear } from "@/lib/motion-presets";
 import { FILTER_OPERATORS } from "./supabase-tables-utils";
 
 const needsValue = (operator: StudioFilterOperator) =>
@@ -52,9 +54,13 @@ export function SupabaseTableFilters({
           );
       }}
     >
-      {draft.length === 0 && (
-        <p className="text-xs text-muted-foreground">Keine Filter. Alle Zeilen werden angezeigt.</p>
-      )}
+      <AnimatePresence initial={false}>
+        {draft.length === 0 && (
+          <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+            Keine Filter. Alle Zeilen werden angezeigt.
+          </motion.p>
+        )}
+      </AnimatePresence>
       {draft.map((filter, index) => (
         <div key={filter.uid} className="flex flex-wrap items-center gap-2">
           <Select value={filter.column} onValueChange={(column) => change(index, { column })}>

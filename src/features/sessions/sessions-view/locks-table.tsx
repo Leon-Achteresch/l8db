@@ -1,5 +1,7 @@
+import { AnimatePresence, motion } from "motion/react";
 import { Badge } from "@/components/ui/badge";
 import type { LockInfo } from "@/lib/db";
+import { presence } from "@/lib/motion-presets";
 
 export function LocksTable({
   locks,
@@ -42,9 +44,17 @@ export function LocksTable({
           ))}
         </tbody>
       </table>
-      {(locks?.length ?? 0) === 0 && (
-        <p className="p-8 text-center text-sm text-muted-foreground">Keine Locks.</p>
-      )}
+      <AnimatePresence initial={false}>
+        {(locks?.length ?? 0) === 0 && (
+          <motion.p
+            key="presence"
+            {...presence("rise")}
+            className="p-8 text-center text-sm text-muted-foreground"
+          >
+            Keine Locks.
+          </motion.p>
+        )}
+      </AnimatePresence>
     </>
   );
 }

@@ -1,5 +1,7 @@
 import { Pencil, Plus, Trash2 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -9,6 +11,7 @@ import {
   studioTablesAlterColumn,
   studioTablesDropColumn,
 } from "@/lib/db/supabase-studio-tables";
+import { appear } from "@/lib/motion-presets";
 import { SupabaseTableColumnDialog } from "./supabase-table-column-dialog";
 import { SupabaseTableConfirmDialog } from "./supabase-table-confirm-dialog";
 import { isWritableKind } from "./supabase-tables-utils";
@@ -30,20 +33,29 @@ export function SupabaseTableStructure({
 
   return (
     <div className="grid min-w-0 gap-4">
-      {!sql && (
-        <p className="text-xs text-muted-foreground">
-          {info.introspected
-            ? "Strukturänderungen benötigen SQL-Zugriff (Secret Key selbst gehostet oder Supabase-Zugangstoken)."
-            : "Mit diesem Key liefert Supabase keine Spalteninformationen. Strukturänderungen benötigen SQL-Zugriff."}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {!sql && (
+          <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+            {info.introspected
+              ? "Strukturänderungen benötigen SQL-Zugriff (Secret Key selbst gehostet oder Supabase-Zugangstoken)."
+              : "Mit diesem Key liefert Supabase keine Spalteninformationen. Strukturänderungen benötigen SQL-Zugriff."}
+          </motion.p>
+        )}
+      </AnimatePresence>
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">Spalten</h3>
-        {editable && (
-          <Button size="sm" variant="outline" onClick={() => setEditing({ column: null })}>
-            <Plus className="size-3.5" /> Spalte
-          </Button>
-        )}
+        <AnimatePresence initial={false}>
+          {editable && (
+            <PresenceButton
+              key="presence"
+              size="sm"
+              variant="outline"
+              onClick={() => setEditing({ column: null })}
+            >
+              <Plus className="size-3.5" /> Spalte
+            </PresenceButton>
+          )}
+        </AnimatePresence>
       </div>
       <div className="overflow-x-auto rounded-lg">
         <table className="min-w-full text-left text-xs">
@@ -114,9 +126,13 @@ export function SupabaseTableStructure({
           </tbody>
         </table>
       </div>
-      {info.columns.length === 0 && (
-        <p className="text-xs text-muted-foreground">Keine Spalteninformationen verfügbar.</p>
-      )}
+      <AnimatePresence initial={false}>
+        {info.columns.length === 0 && (
+          <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+            Keine Spalteninformationen verfügbar.
+          </motion.p>
+        )}
+      </AnimatePresence>
       {info.introspected && sql && (
         <>
           <h3 className="text-sm font-semibold">Fremdschlüssel</h3>

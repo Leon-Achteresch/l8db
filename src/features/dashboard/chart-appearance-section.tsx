@@ -1,4 +1,5 @@
 import { PlusIcon, XIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useId } from "react";
 import { IconButton } from "@/components/icon-button";
 import { NewBadge } from "@/components/new-badge";
@@ -14,6 +15,7 @@ import {
   widgetOptions,
 } from "@/lib/dashboards";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear, presence } from "@/lib/motion-presets";
 import { ThemeColorField } from "./theme-color-field";
 
 const SWATCHES = ["#16a34a", "#f59e0b", "#e11d48", "#2563eb", "#7c3aed", "#0f766e"];
@@ -72,23 +74,25 @@ export function ChartAppearanceSection({
         Aussehen
         {feature.isNew && <NewBadge />}
       </h3>
-      {template && (
-        <label className="block space-y-1.5 text-xs">
-          <span>{widget.chart === "card" ? "Text (Markdown)" : "Zeile unter der Zahl"}</span>
-          <Textarea
-            aria-label="Text mit Werten"
-            value={options.template}
-            rows={widget.chart === "card" ? 6 : 2}
-            onChange={(e) => setOption("template", e.target.value)}
-            placeholder={
-              widget.chart === "card"
-                ? "## {{quelle}}\n| Klicks | {{klicks}} |"
-                : "{{quellen}} Quellen"
-            }
-            className="font-mono text-xs"
-          />
-        </label>
-      )}
+      <AnimatePresence initial={false}>
+        {template && (
+          <motion.label key="presence" {...appear("rise")} className="block space-y-1.5 text-xs">
+            <span>{widget.chart === "card" ? "Text (Markdown)" : "Zeile unter der Zahl"}</span>
+            <Textarea
+              aria-label="Text mit Werten"
+              value={options.template}
+              rows={widget.chart === "card" ? 6 : 2}
+              onChange={(e) => setOption("template", e.target.value)}
+              placeholder={
+                widget.chart === "card"
+                  ? "## {{quelle}}\n| Klicks | {{klicks}} |"
+                  : "{{quellen}} Quellen"
+              }
+              className="font-mono text-xs"
+            />
+          </motion.label>
+        )}
+      </AnimatePresence>
       <div className="grid gap-x-6 gap-y-2.5 sm:grid-cols-2">
         <div className="flex items-center justify-between gap-2 text-xs">
           <span>Präfix</span>
@@ -101,30 +105,36 @@ export function ChartAppearanceSection({
             className="h-7 w-32 text-xs"
           />
         </div>
-        {axis && (
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span>Achse</span>
-            <div className="flex items-center gap-1">
-              <Input
-                aria-label="Achse von"
-                type="number"
-                value={options.yMin ?? ""}
-                onChange={(e) => setOption("yMin", numberOrNull(e.target.value))}
-                placeholder="auto"
-                className="h-7 w-20 text-xs"
-              />
-              <span className="text-muted-foreground">–</span>
-              <Input
-                aria-label="Achse bis"
-                type="number"
-                value={options.yMax ?? ""}
-                onChange={(e) => setOption("yMax", numberOrNull(e.target.value))}
-                placeholder="auto"
-                className="h-7 w-20 text-xs"
-              />
-            </div>
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {axis && (
+            <motion.div
+              key="presence"
+              {...presence("rise")}
+              className="flex items-center justify-between gap-2 text-xs"
+            >
+              <span>Achse</span>
+              <div className="flex items-center gap-1">
+                <Input
+                  aria-label="Achse von"
+                  type="number"
+                  value={options.yMin ?? ""}
+                  onChange={(e) => setOption("yMin", numberOrNull(e.target.value))}
+                  placeholder="auto"
+                  className="h-7 w-20 text-xs"
+                />
+                <span className="text-muted-foreground">–</span>
+                <Input
+                  aria-label="Achse bis"
+                  type="number"
+                  value={options.yMax ?? ""}
+                  onChange={(e) => setOption("yMax", numberOrNull(e.target.value))}
+                  placeholder="auto"
+                  className="h-7 w-20 text-xs"
+                />
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
         <div className="flex items-center justify-between gap-2 text-xs">
           <span>Titel ausblenden</span>
           <Switch

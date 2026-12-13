@@ -1,4 +1,6 @@
 import { CircleAlertIcon, GitCompareArrowsIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { presence } from "@/lib/motion-presets";
 import { useHasNewFeatures } from "@/lib/new-features";
 import { cn } from "@/lib/utils";
 import { changeSummary } from "@/lib/versioning/changes";
@@ -66,15 +68,19 @@ export function VersioningWorkbench({
           targets: workspace.targets?.targets.length,
         }}
       />
-      {error && (
-        <div
-          role="alert"
-          className="mx-4 mt-3 flex shrink-0 gap-2 rounded-lg bg-destructive/5 p-3 text-xs leading-relaxed text-destructive"
-        >
-          <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
-          <span className="min-w-0 break-words">{error.replace(/^Error: /, "")}</span>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {error && (
+          <motion.div
+            key="presence"
+            {...presence("drop")}
+            role="alert"
+            className="mx-4 mt-3 flex shrink-0 gap-2 rounded-lg bg-destructive/5 p-3 text-xs leading-relaxed text-destructive"
+          >
+            <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
+            <span className="min-w-0 break-words">{error.replace(/^Error: /, "")}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <div className="flex min-h-0 flex-1">
         {changesView && (
           <aside
@@ -126,15 +132,19 @@ export function VersioningWorkbench({
               </fieldset>
             </div>
           )}
-          {message && (
-            <p
-              role="status"
-              className="shrink-0 truncate border-t border-border/60 px-4 py-1.5 text-[10px] text-muted-foreground"
-              title={message}
-            >
-              {message}
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {message && (
+              <motion.p
+                key="presence"
+                {...presence("rise")}
+                role="status"
+                className="shrink-0 truncate border-t border-border/60 px-4 py-1.5 text-[10px] text-muted-foreground"
+                title={message}
+              >
+                {message}
+              </motion.p>
+            )}
+          </AnimatePresence>
         </div>
       </div>
     </div>

@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +18,7 @@ import {
   type WorkspaceProfile,
   workspaceRequest,
 } from "@/lib/db/workspaces";
+import { appear, presence } from "@/lib/motion-presets";
 import { WorkspacePagination } from "./workspace-pagination";
 
 export function WorkspaceInvitations({ profile }: { profile: WorkspaceProfile }) {
@@ -101,36 +103,57 @@ export function WorkspaceInvitations({ profile }: { profile: WorkspaceProfile })
         </Select>
         <Button disabled={busy || !email}>Einladung erstellen</Button>
       </form>
-      {token && (
-        <div className="max-w-2xl space-y-2 rounded-xl border bg-muted/30 p-4">
-          <p className="text-sm">
-            Diesen Code zusammen mit der Server-Adresse sicher an die eingeladene Person
-            weitergeben. Er wird nur jetzt angezeigt.
-          </p>
-          <code className="block break-all text-sm">{token}</code>
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void copyWithToast(`${profile.endpoint}\n${token}`, "Einladung")}
-            >
-              Adresse und Code kopieren
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => setToken("")}>
-              Code ausblenden
-            </Button>
-          </div>
-        </div>
-      )}
-      {(error || invitations.isError) && (
-        <p role="alert" className="text-sm text-destructive">
-          {error || String(invitations.error)}
-        </p>
-      )}
-      <div className="rounded-xl border">
-        {invitations.data?.items.length === 0 && (
-          <p className="p-4 text-sm text-muted-foreground">Keine offenen Einladungen.</p>
+      <AnimatePresence initial={false}>
+        {token && (
+          <motion.div
+            key="presence"
+            {...presence("rise")}
+            className="max-w-2xl space-y-2 rounded-xl border bg-muted/30 p-4"
+          >
+            <p className="text-sm">
+              Diesen Code zusammen mit der Server-Adresse sicher an die eingeladene Person
+              weitergeben. Er wird nur jetzt angezeigt.
+            </p>
+            <code className="block break-all text-sm">{token}</code>
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void copyWithToast(`${profile.endpoint}\n${token}`, "Einladung")}
+              >
+                Adresse und Code kopieren
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setToken("")}>
+                Code ausblenden
+              </Button>
+            </div>
+          </motion.div>
         )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {(error || invitations.isError) && (
+          <motion.p
+            key="presence"
+            {...presence("drop")}
+            role="alert"
+            className="text-sm text-destructive"
+          >
+            {error || String(invitations.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <div className="rounded-xl border">
+        <AnimatePresence initial={false}>
+          {invitations.data?.items.length === 0 && (
+            <motion.p
+              key="presence"
+              {...appear("rise")}
+              className="p-4 text-sm text-muted-foreground"
+            >
+              Keine offenen Einladungen.
+            </motion.p>
+          )}
+        </AnimatePresence>
         {invitations.data?.items.map((invitation) => (
           <div key={invitation.id} className="flex items-center gap-3 border-b p-3 last:border-b-0">
             <div className="flex-1">

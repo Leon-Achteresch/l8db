@@ -1,5 +1,6 @@
 import { AlertTriangleIcon, LoaderIcon, OctagonAlertIcon } from "lucide-react";
-
+import { AnimatePresence, motion } from "motion/react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,6 +15,7 @@ import { QueryResultTable } from "@/features/query/query-result-table";
 import type { DmlPreviewState } from "@/features/query/query-view/use-dml-preview";
 import type { DatabaseKind } from "@/lib/db";
 import type { DmlKind } from "@/lib/dml-preview";
+import { appear, presence } from "@/lib/motion-presets";
 
 const KIND_LABELS: Record<DmlKind, string> = {
   update: "UPDATE",
@@ -70,64 +72,112 @@ export function DmlPreviewDialog({
         </DialogHeader>
 
         <div className="max-h-[65vh] space-y-3 overflow-auto">
-          {derivation?.whereMissing && (
-            <div className="flex items-start gap-2 rounded-md border border-destructive/60 bg-destructive/10 px-3 py-2 text-sm font-medium text-destructive">
-              <OctagonAlertIcon className="mt-0.5 size-4 shrink-0" />
-              Keine WHERE-Klausel: Die Anweisung betrifft alle Zeilen der Tabelle.
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {derivation?.whereMissing && (
+              <motion.div
+                key="presence"
+                {...appear("drop")}
+                className="flex items-start gap-2 rounded-md border border-destructive/60 bg-destructive/10 px-3 py-2 text-sm font-medium text-destructive"
+              >
+                <OctagonAlertIcon className="mt-0.5 size-4 shrink-0" />
+                Keine WHERE-Klausel: Die Anweisung betrifft alle Zeilen der Tabelle.
+              </motion.div>
+            )}
+          </AnimatePresence>
 
-          {derivation?.status === "unavailable" && (
-            <div className="space-y-1 rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm">
-              <p className="font-medium text-amber-700 dark:text-amber-400">
-                Vorschau nicht möglich
-              </p>
-              <p className="text-muted-foreground">{derivation.reason}</p>
-              <p className="text-xs text-muted-foreground">
-                Die Anweisung kann trotzdem nach Bestätigung ausgeführt werden.
-              </p>
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {derivation?.status === "unavailable" && (
+              <motion.div
+                key="presence"
+                {...appear("rise")}
+                className="space-y-1 rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm"
+              >
+                <p className="font-medium text-amber-700 dark:text-amber-400">
+                  Vorschau nicht möglich
+                </p>
+                <p className="text-muted-foreground">{derivation.reason}</p>
+                <p className="text-xs text-muted-foreground">
+                  Die Anweisung kann trotzdem nach Bestätigung ausgeführt werden.
+                </p>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
-          {plan && (
-            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              {loading ? (
-                <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-                  <LoaderIcon className="size-4 animate-spin" />
-                  Zähle betroffene Zeilen und lade Beispiele…
-                </span>
-              ) : count !== null ? (
-                <span
-                  className={
-                    overThreshold || derivation?.whereMissing
-                      ? "text-2xl font-semibold text-destructive"
-                      : "text-2xl font-semibold"
-                  }
-                  data-testid="dml-preview-count"
-                >
-                  {NUMBER.format(count)} {count === 1 ? "Zeile" : "Zeilen"} betroffen
-                </span>
-              ) : null}
-              {sample && count !== null && count > 0 && (
-                <span className="text-xs text-muted-foreground">
-                  Beispiel: {NUMBER.format(sample.rows.length)} von {NUMBER.format(count)}
-                </span>
-              )}
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {plan && (
+              <motion.div
+                key="presence"
+                {...appear("rise")}
+                className="flex flex-wrap items-baseline gap-x-3 gap-y-1"
+              >
+                {loading ? (
+                  <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+                    <LoaderIcon className="size-4 animate-spin" />
+                    Zähle betroffene Zeilen und lade Beispiele…
+                  </span>
+                ) : count !== null ? (
+                  <span
+                    className={
+                      overThreshold || derivation?.whereMissing
+                        ? "text-2xl font-semibold text-destructive"
+                        : "text-2xl font-semibold"
+                    }
+                    data-testid="dml-preview-count"
+                  >
+                    {NUMBER.format(count)} {count === 1 ? "Zeile" : "Zeilen"} betroffen
+                  </span>
+                ) : null}
+                <AnimatePresence initial={false}>
+                  {sample && count !== null && count > 0 && (
+                    <motion.span
+                      key="presence"
+                      {...appear("fade")}
+                      className="text-xs text-muted-foreground"
+                    >
+                      Beispiel: {NUMBER.format(sample.rows.length)} von {NUMBER.format(count)}
+                    </motion.span>
+                  )}
+                </AnimatePresence>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
-          {overThreshold && (
-            <div className="flex items-start gap-2 rounded-md border border-amber-500/60 bg-amber-500/10 px-3 py-2 text-sm font-medium text-amber-700 dark:text-amber-400">
-              <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
-              Mehr als {NUMBER.format(warnThreshold)} Zeilen betroffen.
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {overThreshold && (
+              <motion.div
+                key="presence"
+                {...presence("rise")}
+                className="flex items-start gap-2 rounded-md border border-amber-500/60 bg-amber-500/10 px-3 py-2 text-sm font-medium text-amber-700 dark:text-amber-400"
+              >
+                <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
+                Mehr als {NUMBER.format(warnThreshold)} Zeilen betroffen.
+              </motion.div>
+            )}
+          </AnimatePresence>
 
-          {plan?.note && <p className="text-xs text-muted-foreground">{plan.note}</p>}
+          <AnimatePresence initial={false}>
+            {plan?.note && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="text-xs text-muted-foreground"
+              >
+                {plan.note}
+              </motion.p>
+            )}
+          </AnimatePresence>
 
-          {state?.note && (
-            <p className="text-xs font-medium text-amber-700 dark:text-amber-400">{state.note}</p>
-          )}
+          <AnimatePresence initial={false}>
+            {state?.note && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="text-xs font-medium text-amber-700 dark:text-amber-400"
+              >
+                {state.note}
+              </motion.p>
+            )}
+          </AnimatePresence>
 
           {plan?.assignments
             .filter((assignment) => !assignment.previewed)
@@ -138,33 +188,63 @@ export function DmlPreviewDialog({
               </p>
             ))}
 
-          {state?.error && (
-            <p className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive">
-              Vorschau fehlgeschlagen: {state.error}
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {state?.error && (
+              <motion.p
+                key="presence"
+                {...appear("drop")}
+                className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive"
+              >
+                Vorschau fehlgeschlagen: {state.error}
+              </motion.p>
+            )}
+          </AnimatePresence>
 
-          {state?.stopped && <p className="text-sm text-muted-foreground">Vorschau abgebrochen.</p>}
+          <AnimatePresence initial={false}>
+            {state?.stopped && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="text-sm text-muted-foreground"
+              >
+                Vorschau abgebrochen.
+              </motion.p>
+            )}
+          </AnimatePresence>
 
-          {sample && sample.columns.length > 0 && (
-            <div className="h-72 overflow-hidden rounded-md border">
-              <QueryResultTable result={sample} isLoading={false} error={null} kind={kind} />
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {sample && sample.columns.length > 0 && (
+              <motion.div
+                key="presence"
+                {...presence("rise")}
+                className="h-72 overflow-hidden rounded-md border"
+              >
+                <QueryResultTable result={sample} isLoading={false} error={null} kind={kind} />
+              </motion.div>
+            )}
+          </AnimatePresence>
 
-          {derivation && (
-            <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted/50 p-2 font-mono text-xs">
-              {derivation.statement}
-            </pre>
-          )}
+          <AnimatePresence initial={false}>
+            {derivation && (
+              <motion.pre
+                key="presence"
+                {...appear("fade")}
+                className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted/50 p-2 font-mono text-xs"
+              >
+                {derivation.statement}
+              </motion.pre>
+            )}
+          </AnimatePresence>
         </div>
 
         <DialogFooter>
-          {loading && (
-            <Button variant="ghost" onClick={onStop}>
-              Vorschau stoppen
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {loading && (
+              <PresenceButton key="presence" exit={false} variant="ghost" onClick={onStop}>
+                Vorschau stoppen
+              </PresenceButton>
+            )}
+          </AnimatePresence>
           <Button variant="outline" onClick={onCancel}>
             Abbrechen
           </Button>

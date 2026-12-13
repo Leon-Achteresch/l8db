@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { FolderUp } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { supabaseEdgeFunctionDeploy } from "@/lib/db/supabase-studio-edge";
+import { presence } from "@/lib/motion-presets";
 import { FUNCTION_SLUG } from "./supabase-functions-store";
 
 export interface SupabaseFunctionDeployTarget {
@@ -125,11 +127,18 @@ export function SupabaseFunctionDeployDialog({
             <Switch id="edge-deploy-jwt" checked={verifyJwt} onCheckedChange={setVerifyJwt} />
             <Label htmlFor="edge-deploy-jwt">JWT prüfen (verify_jwt)</Label>
           </div>
-          {deploy.isError && (
-            <p role="alert" className="text-xs text-destructive">
-              {String(deploy.error)}
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {deploy.isError && (
+              <motion.p
+                key="presence"
+                {...presence("drop")}
+                role="alert"
+                className="text-xs text-destructive"
+              >
+                {String(deploy.error)}
+              </motion.p>
+            )}
+          </AnimatePresence>
         </div>
         <DialogFooter>
           <Button variant="outline" disabled={deploy.isPending} onClick={onClose}>

@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -8,6 +9,7 @@ import {
 } from "@/components/ui/select";
 import { formatBytes } from "@/lib/backup";
 import type { PrincipalQuota } from "@/lib/db";
+import { appear } from "@/lib/motion-presets";
 
 const MB = 1024 * 1024;
 
@@ -86,9 +88,17 @@ export function QuotasPanel({ tablespaces, value, original, onChange }: QuotasPa
           </div>
         );
       })}
-      {names.length === 0 && (
-        <p className="px-2 py-3 text-[13px] text-muted-foreground">Keine Tablespaces.</p>
-      )}
+      <AnimatePresence initial={false}>
+        {names.length === 0 && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            className="px-2 py-3 text-[13px] text-muted-foreground"
+          >
+            Keine Tablespaces.
+          </motion.p>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

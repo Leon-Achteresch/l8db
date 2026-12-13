@@ -1,12 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { InfoIcon, LockIcon } from "lucide-react";
-
+import { AnimatePresence, motion } from "motion/react";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Spinner } from "@/components/ui/spinner";
 import { useActiveConnection } from "@/lib/connections";
 import { type ObjectAdminType, objectAuditInfo } from "@/lib/db";
 import { useActiveDatabase } from "@/lib/db-selection";
+import { presence } from "@/lib/motion-presets";
 import { effectiveConnectionString } from "@/lib/ssh";
 
 interface ObjectAuditPanelProps {
@@ -145,19 +146,21 @@ export function ObjectAuditPanel({ schema, name, objectType }: ObjectAuditPanelP
           )}
         </div>
 
-        {info.notes.length > 0 && (
-          <div className="space-y-1.5">
-            {info.notes.map((note) => (
-              <p
-                key={note}
-                className="flex items-start gap-2 rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground"
-              >
-                <InfoIcon className="mt-0.5 size-3.5 shrink-0" />
-                {note}
-              </p>
-            ))}
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {info.notes.length > 0 && (
+            <motion.div key="presence" {...presence("rise")} className="space-y-1.5">
+              {info.notes.map((note) => (
+                <p
+                  key={note}
+                  className="flex items-start gap-2 rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground"
+                >
+                  <InfoIcon className="mt-0.5 size-3.5 shrink-0" />
+                  {note}
+                </p>
+              ))}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </ScrollArea>
   );

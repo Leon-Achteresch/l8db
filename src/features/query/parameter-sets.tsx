@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { InlineError } from "@/components/motion/inline-error";
@@ -6,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { BindParamRef, BindParamValue } from "@/lib/bind-params";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import {
   type ParameterSet,
   parameterScope,
@@ -77,11 +79,13 @@ export function ParameterSets({
         Nur bewusst gespeicherte Werte bleiben lokal erhalten. Lade einen Satz und prüfe die Werte
         vor dem Ausführen.
       </p>
-      {loading && (
-        <p role="status" className="text-xs">
-          Parametersätze werden geladen…
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {loading && (
+          <motion.p key="presence" {...appear("rise")} role="status" className="text-xs">
+            Parametersätze werden geladen…
+          </motion.p>
+        )}
+      </AnimatePresence>
       <InlineError className="text-xs text-destructive">{error}</InlineError>
       <div className="max-h-32 overflow-auto">
         {records.map((entry) => (

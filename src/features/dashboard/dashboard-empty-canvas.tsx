@@ -1,4 +1,6 @@
 import { ArrowRightIcon, LibraryIcon, MousePointer2Icon, PlusIcon } from "lucide-react";
+import { AnimatePresence } from "motion/react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { useHasNewFeatures } from "@/lib/new-features";
@@ -44,11 +46,13 @@ export function DashboardEmptyCanvas({
             <PlusIcon /> Ersten Chart erstellen
             {hasNew && <NewBadge />}
           </Button>
-          {onOpenCharts && (
-            <Button variant="outline" onClick={onOpenCharts}>
-              <LibraryIcon /> Aus Sammlung laden
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {onOpenCharts && (
+              <PresenceButton key="presence" variant="outline" onClick={onOpenCharts}>
+                <LibraryIcon /> Aus Sammlung laden
+              </PresenceButton>
+            )}
+          </AnimatePresence>
         </div>
       ) : (
         <p className="mt-5 text-xs text-muted-foreground">

@@ -1,7 +1,7 @@
 import { CircleCheck, PlugZap, RefreshCw } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-
 import { ProviderLogo } from "@/components/provider-logo";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -16,6 +16,7 @@ import {
 } from "@/lib/db";
 import { type DriverSummary, diagnosableKinds, summarizeDrivers } from "@/lib/drivers";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import {
   loadProviders,
   refreshDriverStatus,
@@ -194,32 +195,39 @@ export function DriversView() {
               </p>
             )}
 
-            {ready.length > 0 && (
-              <section aria-labelledby="drivers-ready" className="space-y-3">
-                <h2 id="drivers-ready" className="text-sm font-semibold">
-                  Einsatzbereit
-                </h2>
-                <ul className="flex flex-wrap gap-1.5">
-                  {ready.map((summary) => (
-                    <li
-                      key={summary.id}
-                      title={`${summary.typeLabel}: ${summary.providers.map((provider) => provider.name).join(", ")}`}
-                      className="inline-flex h-8 items-center gap-2 rounded-full bg-card pr-3 pl-2 text-xs ring-1 ring-border"
-                    >
-                      <ProviderLogo
-                        kind={summary.kind}
-                        providerId={summary.providerId}
-                        className="size-4"
-                      />
-                      {summary.title}
-                      <span className="tabular-nums text-muted-foreground">
-                        {summary.providers.length}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
+            <AnimatePresence initial={false}>
+              {ready.length > 0 && (
+                <motion.section
+                  key="presence"
+                  {...appear("rise")}
+                  aria-labelledby="drivers-ready"
+                  className="space-y-3"
+                >
+                  <h2 id="drivers-ready" className="text-sm font-semibold">
+                    Einsatzbereit
+                  </h2>
+                  <ul className="flex flex-wrap gap-1.5">
+                    {ready.map((summary) => (
+                      <li
+                        key={summary.id}
+                        title={`${summary.typeLabel}: ${summary.providers.map((provider) => provider.name).join(", ")}`}
+                        className="inline-flex h-8 items-center gap-2 rounded-full bg-card pr-3 pl-2 text-xs ring-1 ring-border"
+                      >
+                        <ProviderLogo
+                          kind={summary.kind}
+                          providerId={summary.providerId}
+                          className="size-4"
+                        />
+                        {summary.title}
+                        <span className="tabular-nums text-muted-foreground">
+                          {summary.providers.length}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </motion.section>
+              )}
+            </AnimatePresence>
           </div>
         )}
         <JdbcManager />

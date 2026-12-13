@@ -1,6 +1,8 @@
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide";
 import { MorphIcon } from "morphicons/react";
+import { AnimatePresence, motion } from "motion/react";
 import type { Dispatch, SetStateAction } from "react";
+import { presence } from "@/lib/motion-presets";
 
 import {
   type ResultSort,
@@ -41,9 +43,17 @@ export function ResultSortHeader({ col, gridColumn, sorts, setSorts }: ResultSor
           icon={direction === "asc" ? ArrowUp : direction === "desc" ? ArrowDown : ChevronsUpDown}
           className={cn("size-3 shrink-0", !direction && "opacity-25")}
         />
-        {rank !== null && sorts.length > 1 && (
-          <span className="font-mono text-[10px] text-muted-foreground">{rank}</span>
-        )}
+        <AnimatePresence initial={false}>
+          {rank !== null && sorts.length > 1 && (
+            <motion.span
+              key="presence"
+              {...presence("fade")}
+              className="font-mono text-[10px] text-muted-foreground"
+            >
+              {rank}
+            </motion.span>
+          )}
+        </AnimatePresence>
       </button>
     </th>
   );

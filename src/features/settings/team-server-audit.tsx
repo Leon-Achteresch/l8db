@@ -1,5 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Button } from "@/components/ui/button";
+import { AnimatePresence } from "motion/react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { teamServerAudit } from "@/lib/db/team-server";
 import { teamErrorText } from "@/lib/team/sync";
 
@@ -45,16 +46,19 @@ export function TeamServerAudit({ server }: { server: string }) {
           )),
         )}
       </ul>
-      {audit.hasNextPage && (
-        <Button
-          size="xs"
-          variant="ghost"
-          disabled={audit.isFetchingNextPage}
-          onClick={() => void audit.fetchNextPage()}
-        >
-          Ältere laden
-        </Button>
-      )}
+      <AnimatePresence initial={false}>
+        {audit.hasNextPage && (
+          <PresenceButton
+            key="presence"
+            size="xs"
+            variant="ghost"
+            disabled={audit.isFetchingNextPage}
+            onClick={() => void audit.fetchNextPage()}
+          >
+            Ältere laden
+          </PresenceButton>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

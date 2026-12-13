@@ -1,8 +1,9 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useDeferredValue, useMemo, useSyncExternalStore } from "react";
-
 import { EditorAiCheckpoints } from "@/features/query/editor-ai/editor-ai-checkpoints";
 import { EditorAiConsentChip } from "@/features/query/editor-ai/editor-ai-consent-chip";
 import type { EditorPositionStore } from "@/features/query/query-view/editor-position-store";
+import { presence } from "@/lib/motion-presets";
 import { useQueryWorkspace } from "@/lib/query-workspace";
 import { useSettingsStore } from "@/lib/settings";
 import { splitSqlStatements, statementCountLabel } from "@/lib/sql-statements";
@@ -41,11 +42,17 @@ export function QueryEditorStatusbar({
       <span className="font-mono whitespace-nowrap tabular-nums">
         Ze {position.line}, Sp {position.column}
       </span>
-      {selectionLength > 0 && (
-        <span className="whitespace-nowrap text-foreground tabular-nums">
-          {selectionLength} ausgewählt
-        </span>
-      )}
+      <AnimatePresence initial={false}>
+        {selectionLength > 0 && (
+          <motion.span
+            key="presence"
+            {...presence("fade")}
+            className="whitespace-nowrap text-foreground tabular-nums"
+          >
+            {selectionLength} ausgewählt
+          </motion.span>
+        )}
+      </AnimatePresence>
       <span className="whitespace-nowrap tabular-nums">{statementCount}</span>
       <div className="ml-auto flex shrink-0 items-center gap-3">
         {editorId && <EditorAiCheckpoints editorId={editorId} />}

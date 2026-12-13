@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { IconMenu, IconMenuContent, IconMenuItem, IconMenuSeparator } from "@/components/icon-menu";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -297,16 +298,20 @@ export function ChartStudio({
             <Button variant="ghost" size="sm" onClick={close}>
               {tab.dirty ? "Verwerfen" : "Schließen"}
             </Button>
-            {!tab.isNew && (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!canFinish || !tab.dirty}
-                onClick={() => onSave(finished, false)}
-              >
-                Speichern
-              </Button>
-            )}
+            <AnimatePresence initial={false}>
+              {!tab.isNew && (
+                <PresenceButton
+                  key="presence"
+                  exit={false}
+                  variant="outline"
+                  size="sm"
+                  disabled={!canFinish || !tab.dirty}
+                  onClick={() => onSave(finished, false)}
+                >
+                  Speichern
+                </PresenceButton>
+              )}
+            </AnimatePresence>
             <Button size="sm" disabled={!canFinish} onClick={() => onSave(finished, true)}>
               {tab.isNew ? "Zum Dashboard hinzufügen" : "Speichern & schließen"}
             </Button>
@@ -391,7 +396,13 @@ export function ChartStudio({
             </Tabs>
           </main>
           <div className="flex min-h-0 flex-col border-l">
-            {variablesBar && <div className="border-b px-4 py-2.5">{variablesBar}</div>}
+            <AnimatePresence initial={false}>
+              {variablesBar && (
+                <motion.div key="presence" {...presence("rise")} className="border-b px-4 py-2.5">
+                  {variablesBar}
+                </motion.div>
+              )}
+            </AnimatePresence>
             <ChartBuilderPreview
               widget={finished.widget}
               dataset={finished.dataset}

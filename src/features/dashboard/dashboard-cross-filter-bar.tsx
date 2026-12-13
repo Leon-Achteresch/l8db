@@ -1,5 +1,7 @@
 import { FilterIcon, XIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useCrossFilterStore, useCrossFilters } from "@/lib/dashboards";
+import { presence } from "@/lib/motion-presets";
 
 export function DashboardCrossFilterBar({ dashboardId }: { dashboardId: string }) {
   const filters = useCrossFilters(dashboardId);
@@ -25,15 +27,19 @@ export function DashboardCrossFilterBar({ dashboardId }: { dashboardId: string }
           </button>
         </span>
       ))}
-      {filters.length > 1 && (
-        <button
-          type="button"
-          className="ml-1 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-          onClick={() => store.clear(dashboardId)}
-        >
-          Alle aufheben
-        </button>
-      )}
+      <AnimatePresence initial={false}>
+        {filters.length > 1 && (
+          <motion.button
+            key="presence"
+            {...presence("pop")}
+            type="button"
+            className="ml-1 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+            onClick={() => store.clear(dashboardId)}
+          >
+            Alle aufheben
+          </motion.button>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

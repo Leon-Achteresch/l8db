@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { Check, Copy } from "lucide";
 import { ArrowLeft, ChevronRight, House, RefreshCw } from "lucide-react";
 import { MorphIcon } from "morphicons/react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { Illustration } from "@/components/illustration";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { copyText } from "@/lib/clipboard";
 import { reportCrash } from "@/lib/crash-reporting";
 import { recordDiagnosticError } from "@/lib/diagnostics";
 import { errorMessageOf, errorStackOf, isChunkFailure } from "@/lib/error-details";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 
 interface RouteErrorViewProps {
@@ -103,13 +104,19 @@ export function RouteErrorView({ error, reset }: RouteErrorViewProps) {
               <MorphIcon icon={copied ? Check : Copy} className="size-3.5" />
             </Button>
           </div>
-          {detailsOpen && (
-            <pre className="max-h-56 overflow-auto px-5 pt-1 pb-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-muted-foreground">
-              {stack?.includes(message)
-                ? stack
-                : [message || "Unbekannter Fehler", stack].filter(Boolean).join("\n\n")}
-            </pre>
-          )}
+          <AnimatePresence initial={false}>
+            {detailsOpen && (
+              <motion.pre
+                key="presence"
+                {...presence("rise")}
+                className="max-h-56 overflow-auto px-5 pt-1 pb-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-muted-foreground"
+              >
+                {stack?.includes(message)
+                  ? stack
+                  : [message || "Unbekannter Fehler", stack].filter(Boolean).join("\n\n")}
+              </motion.pre>
+            )}
+          </AnimatePresence>
         </div>
 
         <div className="mt-5 flex flex-wrap items-center gap-1.5">

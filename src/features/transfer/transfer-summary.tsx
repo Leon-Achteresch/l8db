@@ -1,9 +1,11 @@
 import { ChevronRightIcon, TriangleAlertIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { formatBytes } from "@/lib/backup";
 import type { SchemaSize, TransferContent, TransferPlan } from "@/lib/db";
+import { appear, presence } from "@/lib/motion-presets";
 import { TransferReplace } from "./transfer-replace";
 
 export function TransferSummary({
@@ -91,21 +93,27 @@ export function TransferSummary({
               {plan ? (plan.native ? "Keine" : `${converted} Spalten`) : "–"}
             </dd>
           </div>
-          {plan && plan.manual.length + plan.warnings.length > 0 && (
-            <div className="flex justify-between py-2">
-              <dt className="text-muted-foreground">Hinweise</dt>
-              <dd>
-                <button
-                  type="button"
-                  className="flex items-center gap-1 font-medium text-amber-700 hover:underline dark:text-amber-400"
-                  onClick={() => onShowPlan(plan.manual.length ? "manual" : "warnings")}
-                >
-                  <TriangleAlertIcon className="size-3.5" />
-                  {plan.manual.length + plan.warnings.length}
-                </button>
-              </dd>
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {plan && plan.manual.length + plan.warnings.length > 0 && (
+              <motion.div
+                key="presence"
+                {...presence("rise")}
+                className="flex justify-between py-2"
+              >
+                <dt className="text-muted-foreground">Hinweise</dt>
+                <dd>
+                  <button
+                    type="button"
+                    className="flex items-center gap-1 font-medium text-amber-700 hover:underline dark:text-amber-400"
+                    onClick={() => onShowPlan(plan.manual.length ? "manual" : "warnings")}
+                  >
+                    <TriangleAlertIcon className="size-3.5" />
+                    {plan.manual.length + plan.warnings.length}
+                  </button>
+                </dd>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </dl>
       </section>
 
@@ -117,41 +125,53 @@ export function TransferSummary({
         onReplace={onReplace}
       />
 
-      {conflicts.length > 0 && (
-        <section className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-xs">
-          <p className="font-medium text-amber-700 dark:text-amber-400">
-            Im Ziel existieren bereits {conflicts.length} Objekte. Anderes Zielschema wählen, die
-            Objekte entfernen oder überschreiben.
-          </p>
-          <p className="mt-1.5 font-mono break-all text-muted-foreground">
-            {conflicts.slice(0, 30).join(", ")}
-          </p>
-        </section>
-      )}
+      <AnimatePresence initial={false}>
+        {conflicts.length > 0 && (
+          <motion.section
+            key="presence"
+            {...appear("rise")}
+            className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-xs"
+          >
+            <p className="font-medium text-amber-700 dark:text-amber-400">
+              Im Ziel existieren bereits {conflicts.length} Objekte. Anderes Zielschema wählen, die
+              Objekte entfernen oder überschreiben.
+            </p>
+            <p className="mt-1.5 font-mono break-all text-muted-foreground">
+              {conflicts.slice(0, 30).join(", ")}
+            </p>
+          </motion.section>
+        )}
+      </AnimatePresence>
 
-      {largest.length > 0 && (
-        <section className="rounded-xl border bg-card p-4">
-          <h3 className="text-xs font-semibold">Größte Schemas</h3>
-          <ul className="mt-3 grid gap-3">
-            {largest.map((entry) => (
-              <li key={entry.schema} className="grid gap-1">
-                <span className="flex justify-between text-xs">
-                  <span className="font-mono">{entry.schema}</span>
-                  <span className="text-muted-foreground tabular-nums">
-                    {formatBytes(entry.size_bytes)}
+      <AnimatePresence initial={false}>
+        {largest.length > 0 && (
+          <motion.section
+            key="presence"
+            {...appear("rise")}
+            className="rounded-xl border bg-card p-4"
+          >
+            <h3 className="text-xs font-semibold">Größte Schemas</h3>
+            <ul className="mt-3 grid gap-3">
+              {largest.map((entry) => (
+                <li key={entry.schema} className="grid gap-1">
+                  <span className="flex justify-between text-xs">
+                    <span className="font-mono">{entry.schema}</span>
+                    <span className="text-muted-foreground tabular-nums">
+                      {formatBytes(entry.size_bytes)}
+                    </span>
                   </span>
-                </span>
-                <span className="h-1 overflow-hidden rounded-full bg-muted">
-                  <span
-                    className="block h-full rounded-full bg-primary"
-                    style={{ width: `${max ? Math.max(2, (entry.size_bytes / max) * 100) : 0}%` }}
-                  />
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+                  <span className="h-1 overflow-hidden rounded-full bg-muted">
+                    <span
+                      className="block h-full rounded-full bg-primary"
+                      style={{ width: `${max ? Math.max(2, (entry.size_bytes / max) * 100) : 0}%` }}
+                    />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </motion.section>
+        )}
+      </AnimatePresence>
 
       {crossFamily && (
         <Collapsible className="group/options rounded-xl border bg-card">

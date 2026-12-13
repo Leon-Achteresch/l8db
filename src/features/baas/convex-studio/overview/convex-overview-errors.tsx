@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { ChevronRight, CircleCheck, RefreshCw } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { convexStudioSettingsRecentErrors } from "@/lib/db/convex-studio-settings";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 import type { ConvexStudioDeployment } from "../convex-studio-sections";
 import { formatRelative } from "../schedules/convex-schedules-format";
 import { convexSettingsKey } from "../settings/use-convex-settings-info";
@@ -29,11 +31,17 @@ export function ConvexOverviewErrors({ deployment }: { deployment: ConvexStudioD
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-sm font-semibold">
           Auffälligkeiten
-          {insights.length > 0 && (
-            <span className="ml-2 font-normal text-muted-foreground tabular-nums">
-              {insights.length}
-            </span>
-          )}
+          <AnimatePresence initial={false}>
+            {insights.length > 0 && (
+              <motion.span
+                key="presence"
+                {...presence("fade")}
+                className="ml-2 font-normal text-muted-foreground tabular-nums"
+              >
+                {insights.length}
+              </motion.span>
+            )}
+          </AnimatePresence>
           {feature.isNew && <NewBadge className="ml-2" />}
         </h3>
         <div className="flex items-center gap-1">

@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { MotionConfig } from "motion/react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { reportScenario } from "../scripts/performance-report";
@@ -77,22 +76,18 @@ test("reading the issue introduction clears its AI navigation badge", () => {
 test("issues remain actionable in easy mode and interrupted reports never appear sent", () => {
   const render = (status: string, output: string) =>
     renderToStaticMarkup(
-      createElement(
-        MotionConfig,
-        { isStatic: true },
-        createElement(AiIssueResult, {
-          block: {
-            type: "tool",
-            id: "1",
-            name: "report_issue",
-            title: "Fehler",
-            body: "Beschreibung",
-            status,
-            output,
-          },
-          running: false,
-        }),
-      ),
+      createElement(AiIssueResult, {
+        block: {
+          type: "tool",
+          id: "1",
+          name: "report_issue",
+          title: "Fehler",
+          body: "Beschreibung",
+          status,
+          output,
+        },
+        running: false,
+      }),
     );
   expect(render("running", "")).toContain("Nicht gesendet");
   expect(render("error", "Dienst nicht erreichbar")).toContain("Dienst nicht erreichbar");

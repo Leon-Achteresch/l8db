@@ -9,6 +9,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
@@ -35,6 +36,7 @@ import {
   appwriteUploadFile,
 } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear, presence } from "@/lib/motion-presets";
 import { AppwriteBucketManageView } from "./appwrite-bucket-manage-view";
 import { BaasFilePreview } from "./baas-file-preview";
 
@@ -166,11 +168,17 @@ export function AppwriteStorageView({ id }: { id: string }) {
         <div className="flex items-center gap-2">
           <Archive className="size-4 text-muted-foreground" />
           <h3 className="text-sm font-semibold">Storage</h3>
-          {buckets.data && (
-            <span className="text-xs text-muted-foreground">
-              {appwriteTotal(buckets.data)} Buckets
-            </span>
-          )}
+          <AnimatePresence initial={false}>
+            {buckets.data && (
+              <motion.span
+                key="presence"
+                {...presence("fade")}
+                className="text-xs text-muted-foreground"
+              >
+                {appwriteTotal(buckets.data)} Buckets
+              </motion.span>
+            )}
+          </AnimatePresence>
         </div>
         <div className="flex items-center gap-2">
           <div ref={uploadFeature.ref} className="flex items-center gap-1">
@@ -212,17 +220,31 @@ export function AppwriteStorageView({ id }: { id: string }) {
         }}
       />
       <InlineError className="mt-3 text-xs text-destructive">{uploadError}</InlineError>
-      {uploaded && (
-        <p role="status" className="mt-3 text-xs text-muted-foreground">
-          {uploaded}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {uploaded && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            role="status"
+            className="mt-3 text-xs text-muted-foreground"
+          >
+            {uploaded}
+          </motion.p>
+        )}
+      </AnimatePresence>
       <InlineError className="mt-3 text-xs text-destructive">{actionError}</InlineError>
-      {actionSuccess && (
-        <p role="status" className="mt-3 text-xs text-muted-foreground">
-          {actionSuccess}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {actionSuccess && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            role="status"
+            className="mt-3 text-xs text-muted-foreground"
+          >
+            {actionSuccess}
+          </motion.p>
+        )}
+      </AnimatePresence>
       {buckets.isPending ? (
         <p className="mt-5 text-xs text-muted-foreground">Buckets werden geladen…</p>
       ) : buckets.isError ? (
@@ -330,20 +352,34 @@ export function AppwriteStorageView({ id }: { id: string }) {
                   <dd className="mt-0.5">{formatFlag(selected.transformations)}</dd>
                 </div>
               </dl>
-              {selected.permissions && selected.permissions.length > 0 && (
-                <div className="mt-3 border-t pt-3 text-xs">
-                  <p className="text-muted-foreground">Bucket-Berechtigungen</p>
-                  <p className="mt-1 break-all font-mono">{selected.permissions.join(" · ")}</p>
-                </div>
-              )}
+              <AnimatePresence initial={false}>
+                {selected.permissions && selected.permissions.length > 0 && (
+                  <motion.div
+                    key="presence"
+                    {...presence("rise")}
+                    className="mt-3 border-t pt-3 text-xs"
+                  >
+                    <p className="text-muted-foreground">Bucket-Berechtigungen</p>
+                    <p className="mt-1 break-all font-mono">{selected.permissions.join(" · ")}</p>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
           )}
           <div className="mt-5 border-t pt-4">
             <div className="flex items-center gap-2 text-xs font-medium">
               <File className="size-3.5 text-muted-foreground" /> Dateien in {selected?.name}
-              {files.data && (
-                <span className="ml-auto text-muted-foreground">{appwriteTotal(files.data)}</span>
-              )}
+              <AnimatePresence initial={false}>
+                {files.data && (
+                  <motion.span
+                    key="presence"
+                    {...presence("fade")}
+                    className="ml-auto text-muted-foreground"
+                  >
+                    {appwriteTotal(files.data)}
+                  </motion.span>
+                )}
+              </AnimatePresence>
             </div>
             {files.isPending ? (
               <p className="mt-4 text-xs text-muted-foreground">Dateien werden geladen…</p>
@@ -389,38 +425,44 @@ export function AppwriteStorageView({ id }: { id: string }) {
                 ))}
               </div>
             )}
-            {files.data && (fileOffset > 0 || appwriteHasMore(fileOffset, files.data)) && (
-              <div className="mt-3 flex items-center justify-end gap-2">
-                <Button
-                  variant="outline"
-                  size="icon-sm"
-                  aria-label="Vorherige Dateien"
-                  disabled={fileOffset === 0}
-                  onClick={() => {
-                    setFileOffset((value) => Math.max(0, value - 100));
-                    setPreview(null);
-                  }}
+            <AnimatePresence initial={false}>
+              {files.data && (fileOffset > 0 || appwriteHasMore(fileOffset, files.data)) && (
+                <motion.div
+                  key="presence"
+                  {...appear("rise")}
+                  className="mt-3 flex items-center justify-end gap-2"
                 >
-                  <ChevronLeft className="size-3.5" />
-                </Button>
-                <span className="text-xs text-muted-foreground">
-                  {fileOffset + 1}–{fileOffset + files.data.items.length} /{" "}
-                  {appwriteTotal(files.data)}
-                </span>
-                <Button
-                  variant="outline"
-                  size="icon-sm"
-                  aria-label="Weitere Dateien"
-                  disabled={!appwriteHasMore(fileOffset, files.data)}
-                  onClick={() => {
-                    setFileOffset((value) => value + 100);
-                    setPreview(null);
-                  }}
-                >
-                  <ChevronRight className="size-3.5" />
-                </Button>
-              </div>
-            )}
+                  <Button
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label="Vorherige Dateien"
+                    disabled={fileOffset === 0}
+                    onClick={() => {
+                      setFileOffset((value) => Math.max(0, value - 100));
+                      setPreview(null);
+                    }}
+                  >
+                    <ChevronLeft className="size-3.5" />
+                  </Button>
+                  <span className="text-xs text-muted-foreground">
+                    {fileOffset + 1}–{fileOffset + files.data.items.length} /{" "}
+                    {appwriteTotal(files.data)}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label="Weitere Dateien"
+                    disabled={!appwriteHasMore(fileOffset, files.data)}
+                    onClick={() => {
+                      setFileOffset((value) => value + 100);
+                      setPreview(null);
+                    }}
+                  >
+                    <ChevronRight className="size-3.5" />
+                  </Button>
+                </motion.div>
+              )}
+            </AnimatePresence>
             {preview && preview.bucketId === selected?.id && (
               <>
                 <div ref={manageFeature.ref} className="mt-4 flex flex-wrap items-center gap-2">

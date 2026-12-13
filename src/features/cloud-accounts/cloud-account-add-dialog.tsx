@@ -1,9 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLink, LogIn } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { InlineError } from "@/components/motion/inline-error";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -195,11 +197,19 @@ export function CloudAccountAddDialog({
                       <LogIn className="size-3.5" />
                       {flowId ? "Warte auf Browser…" : "Mit Neon anmelden"}
                     </Button>
-                    {flowId && (
-                      <Button type="button" size="sm" variant="ghost" onClick={cancelSignIn}>
-                        Anmeldung abbrechen
-                      </Button>
-                    )}
+                    <AnimatePresence initial={false}>
+                      {flowId && (
+                        <PresenceButton
+                          key="presence"
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={cancelSignIn}
+                        >
+                          Anmeldung abbrechen
+                        </PresenceButton>
+                      )}
+                    </AnimatePresence>
                   </div>
                 </div>
               ) : (

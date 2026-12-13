@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArchiveIcon, ArrowRight, Plus, RefreshCw, Search, SquareTerminal } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import { useState } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -97,12 +99,20 @@ export function StorageDashboard({ connection }: { connection: SavedConnection }
             >
               <RefreshCw className={`size-3.5 ${buckets.isFetching ? "animate-spin" : ""}`} />
             </Button>
-            {!readOnly && (
-              <Button variant="outline" size="sm" onClick={() => setCreateOpen(true)}>
-                <Plus className="size-3.5" />
-                Bucket
-              </Button>
-            )}
+            <AnimatePresence initial={false}>
+              {!readOnly && (
+                <PresenceButton
+                  key="presence"
+                  exit={false}
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCreateOpen(true)}
+                >
+                  <Plus className="size-3.5" />
+                  Bucket
+                </PresenceButton>
+              )}
+            </AnimatePresence>
             <Button size="sm" onClick={() => newQuery()}>
               <SquareTerminal className="size-3.5" />
               Abfrage
@@ -172,17 +182,21 @@ export function StorageDashboard({ connection }: { connection: SavedConnection }
                   <p className="text-sm text-muted-foreground">
                     {search ? "Kein passender Bucket gefunden." : "Noch keine Buckets vorhanden."}
                   </p>
-                  {!search && !readOnly && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="mt-4"
-                      onClick={() => setCreateOpen(true)}
-                    >
-                      <Plus className="size-3" />
-                      Bucket erstellen
-                    </Button>
-                  )}
+                  <AnimatePresence initial={false}>
+                    {!search && !readOnly && (
+                      <PresenceButton
+                        key="presence"
+                        exit={false}
+                        variant="outline"
+                        size="sm"
+                        className="mt-4"
+                        onClick={() => setCreateOpen(true)}
+                      >
+                        <Plus className="size-3" />
+                        Bucket erstellen
+                      </PresenceButton>
+                    )}
+                  </AnimatePresence>
                 </div>
               )}
             </section>
@@ -209,17 +223,20 @@ export function StorageDashboard({ connection }: { connection: SavedConnection }
                 ))}
               </div>
             </section>
-            {buckets.data?.[0] && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="w-full"
-                onClick={() => openBucket(buckets.data[0].name)}
-              >
-                <ArchiveIcon className="size-3.5" />
-                {buckets.data[0].name} öffnen
-              </Button>
-            )}
+            <AnimatePresence initial={false}>
+              {buckets.data?.[0] && (
+                <PresenceButton
+                  key="presence"
+                  variant="outline"
+                  size="sm"
+                  className="w-full"
+                  onClick={() => openBucket(buckets.data[0].name)}
+                >
+                  <ArchiveIcon className="size-3.5" />
+                  {buckets.data[0].name} öffnen
+                </PresenceButton>
+              )}
+            </AnimatePresence>
             <Link
               to="/connections"
               className="flex items-center justify-between rounded-xl border px-4 py-3 text-xs text-muted-foreground transition-colors hover:bg-card hover:text-foreground"

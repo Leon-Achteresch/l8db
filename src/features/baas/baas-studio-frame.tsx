@@ -1,6 +1,8 @@
+import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, type Ref, useState } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { type SidebarObjectTab, SidebarObjectTabs } from "@/features/sidebar/sidebar-object-tabs";
+import { presence } from "@/lib/motion-presets";
 import { useSidebarPanel } from "@/lib/sidebar-panel";
 import { type StudioPaletteTables, useStudioPaletteScope } from "@/lib/studio-palette";
 import { BaasSidebarSlot } from "./baas-sidebar-portal";
@@ -86,7 +88,13 @@ export function BaasStudioFrame({
           data-baas-context
           className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2 empty:hidden"
         />
-        {footer && <div className="mt-auto border-t p-2">{footer}</div>}
+        <AnimatePresence initial={false}>
+          {footer && (
+            <motion.div key="presence" {...presence("rise")} className="mt-auto border-t p-2">
+              {footer}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </aside>
       <div
         data-slot="sidebar-inset"

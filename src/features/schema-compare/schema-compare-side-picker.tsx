@@ -1,11 +1,12 @@
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeTextFile } from "@tauri-apps/plugin-fs";
 import { CameraIcon, DatabaseIcon, LayersIcon, LoaderIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { ProviderLogo } from "@/components/provider-logo";
-import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -20,6 +21,7 @@ import { useConnectionsStore, visibleSchemas } from "@/lib/connections";
 import { listDatabases, listSchemas } from "@/lib/db";
 import { databaseFromConnectionString } from "@/lib/db-selection";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 import { prepareConnection } from "@/lib/prepare-connection";
 import { capabilitiesFor, supports } from "@/lib/providers";
 import { captureCatalogSnapshot, pickSchema } from "@/lib/schema-compare/store";
@@ -189,31 +191,33 @@ export function SchemaCompareSidePicker({
               </SelectContent>
             </Select>
           </div>
-          {withDatabases && (
-            <div className="flex flex-col gap-1">
-              <Label className="text-xs">Datenbank</Label>
-              <Select
-                value={value.database ?? ""}
-                onValueChange={(database) => onChange({ ...value, database, schema: null })}
-                disabled={databases.length === 0}
-              >
-                <SelectTrigger
-                  className="h-8 w-full min-w-0 text-xs"
-                  aria-label={`${title}: Datenbank`}
+          <AnimatePresence initial={false}>
+            {withDatabases && (
+              <motion.div key="presence" {...presence("rise")} className="flex flex-col gap-1">
+                <Label className="text-xs">Datenbank</Label>
+                <Select
+                  value={value.database ?? ""}
+                  onValueChange={(database) => onChange({ ...value, database, schema: null })}
+                  disabled={databases.length === 0}
                 >
-                  <SelectValue placeholder="Datenbank wählen" />
-                </SelectTrigger>
-                <SelectContent searchable>
-                  {databases.map((database) => (
-                    <SelectItem key={database} value={database} className="text-xs">
-                      <DatabaseIcon className="size-3.5 text-muted-foreground" />
-                      {database}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
+                  <SelectTrigger
+                    className="h-8 w-full min-w-0 text-xs"
+                    aria-label={`${title}: Datenbank`}
+                  >
+                    <SelectValue placeholder="Datenbank wählen" />
+                  </SelectTrigger>
+                  <SelectContent searchable>
+                    {databases.map((database) => (
+                      <SelectItem key={database} value={database} className="text-xs">
+                        <DatabaseIcon className="size-3.5 text-muted-foreground" />
+                        {database}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </motion.div>
+            )}
+          </AnimatePresence>
           <div className="flex flex-col gap-1">
             <Label className="text-xs">Schema</Label>
             <Select
@@ -243,23 +247,32 @@ export function SchemaCompareSidePicker({
               </SelectContent>
             </Select>
           </div>
-          {error && <p className="text-xs text-destructive">{error}</p>}
-          {connection && value.schema && supports(connection, "schema_snapshot") && (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-7 justify-start gap-1.5 px-2 text-xs"
-              disabled={saving}
-              onClick={() => void saveSnapshot()}
-            >
-              {saving ? (
-                <LoaderIcon className="size-3.5 animate-spin" />
-              ) : (
-                <CameraIcon className="size-3.5" />
-              )}
-              Als Snapshot speichern…
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {error && (
+              <motion.p key="presence" {...presence("drop")} className="text-xs text-destructive">
+                {error}
+              </motion.p>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {connection && value.schema && supports(connection, "schema_snapshot") && (
+              <PresenceButton
+                key="presence"
+                size="sm"
+                variant="ghost"
+                className="h-7 justify-start gap-1.5 px-2 text-xs"
+                disabled={saving}
+                onClick={() => void saveSnapshot()}
+              >
+                {saving ? (
+                  <LoaderIcon className="size-3.5 animate-spin" />
+                ) : (
+                  <CameraIcon className="size-3.5" />
+                )}
+                Als Snapshot speichern…
+              </PresenceButton>
+            )}
+          </AnimatePresence>
         </>
       )}
     </div>

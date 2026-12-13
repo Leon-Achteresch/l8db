@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowRightIcon, FileCodeIcon, PlayIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
@@ -8,6 +9,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { useConnectionsStore } from "@/lib/connections";
 import { getDatabaseOverview, type SchemaSize } from "@/lib/db";
 import { useDbSelectionStore } from "@/lib/db-selection";
+import { appear } from "@/lib/motion-presets";
 import { prepareConnection } from "@/lib/prepare-connection";
 import { effectiveConnectionString } from "@/lib/ssh";
 import { activateConnectionWithToast } from "@/lib/ssh/activation";
@@ -156,30 +158,40 @@ export function TransferView() {
             focus={Boolean(transfer.source.connectionId) && !transfer.target.connectionId}
           />
         </div>
-        {transfer.planning && (
-          <div
-            role="status"
-            className="flex shrink-0 items-center gap-3 overflow-hidden rounded-xl border border-primary/30 bg-primary/5 px-4 py-2.5 text-sm"
-          >
-            <Spinner className="size-4 shrink-0 text-primary" />
-            <span className="min-w-0 flex-1 truncate font-medium">{transfer.planning}</span>
-            <span className="shrink-0 text-xs text-muted-foreground">
-              Liest Struktur aus Quelle und Ziel, noch nichts wird geändert
-            </span>
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {transfer.planning && (
+            <motion.div
+              key="presence"
+              {...appear("rise")}
+              role="status"
+              className="flex shrink-0 items-center gap-3 overflow-hidden rounded-xl border border-primary/30 bg-primary/5 px-4 py-2.5 text-sm"
+            >
+              <Spinner className="size-4 shrink-0 text-primary" />
+              <span className="min-w-0 flex-1 truncate font-medium">{transfer.planning}</span>
+              <span className="shrink-0 text-xs text-muted-foreground">
+                Liest Struktur aus Quelle und Ziel, noch nichts wird geändert
+              </span>
+            </motion.div>
+          )}
+        </AnimatePresence>
         <InlineError className="shrink-0 text-xs text-destructive">{hint}</InlineError>
-        {(transfer.running || transfer.outcome) && (
-          <div className="shrink-0 rounded-xl border bg-card p-3">
-            <TransferRunStatus
-              content={plan?.content ?? transfer.content}
-              running={transfer.running}
-              progress={transfer.progress}
-              outcome={transfer.outcome}
-              onCancel={transfer.cancel}
-            />
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {(transfer.running || transfer.outcome) && (
+            <motion.div
+              key="presence"
+              {...appear("rise")}
+              className="shrink-0 rounded-xl border bg-card p-3"
+            >
+              <TransferRunStatus
+                content={plan?.content ?? transfer.content}
+                running={transfer.running}
+                progress={transfer.progress}
+                outcome={transfer.outcome}
+                onCancel={transfer.cancel}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
         <div className="flex min-h-0 flex-1 gap-3">
           {transfer.sourceConnection ? (
             <TransferSchemas

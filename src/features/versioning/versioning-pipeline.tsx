@@ -1,8 +1,11 @@
 import { ArrowRightIcon, PlusIcon, Undo2Icon, WorkflowIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { STAGE_LABELS } from "@/lib/versioning/delivery";
 import { releaseParents } from "@/lib/versioning/model";
@@ -70,67 +73,84 @@ export function VersioningPipeline({
           Kunde
         </Button>
       </header>
-      {tracks.length > 1 && (
-        <div role="tablist" aria-label="Release-Linie" className="flex flex-wrap gap-1">
-          {tracks.map((entry) => (
-            <button
-              key={entry}
-              type="button"
-              role="tab"
-              aria-selected={entry === track}
-              onClick={() => setChosen(entry)}
-              className={cn(
-                "h-7 rounded-md px-2.5 font-mono text-[11px] transition-colors",
-                entry === track
-                  ? "bg-muted font-medium text-foreground"
-                  : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
-              )}
-            >
-              {entry}
-            </button>
-          ))}
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {tracks.length > 1 && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            role="tablist"
+            aria-label="Release-Linie"
+            className="flex flex-wrap gap-1"
+          >
+            {tracks.map((entry) => (
+              <button
+                key={entry}
+                type="button"
+                role="tab"
+                aria-selected={entry === track}
+                onClick={() => setChosen(entry)}
+                className={cn(
+                  "h-7 rounded-md px-2.5 font-mono text-[11px] transition-colors",
+                  entry === track
+                    ? "bg-muted font-medium text-foreground"
+                    : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+                )}
+              >
+                {entry}
+              </button>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
       <div className="flex flex-wrap items-center gap-2">
         <VersioningPipelineStages
           tip={pipeline.tip}
           committed={pipeline.committed}
           stages={pipeline.stages}
         />
-        {pipeline.committed && pipeline.tip && releaseParents(pipeline.tip)[0] && (
-          <Button
-            size="sm"
-            variant="ghost"
-            className="ml-auto h-7 text-[11px]"
-            title={`${pipeline.tip.id} mit einem neuen Release auf ${releaseParents(pipeline.tip)[0]} zurücknehmen`}
-            onClick={() => {
-              workspace.setRequestedRollbackId(
-                pipeline.tip ? (releaseParents(pipeline.tip)[0] ?? "") : "",
-              );
-              onNavigate("releases");
-            }}
-          >
-            <Undo2Icon className="size-3.5" />
-            Zurücknehmen…
-          </Button>
-        )}
+        <AnimatePresence initial={false}>
+          {pipeline.committed && pipeline.tip && releaseParents(pipeline.tip)[0] && (
+            <PresenceButton
+              key="presence"
+              size="sm"
+              variant="ghost"
+              className="ml-auto h-7 text-[11px]"
+              title={`${pipeline.tip.id} mit einem neuen Release auf ${releaseParents(pipeline.tip)[0]} zurücknehmen`}
+              onClick={() => {
+                workspace.setRequestedRollbackId(
+                  pipeline.tip ? (releaseParents(pipeline.tip)[0] ?? "") : "",
+                );
+                onNavigate("releases");
+              }}
+            >
+              <Undo2Icon className="size-3.5" />
+              Zurücknehmen…
+            </PresenceButton>
+          )}
+        </AnimatePresence>
       </div>
-      {next && (
-        <div className="flex items-center gap-3 rounded-xl bg-primary/5 px-3 py-2.5">
-          <div className="min-w-0 flex-1">
-            <p className="text-xs font-medium">{next.title}</p>
-            <p className="truncate text-[11px] text-muted-foreground">{next.detail}</p>
-          </div>
-          <Button
-            size="sm"
-            className="h-7 text-[11px]"
-            onClick={() => (next.area === "customer" ? setCreating(true) : onNavigate(next.area))}
+      <AnimatePresence initial={false}>
+        {next && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="flex items-center gap-3 rounded-xl bg-primary/5 px-3 py-2.5"
           >
-            {next.action}
-            <ArrowRightIcon className="size-3.5" />
-          </Button>
-        </div>
-      )}
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-medium">{next.title}</p>
+              <p className="truncate text-[11px] text-muted-foreground">{next.detail}</p>
+            </div>
+            <Button
+              size="sm"
+              className="h-7 text-[11px]"
+              onClick={() => (next.area === "customer" ? setCreating(true) : onNavigate(next.area))}
+            >
+              {next.action}
+              <ArrowRightIcon className="size-3.5" />
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <VersioningRemoteBanner workspace={workspace} />
       {creating && (
         <VersioningCustomerCreate workspace={workspace} onDone={() => setCreating(false)} />
@@ -180,26 +200,28 @@ export function VersioningPipeline({
           </p>
         )
       )}
-      {(pendingTest.length > 0 || pendingProduction.length > 0) && (
-        <div className="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!pendingTest.length}
-            onClick={() => deliver(pendingTest)}
-          >
-            Alle Testsysteme ({pendingTest.length})
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!pendingProduction.length}
-            onClick={() => deliver(pendingProduction)}
-          >
-            Alle Produktivsysteme ({pendingProduction.length})
-          </Button>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {(pendingTest.length > 0 || pendingProduction.length > 0) && (
+          <motion.div key="presence" {...appear("rise")} className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!pendingTest.length}
+              onClick={() => deliver(pendingTest)}
+            >
+              Alle Testsysteme ({pendingTest.length})
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!pendingProduction.length}
+              onClick={() => deliver(pendingProduction)}
+            >
+              Alle Produktivsysteme ({pendingProduction.length})
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   );
 }

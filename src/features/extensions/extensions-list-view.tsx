@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, PackageIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
@@ -7,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveConnection } from "@/lib/connections";
 import { installExtension, uninstallExtension } from "@/lib/db";
 import { useActiveDatabase } from "@/lib/db-selection";
+import { appear, presence } from "@/lib/motion-presets";
 import { useAvailableExtensionsQuery } from "@/lib/queries";
 import { effectiveConnectionString } from "@/lib/ssh";
 import { ExtensionRow } from "./extensions-list-view/extension-row";
@@ -98,12 +100,18 @@ export function AvailableExtensionsView() {
       <div className="flex shrink-0 items-center gap-3 border-b px-4 py-2">
         <PackageIcon className="size-4 text-muted-foreground" />
         <span className="text-xs font-medium text-muted-foreground">Extensions</span>
-        {extensions && (
-          <span className="text-xs text-muted-foreground">
-            {extensions.filter((e) => e.installed).length} installiert · {extensions.length}{" "}
-            verfügbar
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {extensions && (
+            <motion.span
+              key="presence"
+              {...presence("fade")}
+              className="text-xs text-muted-foreground"
+            >
+              {extensions.filter((e) => e.installed).length} installiert · {extensions.length}{" "}
+              verfügbar
+            </motion.span>
+          )}
+        </AnimatePresence>
         <div className="relative ml-auto max-w-xs flex-1">
           <SearchIcon className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -116,59 +124,71 @@ export function AvailableExtensionsView() {
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {installed.length > 0 && (
-          <section>
-            <div className="sticky top-0 z-10 flex items-center gap-2 border-b bg-muted/50 px-4 py-2">
-              <CheckIcon className="size-4 text-emerald-500" />
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Installiert
-              </span>
-              <span className="ml-auto text-xs text-muted-foreground">{installed.length}</span>
-            </div>
-            <div className="divide-y">
-              {installed.map((ext) => (
-                <ExtensionRow
-                  key={ext.name}
-                  name={ext.name}
-                  version={ext.default_version}
-                  comment={ext.comment}
-                  installed={true}
-                  pending={pending === ext.name}
-                  onToggle={() => setUninstalling(ext.name)}
-                />
-              ))}
-            </div>
-          </section>
-        )}
+        <AnimatePresence initial={false}>
+          {installed.length > 0 && (
+            <motion.section key="presence" {...appear("rise")}>
+              <div className="sticky top-0 z-10 flex items-center gap-2 border-b bg-muted/50 px-4 py-2">
+                <CheckIcon className="size-4 text-emerald-500" />
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Installiert
+                </span>
+                <span className="ml-auto text-xs text-muted-foreground">{installed.length}</span>
+              </div>
+              <div className="divide-y">
+                {installed.map((ext) => (
+                  <ExtensionRow
+                    key={ext.name}
+                    name={ext.name}
+                    version={ext.default_version}
+                    comment={ext.comment}
+                    installed={true}
+                    pending={pending === ext.name}
+                    onToggle={() => setUninstalling(ext.name)}
+                  />
+                ))}
+              </div>
+            </motion.section>
+          )}
+        </AnimatePresence>
 
-        {available.length > 0 && (
-          <section>
-            <div className="sticky top-0 z-10 flex items-center gap-2 border-b bg-muted/50 px-4 py-2">
-              <PackageIcon className="size-4 text-muted-foreground" />
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Verfügbar
-              </span>
-              <span className="ml-auto text-xs text-muted-foreground">{available.length}</span>
-            </div>
-            <div className="divide-y">
-              {available.map((ext) => (
-                <ExtensionRow
-                  key={ext.name}
-                  name={ext.name}
-                  version={ext.default_version}
-                  comment={ext.comment}
-                  installed={false}
-                  pending={pending === ext.name}
-                  onToggle={() => void handleToggle(ext.name, false)}
-                />
-              ))}
-            </div>
-          </section>
-        )}
+        <AnimatePresence initial={false}>
+          {available.length > 0 && (
+            <motion.section key="presence" {...appear("rise")}>
+              <div className="sticky top-0 z-10 flex items-center gap-2 border-b bg-muted/50 px-4 py-2">
+                <PackageIcon className="size-4 text-muted-foreground" />
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Verfügbar
+                </span>
+                <span className="ml-auto text-xs text-muted-foreground">{available.length}</span>
+              </div>
+              <div className="divide-y">
+                {available.map((ext) => (
+                  <ExtensionRow
+                    key={ext.name}
+                    name={ext.name}
+                    version={ext.default_version}
+                    comment={ext.comment}
+                    installed={false}
+                    pending={pending === ext.name}
+                    onToggle={() => void handleToggle(ext.name, false)}
+                  />
+                ))}
+              </div>
+            </motion.section>
+          )}
+        </AnimatePresence>
 
-        {filtered.length === 0 && (
-          <p className="px-4 py-6 text-sm text-muted-foreground">Keine Treffer.</p>
-        )}
+        <AnimatePresence initial={false}>
+          {filtered.length === 0 && (
+            <motion.p
+              key="presence"
+              {...appear("rise")}
+              className="px-4 py-6 text-sm text-muted-foreground"
+            >
+              Keine Treffer.
+            </motion.p>
+          )}
+        </AnimatePresence>
       </div>
       <ExtensionUninstallDialog
         name={uninstalling}

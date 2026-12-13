@@ -1,8 +1,10 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { isMasked, relativeTime } from "@/lib/branching/model";
 import { branchingLocal, type SnapshotSchedule } from "@/lib/db";
+import { appear, presence } from "@/lib/motion-presets";
 import { VersioningSelect } from "../versioning-select";
 import type { BranchingWorkspace } from "./use-branching";
 
@@ -98,14 +100,28 @@ export function ScheduleSettings({ workspace }: { workspace: BranchingWorkspace 
               ? "Maskierte Datenbanken werden nicht im Klartext gesichert."
               : `Läuft, solange l8db geöffnet ist, über die Verbindung „${workspace.connection.name}“. Ältere automatische Sicherungen werden entfernt, geschützte bleiben.`}
           </span>
-          {current?.lastRunAt && (
-            <span className="mt-1 block text-[11px] text-muted-foreground">
-              Zuletzt {relativeTime(current.lastRunAt)}
-            </span>
-          )}
-          {current?.lastError && (
-            <span className="mt-1 block text-[11px] text-destructive">{current.lastError}</span>
-          )}
+          <AnimatePresence initial={false}>
+            {current?.lastRunAt && (
+              <motion.span
+                key="presence"
+                {...appear("rise")}
+                className="mt-1 block text-[11px] text-muted-foreground"
+              >
+                Zuletzt {relativeTime(current.lastRunAt)}
+              </motion.span>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {current?.lastError && (
+              <motion.span
+                key="presence"
+                {...appear("drop")}
+                className="mt-1 block text-[11px] text-destructive"
+              >
+                {current.lastError}
+              </motion.span>
+            )}
+          </AnimatePresence>
         </span>
         <Switch
           checked={enabled}
@@ -114,30 +130,32 @@ export function ScheduleSettings({ workspace }: { workspace: BranchingWorkspace 
           aria-label="Automatisch sichern"
         />
       </label>
-      {enabled && (
-        <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1.5 text-xs">
-            <span className="font-medium">Intervall</span>
-            <VersioningSelect
-              hideLabel
-              label="Intervall"
-              value={every}
-              onChange={setEvery}
-              options={withCurrent(EVERY, every, "Stunden")}
-            />
-          </div>
-          <div className="space-y-1.5 text-xs">
-            <span className="font-medium">Behalten</span>
-            <VersioningSelect
-              hideLabel
-              label="Behalten"
-              value={keep}
-              onChange={setKeep}
-              options={withCurrent(KEEP, keep, "Sicherungen")}
-            />
-          </div>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {enabled && (
+          <motion.div key="presence" {...presence("rise")} className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5 text-xs">
+              <span className="font-medium">Intervall</span>
+              <VersioningSelect
+                hideLabel
+                label="Intervall"
+                value={every}
+                onChange={setEvery}
+                options={withCurrent(EVERY, every, "Stunden")}
+              />
+            </div>
+            <div className="space-y-1.5 text-xs">
+              <span className="font-medium">Behalten</span>
+              <VersioningSelect
+                hideLabel
+                label="Behalten"
+                value={keep}
+                onChange={setKeep}
+                options={withCurrent(KEEP, keep, "Sicherungen")}
+              />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1.5 text-xs">
           <span className="font-medium">Neue Branches laufen ab nach</span>

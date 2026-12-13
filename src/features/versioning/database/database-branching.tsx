@@ -6,6 +6,7 @@ import {
   ScrollTextIcon,
   ShieldCheckIcon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -14,6 +15,7 @@ import { isDisposable } from "@/lib/branching/model";
 import type { SavedConnection } from "@/lib/connections";
 import type { SnapshotInfo } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { AuditLog } from "./audit-log";
 import { BranchCreateDialog, type BranchPreset } from "./branch-create-dialog";
 import { BranchTree } from "./branch-tree";
@@ -52,22 +54,28 @@ export function DatabaseBranching({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <BranchingHeader workspace={workspace} onCreate={setCreate} />
-      {error && (
-        <div
-          role="alert"
-          className="mx-5 mb-3 flex gap-2 rounded-lg bg-destructive/5 p-3 text-xs leading-relaxed text-destructive"
-        >
-          <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
-          <span className="min-w-0 whitespace-pre-line break-words">{error}</span>
-        </div>
-      )}
-      {loading && !overview && (
-        <div className="space-y-3 px-5 pt-2">
-          <Skeleton className="h-16 rounded-xl" />
-          <Skeleton className="h-12 rounded-xl" />
-          <Skeleton className="h-12 rounded-xl" />
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {error && (
+          <motion.div
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="mx-5 mb-3 flex gap-2 rounded-lg bg-destructive/5 p-3 text-xs leading-relaxed text-destructive"
+          >
+            <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
+            <span className="min-w-0 whitespace-pre-line break-words">{error}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {loading && !overview && (
+          <motion.div key="presence" {...appear("rise")} className="space-y-3 px-5 pt-2">
+            <Skeleton className="h-16 rounded-xl" />
+            <Skeleton className="h-12 rounded-xl" />
+            <Skeleton className="h-12 rounded-xl" />
+          </motion.div>
+        )}
+      </AnimatePresence>
       {overview && (
         <Tabs
           value={area}

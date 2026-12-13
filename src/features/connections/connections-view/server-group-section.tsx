@@ -9,8 +9,10 @@ import {
   Star,
   Trash2,
 } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import type { ReactNode } from "react";
 import { IconMenu, IconMenuContent, IconMenuItem, IconMenuSeparator } from "@/components/icon-menu";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { ProviderLogo } from "@/components/provider-logo";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -104,23 +106,35 @@ export function ConnectionServerGroupSection({
             <Plus className="size-3.5" />
             Verbindung hinzufügen
           </Button>
-          {group.connections.length > 1 && !group.ruleId && group.kind === "oracle" && (
-            <Button variant="outline" size="xs" onClick={() => setBulkGroup(group)}>
-              <Pencil className="size-3.5" />
-              Host &amp; Service
-            </Button>
-          )}
-          {group.connections.length > 1 && group.kind === "oracle" && (
-            <Button
-              variant="outline"
-              size="xs"
-              title="Setzt den Schema-Filter jeder Verbindung auf ihren Benutzer"
-              onClick={() => setSchemasToUser(group)}
-            >
-              <KeyRound className="size-3.5" />
-              Schema = Benutzer
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {group.connections.length > 1 && !group.ruleId && group.kind === "oracle" && (
+              <PresenceButton
+                key="presence"
+                exit={false}
+                variant="outline"
+                size="xs"
+                onClick={() => setBulkGroup(group)}
+              >
+                <Pencil className="size-3.5" />
+                Host &amp; Service
+              </PresenceButton>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {group.connections.length > 1 && group.kind === "oracle" && (
+              <PresenceButton
+                key="presence"
+                exit={false}
+                variant="outline"
+                size="xs"
+                title="Setzt den Schema-Filter jeder Verbindung auf ihren Benutzer"
+                onClick={() => setSchemasToUser(group)}
+              >
+                <KeyRound className="size-3.5" />
+                Schema = Benutzer
+              </PresenceButton>
+            )}
+          </AnimatePresence>
           <IconMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon-xs" aria-label={`${group.label} Aktionen`}>

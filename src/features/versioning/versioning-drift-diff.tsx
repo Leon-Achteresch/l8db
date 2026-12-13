@@ -1,6 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { SquareTerminalIcon } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AnimatePresence } from "motion/react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { CompareObjectIcon } from "@/features/compare/compare-object-icon";
 import { DefinitionDiffEditor } from "@/features/compare/definition-diff-editor";
 import { COMPARE_OBJECT_LABELS } from "@/lib/compare-types";
@@ -53,17 +54,20 @@ export function VersioningDriftDiff({
           {COMPARE_OBJECT_LABELS[selection.objectType]} · {STATUS[entry.status]}
         </span>
         <span className="flex-1" />
-        {entry.status !== "added" && (
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-7 shrink-0 text-[11px]"
-            onClick={openInEditor}
-          >
-            <SquareTerminalIcon className="size-3.5" />
-            Repository-Stand im Editor
-          </Button>
-        )}
+        <AnimatePresence initial={false}>
+          {entry.status !== "added" && (
+            <PresenceButton
+              key="presence"
+              size="sm"
+              variant="ghost"
+              className="h-7 shrink-0 text-[11px]"
+              onClick={openInEditor}
+            >
+              <SquareTerminalIcon className="size-3.5" />
+              Repository-Stand im Editor
+            </PresenceButton>
+          )}
+        </AnimatePresence>
       </header>
       <div className="min-h-0 flex-1">
         <DefinitionDiffEditor

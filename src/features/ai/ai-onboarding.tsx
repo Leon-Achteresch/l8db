@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { useId, useState } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { ThesvgIcon } from "@/components/provider-logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,6 +27,7 @@ import { AI_PROVIDERS, useAiStore } from "@/lib/ai/store";
 import { copyText } from "@/lib/clipboard";
 import { aiSetKey, aiStatus } from "@/lib/db/ai";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear, presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { AiOnboardingStepper } from "./ai-onboarding-stepper";
 import { aiProviderSvg } from "./ai-provider-icons";
@@ -414,16 +416,20 @@ export function AiOnboarding({ onDone, onSettings }: Props) {
           <motion.div variants={ITEM} className="space-y-2 text-xs">
             <label htmlFor={`${id}-key`} className="flex items-center justify-between gap-2">
               <span className="font-medium">API-Schlüssel</span>
-              {details.keyUrl && (
-                <button
-                  type="button"
-                  className="flex items-center gap-1 text-[11px] text-primary hover:underline"
-                  onClick={() => void openUrl(details.keyUrl ?? "")}
-                >
-                  Schlüssel erstellen
-                  <ExternalLink className="size-3" />
-                </button>
-              )}
+              <AnimatePresence initial={false}>
+                {details.keyUrl && (
+                  <motion.button
+                    key="presence"
+                    {...presence("pop")}
+                    type="button"
+                    className="flex items-center gap-1 text-[11px] text-primary hover:underline"
+                    onClick={() => void openUrl(details.keyUrl ?? "")}
+                  >
+                    Schlüssel erstellen
+                    <ExternalLink className="size-3" />
+                  </motion.button>
+                )}
+              </AnimatePresence>
             </label>
             <Input
               id={`${id}-key`}
@@ -457,21 +463,38 @@ export function AiOnboarding({ onDone, onSettings }: Props) {
                 className="space-y-2 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-xs"
               >
                 <p className="text-destructive">{problem}</p>
-                {!busy && problem.startsWith("Der Test") && (
-                  <Button size="xs" variant="ghost" onClick={() => void verify(true)}>
-                    Ohne Test fortfahren
-                  </Button>
-                )}
-                {cli && profile && (
-                  <label htmlFor={`${id}-binary`} className="block space-y-1">
-                    <span className="text-muted-foreground">CLI-Befehl oder Pfad</span>
-                    <Input
-                      id={`${id}-binary`}
-                      value={profile.binary}
-                      onChange={(event) => saveProfile({ ...profile, binary: event.target.value })}
-                    />
-                  </label>
-                )}
+                <AnimatePresence initial={false}>
+                  {!busy && problem.startsWith("Der Test") && (
+                    <PresenceButton
+                      key="presence"
+                      exit={false}
+                      size="xs"
+                      variant="ghost"
+                      onClick={() => void verify(true)}
+                    >
+                      Ohne Test fortfahren
+                    </PresenceButton>
+                  )}
+                </AnimatePresence>
+                <AnimatePresence initial={false}>
+                  {cli && profile && (
+                    <motion.label
+                      key="presence"
+                      {...appear("rise")}
+                      htmlFor={`${id}-binary`}
+                      className="block space-y-1"
+                    >
+                      <span className="text-muted-foreground">CLI-Befehl oder Pfad</span>
+                      <Input
+                        id={`${id}-binary`}
+                        value={profile.binary}
+                        onChange={(event) =>
+                          saveProfile({ ...profile, binary: event.target.value })
+                        }
+                      />
+                    </motion.label>
+                  )}
+                </AnimatePresence>
               </div>
             </motion.div>
           )}
@@ -558,16 +581,20 @@ export function AiOnboarding({ onDone, onSettings }: Props) {
             ) : (
               <span />
             )}
-            {step < 3 && (
-              <Button
-                variant="link"
-                size="sm"
-                className="text-muted-foreground"
-                onClick={onSettings}
-              >
-                Eigener Endpoint und weitere Optionen
-              </Button>
-            )}
+            <AnimatePresence initial={false}>
+              {step < 3 && (
+                <PresenceButton
+                  key="presence"
+                  exit={false}
+                  variant="link"
+                  size="sm"
+                  className="text-muted-foreground"
+                  onClick={onSettings}
+                >
+                  Eigener Endpoint und weitere Optionen
+                </PresenceButton>
+              )}
+            </AnimatePresence>
           </div>
         </div>
       </div>

@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -8,6 +9,7 @@ import {
   type WorkspaceProfile,
   workspaceRequest,
 } from "@/lib/db/workspaces";
+import { appear } from "@/lib/motion-presets";
 import { WorkspacePagination } from "./workspace-pagination";
 
 const STATUS: Record<Pending["status"], string> = {
@@ -84,15 +86,32 @@ export function WorkspacePending({ profile }: { profile: WorkspaceProfile }) {
         des Antragstellers werden vor der Ausführung erneut geprüft. Offene Anfragen verfallen nach
         24 Stunden.
       </p>
-      {(error || pending.isError) && (
-        <p role="alert" className="text-sm text-destructive">
-          {error || String(pending.error)}
-        </p>
-      )}
-      {pending.isPending && <p role="status">Anfragen werden geladen…</p>}
-      {pending.data?.items.length === 0 && (
-        <p className="text-sm text-muted-foreground">Keine Anfragen vorhanden.</p>
-      )}
+      <AnimatePresence initial={false}>
+        {(error || pending.isError) && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="text-sm text-destructive"
+          >
+            {error || String(pending.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {pending.isPending && (
+          <motion.p key="presence" {...appear("rise")} role="status">
+            Anfragen werden geladen…
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {pending.data?.items.length === 0 && (
+          <motion.p key="presence" {...appear("rise")} className="text-sm text-muted-foreground">
+            Keine Anfragen vorhanden.
+          </motion.p>
+        )}
+      </AnimatePresence>
       {pending.data?.items.map((query) => (
         <article key={query.id} className="space-y-3 rounded-xl border p-4">
           <div className="flex flex-wrap items-center gap-3">

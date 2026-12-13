@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { DateInput } from "@/components/date-input";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { presence } from "@/lib/motion-presets";
 
 interface Props {
   open: boolean;
@@ -62,11 +64,13 @@ export function AlertMuteUntilDialog({ open, name, onOpenChange, onConfirm }: Pr
               onValueChange={setValue}
               aria-invalid={value !== "" && !valid}
             />
-            {value !== "" && !valid && (
-              <p className="text-xs text-destructive">
-                Bitte einen Zeitpunkt in der Zukunft wählen.
-              </p>
-            )}
+            <AnimatePresence initial={false}>
+              {value !== "" && !valid && (
+                <motion.p key="presence" {...presence("drop")} className="text-xs text-destructive">
+                  Bitte einen Zeitpunkt in der Zukunft wählen.
+                </motion.p>
+              )}
+            </AnimatePresence>
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

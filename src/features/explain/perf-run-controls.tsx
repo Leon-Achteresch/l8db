@@ -1,10 +1,12 @@
 import { PlayIcon, SquareIcon } from "lucide-react";
-
+import { AnimatePresence, motion } from "motion/react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import type { PerfRunnerState } from "@/lib/hooks/use-perf-runner";
+import { appear } from "@/lib/motion-presets";
 import {
   PERF_MAX_CONCURRENCY,
   PERF_MAX_REPEATS,
@@ -99,22 +101,32 @@ export function PerfRunControls({
           <PlayIcon className="size-3.5" />
           {startLabel}
         </Button>
-        {runner.running && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-7 gap-1.5 px-2.5 text-xs"
-            onClick={runner.cancel}
-          >
-            <SquareIcon className="size-3.5" />
-            Abbrechen
-          </Button>
-        )}
-        {runner.progress && (
-          <span className="text-xs text-muted-foreground">
-            {runner.progress.done} von {runner.progress.total} Läufen fertig…
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {runner.running && (
+            <PresenceButton
+              key="presence"
+              exit={false}
+              size="sm"
+              variant="outline"
+              className="h-7 gap-1.5 px-2.5 text-xs"
+              onClick={runner.cancel}
+            >
+              <SquareIcon className="size-3.5" />
+              Abbrechen
+            </PresenceButton>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {runner.progress && (
+            <motion.span
+              key="presence"
+              {...appear("fade")}
+              className="text-xs text-muted-foreground"
+            >
+              {runner.progress.done} von {runner.progress.total} Läufen fertig…
+            </motion.span>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
 import { LoaderCircle, Plus, Search } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -8,6 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { presence } from "@/lib/motion-presets";
 import type { T3Shell } from "@/lib/t3/shell";
 import { T3ThreadRow } from "./t3-thread-row";
 
@@ -84,11 +86,17 @@ export function T3ThreadList({
           aria-label="Threads suchen"
           className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
         />
-        {waiting > 0 && (
-          <span className="rounded-full bg-amber-500/15 px-1.5 text-[11px] font-medium text-amber-600 tabular-nums dark:text-amber-400">
-            {waiting} warten
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {waiting > 0 && (
+            <motion.span
+              key="presence"
+              {...presence("fade")}
+              className="rounded-full bg-amber-500/15 px-1.5 text-[11px] font-medium text-amber-600 tabular-nums dark:text-amber-400"
+            >
+              {waiting} warten
+            </motion.span>
+          )}
+        </AnimatePresence>
       </label>
       <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-1.5 pb-2">
         {!shell.ready ? (

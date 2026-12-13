@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useTheme } from "next-themes";
 import { useCallback, useState } from "react";
 import { AppLogo } from "@/components/app-logo";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { OnboardingChoice } from "@/features/onboarding/onboarding-choice";
 import { OnboardingDrivers } from "@/features/onboarding/onboarding-drivers";
@@ -251,16 +252,20 @@ export function Onboarding() {
                         Schritt {step} von {steps.length}
                       </p>
                     </div>
-                    {!last && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="ml-auto text-muted-foreground"
-                        onClick={() => setDone(true)}
-                      >
-                        Alle überspringen
-                      </Button>
-                    )}
+                    <AnimatePresence initial={false}>
+                      {!last && (
+                        <PresenceButton
+                          key="presence"
+                          exit={false}
+                          variant="ghost"
+                          size="sm"
+                          className="ml-auto text-muted-foreground"
+                          onClick={() => setDone(true)}
+                        >
+                          Alle überspringen
+                        </PresenceButton>
+                      )}
+                    </AnimatePresence>
                   </div>
 
                   <AnimatePresence mode="wait" initial={false}>
@@ -314,16 +319,24 @@ export function Onboarding() {
                       ))}
                     </div>
                     <div className="flex gap-2">
-                      {"skippable" in current && (
-                        <Button variant="ghost" onClick={skipAppearance}>
-                          Standard behalten
-                        </Button>
-                      )}
-                      {step > 1 && (
-                        <Button variant="ghost" onClick={() => setStep(step - 1)}>
-                          Zurück
-                        </Button>
-                      )}
+                      <AnimatePresence initial={false}>
+                        {"skippable" in current && (
+                          <PresenceButton key="presence" variant="ghost" onClick={skipAppearance}>
+                            Standard behalten
+                          </PresenceButton>
+                        )}
+                      </AnimatePresence>
+                      <AnimatePresence initial={false}>
+                        {step > 1 && (
+                          <PresenceButton
+                            key="presence"
+                            variant="ghost"
+                            onClick={() => setStep(step - 1)}
+                          >
+                            Zurück
+                          </PresenceButton>
+                        )}
+                      </AnimatePresence>
                       <Button onClick={() => (last ? setDone(true) : setStep(step + 1))}>
                         {last ? "Los geht's" : "Weiter"}
                       </Button>

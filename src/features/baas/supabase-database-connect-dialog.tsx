@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLink } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 import { InlineError } from "@/components/motion/inline-error";
@@ -23,6 +24,7 @@ import {
   testConnectionString,
 } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { storeSecret } from "@/lib/secrets";
 
 export function SupabaseDatabaseConnectDialog({
@@ -192,25 +194,36 @@ export function SupabaseDatabaseConnectDialog({
               />
             </>
           )}
-          {!apiUrl && askPassword && (
-            <button
-              type="button"
-              onClick={() =>
-                void openUrl(
-                  `https://supabase.com/dashboard/project/${reference}/database/settings`,
-                )
-              }
-              className="inline-flex items-center gap-1 self-start text-xs text-primary underline"
-            >
-              Passwort vergessen? In den Datenbank-Einstellungen zurücksetzen
-              <ExternalLink className="size-3" />
-            </button>
-          )}
-          {defaults.isError && (
-            <p role="alert" className="text-sm text-destructive">
-              {String(defaults.error)}
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {!apiUrl && askPassword && (
+              <motion.button
+                key="presence"
+                {...appear("pop")}
+                type="button"
+                onClick={() =>
+                  void openUrl(
+                    `https://supabase.com/dashboard/project/${reference}/database/settings`,
+                  )
+                }
+                className="inline-flex items-center gap-1 self-start text-xs text-primary underline"
+              >
+                Passwort vergessen? In den Datenbank-Einstellungen zurücksetzen
+                <ExternalLink className="size-3" />
+              </motion.button>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {defaults.isError && (
+              <motion.p
+                key="presence"
+                {...appear("drop")}
+                role="alert"
+                className="text-sm text-destructive"
+              >
+                {String(defaults.error)}
+              </motion.p>
+            )}
+          </AnimatePresence>
           <InlineError className="text-sm text-destructive">{error}</InlineError>
         </form>
         <DialogFooter>

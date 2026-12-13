@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { save } from "@tauri-apps/plugin-dialog";
 import { DownloadIcon, RotateCcwIcon, TrashIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { IconButton } from "@/components/icon-button";
@@ -9,6 +10,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { formatBytes } from "@/lib/backup";
 import { s3DeleteObjects, s3ListObjectVersions, s3RestoreVersion } from "@/lib/db";
+import { appear } from "@/lib/motion-presets";
 import { basename } from "@/lib/storage/s3";
 import { downloadItems } from "@/lib/storage/transfers";
 import { ConfirmActionDialog } from "./confirm-action-dialog";
@@ -167,12 +169,22 @@ export function ObjectVersionsPanel({
           await refresh();
         }}
       >
-        {!deleteTarget?.marker && (
-          <label className="flex items-center justify-between gap-3 text-sm">
-            Auch gesperrte Version löschen
-            <Switch checked={bypass} onCheckedChange={setBypass} aria-label="Governance umgehen" />
-          </label>
-        )}
+        <AnimatePresence initial={false}>
+          {!deleteTarget?.marker && (
+            <motion.label
+              key="presence"
+              {...appear("rise")}
+              className="flex items-center justify-between gap-3 text-sm"
+            >
+              Auch gesperrte Version löschen
+              <Switch
+                checked={bypass}
+                onCheckedChange={setBypass}
+                aria-label="Governance umgehen"
+              />
+            </motion.label>
+          )}
+        </AnimatePresence>
       </ConfirmActionDialog>
     </>
   );

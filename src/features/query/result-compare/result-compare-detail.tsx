@@ -1,4 +1,6 @@
+import { AnimatePresence, motion } from "motion/react";
 import type { ColumnMask } from "@/lib/masking";
+import { presence } from "@/lib/motion-presets";
 import { changeKeyLabel, compareCellText, type ResultChange } from "@/lib/result-compare";
 import { cn } from "@/lib/utils";
 import { CHANGE_TONE } from "./tone";
@@ -31,11 +33,17 @@ export function ResultCompareDetail({
         <span className="truncate font-mono text-[11px] text-foreground/90">
           {changeKeyLabel(change, keyColumns, masks)}
         </span>
-        {change.kind === "changed" && (
-          <span className="ml-auto shrink-0 text-[11px] tabular-nums text-muted-foreground">
-            {change.changed.length} {change.changed.length === 1 ? "Spalte" : "Spalten"}
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {change.kind === "changed" && (
+            <motion.span
+              key="presence"
+              {...presence("fade")}
+              className="ml-auto shrink-0 text-[11px] tabular-nums text-muted-foreground"
+            >
+              {change.changed.length} {change.changed.length === 1 ? "Spalte" : "Spalten"}
+            </motion.span>
+          )}
+        </AnimatePresence>
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         <table className="w-full table-fixed border-collapse text-xs">

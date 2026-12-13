@@ -1,6 +1,8 @@
+import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import type { ExtensionDescriptor } from "@/lib/extensions/contracts";
 import { useExtensionHost } from "@/lib/extensions/react-context";
+import { appear } from "@/lib/motion-presets";
 import { ExtensionConfigurationForm } from "./extension-configuration-form";
 import { ExtensionPermissionConsent } from "./extension-permission-consent";
 
@@ -38,43 +40,49 @@ export function ExtensionDetails({
           </div>
         ))}
       </dl>
-      {extension.enabled && !!manifest.permissions?.length && (
-        <section className="space-y-2">
-          <h4 className="font-medium">Berechtigungen</h4>
-          <ExtensionPermissionConsent
-            extension={extension}
-            confirmLabel="Freigaben anwenden"
-            onConfirm={(grants) => run(() => host.enableExtension(id, grants))}
-          />
-        </section>
-      )}
-      {!guided && !!Object.keys(contributes.configuration ?? {}).length && (
-        <section className="space-y-2">
-          <h4 className="font-medium">Einstellungen</h4>
-          <ExtensionConfigurationForm
-            extension={extension}
-            onChange={(values) => run(() => host.setConfiguration(id, values))}
-          />
-        </section>
-      )}
-      {!guided && !!contributes.commands?.length && (
-        <section className="space-y-2">
-          <h4 className="font-medium">Befehle</h4>
-          <div className="flex flex-wrap gap-2">
-            {contributes.commands.map((command) => (
-              <Button
-                key={command.id}
-                size="xs"
-                variant="outline"
-                disabled={!extension.enabled}
-                onClick={() => run(() => host.executeCommand(command.id))}
-              >
-                {command.title}
-              </Button>
-            ))}
-          </div>
-        </section>
-      )}
+      <AnimatePresence initial={false}>
+        {extension.enabled && !!manifest.permissions?.length && (
+          <motion.section key="presence" {...appear("rise")} className="space-y-2">
+            <h4 className="font-medium">Berechtigungen</h4>
+            <ExtensionPermissionConsent
+              extension={extension}
+              confirmLabel="Freigaben anwenden"
+              onConfirm={(grants) => run(() => host.enableExtension(id, grants))}
+            />
+          </motion.section>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {!guided && !!Object.keys(contributes.configuration ?? {}).length && (
+          <motion.section key="presence" {...appear("rise")} className="space-y-2">
+            <h4 className="font-medium">Einstellungen</h4>
+            <ExtensionConfigurationForm
+              extension={extension}
+              onChange={(values) => run(() => host.setConfiguration(id, values))}
+            />
+          </motion.section>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {!guided && !!contributes.commands?.length && (
+          <motion.section key="presence" {...appear("rise")} className="space-y-2">
+            <h4 className="font-medium">Befehle</h4>
+            <div className="flex flex-wrap gap-2">
+              {contributes.commands.map((command) => (
+                <Button
+                  key={command.id}
+                  size="xs"
+                  variant="outline"
+                  disabled={!extension.enabled}
+                  onClick={() => run(() => host.executeCommand(command.id))}
+                >
+                  {command.title}
+                </Button>
+              ))}
+            </div>
+          </motion.section>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

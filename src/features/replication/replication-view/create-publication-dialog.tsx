@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { useActiveConnection } from "@/lib/connections";
 import { type CreatePublicationRequest, createPublication } from "@/lib/db";
 import { useActiveDatabase } from "@/lib/db-selection";
+import { appear } from "@/lib/motion-presets";
 import { useTablesQuery } from "@/lib/queries";
 import { effectiveConnectionString } from "@/lib/ssh";
 
@@ -103,30 +105,32 @@ export function CreatePublicationDialog({
             <Switch checked={forAllTables} onCheckedChange={setForAllTables} />
             Alle Tabellen (FOR ALL TABLES)
           </label>
-          {!forAllTables && (
-            <div className="space-y-1.5">
-              <Label className="text-xs">Tabellen ({selected.size} gewählt)</Label>
-              <div className="max-h-44 overflow-y-auto rounded-lg border p-2">
-                {(tables ?? []).map((table) => {
-                  const key = `${table.schema}.${table.name}`;
-                  return (
-                    <label
-                      key={key}
-                      className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs hover:bg-muted/60"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={selected.has(key)}
-                        onChange={() => toggleTable(key)}
-                        className="size-3.5 accent-primary"
-                      />
-                      <span className="font-mono">{key}</span>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {!forAllTables && (
+              <motion.div key="presence" {...appear("rise")} className="space-y-1.5">
+                <Label className="text-xs">Tabellen ({selected.size} gewählt)</Label>
+                <div className="max-h-44 overflow-y-auto rounded-lg border p-2">
+                  {(tables ?? []).map((table) => {
+                    const key = `${table.schema}.${table.name}`;
+                    return (
+                      <label
+                        key={key}
+                        className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs hover:bg-muted/60"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={selected.has(key)}
+                          onChange={() => toggleTable(key)}
+                          className="size-3.5 accent-primary"
+                        />
+                        <span className="font-mono">{key}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
           <div className="flex flex-wrap gap-x-5 gap-y-2">
             {(
               [

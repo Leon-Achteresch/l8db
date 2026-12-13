@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -7,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { presence } from "@/lib/motion-presets";
 import type { SyncDecision } from "@/lib/sync/engine";
 import { SYNC_COLLECTION_LABELS, SYNC_COLLECTIONS } from "@/lib/sync/payload";
 
@@ -71,13 +73,19 @@ export function SyncPreviewDialog({ decision, onDecide }: Props) {
             ))}
           </tbody>
         </table>
-        {decision && decision.devicePaths.length > 0 && (
-          <p className="rounded-md border border-amber-500/40 bg-amber-500/5 p-2 text-xs">
-            {decision.devicePaths.length} übernommene Angaben sind gerätespezifische Pfade
-            (SSH-Schlüssel, Agent-Sockets oder Datenbankdateien). Prüfen Sie diese auf diesem
-            Rechner.
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {decision && decision.devicePaths.length > 0 && (
+            <motion.p
+              key="presence"
+              {...presence("rise")}
+              className="rounded-md border border-amber-500/40 bg-amber-500/5 p-2 text-xs"
+            >
+              {decision.devicePaths.length} übernommene Angaben sind gerätespezifische Pfade
+              (SSH-Schlüssel, Agent-Sockets oder Datenbankdateien). Prüfen Sie diese auf diesem
+              Rechner.
+            </motion.p>
+          )}
+        </AnimatePresence>
         <DialogFooter>
           <Button variant="outline" onClick={() => onDecide(false)}>
             Abbrechen

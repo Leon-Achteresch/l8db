@@ -1,7 +1,9 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { CopyIcon, ExternalLinkIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
@@ -16,6 +18,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { copyText } from "@/lib/clipboard";
 import { s3Presign } from "@/lib/db";
+import { appear, presence } from "@/lib/motion-presets";
 import { basename } from "@/lib/storage/s3";
 import type { BrowserRow } from "./use-object-listing";
 import { errorText, formatDate, useStorageConnection } from "./use-storage-connection";
@@ -109,18 +112,24 @@ export function PresignPanel({
           </Select>
         </div>
       </div>
-      {method === "GET" && (
-        <label className="flex items-center gap-2 text-xs">
-          <Switch
-            checked={attachment}
-            onCheckedChange={(value) => {
-              setAttachment(value);
-              setLink("");
-            }}
-          />
-          Als Download erzwingen (Content-Disposition)
-        </label>
-      )}
+      <AnimatePresence initial={false}>
+        {method === "GET" && (
+          <motion.label
+            key="presence"
+            {...presence("rise")}
+            className="flex items-center gap-2 text-xs"
+          >
+            <Switch
+              checked={attachment}
+              onCheckedChange={(value) => {
+                setAttachment(value);
+                setLink("");
+              }}
+            />
+            Als Download erzwingen (Content-Disposition)
+          </motion.label>
+        )}
+      </AnimatePresence>
       <Button
         size="sm"
         className="justify-self-start"
@@ -130,40 +139,65 @@ export function PresignPanel({
         {busy ? <Spinner className="size-4" /> : null}
         URL erzeugen
       </Button>
-      {link && (
-        <div className="grid gap-1.5">
-          <Textarea
-            aria-label="Presigned URL"
-            readOnly
-            className="min-h-24 font-mono text-[11px]"
-            value={link}
-          />
-          <p className="text-[11px] text-muted-foreground">
-            {method === "PUT" ? "Hochladen" : "Lesen"} für jeden mit der URL, gültig bis{" "}
-            {formatDate(validUntil)}
-          </p>
-          {method === "PUT" && (
-            <p className="text-[11px] text-amber-600 dark:text-amber-400">
-              Überschreibt „{basename(row.key)}“ ohne Rückfrage.
+      <AnimatePresence initial={false}>
+        {link && (
+          <motion.div key="presence" {...presence("rise")} className="grid gap-1.5">
+            <Textarea
+              aria-label="Presigned URL"
+              readOnly
+              className="min-h-24 font-mono text-[11px]"
+              value={link}
+            />
+            <p className="text-[11px] text-muted-foreground">
+              {method === "PUT" ? "Hochladen" : "Lesen"} für jeden mit der URL, gültig bis{" "}
+              {formatDate(validUntil)}
             </p>
-          )}
-          <div className="flex gap-1.5">
-            <Button size="xs" variant="outline" onClick={() => void copyText(link, "URL kopiert")}>
-              <CopyIcon /> Kopieren
-            </Button>
-            {method === "GET" && (
-              <Button size="xs" variant="outline" onClick={() => void openUrl(link)}>
-                <ExternalLinkIcon /> Öffnen
+            <AnimatePresence initial={false}>
+              {method === "PUT" && (
+                <motion.p
+                  key="presence"
+                  {...appear("rise")}
+                  className="text-[11px] text-amber-600 dark:text-amber-400"
+                >
+                  Überschreibt „{basename(row.key)}“ ohne Rückfrage.
+                </motion.p>
+              )}
+            </AnimatePresence>
+            <div className="flex gap-1.5">
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => void copyText(link, "URL kopiert")}
+              >
+                <CopyIcon /> Kopieren
               </Button>
-            )}
-          </div>
-          {method === "PUT" && (
-            <code className="rounded bg-muted p-2 text-[11px] break-all">
-              curl -X PUT --upload-file {basename(row.key)} "{link}"
-            </code>
-          )}
-        </div>
-      )}
+              <AnimatePresence initial={false}>
+                {method === "GET" && (
+                  <PresenceButton
+                    key="presence"
+                    size="xs"
+                    variant="outline"
+                    onClick={() => void openUrl(link)}
+                  >
+                    <ExternalLinkIcon /> Öffnen
+                  </PresenceButton>
+                )}
+              </AnimatePresence>
+            </div>
+            <AnimatePresence initial={false}>
+              {method === "PUT" && (
+                <motion.code
+                  key="presence"
+                  {...appear("fade")}
+                  className="rounded bg-muted p-2 text-[11px] break-all"
+                >
+                  curl -X PUT --upload-file {basename(row.key)} "{link}"
+                </motion.code>
+              )}
+            </AnimatePresence>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -1,7 +1,9 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PanelErrorBoundary } from "@/components/error-boundary/panel-error-boundary";
 import { Button } from "@/components/ui/button";
 import { useActiveConnection } from "@/lib/connections";
+import { presence } from "@/lib/motion-presets";
 import {
   type NotebookCell,
   type NotebookCellType,
@@ -188,19 +190,25 @@ export function NotebookView() {
         onRunAll={() => void runner.runAll()}
         onCancel={runner.cancel}
       />
-      {restored && (
-        <div className="flex shrink-0 items-center gap-2 border-b bg-amber-500/10 px-3 py-1 text-xs text-amber-700 dark:text-amber-400">
-          Ungespeicherter Entwurf aus der letzten Sitzung wiederhergestellt.
-          <Button
-            size="sm"
-            variant="ghost"
-            className="ml-auto h-6 text-xs"
-            onClick={() => store().dismissRestored()}
+      <AnimatePresence initial={false}>
+        {restored && (
+          <motion.div
+            key="presence"
+            {...presence("rise")}
+            className="flex shrink-0 items-center gap-2 border-b bg-amber-500/10 px-3 py-1 text-xs text-amber-700 dark:text-amber-400"
           >
-            Ausblenden
-          </Button>
-        </div>
-      )}
+            Ungespeicherter Entwurf aus der letzten Sitzung wiederhergestellt.
+            <Button
+              size="sm"
+              variant="ghost"
+              className="ml-auto h-6 text-xs"
+              onClick={() => store().dismissRestored()}
+            >
+              Ausblenden
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
       {book ? (
         <div className="min-h-0 flex-1 bg-muted/40">
           <NotebookBook

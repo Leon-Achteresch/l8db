@@ -1,9 +1,12 @@
 import { FilterIcon, FilterXIcon, Maximize2Icon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { TableActionsMenu } from "@/features/table/table-view/table-export-menu";
 import { TimestampDisplayMenu } from "@/features/table/timestamp-display-menu";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 import { useHasNewFeatures } from "@/lib/new-features";
 import { describeResultCount } from "@/lib/result-grid";
 
@@ -78,18 +81,32 @@ export function ResultToolbar({
         >
           <FilterIcon className="size-3" />
           Filter
-          {filterCount > 0 && (
-            <span className="rounded-full bg-primary/15 px-1.5 font-mono text-[10px] text-primary">
-              {filterCount}
-            </span>
-          )}
+          <AnimatePresence initial={false}>
+            {filterCount > 0 && (
+              <motion.span
+                key="presence"
+                {...presence("fade")}
+                className="rounded-full bg-primary/15 px-1.5 font-mono text-[10px] text-primary"
+              >
+                {filterCount}
+              </motion.span>
+            )}
+          </AnimatePresence>
         </Button>
-        {viewActive && (
-          <Button size="sm" variant="ghost" className="h-7 gap-1.5 px-2 text-xs" onClick={onReset}>
-            <FilterXIcon className="size-3" />
-            Zurücksetzen
-          </Button>
-        )}
+        <AnimatePresence initial={false}>
+          {viewActive && (
+            <PresenceButton
+              key="presence"
+              size="sm"
+              variant="ghost"
+              className="h-7 gap-1.5 px-2 text-xs"
+              onClick={onReset}
+            >
+              <FilterXIcon className="size-3" />
+              Zurücksetzen
+            </PresenceButton>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

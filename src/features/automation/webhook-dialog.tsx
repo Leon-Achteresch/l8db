@@ -1,4 +1,5 @@
 import { PlusIcon, SendIcon, XIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { IconButton } from "@/components/icon-button";
 import { Button } from "@/components/ui/button";
@@ -25,6 +26,7 @@ import { WEBHOOK_KINDS } from "@/lib/automation/format";
 import { toast } from "@/lib/automation/toast";
 import { storeSecret } from "@/lib/db";
 import { testAutomationChannel, type WebhookKind, type WebhookTarget } from "@/lib/db/automation";
+import { appear, presence } from "@/lib/motion-presets";
 
 interface Props {
   open: boolean;
@@ -160,74 +162,92 @@ export function WebhookDialog({ open, webhook, onOpenChange, onSave }: Props) {
                 aria-invalid={(!urlValid && url !== "") || undefined}
                 onChange={(event) => setUrl(event.target.value)}
               />
-              {!urlValid && url !== "" && (
-                <p className="text-xs text-destructive">Die Adresse muss mit https:// beginnen.</p>
-              )}
-            </div>
-            {kind === "generic" && (
-              <div className="col-span-2 flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium">Header</span>
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="ghost"
-                    onClick={() =>
-                      setHeaders((rows) => [...rows, { id: ++rowId, key: "", value: "" }])
-                    }
-                  >
-                    <PlusIcon />
-                    Header
-                  </Button>
-                </div>
-                {headers.length === 0 && (
-                  <p className="text-xs text-muted-foreground">Keine zusätzlichen Header.</p>
+              <AnimatePresence initial={false}>
+                {!urlValid && url !== "" && (
+                  <motion.p key="presence" {...appear("drop")} className="text-xs text-destructive">
+                    Die Adresse muss mit https:// beginnen.
+                  </motion.p>
                 )}
-                {headers.map((row) => (
-                  <div key={row.id} className="flex items-center gap-2">
-                    <Input
-                      value={row.key}
-                      placeholder="Name"
-                      aria-label="Header-Name"
-                      spellCheck={false}
-                      className="h-8 flex-1 font-mono text-xs"
-                      onChange={(event) =>
-                        setHeaders((rows) =>
-                          rows.map((entry) =>
-                            entry.id === row.id ? { ...entry, key: event.target.value } : entry,
-                          ),
-                        )
-                      }
-                    />
-                    <Input
-                      value={row.value}
-                      placeholder="Wert, auch ${task}"
-                      aria-label="Header-Wert"
-                      spellCheck={false}
-                      className="h-8 flex-[2] font-mono text-xs"
-                      onChange={(event) =>
-                        setHeaders((rows) =>
-                          rows.map((entry) =>
-                            entry.id === row.id ? { ...entry, value: event.target.value } : entry,
-                          ),
-                        )
-                      }
-                    />
-                    <IconButton
+              </AnimatePresence>
+            </div>
+            <AnimatePresence initial={false}>
+              {kind === "generic" && (
+                <motion.div
+                  key="presence"
+                  {...presence("rise")}
+                  className="col-span-2 flex flex-col gap-2"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-medium">Header</span>
+                    <Button
                       type="button"
-                      size="icon-sm"
+                      size="xs"
                       variant="ghost"
-                      aria-label="Header entfernen"
                       onClick={() =>
-                        setHeaders((rows) => rows.filter((entry) => entry.id !== row.id))
+                        setHeaders((rows) => [...rows, { id: ++rowId, key: "", value: "" }])
                       }
                     >
-                      <XIcon />
-                    </IconButton>
+                      <PlusIcon />
+                      Header
+                    </Button>
                   </div>
-                ))}
-              </div>
-            )}
+                  <AnimatePresence initial={false}>
+                    {headers.length === 0 && (
+                      <motion.p
+                        key="presence"
+                        {...appear("rise")}
+                        className="text-xs text-muted-foreground"
+                      >
+                        Keine zusätzlichen Header.
+                      </motion.p>
+                    )}
+                  </AnimatePresence>
+                  {headers.map((row) => (
+                    <div key={row.id} className="flex items-center gap-2">
+                      <Input
+                        value={row.key}
+                        placeholder="Name"
+                        aria-label="Header-Name"
+                        spellCheck={false}
+                        className="h-8 flex-1 font-mono text-xs"
+                        onChange={(event) =>
+                          setHeaders((rows) =>
+                            rows.map((entry) =>
+                              entry.id === row.id ? { ...entry, key: event.target.value } : entry,
+                            ),
+                          )
+                        }
+                      />
+                      <Input
+                        value={row.value}
+                        placeholder="Wert, auch ${task}"
+                        aria-label="Header-Wert"
+                        spellCheck={false}
+                        className="h-8 flex-[2] font-mono text-xs"
+                        onChange={(event) =>
+                          setHeaders((rows) =>
+                            rows.map((entry) =>
+                              entry.id === row.id ? { ...entry, value: event.target.value } : entry,
+                            ),
+                          )
+                        }
+                      />
+                      <IconButton
+                        type="button"
+                        size="icon-sm"
+                        variant="ghost"
+                        aria-label="Header entfernen"
+                        onClick={() =>
+                          setHeaders((rows) => rows.filter((entry) => entry.id !== row.id))
+                        }
+                      >
+                        <XIcon />
+                      </IconButton>
+                    </div>
+                  ))}
+                </motion.div>
+              )}
+            </AnimatePresence>
             <div className="col-span-2 flex items-start justify-between gap-4 rounded-xl bg-muted/50 px-3.5 py-3">
               <div className="flex min-w-0 flex-col gap-0.5">
                 <Label htmlFor="webhook-sign">Anfragen signieren</Label>
@@ -238,19 +258,25 @@ export function WebhookDialog({ open, webhook, onOpenChange, onSave }: Props) {
               </div>
               <Switch id="webhook-sign" checked={sign} onCheckedChange={setSign} />
             </div>
-            {sign && (
-              <div className="col-span-2 flex flex-col gap-1.5">
-                <Label htmlFor="webhook-secret">Signatur-Schlüssel</Label>
-                <Input
-                  id="webhook-secret"
-                  type="password"
-                  value={secret}
-                  autoComplete="new-password"
-                  placeholder={signedBefore ? "Unverändert" : "Gemeinsames Geheimnis"}
-                  onChange={(event) => setSecret(event.target.value)}
-                />
-              </div>
-            )}
+            <AnimatePresence initial={false}>
+              {sign && (
+                <motion.div
+                  key="presence"
+                  {...presence("rise")}
+                  className="col-span-2 flex flex-col gap-1.5"
+                >
+                  <Label htmlFor="webhook-secret">Signatur-Schlüssel</Label>
+                  <Input
+                    id="webhook-secret"
+                    type="password"
+                    value={secret}
+                    autoComplete="new-password"
+                    placeholder={signedBefore ? "Unverändert" : "Gemeinsames Geheimnis"}
+                    onChange={(event) => setSecret(event.target.value)}
+                  />
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
           <DialogFooter className="sm:justify-between">
             <Button

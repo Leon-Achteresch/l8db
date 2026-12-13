@@ -1,4 +1,5 @@
 import { GitBranchIcon, GitMergeIcon, PlusIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
@@ -7,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { versioningRepository } from "@/lib/db";
 import { errorMessageOf } from "@/lib/error-details";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { type GitGraphCommit, graphLanes, parseGitGraph } from "@/lib/versioning/workflow";
 import type { VersioningWorkspace } from "./use-versioning";
 import { VersioningSelect } from "./versioning-select";
@@ -172,16 +174,29 @@ export function VersioningBranches({ workspace }: { workspace: VersioningWorkspa
         </p>
       </div>
       <InlineError className="text-xs text-destructive">{error}</InlineError>
-      {loading && (
-        <p role="status" className="text-xs text-muted-foreground">
-          Git-Verlauf laden…
-        </p>
-      )}
-      {!loading && !commits.length && (
-        <p className="py-5 text-xs text-muted-foreground">
-          Mit dem ersten Commit beginnt der Verlauf.
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {loading && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            role="status"
+            className="text-xs text-muted-foreground"
+          >
+            Git-Verlauf laden…
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {!loading && !commits.length && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            className="py-5 text-xs text-muted-foreground"
+          >
+            Mit dem ersten Commit beginnt der Verlauf.
+          </motion.p>
+        )}
+      </AnimatePresence>
       <ol className="overflow-x-auto" aria-label="Commit-Swimlanes">
         {rows.map(({ commit, lane, edges }) => (
           <li key={commit.id} className="flex h-20 min-w-max items-stretch gap-3">

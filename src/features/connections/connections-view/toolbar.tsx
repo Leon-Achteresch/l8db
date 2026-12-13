@@ -1,6 +1,8 @@
 import { Download, FolderTree, MoreHorizontal, Plus, Search, Star, Upload } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import type { Dispatch, SetStateAction } from "react";
 import { IconMenu, IconMenuContent, IconMenuItem } from "@/components/icon-menu";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -53,18 +55,21 @@ export function ConnectionsToolbar({
           <NewBadge className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2" />
         )}
       </div>
-      {hasListedProfiles && (
-        <Button
-          variant={favoritesOnly ? "secondary" : "outline"}
-          size="icon-sm"
-          aria-pressed={favoritesOnly}
-          aria-label={favoritesOnly ? "Alle anzeigen" : "Nur Favoriten"}
-          onClick={() => setFavoritesOnly((value) => !value)}
-          className={favoritesOnly ? "text-amber-500 border-amber-500/30" : ""}
-        >
-          <Star className={favoritesOnly ? "size-4 fill-current" : "size-4"} />
-        </Button>
-      )}
+      <AnimatePresence initial={false}>
+        {hasListedProfiles && (
+          <PresenceButton
+            key="presence"
+            variant={favoritesOnly ? "secondary" : "outline"}
+            size="icon-sm"
+            aria-pressed={favoritesOnly}
+            aria-label={favoritesOnly ? "Alle anzeigen" : "Nur Favoriten"}
+            onClick={() => setFavoritesOnly((value) => !value)}
+            className={favoritesOnly ? "text-amber-500 border-amber-500/30" : ""}
+          >
+            <Star className={favoritesOnly ? "size-4 fill-current" : "size-4"} />
+          </PresenceButton>
+        )}
+      </AnimatePresence>
       <Button
         data-feature="connections.add"
         variant="default"

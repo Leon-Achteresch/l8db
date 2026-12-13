@@ -1,8 +1,10 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { FileJsonIcon, LoaderIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { presence } from "@/lib/motion-presets";
 import { readCatalogSnapshot, snapshotFileLabel } from "@/lib/schema-compare/store";
 import type { CompareSide } from "@/lib/schema-compare/types";
 import { SNAPSHOT_FILE_FILTERS } from "@/lib/schema-snapshot";
@@ -66,19 +68,27 @@ export function SchemaCompareSnapshotField({
           {value.snapshot ? snapshotFileLabel(value.snapshot.path) : "Datei wählen…"}
         </span>
       </Button>
-      {value.snapshot && (
-        <p className="text-xs text-muted-foreground">
-          {[
-            value.snapshot.connectionName,
-            value.database,
-            value.schema,
-            new Date(value.snapshot.createdAt).toLocaleString("de-DE"),
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
-      )}
-      {error && <p className="text-xs text-destructive">{error}</p>}
+      <AnimatePresence initial={false}>
+        {value.snapshot && (
+          <motion.p key="presence" {...presence("rise")} className="text-xs text-muted-foreground">
+            {[
+              value.snapshot.connectionName,
+              value.database,
+              value.schema,
+              new Date(value.snapshot.createdAt).toLocaleString("de-DE"),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {error && (
+          <motion.p key="presence" {...presence("drop")} className="text-xs text-destructive">
+            {error}
+          </motion.p>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

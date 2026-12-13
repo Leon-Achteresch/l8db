@@ -1,7 +1,9 @@
 import { LoaderCircle } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { type T3Status, t3Connect } from "@/lib/db/t3";
+import { presence } from "@/lib/motion-presets";
 import { T3Mark } from "./t3-mark";
 
 export function T3Connect({
@@ -44,7 +46,17 @@ export function T3Connect({
           Mit T3 Code verbinden
         </Button>
       )}
-      {error && <p className="max-w-72 text-xs text-destructive">{error}</p>}
+      <AnimatePresence initial={false}>
+        {error && (
+          <motion.p
+            key="presence"
+            {...presence("drop")}
+            className="max-w-72 text-xs text-destructive"
+          >
+            {error}
+          </motion.p>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

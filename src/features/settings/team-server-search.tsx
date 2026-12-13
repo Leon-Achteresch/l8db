@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRightIcon, RadarIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { TeamServerConfirm } from "@/features/settings/team-server-confirm";
 import { type TeamServerFound, teamServerDiscover } from "@/lib/db/team-server";
+import { appear } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 
 interface TeamServerSearchProps {
@@ -58,9 +60,13 @@ export function TeamServerSearch({ auto, disabled, onPick }: TeamServerSearchPro
           <RadarIcon className={cn("size-3.5", search.isFetching && "animate-pulse")} />
           <span>{search.isFetching ? "Suche im Netzwerk…" : "Im Netzwerk suchen"}</span>
         </Button>
-        {search.isFetched && !search.isFetching && found.length === 0 && (
-          <span className="text-muted-foreground">Kein Server gefunden</span>
-        )}
+        <AnimatePresence initial={false}>
+          {search.isFetched && !search.isFetching && found.length === 0 && (
+            <motion.span key="presence" {...appear("fade")} className="text-muted-foreground">
+              Kein Server gefunden
+            </motion.span>
+          )}
+        </AnimatePresence>
       </div>
       <TeamServerConfirm
         server={picked}

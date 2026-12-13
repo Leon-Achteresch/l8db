@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { TriangleAlertIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { supportsRestore } from "@/lib/backup";
@@ -7,6 +8,7 @@ import { useBackupToolPaths } from "@/lib/backup-runner";
 import { useActiveConnection } from "@/lib/connections";
 import { backupProbe } from "@/lib/db";
 import { useActiveDatabase } from "@/lib/db-selection";
+import { appear } from "@/lib/motion-presets";
 import { supports } from "@/lib/providers";
 import { effectiveConnectionString } from "@/lib/ssh";
 import { BackupHistory } from "./backup-history";
@@ -88,24 +90,37 @@ export function BackupView() {
         </TabsList>
         <div ref={setActions} className="ml-auto flex items-center gap-2" />
       </div>
-      {(probe.data?.warnings.length ?? 0) > 0 && (
-        <div className="grid gap-1 border-b bg-amber-500/10 px-4 py-2">
-          {probe.data?.warnings.map((warning) => (
-            <p
-              key={warning}
-              className="flex items-start gap-2 text-xs text-amber-700 dark:text-amber-400"
-            >
-              <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
-              {warning}
-            </p>
-          ))}
-        </div>
-      )}
-      {probe.error && (
-        <p role="alert" className="border-b px-4 py-2 text-xs text-destructive">
-          {String(probe.error)}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {(probe.data?.warnings.length ?? 0) > 0 && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="grid gap-1 border-b bg-amber-500/10 px-4 py-2"
+          >
+            {probe.data?.warnings.map((warning) => (
+              <p
+                key={warning}
+                className="flex items-start gap-2 text-xs text-amber-700 dark:text-amber-400"
+              >
+                <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
+                {warning}
+              </p>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {probe.error && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="border-b px-4 py-2 text-xs text-destructive"
+          >
+            {String(probe.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
       <div className="flex min-h-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <TabsContent value="backup" className="min-h-0 flex-1 overflow-y-auto">

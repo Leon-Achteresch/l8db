@@ -1,5 +1,6 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -8,6 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { presence } from "@/lib/motion-presets";
 import { type ObjectLockConfig, objectLockXml, parseObjectLock } from "@/lib/storage/s3";
 import { ConfirmActionDialog } from "./confirm-action-dialog";
 import { SettingsCard } from "./settings-card";
@@ -41,53 +43,63 @@ export function ObjectLockSettings({ bucket }: { bucket: string }) {
       error={config.error}
       unsupported={config.unsupported}
     >
-      {draft.enabled && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Select
-            value={draft.mode || "none"}
-            disabled={config.readOnly}
-            onValueChange={(value) =>
-              setDraft({
-                ...draft,
-                mode: value === "none" ? "" : (value as ObjectLockConfig["mode"]),
-              })
-            }
+      <AnimatePresence initial={false}>
+        {draft.enabled && (
+          <motion.div
+            key="presence"
+            {...presence("rise")}
+            className="flex flex-wrap items-center gap-2"
           >
-            <SelectTrigger size="sm" className="w-44" aria-label="Standard-Modus">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">Keine Standard-Aufbewahrung</SelectItem>
-              <SelectItem value="GOVERNANCE">Governance</SelectItem>
-              <SelectItem value="COMPLIANCE">Compliance</SelectItem>
-            </SelectContent>
-          </Select>
-          {draft.mode && (
-            <Input
-              type="number"
-              min={1}
-              aria-label="Tage"
-              className="h-8 w-28 text-xs"
-              placeholder="Tage"
+            <Select
+              value={draft.mode || "none"}
               disabled={config.readOnly}
-              value={draft.days ?? ""}
-              onChange={(event) => {
-                const parsed = Number.parseInt(event.target.value, 10);
-                setDraft({ ...draft, days: parsed > 0 ? parsed : null, years: null });
-              }}
-            />
-          )}
-          {!config.readOnly && (
-            <Button
-              size="sm"
-              disabled={config.busy}
-              onClick={() => (draft.mode === "COMPLIANCE" ? setConfirming(true) : void save())}
+              onValueChange={(value) =>
+                setDraft({
+                  ...draft,
+                  mode: value === "none" ? "" : (value as ObjectLockConfig["mode"]),
+                })
+              }
             >
-              Speichern
-            </Button>
-          )}
-        </div>
-      )}
+              <SelectTrigger size="sm" className="w-44" aria-label="Standard-Modus">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Keine Standard-Aufbewahrung</SelectItem>
+                <SelectItem value="GOVERNANCE">Governance</SelectItem>
+                <SelectItem value="COMPLIANCE">Compliance</SelectItem>
+              </SelectContent>
+            </Select>
+            {draft.mode && (
+              <Input
+                type="number"
+                min={1}
+                aria-label="Tage"
+                className="h-8 w-28 text-xs"
+                placeholder="Tage"
+                disabled={config.readOnly}
+                value={draft.days ?? ""}
+                onChange={(event) => {
+                  const parsed = Number.parseInt(event.target.value, 10);
+                  setDraft({ ...draft, days: parsed > 0 ? parsed : null, years: null });
+                }}
+              />
+            )}
+            <AnimatePresence initial={false}>
+              {!config.readOnly && (
+                <PresenceButton
+                  key="presence"
+                  exit={false}
+                  size="sm"
+                  disabled={config.busy}
+                  onClick={() => (draft.mode === "COMPLIANCE" ? setConfirming(true) : void save())}
+                >
+                  Speichern
+                </PresenceButton>
+              )}
+            </AnimatePresence>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <ConfirmActionDialog
         open={confirming}
         title="Compliance als Standard?"

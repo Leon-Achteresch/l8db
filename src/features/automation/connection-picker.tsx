@@ -1,7 +1,8 @@
 import { CheckCircle2Icon, CircleAlertIcon, PlugZapIcon, VariableIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { ProviderLogo } from "@/components/provider-logo";
-import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -16,6 +17,7 @@ import { supportsRestore } from "@/lib/backup";
 import { providerFor } from "@/lib/connection-url";
 import { type SavedConnection, useConnectionsStore } from "@/lib/connections";
 import { type ConnectionCheck, testAutomationConnection } from "@/lib/db/automation";
+import { presence } from "@/lib/motion-presets";
 import { capabilitiesFor } from "@/lib/providers";
 import { cn } from "@/lib/utils";
 import { useStepForm } from "./step-form-context";
@@ -173,39 +175,56 @@ export function ConnectionPicker({
             )}
           </SelectContent>
         </Select>
-        {testable && (
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            disabled={!value || isVariable || checking || Boolean(reason)}
-            onClick={() => void runCheck()}
-            aria-label="Verbindung prüfen"
-            title="Verbindung prüfen"
-          >
-            {checking ? <Spinner className="size-4" /> : <PlugZapIcon />}
-          </Button>
-        )}
+        <AnimatePresence initial={false}>
+          {testable && (
+            <PresenceButton
+              key="presence"
+              type="button"
+              variant="outline"
+              size="icon"
+              disabled={!value || isVariable || checking || Boolean(reason)}
+              onClick={() => void runCheck()}
+              aria-label="Verbindung prüfen"
+              title="Verbindung prüfen"
+            >
+              {checking ? <Spinner className="size-4" /> : <PlugZapIcon />}
+            </PresenceButton>
+          )}
+        </AnimatePresence>
       </div>
-      {reason && <p className="text-xs text-pretty text-destructive">{reason}</p>}
-      {check && (
-        <p
-          role="status"
-          className={cn(
-            "flex items-start gap-1.5 text-xs text-pretty",
-            check.ok ? "text-emerald-700 dark:text-emerald-400" : "text-destructive",
-          )}
-        >
-          {check.ok ? (
-            <CheckCircle2Icon className="mt-px size-3.5 shrink-0" aria-hidden />
-          ) : (
-            <CircleAlertIcon className="mt-px size-3.5 shrink-0" aria-hidden />
-          )}
-          {check.ok && "via" in check
-            ? `Verbunden (${check.via}). ${check.message}`.trim()
-            : check.message}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {reason && (
+          <motion.p
+            key="presence"
+            {...presence("drop")}
+            className="text-xs text-pretty text-destructive"
+          >
+            {reason}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {check && (
+          <motion.p
+            key="presence"
+            {...presence("drop")}
+            role="status"
+            className={cn(
+              "flex items-start gap-1.5 text-xs text-pretty",
+              check.ok ? "text-emerald-700 dark:text-emerald-400" : "text-destructive",
+            )}
+          >
+            {check.ok ? (
+              <CheckCircle2Icon className="mt-px size-3.5 shrink-0" aria-hidden />
+            ) : (
+              <CircleAlertIcon className="mt-px size-3.5 shrink-0" aria-hidden />
+            )}
+            {check.ok && "via" in check
+              ? `Verbunden (${check.via}). ${check.message}`.trim()
+              : check.message}
+          </motion.p>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

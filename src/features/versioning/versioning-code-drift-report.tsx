@@ -1,6 +1,8 @@
+import { AnimatePresence, motion } from "motion/react";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import type { CodeState, CodeStatus } from "@/lib/versioning/code-drift";
 import type { DatabaseTarget } from "@/lib/versioning/types";
 
@@ -57,7 +59,13 @@ export function VersioningCodeDriftReport({
           .map((state) => `${counts[state]} ${LABELS[state]}`)
           .join(" · ")}
       </p>
-      {open.length === 0 && <p>Kein direkt geänderter Programmcode gefunden.</p>}
+      <AnimatePresence initial={false}>
+        {open.length === 0 && (
+          <motion.p key="presence" {...appear("rise")}>
+            Kein direkt geänderter Programmcode gefunden.
+          </motion.p>
+        )}
+      </AnimatePresence>
       {open.map((row) => (
         <div key={`${row.target}:${row.object}`} className="flex flex-wrap items-center gap-2">
           <span className="w-40 truncate">{name(row.target)}</span>

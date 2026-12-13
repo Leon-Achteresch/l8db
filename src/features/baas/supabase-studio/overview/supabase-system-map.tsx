@@ -1,7 +1,9 @@
 import { Code2, Database, FolderOpen, Globe2, Network, Radio, Users } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { formatBytes } from "@/lib/backup";
 import type { SupabaseProject, SupabaseServiceHealth, SupabaseStudioCapabilities } from "@/lib/db";
 import type { SupabaseSettingsOverviewStats } from "@/lib/db/supabase-studio-settings";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { statusLabel } from "../supabase-services";
 import {
@@ -161,11 +163,17 @@ export function SupabaseSystemMap({
                 </span>
               </span>
             </span>
-            {db && (
-              <span className="mt-2 block text-[11px] text-muted-foreground">
-                {statusLabel(db.status)}
-              </span>
-            )}
+            <AnimatePresence initial={false}>
+              {db && (
+                <motion.span
+                  key="presence"
+                  {...presence("rise")}
+                  className="mt-2 block text-[11px] text-muted-foreground"
+                >
+                  {statusLabel(db.status)}
+                </motion.span>
+              )}
+            </AnimatePresence>
           </button>
         </div>
       </div>

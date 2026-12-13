@@ -1,6 +1,8 @@
 import { ChevronRightIcon, RefreshCwIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/features/monitor/monitor-view/format";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import type { LiveMonitorState } from "./use-live-monitor";
 
@@ -44,7 +46,17 @@ export function LiveMonitorFooter({
         <span>
           Zeitzone: {m.metrics?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone}
         </span>
-        {m.paused && <span className="text-amber-600 dark:text-amber-400">Pausiert</span>}
+        <AnimatePresence initial={false}>
+          {m.paused && (
+            <motion.span
+              key="presence"
+              {...presence("fade")}
+              className="text-amber-600 dark:text-amber-400"
+            >
+              Pausiert
+            </motion.span>
+          )}
+        </AnimatePresence>
       </div>
     </footer>
   );

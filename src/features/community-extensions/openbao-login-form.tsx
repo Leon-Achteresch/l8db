@@ -1,9 +1,11 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { AnimatePresence, motion } from "motion/react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { SegmentedControl } from "@/components/motion/segmented-control";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import type { Json } from "@/lib/extensions/contracts";
+import { presence } from "@/lib/motion-presets";
 import type { VaultStatus } from "./password-manager";
 import { VaultField } from "./vault-field";
 
@@ -89,11 +91,17 @@ export function OpenBaoLoginForm({
 
   return (
     <form onSubmit={submit} className="space-y-3">
-      {status.state === "locked" && (
-        <p className="text-xs text-pretty text-muted-foreground">
-          {status.detail ?? "Deine Anmeldung ist abgelaufen. Melde dich erneut an."}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {status.state === "locked" && (
+          <motion.p
+            key="presence"
+            {...presence("rise")}
+            className="text-xs text-pretty text-muted-foreground"
+          >
+            {status.detail ?? "Deine Anmeldung ist abgelaufen. Melde dich erneut an."}
+          </motion.p>
+        )}
+      </AnimatePresence>
       <VaultField
         label="Server-URL"
         type="url"

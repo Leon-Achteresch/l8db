@@ -1,6 +1,8 @@
 import { ImageUpIcon, Trash2Icon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -23,6 +25,7 @@ import {
   variableToken,
   type WidgetBlock,
 } from "@/lib/dashboards";
+import { appear, presence } from "@/lib/motion-presets";
 import { BlockChoice } from "./block-choice";
 import { BlockField } from "./block-field";
 
@@ -69,24 +72,36 @@ export function BlockEditor({
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
-          {draft.type === "text" && (
-            <div className="grid gap-1.5 text-xs font-medium">
-              <label htmlFor={textId}>Inhalt (Markdown)</label>
-              <Textarea
-                id={textId}
-                value={draft.text ?? ""}
-                maxLength={MAX_BLOCK_TEXT}
-                onChange={(e) => patch({ text: e.target.value })}
-                className="min-h-40 font-mono text-xs"
-                placeholder={"# Überschrift\nText mit **fett** und Listen:\n- Punkt"}
-              />
-              {variables.length > 0 && (
-                <span className="font-normal text-muted-foreground">
-                  Filterwerte einfügen: {variables.map((v) => variableToken(v.name)).join(", ")}
-                </span>
-              )}
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {draft.type === "text" && (
+              <motion.div
+                key="presence"
+                {...appear("rise")}
+                className="grid gap-1.5 text-xs font-medium"
+              >
+                <label htmlFor={textId}>Inhalt (Markdown)</label>
+                <Textarea
+                  id={textId}
+                  value={draft.text ?? ""}
+                  maxLength={MAX_BLOCK_TEXT}
+                  onChange={(e) => patch({ text: e.target.value })}
+                  className="min-h-40 font-mono text-xs"
+                  placeholder={"# Überschrift\nText mit **fett** und Listen:\n- Punkt"}
+                />
+                <AnimatePresence initial={false}>
+                  {variables.length > 0 && (
+                    <motion.span
+                      key="presence"
+                      {...presence("fade")}
+                      className="font-normal text-muted-foreground"
+                    >
+                      Filterwerte einfügen: {variables.map((v) => variableToken(v.name)).join(", ")}
+                    </motion.span>
+                  )}
+                </AnimatePresence>
+              </motion.div>
+            )}
+          </AnimatePresence>
           {(draft.type === "link" || draft.type === "divider" || draft.type === "image") && (
             <BlockField
               label={
@@ -105,53 +120,64 @@ export function BlockEditor({
               />
             </BlockField>
           )}
-          {draft.type === "image" && (
-            <div className="grid gap-2">
-              <div className="flex items-center gap-2">
-                <Button size="sm" variant="outline" onClick={() => fileRef.current?.click()}>
-                  <ImageUpIcon /> Bild hochladen
-                </Button>
-                {draft.src && (
-                  <Button size="sm" variant="ghost" onClick={() => patch({ src: undefined })}>
-                    <Trash2Icon /> Entfernen
+          <AnimatePresence initial={false}>
+            {draft.type === "image" && (
+              <motion.div key="presence" {...appear("rise")} className="grid gap-2">
+                <div className="flex items-center gap-2">
+                  <Button size="sm" variant="outline" onClick={() => fileRef.current?.click()}>
+                    <ImageUpIcon /> Bild hochladen
                   </Button>
-                )}
-                <span className="text-xs text-muted-foreground">PNG, JPEG, WebP, GIF oder SVG</span>
-              </div>
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml"
-                className="hidden"
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = "";
-                  if (!file) return;
-                  try {
-                    patch({ src: await readImageFile(file, MAX_IMAGE_BYTES) });
-                  } catch (error) {
-                    toast.error(error instanceof Error ? error.message : "Bild ungültig");
-                  }
-                }}
-              />
-              {draft.src && (
-                <img
-                  src={draft.src}
-                  alt=""
-                  className="h-24 w-full rounded-md border bg-muted/40 object-contain"
+                  <AnimatePresence initial={false}>
+                    {draft.src && (
+                      <PresenceButton
+                        key="presence"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => patch({ src: undefined })}
+                      >
+                        <Trash2Icon /> Entfernen
+                      </PresenceButton>
+                    )}
+                  </AnimatePresence>
+                  <span className="text-xs text-muted-foreground">
+                    PNG, JPEG, WebP, GIF oder SVG
+                  </span>
+                </div>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    try {
+                      patch({ src: await readImageFile(file, MAX_IMAGE_BYTES) });
+                    } catch (error) {
+                      toast.error(error instanceof Error ? error.message : "Bild ungültig");
+                    }
+                  }}
                 />
-              )}
-              <BlockChoice
-                label="Darstellung"
-                value={draft.fit ?? "contain"}
-                items={[
-                  ["contain", "Ganz zeigen"],
-                  ["cover", "Fläche füllen"],
-                ]}
-                onChange={(fit) => patch({ fit })}
-              />
-            </div>
-          )}
+                {draft.src && (
+                  <img
+                    src={draft.src}
+                    alt=""
+                    className="h-24 w-full rounded-md border bg-muted/40 object-contain"
+                  />
+                )}
+                <BlockChoice
+                  label="Darstellung"
+                  value={draft.fit ?? "contain"}
+                  items={[
+                    ["contain", "Ganz zeigen"],
+                    ["cover", "Fläche füllen"],
+                  ]}
+                  onChange={(fit) => patch({ fit })}
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
           {draft.type === "link" && (
             <BlockChoice
               label="Ziel"
@@ -174,11 +200,17 @@ export function BlockEditor({
                 onChange={(e) => patch({ href: e.target.value.trim() || undefined })}
                 className="h-8 text-xs"
               />
-              {hrefInvalid && (
-                <span className="font-normal text-destructive">
-                  Nur https-Adressen sind erlaubt.
-                </span>
-              )}
+              <AnimatePresence initial={false}>
+                {hrefInvalid && (
+                  <motion.span
+                    key="presence"
+                    {...presence("drop")}
+                    className="font-normal text-destructive"
+                  >
+                    Nur https-Adressen sind erlaubt.
+                  </motion.span>
+                )}
+              </AnimatePresence>
             </BlockField>
           )}
           <div className="grid grid-cols-2 gap-3">

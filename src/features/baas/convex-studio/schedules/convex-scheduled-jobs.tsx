@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Ban, Clock, ListX } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,7 @@ import {
   convexSchedulableFunctions,
   convexScheduledJobs,
 } from "@/lib/db/convex-studio-schedules";
+import { appear } from "@/lib/motion-presets";
 import { BaasEmptyState } from "../../baas-empty-state";
 import { ConvexScheduleRunHint } from "./convex-schedule-run-hint";
 import { ConvexScheduledJobSheet } from "./convex-scheduled-job-sheet";
@@ -196,18 +198,20 @@ export function ConvexScheduledJobs({ target, refetchInterval }: Props) {
           </table>
         </div>
       )}
-      {jobs.hasNextPage && (
-        <div className="flex justify-center">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={jobs.isFetchingNextPage}
-            onClick={() => jobs.fetchNextPage()}
-          >
-            {jobs.isFetchingNextPage ? "Wird geladen…" : "Mehr laden"}
-          </Button>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {jobs.hasNextPage && (
+          <motion.div key="presence" {...appear("rise")} className="flex justify-center">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={jobs.isFetchingNextPage}
+              onClick={() => jobs.fetchNextPage()}
+            >
+              {jobs.isFetchingNextPage ? "Wird geladen…" : "Mehr laden"}
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <ConvexScheduleRunHint functions={functions.data ?? []} />
       <ConvexScheduledJobSheet
         target={target}

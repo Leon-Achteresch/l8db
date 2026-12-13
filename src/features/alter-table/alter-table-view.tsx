@@ -1,5 +1,5 @@
 import { KeyRoundIcon, PencilIcon, PlusIcon, SaveIcon, TrashIcon, XIcon } from "lucide-react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,6 +31,7 @@ import { ObjectAdminMenu } from "@/features/object-admin/object-admin-menu";
 import { columnTypeLabel } from "@/lib/column-type";
 import { useActiveCapabilities } from "@/lib/db-selection";
 import { SPRING_LAYOUT } from "@/lib/ease";
+import { presence } from "@/lib/motion-presets";
 
 interface AlterTableViewProps {
   schema: string;
@@ -136,23 +137,31 @@ export function AlterTableView({ schema, table }: AlterTableViewProps) {
               {dropColumnDescription(connection.kind)}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {support.dropCascade && (
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id="drop-column-cascade"
-                checked={dropCascade}
-                onCheckedChange={(checked) => setDropCascade(checked === true)}
-              />
-              <Label htmlFor="drop-column-cascade" className="text-xs font-normal">
-                CASCADE — abhängige Views, Constraints und Indizes mitlöschen
-              </Label>
-            </div>
-          )}
-          {dropError && (
-            <p className="whitespace-pre-wrap rounded-md border border-destructive/30 bg-destructive/5 p-2 text-xs text-destructive">
-              {dropError}
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {support.dropCascade && (
+              <motion.div key="presence" {...presence("rise")} className="flex items-center gap-2">
+                <Checkbox
+                  id="drop-column-cascade"
+                  checked={dropCascade}
+                  onCheckedChange={(checked) => setDropCascade(checked === true)}
+                />
+                <Label htmlFor="drop-column-cascade" className="text-xs font-normal">
+                  CASCADE — abhängige Views, Constraints und Indizes mitlöschen
+                </Label>
+              </motion.div>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {dropError && (
+              <motion.p
+                key="presence"
+                {...presence("drop")}
+                className="whitespace-pre-wrap rounded-md border border-destructive/30 bg-destructive/5 p-2 text-xs text-destructive"
+              >
+                {dropError}
+              </motion.p>
+            )}
+          </AnimatePresence>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={saving}>Abbrechen</AlertDialogCancel>
             <AlertDialogAction

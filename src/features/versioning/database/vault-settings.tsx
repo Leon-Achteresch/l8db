@@ -1,10 +1,12 @@
 import { CopyIcon, EyeOffIcon, KeyRoundIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatBytes } from "@/lib/backup";
 import { copyText } from "@/lib/clipboard";
 import { branchingRecoveryImport, branchingRecoveryKey } from "@/lib/db";
+import { appear } from "@/lib/motion-presets";
 import { VersioningIconButton } from "../versioning-icon-button";
 import { NameConfirmDialog } from "./name-confirm-dialog";
 import type { BranchingWorkspace } from "./use-branching";
@@ -33,14 +35,18 @@ export function VaultSettings({ workspace }: { workspace: BranchingWorkspace }) 
           </div>
         ))}
       </dl>
-      {vault.problem && (
-        <p
-          role="alert"
-          className="rounded-lg bg-destructive/5 p-3 text-xs leading-relaxed text-destructive"
-        >
-          {vault.problem}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {vault.problem && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="rounded-lg bg-destructive/5 p-3 text-xs leading-relaxed text-destructive"
+          >
+            {vault.problem}
+          </motion.p>
+        )}
+      </AnimatePresence>
       {vault.ready &&
         (key ? (
           <div className="space-y-1.5">

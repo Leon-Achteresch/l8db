@@ -1,4 +1,6 @@
 import { TriangleAlertIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { appear, presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import type { JoinStats } from "./studio-model";
 
@@ -25,7 +27,17 @@ export function JoinMatchMeter({
     return (
       <div className="space-y-1" aria-busy={loading}>
         <div className="h-1.5 w-full animate-pulse rounded-full bg-muted" />
-        {!compact && <p className="text-[11px] text-muted-foreground">Prüfe Stichprobe…</p>}
+        <AnimatePresence initial={false}>
+          {!compact && (
+            <motion.p
+              key="presence"
+              {...appear("rise")}
+              className="text-[11px] text-muted-foreground"
+            >
+              Prüfe Stichprobe…
+            </motion.p>
+          )}
+        </AnimatePresence>
       </div>
     );
   const rate = stats.sample ? stats.matched / stats.sample : 0;
@@ -44,17 +56,29 @@ export function JoinMatchMeter({
           <span className="font-semibold text-foreground">{Math.round(rate * 100)} %</span> der{" "}
           {compact ? "Zeilen" : `${baseLabel}-Zeilen`} finden einen Partner
         </span>
-        {!compact && <span>Stichprobe {number.format(stats.sample)} Zeilen</span>}
+        <AnimatePresence initial={false}>
+          {!compact && (
+            <motion.span key="presence" {...appear("fade")}>
+              Stichprobe {number.format(stats.sample)} Zeilen
+            </motion.span>
+          )}
+        </AnimatePresence>
       </p>
-      {multiplies && (
-        <p className="flex items-start gap-1.5 rounded-md bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
-          <TriangleAlertIcon className="mt-px size-3.5 shrink-0" />
-          <span>
-            Jede Zeile trifft im Schnitt {number.format(stats.fanout)} Partner. Summen werden
-            dadurch größer. Ergänze eine weitere Bedingung oder zähle eindeutige Werte.
-          </span>
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {multiplies && (
+          <motion.p
+            key="presence"
+            {...presence("rise")}
+            className="flex items-start gap-1.5 rounded-md bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-700 dark:text-amber-300"
+          >
+            <TriangleAlertIcon className="mt-px size-3.5 shrink-0" />
+            <span>
+              Jede Zeile trifft im Schnitt {number.format(stats.fanout)} Partner. Summen werden
+              dadurch größer. Ergänze eine weitere Bedingung oder zähle eindeutige Werte.
+            </span>
+          </motion.p>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

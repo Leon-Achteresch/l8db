@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,6 +19,7 @@ import {
   workspaceProfiles,
   workspaceRequest,
 } from "@/lib/db/workspaces";
+import { appear } from "@/lib/motion-presets";
 import { WorkspaceAudit } from "./workspace-audit";
 import { WorkspaceConnections } from "./workspace-connections";
 import { WorkspaceInvitations } from "./workspace-invitations";
@@ -105,30 +107,52 @@ export function WorkspacesPanel() {
           Workspace hinzufügen
         </Button>
       </header>
-      {(error || profiles.isError) && (
-        <p role="alert" className="mb-4 text-sm text-destructive">
-          {error || String(profiles.error)}
-        </p>
-      )}
-      {(adding || !profile) && (
-        <div className="mb-6">
-          <WorkspaceLogin
-            onConnect={(next) => {
-              setSelected(next.id);
-              setAdding(false);
-              void queryClient.invalidateQueries({ queryKey: ["workspace-profiles"] });
-              void queryClient.invalidateQueries({ queryKey: ["workspace", next.id] });
-              void queryClient.invalidateQueries({ queryKey: ["workspace-local"] });
-            }}
-          />
-        </div>
-      )}
-      {profile && account.isPending && <p role="status">Workspace-Rechte werden geprüft…</p>}
-      {account.isError && (
-        <p role="alert" className="text-sm text-destructive">
-          {String(account.error)}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {(error || profiles.isError) && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="mb-4 text-sm text-destructive"
+          >
+            {error || String(profiles.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {(adding || !profile) && (
+          <motion.div key="presence" {...appear("rise")} className="mb-6">
+            <WorkspaceLogin
+              onConnect={(next) => {
+                setSelected(next.id);
+                setAdding(false);
+                void queryClient.invalidateQueries({ queryKey: ["workspace-profiles"] });
+                void queryClient.invalidateQueries({ queryKey: ["workspace", next.id] });
+                void queryClient.invalidateQueries({ queryKey: ["workspace-local"] });
+              }}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {profile && account.isPending && (
+          <motion.p key="presence" {...appear("rise")} role="status">
+            Workspace-Rechte werden geprüft…
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {account.isError && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="text-sm text-destructive"
+          >
+            {String(account.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
       {current && (
         <Tabs key={`${current.id}-${current.user.role}`} defaultValue="connections">
           <TabsList className="mb-5 flex h-auto flex-wrap justify-start">
@@ -167,24 +191,30 @@ export function WorkspacesPanel() {
           )}
         </Tabs>
       )}
-      {local.data && (
-        <footer className="mt-8 flex flex-wrap items-center gap-3 border-t pt-4 text-xs text-muted-foreground">
-          <p className="flex-1">
-            Lokaler Workspace: {local.data.endpoint} · Daten: {local.data.root}
-          </p>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              void workspaceLocalStop()
-                .then(() => queryClient.invalidateQueries({ queryKey: ["workspace-local"] }))
-                .catch((cause) => setError(String(cause)));
-            }}
+      <AnimatePresence initial={false}>
+        {local.data && (
+          <motion.footer
+            key="presence"
+            {...appear("rise")}
+            className="mt-8 flex flex-wrap items-center gap-3 border-t pt-4 text-xs text-muted-foreground"
           >
-            Lokalen Server stoppen
-          </Button>
-        </footer>
-      )}
+            <p className="flex-1">
+              Lokaler Workspace: {local.data.endpoint} · Daten: {local.data.root}
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                void workspaceLocalStop()
+                  .then(() => queryClient.invalidateQueries({ queryKey: ["workspace-local"] }))
+                  .catch((cause) => setError(String(cause)));
+              }}
+            >
+              Lokalen Server stoppen
+            </Button>
+          </motion.footer>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

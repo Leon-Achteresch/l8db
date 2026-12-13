@@ -1,7 +1,9 @@
 import { save } from "@tauri-apps/plugin-dialog";
 import { LoaderIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -28,6 +30,7 @@ import { useActiveDatabase } from "@/lib/db-selection";
 import { applyMasks, type ColumnMask, DEFAULT_MASK_TEXT, type MaskMode } from "@/lib/export";
 import { MASK_MODES } from "@/lib/masking";
 import { useActiveMasks } from "@/lib/masking-display";
+import { presence } from "@/lib/motion-presets";
 import { cancelTask } from "@/lib/tasks";
 import { DEFAULT_SHEET_NAME, xlsxInputError } from "@/lib/xlsx";
 import { runXlsxExport } from "@/lib/xlsx-export-runner";
@@ -169,20 +172,25 @@ export function XlsxExportDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {fullSupported && (
-          <div className="space-y-2 text-xs">
-            <label className="flex items-center gap-2">
-              <Switch checked={fullMode} onCheckedChange={setFullMode} disabled={busy} />
-              Alle gefilterten Zeilen exportieren
-            </label>
-            {fullMode && (
-              <p className="text-muted-foreground">
-                Seitenweises Lesen, maximal 64 MiB Rohdaten. Änderungen während des Exports können
-                das Ergebnis beeinflussen; offene Tabellenänderungen sind nicht enthalten.
-              </p>
-            )}
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {fullSupported && (
+            <motion.div key="presence" {...presence("rise")} className="space-y-2 text-xs">
+              <label className="flex items-center gap-2">
+                <Switch checked={fullMode} onCheckedChange={setFullMode} disabled={busy} />
+                Alle gefilterten Zeilen exportieren
+              </label>
+              <AnimatePresence initial={false}>
+                {fullMode && (
+                  <motion.p key="presence" {...presence("rise")} className="text-muted-foreground">
+                    Seitenweises Lesen, maximal 64 MiB Rohdaten. Änderungen während des Exports
+                    können das Ergebnis beeinflussen; offene Tabellenänderungen sind nicht
+                    enthalten.
+                  </motion.p>
+                )}
+              </AnimatePresence>
+            </motion.div>
+          )}
+        </AnimatePresence>
         <fieldset disabled={busy} className="contents">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="grid gap-1.5">
@@ -258,19 +266,29 @@ export function XlsxExportDialog({
             </div>
           </div>
         </fieldset>
-        {error && <p className="text-xs text-destructive">{error}</p>}
+        <AnimatePresence initial={false}>
+          {error && (
+            <motion.p key="presence" {...presence("drop")} className="text-xs text-destructive">
+              {error}
+            </motion.p>
+          )}
+        </AnimatePresence>
 
         <DialogFooter>
-          {busy && jobId && (
-            <Button
-              variant="outline"
-              onClick={() =>
-                void cancelTask(jobId).catch((failure) => toast.error(String(failure)))
-              }
-            >
-              Abbrechen
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {busy && jobId && (
+              <PresenceButton
+                key="presence"
+                exit={false}
+                variant="outline"
+                onClick={() =>
+                  void cancelTask(jobId).catch((failure) => toast.error(String(failure)))
+                }
+              >
+                Abbrechen
+              </PresenceButton>
+            )}
+          </AnimatePresence>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
             Schließen
           </Button>

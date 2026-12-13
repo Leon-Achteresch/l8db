@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +12,7 @@ import {
   supabaseRealtimeTables,
   supabaseRealtimeToggleTable,
 } from "@/lib/db/supabase-studio-edge";
+import { appear } from "@/lib/motion-presets";
 
 const PAGE_SIZE = 100;
 const ACTIONS = ["insert", "update", "delete", "truncate"] as const;
@@ -70,9 +72,13 @@ export function SupabaseRealtimePublication({ reference }: { reference: string }
                 Publikation fehlt. Sie wird beim ersten Aktivieren einer Tabelle angelegt.
               </span>
             )}
-        {publication?.all_tables && (
-          <span className="text-muted-foreground">Umfasst alle Tabellen (FOR ALL TABLES).</span>
-        )}
+        <AnimatePresence initial={false}>
+          {publication?.all_tables && (
+            <motion.span key="presence" {...appear("fade")} className="text-muted-foreground">
+              Umfasst alle Tabellen (FOR ALL TABLES).
+            </motion.span>
+          )}
+        </AnimatePresence>
       </div>
       <form
         className="flex gap-2"
@@ -96,12 +102,25 @@ export function SupabaseRealtimePublication({ reference }: { reference: string }
           Suchen
         </Button>
       </form>
-      {error && (
-        <p role="alert" className="text-xs text-destructive">
-          {String(error)}
-        </p>
-      )}
-      {page.isLoading && <p className="text-xs text-muted-foreground">Tabellen werden geladen…</p>}
+      <AnimatePresence initial={false}>
+        {error && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="text-xs text-destructive"
+          >
+            {String(error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {page.isLoading && (
+          <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+            Tabellen werden geladen…
+          </motion.p>
+        )}
+      </AnimatePresence>
       {page.data && (
         <table className="w-full text-xs">
           <thead className="text-left text-muted-foreground">

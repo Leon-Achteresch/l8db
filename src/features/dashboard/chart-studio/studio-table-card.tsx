@@ -7,9 +7,11 @@ import {
   TypeIcon,
   XIcon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { forwardRef, type ReactNode, useState } from "react";
 import { IconButton } from "@/components/icon-button";
 import { isDateType, isNumericType, PALETTE } from "@/lib/dashboards";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { FieldDragButton } from "../field-drag-button";
 import type { DatasetColumn } from "../use-dataset-query";
@@ -72,7 +74,17 @@ export const StudioTableCard = forwardRef<
           <p className="truncate text-xs font-semibold" title={title}>
             {title}
           </p>
-          {subtitle && <p className="truncate text-[10px] text-muted-foreground">{subtitle}</p>}
+          <AnimatePresence initial={false}>
+            {subtitle && (
+              <motion.p
+                key="presence"
+                {...presence("rise")}
+                className="truncate text-[10px] text-muted-foreground"
+              >
+                {subtitle}
+              </motion.p>
+            )}
+          </AnimatePresence>
         </div>
         {onRemove && (
           <IconButton
@@ -85,18 +97,24 @@ export const StudioTableCard = forwardRef<
           </IconButton>
         )}
       </div>
-      {columns.length > 10 && (
-        <div className="relative border-b px-2 py-1.5">
-          <SearchIcon className="pointer-events-none absolute top-3 left-3.5 size-3 text-muted-foreground" />
-          <input
-            aria-label={`Spalten in ${title} suchen`}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Spalte suchen…"
-            className="h-7 w-full rounded-md bg-muted/50 pr-2 pl-6 text-[11px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          />
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {columns.length > 10 && (
+          <motion.div
+            key="presence"
+            {...presence("rise")}
+            className="relative border-b px-2 py-1.5"
+          >
+            <SearchIcon className="pointer-events-none absolute top-3 left-3.5 size-3 text-muted-foreground" />
+            <input
+              aria-label={`Spalten in ${title} suchen`}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Spalte suchen…"
+              className="h-7 w-full rounded-md bg-muted/50 pr-2 pl-6 text-[11px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
       <ul className="max-h-56 overflow-y-auto p-1">
         {loading && columns.length === 0 && (
           <li className="space-y-1 p-1">

@@ -4,6 +4,8 @@ import {
   GitCommitHorizontalIcon,
   HistoryIcon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { appear } from "@/lib/motion-presets";
 import type { VersioningWorkspace } from "./use-versioning";
 import { VersioningJournal } from "./versioning-journal";
 
@@ -28,11 +30,17 @@ export function VersioningActivity({ workspace }: { workspace: VersioningWorkspa
           Deployments{" "}
           <span className="ml-1 text-muted-foreground tabular-nums">{events.length}</span>
         </h2>
-        {!events.length && (
-          <p className="py-6 text-center text-xs text-muted-foreground">
-            Noch keine Deployments. Hier erscheinen Rollouts und Abgleiche.
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {!events.length && (
+            <motion.p
+              key="presence"
+              {...appear("rise")}
+              className="py-6 text-center text-xs text-muted-foreground"
+            >
+              Noch keine Deployments. Hier erscheinen Rollouts und Abgleiche.
+            </motion.p>
+          )}
+        </AnimatePresence>
         {events.map(({ target, event }) => (
           <details key={event.id} className="group py-3">
             <summary className="flex cursor-pointer list-none items-start gap-3">
@@ -89,9 +97,13 @@ export function VersioningActivity({ workspace }: { workspace: VersioningWorkspa
           <HistoryIcon className="size-3.5 text-muted-foreground" />
           Git-Historie
         </h2>
-        {!commits.length && (
-          <p className="text-xs text-muted-foreground">Noch keine Commits für dieses Projekt.</p>
-        )}
+        <AnimatePresence initial={false}>
+          {!commits.length && (
+            <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+              Noch keine Commits für dieses Projekt.
+            </motion.p>
+          )}
+        </AnimatePresence>
         {commits.map((line) => {
           const [hash, ...subject] = line.split("\t");
           return (

@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { GitBranch } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,7 @@ import {
   neonOrganizations,
   neonProjects,
 } from "@/lib/db/cloud-accounts";
+import { appear } from "@/lib/motion-presets";
 import { CloudLoadMore } from "./cloud-load-more";
 import { CloudSectionError } from "./cloud-section-error";
 import { NeonAuthPanel } from "./neon-auth-panel";
@@ -111,7 +113,17 @@ export function NeonAccountExplorer({ accountId }: { accountId: string }) {
           {projects.isError && (
             <CloudSectionError error={projects.error} onRetry={() => void projects.refetch()} />
           )}
-          {projects.isLoading && <p className="text-sm text-muted-foreground">Lade…</p>}
+          <AnimatePresence initial={false}>
+            {projects.isLoading && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="text-sm text-muted-foreground"
+              >
+                Lade…
+              </motion.p>
+            )}
+          </AnimatePresence>
           <ul className="flex flex-col gap-1">
             {projectList.map((entry) => (
               <li key={entry.id}>
@@ -129,9 +141,17 @@ export function NeonAccountExplorer({ accountId }: { accountId: string }) {
               </li>
             ))}
           </ul>
-          {!projects.isLoading && projectList.length === 0 && !projects.isError && (
-            <p className="text-sm text-muted-foreground">Keine Projekte gefunden.</p>
-          )}
+          <AnimatePresence initial={false}>
+            {!projects.isLoading && projectList.length === 0 && !projects.isError && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="text-sm text-muted-foreground"
+              >
+                Keine Projekte gefunden.
+              </motion.p>
+            )}
+          </AnimatePresence>
           <CloudLoadMore
             hasMore={Boolean(projects.hasNextPage)}
             loading={projects.isFetchingNextPage}
@@ -140,7 +160,17 @@ export function NeonAccountExplorer({ accountId }: { accountId: string }) {
         </div>
         <div className="flex flex-col gap-2">
           <h3 className="text-xs font-medium uppercase text-muted-foreground">Branches</h3>
-          {!project && <p className="text-sm text-muted-foreground">Projekt auswählen.</p>}
+          <AnimatePresence initial={false}>
+            {!project && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="text-sm text-muted-foreground"
+              >
+                Projekt auswählen.
+              </motion.p>
+            )}
+          </AnimatePresence>
           {branches.isError && (
             <CloudSectionError error={branches.error} onRetry={() => void branches.refetch()} />
           )}

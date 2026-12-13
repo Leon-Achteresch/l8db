@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
 import { type FormEvent, useState } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { SegmentedControl } from "@/components/motion/segmented-control";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -166,18 +167,21 @@ export function BitwardenLoginForm({
                 value={code}
                 onChange={(event) => setCode(event.target.value)}
               />
-              {method === "1" && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="link"
-                  className="h-auto p-0 text-xs"
-                  disabled={busy}
-                  onClick={() => onLogin({ ...credentials, method: "1" })}
-                >
-                  Code per E-Mail senden
-                </Button>
-              )}
+              <AnimatePresence initial={false}>
+                {method === "1" && (
+                  <PresenceButton
+                    key="presence"
+                    type="button"
+                    size="sm"
+                    variant="link"
+                    className="h-auto p-0 text-xs"
+                    disabled={busy}
+                    onClick={() => onLogin({ ...credentials, method: "1" })}
+                  >
+                    Code per E-Mail senden
+                  </PresenceButton>
+                )}
+              </AnimatePresence>
             </div>
           </motion.div>
         )}

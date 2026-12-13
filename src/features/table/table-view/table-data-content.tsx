@@ -1,5 +1,7 @@
 import { FilterXIcon, RefreshCwIcon } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import { useCallback, useDeferredValue } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { ContextMenuItem } from "@/components/ui/context-menu";
 import { AiFlash } from "@/features/automation/ai-flash";
@@ -172,19 +174,22 @@ export function TableDataContent({
           error={error}
           actions={
             <>
-              {(filter.trim() !== "" || sorting.length > 0) && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    handleFilterChange("", false);
-                    setSorting([]);
-                  }}
-                >
-                  <FilterXIcon />
-                  Filter & Sortierung zurücksetzen
-                </Button>
-              )}
+              <AnimatePresence initial={false}>
+                {(filter.trim() !== "" || sorting.length > 0) && (
+                  <PresenceButton
+                    key="presence"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      handleFilterChange("", false);
+                      setSorting([]);
+                    }}
+                  >
+                    <FilterXIcon />
+                    Filter & Sortierung zurücksetzen
+                  </PresenceButton>
+                )}
+              </AnimatePresence>
               <Button size="sm" variant="ghost" onClick={() => void refetch()}>
                 <RefreshCwIcon />
                 Erneut versuchen

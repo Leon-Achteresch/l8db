@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -21,6 +22,7 @@ import type { AiSession } from "@/lib/ai/store";
 import { type AiUsageData, summarizeAiUsage } from "@/lib/ai/usage";
 import type { AiMessage, AiProfile } from "@/lib/db/ai";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear, presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { AiContextMap } from "./ai-context-map";
 import { AiLimits } from "./ai-limits";
@@ -189,32 +191,46 @@ export function AiUsage({
               <p>
                 {count(usage.total)} Tokens{usage.model ? ` · ${usage.model}` : ""}
               </p>
-              {usage.written > 0 && <p>Cache geschrieben: {count(usage.written)}</p>}
-              {usage.reasoning > 0 && (
-                <p>Reasoning: {count(usage.reasoning)} · in Ausgabe enthalten</p>
-              )}
-              {usage.contextEstimated && (
-                <p>
-                  Kontext aus sichtbarer Textlänge geschätzt (4 Zeichen/Token). Zusätzlicher Tool-
-                  und Skill-Kontext ist nicht enthalten.
-                </p>
-              )}
+              <AnimatePresence initial={false}>
+                {usage.written > 0 && (
+                  <motion.p key="presence" {...appear("rise")}>
+                    Cache geschrieben: {count(usage.written)}
+                  </motion.p>
+                )}
+              </AnimatePresence>
+              <AnimatePresence initial={false}>
+                {usage.reasoning > 0 && (
+                  <motion.p key="presence" {...appear("rise")}>
+                    Reasoning: {count(usage.reasoning)} · in Ausgabe enthalten
+                  </motion.p>
+                )}
+              </AnimatePresence>
+              <AnimatePresence initial={false}>
+                {usage.contextEstimated && (
+                  <motion.p key="presence" {...appear("rise")}>
+                    Kontext aus sichtbarer Textlänge geschätzt (4 Zeichen/Token). Zusätzlicher Tool-
+                    und Skill-Kontext ist nicht enthalten.
+                  </motion.p>
+                )}
+              </AnimatePresence>
               <p>
                 {usage.costReported
                   ? "Native Kostenmeldung; Abonnements und Rechnungen können abweichen."
                   : `${usage.custom ? "Eigener Tarif" : "API-Standardtarif, Stand 02.10.2026"}. Ohne weitere Tool-, Speicher- und Abonnementgebühren.`}
               </p>
-              {rate !== null && currency.code !== "USD" && (
-                <p>
-                  1 USD = {rate.toLocaleString("de-DE", { maximumFractionDigits: 4 })}{" "}
-                  {currency.code}
-                  {currency.manual !== null
-                    ? " · eigener Kurs"
-                    : currency.date
-                      ? ` · EZB-Referenzkurs ${new Date(`${currency.date}T12:00:00`).toLocaleDateString("de-DE")}`
-                      : ""}
-                </p>
-              )}
+              <AnimatePresence initial={false}>
+                {rate !== null && currency.code !== "USD" && (
+                  <motion.p key="presence" {...presence("rise")}>
+                    1 USD = {rate.toLocaleString("de-DE", { maximumFractionDigits: 4 })}{" "}
+                    {currency.code}
+                    {currency.manual !== null
+                      ? " · eigener Kurs"
+                      : currency.date
+                        ? ` · EZB-Referenzkurs ${new Date(`${currency.date}T12:00:00`).toLocaleDateString("de-DE")}`
+                        : ""}
+                  </motion.p>
+                )}
+              </AnimatePresence>
               {usage.source && !usage.custom && (
                 <a
                   href={usage.source}

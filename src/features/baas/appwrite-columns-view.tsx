@@ -1,11 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Columns3, RefreshCw } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { appwriteHasMore, appwriteTotal } from "@/lib/appwrite-paging";
 import { appwriteColumns } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear, presence } from "@/lib/motion-presets";
 
 export function AppwriteColumnsView({
   id,
@@ -29,9 +31,17 @@ export function AppwriteColumnsView({
         <Columns3 className="size-3.5 text-muted-foreground" />
         <h5 className="text-xs font-medium">Spalten</h5>
         {feature.isNew && <NewBadge />}
-        {columns.data && (
-          <span className="text-xs text-muted-foreground">{appwriteTotal(columns.data)}</span>
-        )}
+        <AnimatePresence initial={false}>
+          {columns.data && (
+            <motion.span
+              key="presence"
+              {...presence("fade")}
+              className="text-xs text-muted-foreground"
+            >
+              {appwriteTotal(columns.data)}
+            </motion.span>
+          )}
+        </AnimatePresence>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -66,31 +76,37 @@ export function AppwriteColumnsView({
           ))}
         </div>
       )}
-      {columns.data && (offset > 0 || appwriteHasMore(offset, columns.data)) && (
-        <div className="mt-3 flex items-center justify-end gap-2 border-t pt-3">
-          <Button
-            variant="outline"
-            size="icon-sm"
-            aria-label="Vorherige Spalten"
-            disabled={offset === 0}
-            onClick={() => setOffset((value) => Math.max(0, value - 100))}
+      <AnimatePresence initial={false}>
+        {columns.data && (offset > 0 || appwriteHasMore(offset, columns.data)) && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="mt-3 flex items-center justify-end gap-2 border-t pt-3"
           >
-            <ChevronLeft className="size-3.5" />
-          </Button>
-          <span className="text-xs text-muted-foreground">
-            {offset + 1}–{offset + columns.data.items.length} / {appwriteTotal(columns.data)}
-          </span>
-          <Button
-            variant="outline"
-            size="icon-sm"
-            aria-label="Weitere Spalten"
-            disabled={!appwriteHasMore(offset, columns.data)}
-            onClick={() => setOffset((value) => value + 100)}
-          >
-            <ChevronRight className="size-3.5" />
-          </Button>
-        </div>
-      )}
+            <Button
+              variant="outline"
+              size="icon-sm"
+              aria-label="Vorherige Spalten"
+              disabled={offset === 0}
+              onClick={() => setOffset((value) => Math.max(0, value - 100))}
+            >
+              <ChevronLeft className="size-3.5" />
+            </Button>
+            <span className="text-xs text-muted-foreground">
+              {offset + 1}–{offset + columns.data.items.length} / {appwriteTotal(columns.data)}
+            </span>
+            <Button
+              variant="outline"
+              size="icon-sm"
+              aria-label="Weitere Spalten"
+              disabled={!appwriteHasMore(offset, columns.data)}
+              onClick={() => setOffset((value) => value + 100)}
+            >
+              <ChevronRight className="size-3.5" />
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

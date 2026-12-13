@@ -1,5 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { SearchIcon, Settings2Icon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,6 +25,7 @@ import {
   splitHotkeyForKbd,
   useHotkeysStore,
 } from "@/lib/hotkeys";
+import { appear } from "@/lib/motion-presets";
 import { useSettingsStore } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 
@@ -73,9 +75,17 @@ function ShortcutsDialogContent({ open, onOpenChange }: ShortcutsDialogProps) {
         </div>
         <ScrollArea className="max-h-[60vh] w-full overflow-x-clip [&_[data-slot=scroll-area-viewport]>div]:!block">
           <div className="flex flex-col gap-4 pr-4">
-            {groups.length === 0 && (
-              <p className="py-6 text-center text-sm text-muted-foreground">Keine Treffer</p>
-            )}
+            <AnimatePresence initial={false}>
+              {groups.length === 0 && (
+                <motion.p
+                  key="presence"
+                  {...appear("rise")}
+                  className="py-6 text-center text-sm text-muted-foreground"
+                >
+                  Keine Treffer
+                </motion.p>
+              )}
+            </AnimatePresence>
             {groups.map((group) => (
               <section key={group.area} className="flex flex-col gap-1">
                 <h3 className="px-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">

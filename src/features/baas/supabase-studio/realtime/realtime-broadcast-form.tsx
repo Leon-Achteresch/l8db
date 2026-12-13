@@ -1,5 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { Send } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { supabaseRealtimeBroadcast, supabaseRealtimePush } from "@/lib/db/supabase-studio-edge";
+import { appear } from "@/lib/motion-presets";
 
 export function RealtimeBroadcastForm({
   reference,
@@ -43,17 +45,19 @@ export function RealtimeBroadcastForm({
       }}
     >
       <p className="text-xs font-medium">Broadcast senden</p>
-      {!session && (
-        <div className="grid gap-1.5">
-          <Label htmlFor="realtime-broadcast-channel">Kanal (REST)</Label>
-          <Input
-            id="realtime-broadcast-channel"
-            className="h-8 font-mono text-xs"
-            value={target}
-            onChange={(change) => setTarget(change.target.value)}
-          />
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {!session && (
+          <motion.div key="presence" {...appear("rise")} className="grid gap-1.5">
+            <Label htmlFor="realtime-broadcast-channel">Kanal (REST)</Label>
+            <Input
+              id="realtime-broadcast-channel"
+              className="h-8 font-mono text-xs"
+              value={target}
+              onChange={(change) => setTarget(change.target.value)}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
       <div className="grid gap-1.5">
         <Label htmlFor="realtime-broadcast-event">Event</Label>
         <Input
@@ -88,12 +92,25 @@ export function RealtimeBroadcastForm({
           <Send className="size-3.5" /> Senden
         </Button>
       </div>
-      {send.isError && (
-        <p role="alert" className="text-xs text-destructive">
-          {send.error instanceof Error ? send.error.message : String(send.error)}
-        </p>
-      )}
-      {send.isSuccess && <p className="text-xs text-muted-foreground">Gesendet.</p>}
+      <AnimatePresence initial={false}>
+        {send.isError && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="text-xs text-destructive"
+          >
+            {send.error instanceof Error ? send.error.message : String(send.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {send.isSuccess && (
+          <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+            Gesendet.
+          </motion.p>
+        )}
+      </AnimatePresence>
     </form>
   );
 }

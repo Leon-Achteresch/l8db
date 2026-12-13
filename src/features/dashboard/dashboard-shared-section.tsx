@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LayoutDashboardIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
 import { FeatureEmptyState } from "@/components/feature-empty-state/feature-empty-state";
 import { NewBadge } from "@/components/new-badge";
@@ -20,6 +21,7 @@ import {
 } from "@/lib/dashboards/shared-table";
 import { executeQuery, executeQueryWithParams } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { effectiveConnectionString } from "@/lib/ssh";
 
 export function DashboardSharedSection({
@@ -117,7 +119,13 @@ export function DashboardSharedSection({
           >
             {linked ? "In Datenbank aktualisieren" : "In Datenbank speichern"}
           </Button>
-          {list.isError && <p className="text-xs text-destructive">{String(list.error)}</p>}
+          <AnimatePresence initial={false}>
+            {list.isError && (
+              <motion.p key="presence" {...appear("drop")} className="text-xs text-destructive">
+                {String(list.error)}
+              </motion.p>
+            )}
+          </AnimatePresence>
           {list.data?.length === 0 && (
             <FeatureEmptyState
               icon={LayoutDashboardIcon}

@@ -8,10 +8,11 @@ import {
   RotateCcwIcon,
   SlidersHorizontalIcon,
 } from "lucide-react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { lazy, type ReactNode, Suspense, useMemo, useRef, useState } from "react";
 import { Collapse } from "@/components/motion/collapse";
 import { InlineError } from "@/components/motion/inline-error";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,6 +28,7 @@ import {
 } from "@/lib/filter-parser";
 import { useListAnimation } from "@/lib/hooks/use-list-animation";
 import { useTableViewState } from "@/lib/hooks/use-table-view-state";
+import { appear } from "@/lib/motion-presets";
 import { useHasNewFeatures } from "@/lib/new-features";
 import { activeRuleConditions, describeRule } from "@/lib/row-rules";
 import { useSettingsStore } from "@/lib/settings";
@@ -266,30 +268,36 @@ export function TableFilterPanel({
 
       <Collapse open={open} durationMs={260}>
         <div className="min-h-0 max-h-[min(22rem,calc(55vh-7rem))] space-y-3 overflow-y-auto px-3 pb-3">
-          {!native && !ruleMode && (
-            <div className="flex flex-wrap items-center justify-between gap-1">
-              <Tabs value={mode} onValueChange={(value) => switchMode(value as FilterMode)}>
-                <TabsList>
-                  <TabsTrigger value="simple">
-                    <SlidersHorizontalIcon />
-                    Einfach
-                  </TabsTrigger>
-                  <TabsTrigger value="sql">
-                    <Code2Icon />
-                    {json ? "JSON" : caps.query_label}
-                    {mode === "simple" && hasNewGrouping ? (
-                      <span aria-hidden="true">
-                        <NewBadge />
-                      </span>
-                    ) : null}
-                  </TabsTrigger>
-                </TabsList>
-              </Tabs>
-              {!json && mode === "sql" && open ? (
-                <FilterGroupingPreview sql={sql} columns={columns} stateKey={stateKey} />
-              ) : null}
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {!native && !ruleMode && (
+              <motion.div
+                key="presence"
+                {...appear("rise")}
+                className="flex flex-wrap items-center justify-between gap-1"
+              >
+                <Tabs value={mode} onValueChange={(value) => switchMode(value as FilterMode)}>
+                  <TabsList>
+                    <TabsTrigger value="simple">
+                      <SlidersHorizontalIcon />
+                      Einfach
+                    </TabsTrigger>
+                    <TabsTrigger value="sql">
+                      <Code2Icon />
+                      {json ? "JSON" : caps.query_label}
+                      {mode === "simple" && hasNewGrouping ? (
+                        <span aria-hidden="true">
+                          <NewBadge />
+                        </span>
+                      ) : null}
+                    </TabsTrigger>
+                  </TabsList>
+                </Tabs>
+                {!json && mode === "sql" && open ? (
+                  <FilterGroupingPreview sql={sql} columns={columns} stateKey={stateKey} />
+                ) : null}
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           <InlineError className="text-xs text-destructive">{parseError}</InlineError>
 
@@ -370,19 +378,23 @@ export function TableFilterPanel({
           )}
         </div>
         <div className="flex shrink-0 flex-col-reverse gap-2 border-t bg-muted/30 px-3 py-2 sm:flex-row sm:items-center sm:justify-end">
-          {!ruleMode && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={reset}
-              disabled={!hasActiveFilter && draft === ""}
-              className="w-full sm:w-auto"
-            >
-              <RotateCcwIcon />
-              Zurücksetzen
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {!ruleMode && (
+              <PresenceButton
+                key="presence"
+                exit={false}
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={reset}
+                disabled={!hasActiveFilter && draft === ""}
+                className="w-full sm:w-auto"
+              >
+                <RotateCcwIcon />
+                Zurücksetzen
+              </PresenceButton>
+            )}
+          </AnimatePresence>
           {ruleMode ? (
             <Button
               type="button"

@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { InlineError } from "@/components/motion/inline-error";
 import {
@@ -15,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { type AppwriteUser, appwriteDeleteUser, appwriteUpdateUserEmail } from "@/lib/db";
+import { presence } from "@/lib/motion-presets";
 
 export function AppwriteUserActions({ id, user }: { id: string; user: AppwriteUser }) {
   const queryClient = useQueryClient();
@@ -84,11 +86,18 @@ export function AppwriteUserActions({ id, user }: { id: string; user: AppwriteUs
         </Button>
       </form>
       <InlineError className="mt-2 text-xs text-destructive">{error}</InlineError>
-      {success && (
-        <p role="status" className="mt-2 text-xs text-muted-foreground">
-          {success}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {success && (
+          <motion.p
+            key="presence"
+            {...presence("rise")}
+            role="status"
+            className="mt-2 text-xs text-muted-foreground"
+          >
+            {success}
+          </motion.p>
+        )}
+      </AnimatePresence>
       <AlertDialog
         open={deleteOpen}
         onOpenChange={(open) => {

@@ -1,6 +1,8 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { InlineError } from "@/components/motion/inline-error";
 import { Badge } from "@/components/ui/badge";
+import { presence } from "@/lib/motion-presets";
 import { RealtimeBroadcastForm } from "./realtime-broadcast-form";
 import { RealtimeChannelForm } from "./realtime-channel-form";
 import { RealtimeMessageList } from "./realtime-message-list";
@@ -32,9 +34,17 @@ export function RealtimeInspector({ reference }: { reference: string }) {
       />
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <Badge variant={connected ? "secondary" : "outline"}>{STATUS_LABEL[realtime.status]}</Badge>
-        {config && realtime.status !== "idle" && (
-          <span className="font-mono text-muted-foreground">realtime:{config.channel}</span>
-        )}
+        <AnimatePresence initial={false}>
+          {config && realtime.status !== "idle" && (
+            <motion.span
+              key="presence"
+              {...presence("fade")}
+              className="font-mono text-muted-foreground"
+            >
+              realtime:{config.channel}
+            </motion.span>
+          )}
+        </AnimatePresence>
         <InlineError as="span" className="text-destructive">
           {realtime.error}
         </InlineError>

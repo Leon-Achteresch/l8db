@@ -1,5 +1,7 @@
 import { CircleAlertIcon, LayoutTemplateIcon, SigmaIcon, Trash2Icon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useId, useRef, useState } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -22,6 +24,7 @@ import {
   variableToken,
 } from "@/lib/dashboards";
 import type { DatabaseKind } from "@/lib/db";
+import { presence } from "@/lib/motion-presets";
 import { useDashboardScope } from "../dashboard-scope";
 import { type DatasetColumn, useDebounced, useSqlQuery } from "../use-dataset-query";
 import { exprFromDisplay, exprToDisplay, looksAggregate, unknownFields } from "./studio-model";
@@ -208,12 +211,19 @@ export function CalcFieldEditor({
           placeholder="[menge] / nullif([artikel.palettenfaktor], 0)"
           className="w-full resize-y rounded-lg border bg-background px-3 py-2 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
-        {missing.length > 0 && (
-          <p className="flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400">
-            <CircleAlertIcon className="size-3" /> Ersetze {missing.map((m) => `[${m}]`).join(", ")}{" "}
-            durch ein Feld: markieren, dann unten klicken.
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {missing.length > 0 && (
+            <motion.p
+              key="presence"
+              {...presence("rise")}
+              className="flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400"
+            >
+              <CircleAlertIcon className="size-3" /> Ersetze{" "}
+              {missing.map((m) => `[${m}]`).join(", ")} durch ein Feld: markieren, dann unten
+              klicken.
+            </motion.p>
+          )}
+        </AnimatePresence>
         <div className="rounded-lg border bg-muted/30 p-2">
           <input
             aria-label="Felder für die Formel suchen"
@@ -296,11 +306,19 @@ export function CalcFieldEditor({
         )}
       </div>
       <div className="flex items-center gap-2 border-t pt-3">
-        {onDelete && (
-          <Button variant="ghost" size="xs" className="text-destructive" onClick={onDelete}>
-            <Trash2Icon /> Löschen
-          </Button>
-        )}
+        <AnimatePresence initial={false}>
+          {onDelete && (
+            <PresenceButton
+              key="presence"
+              variant="ghost"
+              size="xs"
+              className="text-destructive"
+              onClick={onDelete}
+            >
+              <Trash2Icon /> Löschen
+            </PresenceButton>
+          )}
+        </AnimatePresence>
         <div className="ml-auto flex gap-2">
           <Button variant="ghost" size="sm" onClick={onDone}>
             Abbrechen

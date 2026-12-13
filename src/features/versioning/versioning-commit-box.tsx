@@ -1,4 +1,5 @@
 import { CheckIcon, ChevronDownIcon, TicketIcon, UploadIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import {
@@ -8,6 +9,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
+import { presence } from "@/lib/motion-presets";
 import { findTickets, ticketPrefix } from "@/lib/versioning/review";
 import type { DevelopmentState } from "./use-development";
 import { useTickets } from "./use-tickets";
@@ -117,9 +119,17 @@ export function VersioningCommitBox({
           </DropdownMenuContent>
         </DropdownMenu>
       </ButtonGroup>
-      {open && blockedReason && Boolean(message.trim()) && (
-        <p className="text-[11px] text-muted-foreground">{blockedReason}</p>
-      )}
+      <AnimatePresence initial={false}>
+        {open && blockedReason && Boolean(message.trim()) && (
+          <motion.p
+            key="presence"
+            {...presence("rise")}
+            className="text-[11px] text-muted-foreground"
+          >
+            {blockedReason}
+          </motion.p>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

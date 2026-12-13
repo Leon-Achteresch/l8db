@@ -1,4 +1,6 @@
+import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
+import { presence } from "@/lib/motion-presets";
 
 export function CloudField({
   id,
@@ -17,7 +19,13 @@ export function CloudField({
         {label}
       </label>
       {children}
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      <AnimatePresence initial={false}>
+        {hint && (
+          <motion.p key="presence" {...presence("rise")} className="text-xs text-muted-foreground">
+            {hint}
+          </motion.p>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

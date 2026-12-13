@@ -2,6 +2,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeTextFile } from "@tauri-apps/plugin-fs";
 import { AlertTriangle } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,7 @@ import {
   recentDiagnosticErrors,
   serializeDiagnostics,
 } from "@/lib/diagnostics";
+import { presence } from "@/lib/motion-presets";
 import { useProvidersStore } from "@/lib/providers";
 import { useSettingsStore } from "@/lib/settings";
 
@@ -164,16 +166,22 @@ export function DiagnosticsDialog({ open, onOpenChange }: Props) {
           </pre>
         </div>
 
-        {input && input.warnings.length > 0 && (
-          <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
-            {input.warnings.map((warning) => (
-              <p key={warning} className="flex items-start gap-1.5">
-                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-                {warning}
-              </p>
-            ))}
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {input && input.warnings.length > 0 && (
+            <motion.div
+              key="presence"
+              {...presence("rise")}
+              className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs"
+            >
+              {input.warnings.map((warning) => (
+                <p key={warning} className="flex items-start gap-1.5">
+                  <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                  {warning}
+                </p>
+              ))}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>

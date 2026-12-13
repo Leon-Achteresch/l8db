@@ -1,9 +1,11 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Inbox, Search, SearchX } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { DatabaseListPage } from "@/lib/db/supabase-studio-database";
+import { appear } from "@/lib/motion-presets";
 import { BaasEmptyState } from "../../baas-empty-state";
 import { PAGE_SIZE } from "./use-database-list";
 
@@ -53,31 +55,37 @@ export function DatabaseListFrame<T>({ list, toolbar, empty, children }: Props<T
       ) : (
         <div className="overflow-x-auto rounded-xl">{children(items)}</div>
       )}
-      {(offset > 0 || query.data?.has_more) && (
-        <div className="flex items-center justify-end gap-2 text-xs text-muted-foreground">
-          <span>
-            {offset + 1}–{offset + items.length}
-          </span>
-          <Button
-            size="icon-xs"
-            variant="outline"
-            aria-label="Vorherige Seite"
-            disabled={offset === 0 || query.isFetching}
-            onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+      <AnimatePresence initial={false}>
+        {(offset > 0 || query.data?.has_more) && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="flex items-center justify-end gap-2 text-xs text-muted-foreground"
           >
-            <ChevronLeft />
-          </Button>
-          <Button
-            size="icon-xs"
-            variant="outline"
-            aria-label="Nächste Seite"
-            disabled={!query.data?.has_more || query.isFetching}
-            onClick={() => setOffset(offset + PAGE_SIZE)}
-          >
-            <ChevronRight />
-          </Button>
-        </div>
-      )}
+            <span>
+              {offset + 1}–{offset + items.length}
+            </span>
+            <Button
+              size="icon-xs"
+              variant="outline"
+              aria-label="Vorherige Seite"
+              disabled={offset === 0 || query.isFetching}
+              onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+            >
+              <ChevronLeft />
+            </Button>
+            <Button
+              size="icon-xs"
+              variant="outline"
+              aria-label="Nächste Seite"
+              disabled={!query.data?.has_more || query.isFetching}
+              onClick={() => setOffset(offset + PAGE_SIZE)}
+            >
+              <ChevronRight />
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { useRouterState } from "@tanstack/react-router";
 import { SearchIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -11,6 +12,7 @@ import { highlightFeature } from "@/lib/discovery/highlight";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { splitHotkeyForKbd } from "@/lib/hotkeys/display";
 import { resolveHotkey, useHotkeysStore } from "@/lib/hotkeys/use-hotkeys-store";
+import { appear } from "@/lib/motion-presets";
 import { useSettingsStore } from "@/lib/settings";
 
 export function CheatsheetDialog({
@@ -63,9 +65,17 @@ export function CheatsheetDialog({
         <div className="grid max-h-[60vh] gap-6 overflow-y-auto sm:grid-cols-2">
           <section aria-label="Kürzel hier" className="flex min-w-0 flex-col gap-3">
             <h3 className="px-1 text-xs font-medium text-muted-foreground">Kürzel hier</h3>
-            {groups.length === 0 && (
-              <p className="px-1 text-sm text-muted-foreground">Keine Treffer</p>
-            )}
+            <AnimatePresence initial={false}>
+              {groups.length === 0 && (
+                <motion.p
+                  key="presence"
+                  {...appear("rise")}
+                  className="px-1 text-sm text-muted-foreground"
+                >
+                  Keine Treffer
+                </motion.p>
+              )}
+            </AnimatePresence>
             {groups.map((group) => (
               <div key={group.area} className="flex flex-col gap-0.5">
                 <span className="px-1 text-[11px] text-muted-foreground">{group.area}</span>
@@ -87,9 +97,17 @@ export function CheatsheetDialog({
           </section>
           <section aria-label="Funktionen hier" className="flex min-w-0 flex-col gap-1">
             <h3 className="px-1 text-xs font-medium text-muted-foreground">Funktionen hier</h3>
-            {features.length === 0 && (
-              <p className="px-1 text-sm text-muted-foreground">Keine Treffer</p>
-            )}
+            <AnimatePresence initial={false}>
+              {features.length === 0 && (
+                <motion.p
+                  key="presence"
+                  {...appear("rise")}
+                  className="px-1 text-sm text-muted-foreground"
+                >
+                  Keine Treffer
+                </motion.p>
+              )}
+            </AnimatePresence>
             {features.map((entry) => (
               <button
                 key={entry.id}

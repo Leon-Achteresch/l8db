@@ -1,5 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { PencilIcon, RefreshCw, SquareTerminal } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { IconButton } from "@/components/icon-button";
 import { Button } from "@/components/ui/button";
@@ -8,6 +9,7 @@ import { useSqlQuery } from "@/features/dashboard/use-dataset-query";
 import { queryErrorMessage } from "@/lib/connection-url";
 import { useActiveCapabilities } from "@/lib/db-selection";
 import type { HomeWidget } from "@/lib/home-layout";
+import { presence } from "@/lib/motion-presets";
 import { isReadOnlyFor } from "@/lib/read-only-statement";
 import { useTableTabs } from "@/lib/table-tabs";
 import { HomeQueryDialog } from "../home-query-dialog";
@@ -48,14 +50,20 @@ export function QueryWidget({
           <h2 className="truncate text-sm font-semibold" title={title}>
             {title}
           </h2>
-          {query.data && (
-            <p className="mt-0.5 text-[10px] text-muted-foreground">
-              {query.data.truncated
-                ? `Erste ${ROW_LIMIT} Zeilen`
-                : `${rows.length.toLocaleString("de-DE")} Zeilen`}{" "}
-              · {query.data.execution_time_ms} ms
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {query.data && (
+              <motion.p
+                key="presence"
+                {...presence("rise")}
+                className="mt-0.5 text-[10px] text-muted-foreground"
+              >
+                {query.data.truncated
+                  ? `Erste ${ROW_LIMIT} Zeilen`
+                  : `${rows.length.toLocaleString("de-DE")} Zeilen`}{" "}
+                · {query.data.execution_time_ms} ms
+              </motion.p>
+            )}
+          </AnimatePresence>
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {readOnly && (

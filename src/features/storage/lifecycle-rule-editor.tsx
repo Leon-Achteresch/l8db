@@ -1,8 +1,10 @@
 import { TrashIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { IconButton } from "@/components/icon-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { appear } from "@/lib/motion-presets";
 import type { LifecycleRule } from "@/lib/storage/s3";
 
 function DaysField({
@@ -123,21 +125,33 @@ export function LifecycleRuleEditor({
             onChange={(event) => patch({ transitionClass: event.target.value })}
           />
         ) : null}
-        {!rule.expirationDays && (
-          <label className="flex items-center gap-1.5 text-xs">
-            <Switch
-              checked={rule.expiredDeleteMarker}
-              disabled={disabled}
-              onCheckedChange={(expiredDeleteMarker) => patch({ expiredDeleteMarker })}
-            />
-            Verwaiste Delete-Marker entfernen
-          </label>
-        )}
-        {(rule.extra || rule.filterConditions.length > 0) && (
-          <span className="text-[11px] text-muted-foreground">
-            + weitere Bedingungen bleiben erhalten
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {!rule.expirationDays && (
+            <motion.label
+              key="presence"
+              {...appear("rise")}
+              className="flex items-center gap-1.5 text-xs"
+            >
+              <Switch
+                checked={rule.expiredDeleteMarker}
+                disabled={disabled}
+                onCheckedChange={(expiredDeleteMarker) => patch({ expiredDeleteMarker })}
+              />
+              Verwaiste Delete-Marker entfernen
+            </motion.label>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {(rule.extra || rule.filterConditions.length > 0) && (
+            <motion.span
+              key="presence"
+              {...appear("fade")}
+              className="text-[11px] text-muted-foreground"
+            >
+              + weitere Bedingungen bleiben erhalten
+            </motion.span>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

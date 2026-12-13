@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, RotateCcwIcon } from "lucide-react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useCallback } from "react";
 import { toast } from "sonner";
 import { NewBadge } from "@/components/new-badge";
@@ -9,6 +9,7 @@ import { SPRING_LAYOUT } from "@/lib/ease";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { formatMenuShortcut } from "@/lib/hotkeys";
 import { finishManagedTransaction } from "@/lib/managed-transactions";
+import { appear } from "@/lib/motion-presets";
 import { type ActiveTransaction, useTransactionStore } from "@/lib/transactions";
 import { DiffQueryEntry } from "./transaction-query-entry";
 import { DiffRowEntry } from "./transaction-row-entry";
@@ -120,9 +121,17 @@ export function TransactionCard({ tx }: { tx: ActiveTransaction }) {
               {note}
             </p>
           ))}
-          {!tx.databaseChanges.changes.length && !tx.databaseChanges.notes.length && (
-            <p className="text-xs text-muted-foreground">Keine Datenänderungen</p>
-          )}
+          <AnimatePresence initial={false}>
+            {!tx.databaseChanges.changes.length && !tx.databaseChanges.notes.length && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="text-xs text-muted-foreground"
+              >
+                Keine Datenänderungen
+              </motion.p>
+            )}
+          </AnimatePresence>
         </div>
       )}
       <div className="space-y-2 p-2.5">
@@ -135,9 +144,17 @@ export function TransactionCard({ tx }: { tx: ActiveTransaction }) {
             <DiffQueryEntry key={change.id} change={change} />
           ),
         )}
-        {tx.changes.length === 0 && (
-          <p className="py-3 text-center text-xs text-muted-foreground">Noch keine Änderungen</p>
-        )}
+        <AnimatePresence initial={false}>
+          {tx.changes.length === 0 && (
+            <motion.p
+              key="presence"
+              {...appear("rise")}
+              className="py-3 text-center text-xs text-muted-foreground"
+            >
+              Noch keine Änderungen
+            </motion.p>
+          )}
+        </AnimatePresence>
       </div>
 
       <div className="sticky bottom-0 z-10 flex items-center gap-2 rounded-b-lg border-t border-border/50 bg-card px-3 py-2">

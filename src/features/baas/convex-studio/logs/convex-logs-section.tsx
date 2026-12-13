@@ -2,6 +2,7 @@ import { getRouteApi } from "@tanstack/react-router";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeTextFile } from "@tauri-apps/plugin-fs";
 import { Copy, Download, Eraser, RefreshCw, ScrollText, SearchX } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useDeferredValue, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -9,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { copyWithToast } from "@/lib/clipboard";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { BaasEmptyState } from "../../baas-empty-state";
 import { BaasSectionHeader } from "../../baas-section-header";
 import type { ConvexStudioSectionProps } from "../convex-studio-sections";
@@ -136,11 +138,17 @@ export function ConvexLogsSection({ deployment }: ConvexStudioSectionProps) {
         }
       />
       <ConvexLogsToolbar filters={filters} identifiers={identifiers} onChange={setFilters} />
-      {stream.error && (
-        <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">
-          {stream.error}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {stream.error && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          >
+            {stream.error}
+          </motion.p>
+        )}
+      </AnimatePresence>
       <ConvexLogsChart buckets={chart.buckets} size={chart.size} />
       {rows.length === 0 ? (
         <BaasEmptyState

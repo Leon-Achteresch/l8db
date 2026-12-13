@@ -1,6 +1,8 @@
+import { AnimatePresence, motion } from "motion/react";
 import { DateInput } from "@/components/date-input";
 import { Input } from "@/components/ui/input";
 import { isDateType } from "@/lib/dashboards";
+import { appear } from "@/lib/motion-presets";
 import type { ChartFilterField } from "../chart-filter-editor";
 
 export function ChartFilterRangeInputs({
@@ -69,11 +71,18 @@ export function ChartFilterRangeInputs({
         Du kannst eine Grenze frei lassen. Gefiltert werden die einzelnen Datensätze, bevor ihre
         Werte zusammengefasst werden.
       </p>
-      {!boundsValid && (
-        <p role="alert" className="text-xs text-destructive">
-          Die Untergrenze muss kleiner oder gleich der Obergrenze sein.
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {!boundsValid && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="text-xs text-destructive"
+          >
+            Die Untergrenze muss kleiner oder gleich der Obergrenze sein.
+          </motion.p>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

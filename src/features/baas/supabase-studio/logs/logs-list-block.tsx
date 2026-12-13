@@ -1,5 +1,7 @@
 import { CircleCheck } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
+import { appear } from "@/lib/motion-presets";
 import { BaasEmptyState } from "../../baas-empty-state";
 import { DatabaseTable } from "../database/database-table";
 
@@ -20,7 +22,13 @@ export function LogsListBlock<T>({
 }) {
   return (
     <section className="space-y-2">
-      {title && <h3 className="text-sm font-medium">{title}</h3>}
+      <AnimatePresence initial={false}>
+        {title && (
+          <motion.h3 key="presence" {...appear("rise")} className="text-sm font-medium">
+            {title}
+          </motion.h3>
+        )}
+      </AnimatePresence>
       {rows.length === 0 ? (
         <BaasEmptyState compact icon={CircleCheck} title={empty} />
       ) : (
@@ -28,9 +36,13 @@ export function LogsListBlock<T>({
           <DatabaseTable headers={headers}>{rows.map(children)}</DatabaseTable>
         </div>
       )}
-      {hasMore && (
-        <p className="text-xs text-muted-foreground">Nur die ersten {rows.length} Einträge.</p>
-      )}
+      <AnimatePresence initial={false}>
+        {hasMore && (
+          <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+            Nur die ersten {rows.length} Einträge.
+          </motion.p>
+        )}
+      </AnimatePresence>
     </section>
   );
 }

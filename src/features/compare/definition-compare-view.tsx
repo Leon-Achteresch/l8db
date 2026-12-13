@@ -9,6 +9,7 @@ import {
   RefreshCwIcon,
   SquarePenIcon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -24,6 +25,7 @@ import {
   IconMenuContent,
   IconMenuItem,
 } from "@/components/icon-menu";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -49,6 +51,7 @@ import { useConnectionsStore } from "@/lib/connections";
 import { definitionHunks, draftLineOrigins } from "@/lib/definition-merge";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { createScrollSyncGroup, syncScrollGroup } from "@/lib/monaco/scroll-sync";
+import { appear, presence } from "@/lib/motion-presets";
 
 interface SideState {
   definition: string;
@@ -359,64 +362,73 @@ export function DefinitionCompareView(props: DefinitionCompareViewProps) {
               <IconMenuItem icon={<RefreshCwIcon />} label="Neu laden" onSelect={reload} />
             </IconMenuContent>
           </IconMenu>
-          {ready && (
-            <Button
-              size="sm"
-              className="ml-1 h-7 gap-1.5 px-2.5 text-xs"
-              disabled={blocked}
-              onClick={() => setMigrationOpen(true)}
-            >
-              <FileCodeIcon className="size-3.5" />
-              Migration erzeugen
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {ready && (
+              <PresenceButton
+                key="presence"
+                size="sm"
+                className="ml-1 h-7 gap-1.5 px-2.5 text-xs"
+                disabled={blocked}
+                onClick={() => setMigrationOpen(true)}
+              >
+                <FileCodeIcon className="size-3.5" />
+                Migration erzeugen
+              </PresenceButton>
+            )}
+          </AnimatePresence>
         </div>
       </div>
 
-      {(sideReady(left) || sideReady(right)) && (
-        <div className="grid shrink-0 grid-cols-2 divide-x border-b bg-muted/30">
-          <CompareSideSummary
-            label="Quelle"
-            side={left}
-            loading={leftState.loading}
-            error={leftState.error}
+      <AnimatePresence initial={false}>
+        {(sideReady(left) || sideReady(right)) && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="grid shrink-0 grid-cols-2 divide-x border-b bg-muted/30"
           >
-            <CompareApplyDialog
-              connection={connections.find((item) => item.id === left.connectionId) ?? null}
+            <CompareSideSummary
+              label="Quelle"
               side={left}
-              baseline={props.sourceBase ?? leftState.definition}
-              draft={props.draft}
-              disabled={blocked}
-              targetLabel="Quelle"
-              onDiscard={props.onDiscard}
-              onApplied={() => {
-                props.onApplied("left");
-                setReloadToken((token) => token + 1);
-              }}
-            />
-          </CompareSideSummary>
-          <CompareSideSummary
-            label="Ziel"
-            side={right}
-            loading={rightState.loading}
-            error={rightState.error}
-          >
-            <CompareApplyDialog
-              connection={connections.find((item) => item.id === right.connectionId) ?? null}
+              loading={leftState.loading}
+              error={leftState.error}
+            >
+              <CompareApplyDialog
+                connection={connections.find((item) => item.id === left.connectionId) ?? null}
+                side={left}
+                baseline={props.sourceBase ?? leftState.definition}
+                draft={props.draft}
+                disabled={blocked}
+                targetLabel="Quelle"
+                onDiscard={props.onDiscard}
+                onApplied={() => {
+                  props.onApplied("left");
+                  setReloadToken((token) => token + 1);
+                }}
+              />
+            </CompareSideSummary>
+            <CompareSideSummary
+              label="Ziel"
               side={right}
-              baseline={props.draftBase ?? rightState.definition}
-              draft={props.draft}
-              disabled={blocked}
-              targetLabel="Ziel"
-              onDiscard={props.onDiscard}
-              onApplied={() => {
-                props.onApplied("right");
-                setReloadToken((token) => token + 1);
-              }}
-            />
-          </CompareSideSummary>
-        </div>
-      )}
+              loading={rightState.loading}
+              error={rightState.error}
+            >
+              <CompareApplyDialog
+                connection={connections.find((item) => item.id === right.connectionId) ?? null}
+                side={right}
+                baseline={props.draftBase ?? rightState.definition}
+                draft={props.draft}
+                disabled={blocked}
+                targetLabel="Ziel"
+                onDiscard={props.onDiscard}
+                onApplied={() => {
+                  props.onApplied("right");
+                  setReloadToken((token) => token + 1);
+                }}
+              />
+            </CompareSideSummary>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {!ready ? (
         <div className="flex flex-1 items-center justify-center">
@@ -426,25 +438,31 @@ export function DefinitionCompareView(props: DefinitionCompareViewProps) {
         <div className="relative flex min-h-0 flex-1 flex-col">
           <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex min-h-0 flex-1 flex-col">
-              {props.showDraft && (
-                <div className="grid shrink-0 grid-cols-2 border-b text-xs">
-                  {(["left", "right"] as const).map((side) => (
-                    <button
-                      key={side}
-                      type="button"
-                      aria-label={`${side === "left" ? "Quelle" : "Ziel"} auswählen`}
-                      aria-pressed={transferSide === side}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 text-left hover:bg-muted ${transferSide === side ? "font-medium text-primary" : "text-muted-foreground"}`}
-                      onClick={() => setTransferSide(side)}
-                    >
-                      <span
-                        className={`size-2 shrink-0 rounded-full ${transferSide === side ? "bg-primary" : "border border-muted-foreground"}`}
-                      />
-                      {side === "left" ? "Quelle" : "Ziel"}
-                    </button>
-                  ))}
-                </div>
-              )}
+              <AnimatePresence initial={false}>
+                {props.showDraft && (
+                  <motion.div
+                    key="presence"
+                    {...presence("rise")}
+                    className="grid shrink-0 grid-cols-2 border-b text-xs"
+                  >
+                    {(["left", "right"] as const).map((side) => (
+                      <button
+                        key={side}
+                        type="button"
+                        aria-label={`${side === "left" ? "Quelle" : "Ziel"} auswählen`}
+                        aria-pressed={transferSide === side}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 text-left hover:bg-muted ${transferSide === side ? "font-medium text-primary" : "text-muted-foreground"}`}
+                        onClick={() => setTransferSide(side)}
+                      >
+                        <span
+                          className={`size-2 shrink-0 rounded-full ${transferSide === side ? "bg-primary" : "border border-muted-foreground"}`}
+                        />
+                        {side === "left" ? "Quelle" : "Ziel"}
+                      </button>
+                    ))}
+                  </motion.div>
+                )}
+              </AnimatePresence>
               <div className="min-h-0 flex-1">
                 <DefinitionDiffEditor
                   ref={diffRef}

@@ -1,9 +1,10 @@
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeTextFile } from "@tauri-apps/plugin-fs";
 import { SaveIcon, Sparkles, XIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
-
+import { PresenceButton } from "@/components/motion/presence-button";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,6 +32,7 @@ import {
 import type { Json } from "@/lib/extensions/contracts";
 import { summarizeExplainPlan } from "@/lib/extensions/plan-summary";
 import { useExtensionHost, useExtensionSnapshot } from "@/lib/extensions/react-context";
+import { presence } from "@/lib/motion-presets";
 
 const PLAN_FILTERS = [{ name: "l8db-Plan", extensions: ["json"] }];
 
@@ -132,18 +134,23 @@ export function ExplainPlanView({
             {action.title}
           </Button>
         ))}
-        {aiOn && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="ml-auto h-7 gap-1.5 px-2 text-xs"
-            title="Plan verdichtet an den KI-Chat senden"
-            onClick={() => useAiStore.getState().ask(explainPlanPrompt(sql, compactExplain(plan)))}
-          >
-            <Sparkles className="size-3.5" />
-            Mit KI erklären
-          </Button>
-        )}
+        <AnimatePresence initial={false}>
+          {aiOn && (
+            <PresenceButton
+              key="presence"
+              variant="ghost"
+              size="sm"
+              className="ml-auto h-7 gap-1.5 px-2 text-xs"
+              title="Plan verdichtet an den KI-Chat senden"
+              onClick={() =>
+                useAiStore.getState().ask(explainPlanPrompt(sql, compactExplain(plan)))
+              }
+            >
+              <Sparkles className="size-3.5" />
+              Mit KI erklären
+            </PresenceButton>
+          )}
+        </AnimatePresence>
         <Button
           variant="ghost"
           size="sm"
@@ -167,15 +174,17 @@ export function ExplainPlanView({
       </div>
       <div className="min-h-0 px-3 pb-2">
         <PlanVisualizer plan={plan} />
-        {databaseKind === "postgres" && connectionString && (
-          <div className="mt-2">
-            <IndexAdvisorPanel
-              plan={plan}
-              connectionString={connectionString}
-              database={database ?? null}
-            />
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {databaseKind === "postgres" && connectionString && (
+            <motion.div key="presence" {...presence("rise")} className="mt-2">
+              <IndexAdvisorPanel
+                plan={plan}
+                connectionString={connectionString}
+                database={database ?? null}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>

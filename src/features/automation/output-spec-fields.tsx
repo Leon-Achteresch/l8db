@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useId } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,6 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import { IF_EXISTS_LABELS } from "@/lib/automation/labels";
 import { renderExample } from "@/lib/automation/placeholders";
 import type { IfExists, OutputSpec } from "@/lib/db/automation";
+import { presence } from "@/lib/motion-presets";
 import { FormRow } from "./form-row";
 import { PathInput } from "./path-input";
 import { optionalNumber, useFieldError } from "./step-form-context";
@@ -102,14 +104,20 @@ export function OutputSpecFields({
               Zeitstempel anhängen
             </Label>
           </div>
-          {allowZip && (
-            <div className="flex items-center gap-2.5">
-              <Switch id={zipId} checked={value.zip} onCheckedChange={(zip) => patch({ zip })} />
-              <Label htmlFor={zipId} className="text-[13px] font-normal">
-                Als ZIP packen
-              </Label>
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {allowZip && (
+              <motion.div
+                key="presence"
+                {...presence("rise")}
+                className="flex items-center gap-2.5"
+              >
+                <Switch id={zipId} checked={value.zip} onCheckedChange={(zip) => patch({ zip })} />
+                <Label htmlFor={zipId} className="text-[13px] font-normal">
+                  Als ZIP packen
+                </Label>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </div>
       <div className="flex flex-col gap-3 rounded-xl bg-muted/50 p-3">

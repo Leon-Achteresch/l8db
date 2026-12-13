@@ -1,6 +1,8 @@
 import { PlusIcon, StarIcon, Trash2Icon, VariableIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useId, useRef } from "react";
 import { FeatureEmptyState } from "@/components/feature-empty-state/feature-empty-state";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -23,6 +25,7 @@ import type {
   Variable,
   VariableKind,
 } from "@/lib/db/automation";
+import { appear } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { ChipsInput } from "./chips-input";
 import { FormRow } from "./form-row";
@@ -149,12 +152,20 @@ export function VariablesTab({ task, issues, onChange }: Props) {
               nutzbar. Ohne Standardwert muss ein Wert aus Umgebung, Zeitplan oder Abfrage kommen.
             </p>
           </div>
-          {variables.length > 0 && (
-            <Button type="button" variant="outline" size="sm" onClick={addVariable}>
-              <PlusIcon />
-              Variable
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {variables.length > 0 && (
+              <PresenceButton
+                key="presence"
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={addVariable}
+              >
+                <PlusIcon />
+                Variable
+              </PresenceButton>
+            )}
+          </AnimatePresence>
         </header>
 
         {variables.length === 0 ? (
@@ -293,137 +304,145 @@ export function VariablesTab({ task, issues, onChange }: Props) {
             Umgebung
           </Button>
         </header>
-        {environments.length > 0 && (
-          <div className="overflow-x-auto rounded-xl border bg-card">
-            <table className="w-full min-w-max border-collapse text-[13px]">
-              <thead>
-                <tr className="border-b">
-                  <th
-                    scope="col"
-                    className="w-40 px-3 py-2 text-left text-[11px] font-medium text-muted-foreground"
-                  >
-                    Variable
-                  </th>
-                  {environments.map((env, envIndex) => {
-                    const isDefault = task.defaultEnvironment === env.name;
-                    const nameError = error(`environments.${envIndex}.name`);
-                    return (
-                      <th
-                        key={envIndex}
-                        scope="col"
-                        className="min-w-52 px-2 py-1.5 text-left font-normal"
-                      >
-                        <div className="flex items-center gap-1">
-                          <Input
-                            aria-label="Name der Umgebung"
-                            aria-invalid={Boolean(nameError) || undefined}
-                            title={nameError ?? undefined}
-                            value={env.name}
-                            spellCheck={false}
-                            onChange={(event) =>
-                              renameEnvironment(envIndex, event.target.value.trim())
-                            }
-                            className="h-7 border-transparent bg-transparent px-1.5 text-[13px] font-semibold shadow-none hover:border-input dark:bg-transparent"
-                          />
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-xs"
-                            aria-pressed={isDefault}
-                            aria-label={
-                              isDefault ? `${env.name} ist Standard` : `${env.name} als Standard`
-                            }
-                            title={isDefault ? "Standard-Umgebung" : "Als Standard festlegen"}
-                            onClick={() => onChange({ defaultEnvironment: env.name })}
-                            className={cn(isDefault ? "text-amber-500" : "text-muted-foreground")}
-                          >
-                            <StarIcon className={cn(isDefault && "fill-current")} />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-xs"
-                            aria-label={`Umgebung ${env.name} entfernen`}
-                            onClick={() => removeEnvironment(envIndex)}
-                            className="text-muted-foreground hover:text-destructive"
-                          >
-                            <Trash2Icon />
-                          </Button>
-                        </div>
-                      </th>
-                    );
-                  })}
-                </tr>
-              </thead>
-              <tbody>
-                {matrixKeys.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={environments.length + 1}
-                      className="px-3 py-4 text-xs text-muted-foreground"
+        <AnimatePresence initial={false}>
+          {environments.length > 0 && (
+            <motion.div
+              key="presence"
+              {...appear("rise")}
+              className="overflow-x-auto rounded-xl border bg-card"
+            >
+              <table className="w-full min-w-max border-collapse text-[13px]">
+                <thead>
+                  <tr className="border-b">
+                    <th
+                      scope="col"
+                      className="w-40 px-3 py-2 text-left text-[11px] font-medium text-muted-foreground"
                     >
-                      Lege oben Variablen an, um Werte je Umgebung zu setzen.
-                    </td>
-                  </tr>
-                ) : (
-                  matrixKeys.map((key) => {
-                    const variable = variables.find((entry) => entry.name === key);
-                    const orphan = !variable;
-                    return (
-                      <tr key={key} className="border-b last:border-b-0">
-                        <th scope="row" className="px-3 py-1.5 text-left font-normal">
-                          <span className="flex flex-col">
-                            <span
-                              className={cn(
-                                "font-mono text-[13px]",
-                                orphan && "text-muted-foreground",
-                              )}
+                      Variable
+                    </th>
+                    {environments.map((env, envIndex) => {
+                      const isDefault = task.defaultEnvironment === env.name;
+                      const nameError = error(`environments.${envIndex}.name`);
+                      return (
+                        <th
+                          key={envIndex}
+                          scope="col"
+                          className="min-w-52 px-2 py-1.5 text-left font-normal"
+                        >
+                          <div className="flex items-center gap-1">
+                            <Input
+                              aria-label="Name der Umgebung"
+                              aria-invalid={Boolean(nameError) || undefined}
+                              title={nameError ?? undefined}
+                              value={env.name}
+                              spellCheck={false}
+                              onChange={(event) =>
+                                renameEnvironment(envIndex, event.target.value.trim())
+                              }
+                              className="h-7 border-transparent bg-transparent px-1.5 text-[13px] font-semibold shadow-none hover:border-input dark:bg-transparent"
+                            />
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              aria-pressed={isDefault}
+                              aria-label={
+                                isDefault ? `${env.name} ist Standard` : `${env.name} als Standard`
+                              }
+                              title={isDefault ? "Standard-Umgebung" : "Als Standard festlegen"}
+                              onClick={() => onChange({ defaultEnvironment: env.name })}
+                              className={cn(isDefault ? "text-amber-500" : "text-muted-foreground")}
                             >
-                              {key}
-                            </span>
-                            {orphan && (
-                              <span className="text-[11px] text-muted-foreground">
-                                nur in Umgebungen
-                              </span>
-                            )}
-                          </span>
+                              <StarIcon className={cn(isDefault && "fill-current")} />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              aria-label={`Umgebung ${env.name} entfernen`}
+                              onClick={() => removeEnvironment(envIndex)}
+                              className="text-muted-foreground hover:text-destructive"
+                            >
+                              <Trash2Icon />
+                            </Button>
+                          </div>
                         </th>
-                        {environments.map((env, envIndex) => (
-                          <td key={envIndex} className="px-2 py-1.5">
-                            {variable?.kind === "secret" ? (
-                              <SecretValueField
-                                account={variableSecretAccount(task.id, variable, env)}
-                                label={`${key} in ${env.name}`}
-                              />
-                            ) : (
-                              <Input
-                                aria-label={`${key} in ${env.name}`}
-                                value={env.variables[key] ?? ""}
-                                placeholder={
-                                  variable?.defaultValue
-                                    ? `Standard: ${variable.defaultValue}`
-                                    : "Standard"
-                                }
-                                onChange={(event) => setCell(envIndex, key, event.target.value)}
-                                className="h-8 text-[13px]"
-                              />
-                            )}
-                          </td>
-                        ))}
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {environments.length > 1 && (
-          <p className="text-xs text-muted-foreground">
-            Mit mehreren Umgebungen fragt „Ausführen“ vor jedem Lauf, welche gilt. Zeitpläne nutzen
-            die Standard-Umgebung, außer sie legen eine eigene fest.
-          </p>
-        )}
+                      );
+                    })}
+                  </tr>
+                </thead>
+                <tbody>
+                  {matrixKeys.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={environments.length + 1}
+                        className="px-3 py-4 text-xs text-muted-foreground"
+                      >
+                        Lege oben Variablen an, um Werte je Umgebung zu setzen.
+                      </td>
+                    </tr>
+                  ) : (
+                    matrixKeys.map((key) => {
+                      const variable = variables.find((entry) => entry.name === key);
+                      const orphan = !variable;
+                      return (
+                        <tr key={key} className="border-b last:border-b-0">
+                          <th scope="row" className="px-3 py-1.5 text-left font-normal">
+                            <span className="flex flex-col">
+                              <span
+                                className={cn(
+                                  "font-mono text-[13px]",
+                                  orphan && "text-muted-foreground",
+                                )}
+                              >
+                                {key}
+                              </span>
+                              {orphan && (
+                                <span className="text-[11px] text-muted-foreground">
+                                  nur in Umgebungen
+                                </span>
+                              )}
+                            </span>
+                          </th>
+                          {environments.map((env, envIndex) => (
+                            <td key={envIndex} className="px-2 py-1.5">
+                              {variable?.kind === "secret" ? (
+                                <SecretValueField
+                                  account={variableSecretAccount(task.id, variable, env)}
+                                  label={`${key} in ${env.name}`}
+                                />
+                              ) : (
+                                <Input
+                                  aria-label={`${key} in ${env.name}`}
+                                  value={env.variables[key] ?? ""}
+                                  placeholder={
+                                    variable?.defaultValue
+                                      ? `Standard: ${variable.defaultValue}`
+                                      : "Standard"
+                                  }
+                                  onChange={(event) => setCell(envIndex, key, event.target.value)}
+                                  className="h-8 text-[13px]"
+                                />
+                              )}
+                            </td>
+                          ))}
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {environments.length > 1 && (
+            <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+              Mit mehreren Umgebungen fragt „Ausführen“ vor jedem Lauf, welche gilt. Zeitpläne
+              nutzen die Standard-Umgebung, außer sie legen eine eigene fest.
+            </motion.p>
+          )}
+        </AnimatePresence>
       </section>
     </div>
   );

@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, type Ref, useState } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { appwriteHasMore, appwriteTotal } from "@/lib/appwrite-paging";
 import type { AppwritePage } from "@/lib/db";
+import { appear, presence } from "@/lib/motion-presets";
 
 interface ResourceItem {
   id: string;
@@ -51,11 +53,17 @@ export function AppwriteResourceCard<T extends ResourceItem>({
       <div className="flex items-center gap-2">
         {icon}
         <h3 className="text-sm font-semibold">{title}</h3>
-        {resources.data && (
-          <span className="ml-auto text-xs text-muted-foreground">
-            {appwriteTotal(resources.data)}
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {resources.data && (
+            <motion.span
+              key="presence"
+              {...presence("fade")}
+              className="ml-auto text-xs text-muted-foreground"
+            >
+              {appwriteTotal(resources.data)}
+            </motion.span>
+          )}
+        </AnimatePresence>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -112,37 +120,43 @@ export function AppwriteResourceCard<T extends ResourceItem>({
           ))}
         </div>
       )}
-      {resources.data && (offset > 0 || appwriteHasMore(offset, resources.data)) && (
-        <div className="mt-4 flex items-center justify-end gap-2 border-t pt-3">
-          <Button
-            variant="outline"
-            size="icon-sm"
-            aria-label={`${title}: vorherige Seite`}
-            disabled={offset === 0}
-            onClick={() => {
-              setOffset((value) => Math.max(0, value - 100));
-              setExpandedId(null);
-            }}
+      <AnimatePresence initial={false}>
+        {resources.data && (offset > 0 || appwriteHasMore(offset, resources.data)) && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="mt-4 flex items-center justify-end gap-2 border-t pt-3"
           >
-            <ChevronLeft className="size-3.5" />
-          </Button>
-          <span className="text-xs text-muted-foreground">
-            {offset + 1}–{offset + resources.data.items.length} / {appwriteTotal(resources.data)}
-          </span>
-          <Button
-            variant="outline"
-            size="icon-sm"
-            aria-label={`${title}: nächste Seite`}
-            disabled={!appwriteHasMore(offset, resources.data)}
-            onClick={() => {
-              setOffset((value) => value + 100);
-              setExpandedId(null);
-            }}
-          >
-            <ChevronRight className="size-3.5" />
-          </Button>
-        </div>
-      )}
+            <Button
+              variant="outline"
+              size="icon-sm"
+              aria-label={`${title}: vorherige Seite`}
+              disabled={offset === 0}
+              onClick={() => {
+                setOffset((value) => Math.max(0, value - 100));
+                setExpandedId(null);
+              }}
+            >
+              <ChevronLeft className="size-3.5" />
+            </Button>
+            <span className="text-xs text-muted-foreground">
+              {offset + 1}–{offset + resources.data.items.length} / {appwriteTotal(resources.data)}
+            </span>
+            <Button
+              variant="outline"
+              size="icon-sm"
+              aria-label={`${title}: nächste Seite`}
+              disabled={!appwriteHasMore(offset, resources.data)}
+              onClick={() => {
+                setOffset((value) => value + 100);
+                setExpandedId(null);
+              }}
+            >
+              <ChevronRight className="size-3.5" />
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   );
 }

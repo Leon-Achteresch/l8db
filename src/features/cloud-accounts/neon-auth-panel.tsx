@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2, UserPlus } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +14,7 @@ import {
   neonAuthEnable,
   neonAuthUsers,
 } from "@/lib/db/cloud-accounts";
+import { appear } from "@/lib/motion-presets";
 import { cloudErrorText } from "./add-cloud-connection";
 import { CloudConfirmButton } from "./cloud-confirm-button";
 import { CloudSectionError } from "./cloud-section-error";
@@ -101,10 +103,24 @@ export function NeonAuthPanel({
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Badge variant="secondary">{config?.auth_provider ?? "aktiv"}</Badge>
-        {config?.db_name && <span>Datenbank: {config.db_name}</span>}
-        {config?.base_url && (
-          <span className="truncate text-muted-foreground">{config.base_url}</span>
-        )}
+        <AnimatePresence initial={false}>
+          {config?.db_name && (
+            <motion.span key="presence" {...appear("fade")}>
+              Datenbank: {config.db_name}
+            </motion.span>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {config?.base_url && (
+            <motion.span
+              key="presence"
+              {...appear("fade")}
+              className="truncate text-muted-foreground"
+            >
+              {config.base_url}
+            </motion.span>
+          )}
+        </AnimatePresence>
       </div>
       <form
         className="flex flex-wrap items-end gap-2"
@@ -163,89 +179,103 @@ export function NeonAuthPanel({
       {users.isError && (
         <CloudSectionError error={users.error} onRetry={() => void users.refetch()} />
       )}
-      {users.isLoading && <p className="text-sm text-muted-foreground">Lade Nutzer…</p>}
-      {users.data && (
-        <div className="overflow-hidden rounded-md border">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
-              <tr>
-                <th className="px-3 py-2 font-medium">E-Mail</th>
-                <th className="px-3 py-2 font-medium">Name</th>
-                <th className="px-3 py-2 font-medium">Rolle</th>
-                <th className="px-3 py-2 font-medium">Angelegt</th>
-                <th className="px-3 py-2" />
-              </tr>
-            </thead>
-            <tbody>
-              {users.data.users.length === 0 && (
+      <AnimatePresence initial={false}>
+        {users.isLoading && (
+          <motion.p key="presence" {...appear("rise")} className="text-sm text-muted-foreground">
+            Lade Nutzer…
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {users.data && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="overflow-hidden rounded-md border"
+          >
+            <table className="w-full text-sm">
+              <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
                 <tr>
-                  <td colSpan={5} className="px-3 py-4 text-center text-muted-foreground">
-                    Keine Nutzer gefunden.
-                  </td>
+                  <th className="px-3 py-2 font-medium">E-Mail</th>
+                  <th className="px-3 py-2 font-medium">Name</th>
+                  <th className="px-3 py-2 font-medium">Rolle</th>
+                  <th className="px-3 py-2 font-medium">Angelegt</th>
+                  <th className="px-3 py-2" />
                 </tr>
-              )}
-              {users.data.users.map((user) => (
-                <tr key={user.id} className="border-t">
-                  <td className="px-3 py-2">
-                    {user.email ?? "–"}
-                    {user.banned && (
-                      <Badge variant="destructive" className="ml-2">
-                        gesperrt
-                      </Badge>
-                    )}
-                  </td>
-                  <td className="px-3 py-2">{user.name ?? "–"}</td>
-                  <td className="px-3 py-2">{user.role ?? "–"}</td>
-                  <td className="px-3 py-2 text-muted-foreground">{user.created_at ?? "–"}</td>
-                  <td className="px-3 py-2 text-right">
-                    <CloudConfirmButton
-                      label="Löschen"
-                      variant="ghost"
-                      icon={<Trash2 className="size-3.5" />}
-                      busy={busy}
-                      title="Nutzer löschen?"
-                      confirmLabel="Löschen"
-                      destructive
-                      description={
-                        <span>
-                          {user.email ?? user.id} wird mit allen Sitzungen aus Neon Auth gelöscht.
-                          Das kann nicht rückgängig gemacht werden.
-                        </span>
-                      }
-                      onConfirm={() =>
-                        void run(
-                          () => neonAuthDeleteUser(accountId, projectId, branchId, user.id, true),
-                          "Nutzer gelöscht",
-                        )
-                      }
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {users.data && (offset > 0 || users.data.has_more) && (
-        <div className="flex gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={offset === 0 || users.isFetching}
-            onClick={() => setOffset((current) => Math.max(0, current - PAGE))}
-          >
-            Zurück
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={!users.data.has_more || users.isFetching}
-            onClick={() => setOffset((current) => current + PAGE)}
-          >
-            Weiter
-          </Button>
-        </div>
-      )}
+              </thead>
+              <tbody>
+                {users.data.users.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="px-3 py-4 text-center text-muted-foreground">
+                      Keine Nutzer gefunden.
+                    </td>
+                  </tr>
+                )}
+                {users.data.users.map((user) => (
+                  <tr key={user.id} className="border-t">
+                    <td className="px-3 py-2">
+                      {user.email ?? "–"}
+                      {user.banned && (
+                        <Badge variant="destructive" className="ml-2">
+                          gesperrt
+                        </Badge>
+                      )}
+                    </td>
+                    <td className="px-3 py-2">{user.name ?? "–"}</td>
+                    <td className="px-3 py-2">{user.role ?? "–"}</td>
+                    <td className="px-3 py-2 text-muted-foreground">{user.created_at ?? "–"}</td>
+                    <td className="px-3 py-2 text-right">
+                      <CloudConfirmButton
+                        label="Löschen"
+                        variant="ghost"
+                        icon={<Trash2 className="size-3.5" />}
+                        busy={busy}
+                        title="Nutzer löschen?"
+                        confirmLabel="Löschen"
+                        destructive
+                        description={
+                          <span>
+                            {user.email ?? user.id} wird mit allen Sitzungen aus Neon Auth gelöscht.
+                            Das kann nicht rückgängig gemacht werden.
+                          </span>
+                        }
+                        onConfirm={() =>
+                          void run(
+                            () => neonAuthDeleteUser(accountId, projectId, branchId, user.id, true),
+                            "Nutzer gelöscht",
+                          )
+                        }
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {users.data && (offset > 0 || users.data.has_more) && (
+          <motion.div key="presence" {...appear("rise")} className="flex gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={offset === 0 || users.isFetching}
+              onClick={() => setOffset((current) => Math.max(0, current - PAGE))}
+            >
+              Zurück
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={!users.data.has_more || users.isFetching}
+              onClick={() => setOffset((current) => current + PAGE)}
+            >
+              Weiter
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

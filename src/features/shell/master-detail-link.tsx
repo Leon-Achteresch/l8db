@@ -1,6 +1,8 @@
 import { ArrowRightIcon, PlayIcon } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import { lazy, Suspense, useCallback, useRef, useState } from "react";
 import { InlineError } from "@/components/motion/inline-error";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -274,17 +276,20 @@ export function MasterDetailLink({
                 ? "Anwenden speichert SQL und aktiviert die Detailansicht."
                 : "Wähle nach dem Anwenden eine Zeile im Master."}
             </span>
-            {sql && (
-              <Button
-                variant="outline"
-                onClick={() => {
-                  if (key) useMasterDetail.getState().removeScript(key);
-                  setOpen(false);
-                }}
-              >
-                Verknüpfung entfernen
-              </Button>
-            )}
+            <AnimatePresence initial={false}>
+              {sql && (
+                <PresenceButton
+                  key="presence"
+                  variant="outline"
+                  onClick={() => {
+                    if (key) useMasterDetail.getState().removeScript(key);
+                    setOpen(false);
+                  }}
+                >
+                  Verknüpfung entfernen
+                </PresenceButton>
+              )}
+            </AnimatePresence>
             <Button variant="ghost" onClick={() => setOpen(false)}>
               Abbrechen
             </Button>

@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight } from "lucide";
 import { ActivityIcon, CalendarClockIcon, LockIcon, ServerIcon } from "lucide-react";
 import { MorphIcon } from "morphicons/react";
+import { AnimatePresence, motion } from "motion/react";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { FeatureEmptyState } from "@/components/feature-empty-state/feature-empty-state";
@@ -13,6 +14,7 @@ import { TableDataError } from "@/features/table/table-data-error";
 import { useActiveConnection } from "@/lib/connections";
 import { cancelSession, terminateSession } from "@/lib/db";
 import { useActiveCapabilities, useActiveDatabase } from "@/lib/db-selection";
+import { appear } from "@/lib/motion-presets";
 import { useHasNewFeatures } from "@/lib/new-features";
 import { useLocksQuery, useSessionsQuery } from "@/lib/queries";
 import { scrollBehavior } from "@/lib/scroll-behavior";
@@ -166,9 +168,17 @@ export function SessionsView() {
       <header className="flex shrink-0 items-center gap-2">
         <ActivityIcon className="size-5 text-primary" />
         <h1 className="text-xl font-bold tracking-tight">Sitzungen & Locks</h1>
-        {!(isError && sessions === undefined) && (
-          <span className="text-xs text-muted-foreground">aktualisiert alle 5 s</span>
-        )}
+        <AnimatePresence initial={false}>
+          {!(isError && sessions === undefined) && (
+            <motion.span
+              key="presence"
+              {...appear("fade")}
+              className="text-xs text-muted-foreground"
+            >
+              aktualisiert alle 5 s
+            </motion.span>
+          )}
+        </AnimatePresence>
         {blockedCount > 0 && (
           <Badge variant="destructive" className="ml-2 px-1.5 py-0 text-[10px]">
             {blockedCount} blockiert

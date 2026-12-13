@@ -1,4 +1,5 @@
 import { ArrowDownIcon, ArrowUpIcon, DiffIcon, EllipsisIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useRef, useState } from "react";
 import { IconMenu, IconMenuCheckboxItem, IconMenuContent } from "@/components/icon-menu";
 import { Button } from "@/components/ui/button";
@@ -9,6 +10,7 @@ import {
   DefinitionDiffEditor,
   type DiffStats,
 } from "@/features/compare/definition-diff-editor";
+import { appear } from "@/lib/motion-presets";
 import { detailText } from "@/lib/schema-compare/diff";
 import { type CompareResult, OBJECT_TYPE_META, STATUS_LABEL } from "@/lib/schema-compare/types";
 import { SchemaCompareRenameBar } from "./schema-compare-rename-bar";
@@ -64,9 +66,17 @@ export function SchemaCompareDetail({
             ` · ${stats.changes} ${stats.changes === 1 ? "Änderung" : "Änderungen"}`}
           {item.differsBy.length > 0 && ` · Unterschied in: ${item.differsBy.join(", ")}`}
         </span>
-        {item.blocked && (
-          <span className="truncate text-amber-700 dark:text-amber-400">{item.blocked}</span>
-        )}
+        <AnimatePresence initial={false}>
+          {item.blocked && (
+            <motion.span
+              key="presence"
+              {...appear("fade")}
+              className="truncate text-amber-700 dark:text-amber-400"
+            >
+              {item.blocked}
+            </motion.span>
+          )}
+        </AnimatePresence>
         <div className="ml-auto flex shrink-0 items-center gap-1">
           <ToggleGroup
             type="single"

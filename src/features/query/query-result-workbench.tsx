@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import {
   Fragment,
   lazy,
@@ -20,6 +21,7 @@ import { useConnectionsStore } from "@/lib/connections/store";
 import type { DatabaseKind, QueryResult } from "@/lib/db";
 import { type CopyFormat, serializeRows } from "@/lib/export";
 import { rowsContainingText } from "@/lib/grid-search";
+import { appear } from "@/lib/motion-presets";
 import { useCapabilities } from "@/lib/providers";
 import { useQueryWorkspace } from "@/lib/query-workspace";
 import { temporaryViewMode } from "@/lib/session-views";
@@ -188,11 +190,17 @@ export function QueryResultWorkbench({
             }}
           />
         )}
-        {!chartView && workspace.resultView === "json" && term && (
-          <span className="text-[10px] tabular-nums text-muted-foreground">
-            {filtered?.rows.length} / {result.rows.length} Zeilen
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {!chartView && workspace.resultView === "json" && term && (
+            <motion.span
+              key="presence"
+              {...appear("fade")}
+              className="text-[10px] tabular-nums text-muted-foreground"
+            >
+              {filtered?.rows.length} / {result.rows.length} Zeilen
+            </motion.span>
+          )}
+        </AnimatePresence>
         <div className="ml-auto flex items-center gap-1">
           <ResultOptionsMenu
             chart={chart}

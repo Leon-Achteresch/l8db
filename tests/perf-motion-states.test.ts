@@ -363,6 +363,66 @@ describe.skipIf(!ENABLED)("Motion-Zustände", () => {
     expect(await running()).toBe(0);
   });
 
+  test("40 bedingte Elemente einer Ansicht rein und raus, Neuzeichnen ohne Animation", async () => {
+    await tab("Ansicht");
+    await page.waitForTimeout(500);
+    const baseline = await nodes();
+    const toggle = async () => {
+      await page.getByTestId("toggle-view").click();
+      await page.waitForTimeout(540);
+    };
+    const enter = await sample("Ansicht rein", toggle);
+    expectSmooth(enter);
+    expect(await page.locator("[data-kind]").count()).toBe(40);
+    expect(await running()).toBe(0);
+
+    const redraw = await sample("Ansicht neu zeichnen", async () => {
+      for (let index = 0; index < 30; index++) {
+        await page.getByTestId("tick").click();
+        expect(await running()).toBe(0);
+      }
+    });
+    expectSmooth(redraw);
+    if (cdp) expect(redraw.layouts).toBeLessThanOrEqual(64);
+
+    const exit = await sample("Ansicht raus", async () => {
+      await page.getByTestId("toggle-view").click();
+      await page.waitForTimeout(40);
+      const leaving = await page.evaluate(() => ({
+        appear: document.querySelectorAll('[data-kind="appear"]').length,
+        rise: document.querySelectorAll('[data-kind="rise"]').length,
+        blocked: [...document.querySelectorAll('[data-kind="rise"], [data-kind="pop"]')].every(
+          (node) => getComputedStyle(node).pointerEvents === "none",
+        ),
+      }));
+      expect(leaving).toEqual({ appear: 0, rise: 16, blocked: true });
+      await page.waitForTimeout(500);
+    });
+    expectSmooth(exit);
+    expect(await page.locator("[data-kind]").count()).toBe(0);
+    expect(await nodes()).toBe(baseline);
+    expect(await running()).toBe(0);
+
+    expect(await animated('[data-kind="pop"]', toggle)).toEqual(["opacity", "transform"]);
+    expect(await animated('[data-kind="fade"]', toggle)).toEqual(["opacity"]);
+
+    await page.getByTestId("toggle-view").click();
+    await page.waitForTimeout(540);
+    await page.getByTestId("toggle-view").click();
+    await page.waitForTimeout(40);
+    await page.getByTestId("toggle-view").click();
+    await page.waitForTimeout(540);
+    const settled = await page.evaluate(() => ({
+      count: document.querySelectorAll("[data-kind]").length,
+      clickable: [...document.querySelectorAll("[data-kind]")].every(
+        (node) => getComputedStyle(node).pointerEvents === "auto",
+      ),
+      arriving: document.querySelectorAll('[data-presence="enter"]').length,
+    }));
+    expect(settled).toEqual({ count: 40, clickable: true, arriving: 0 });
+    expect(await running()).toBe(0);
+  });
+
   test("Reduzierte Bewegung: nur Deckkraft, keine Verschiebung", async () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await tab("Zeilen");

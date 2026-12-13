@@ -1,8 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
 import { useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
 import { s3DeleteObjects, s3DeletePrefix } from "@/lib/db";
+import { appear } from "@/lib/motion-presets";
 import { parseVersioning } from "@/lib/storage/s3";
 import { runStorageJob } from "@/lib/storage/transfers";
 import { ConfirmActionDialog } from "./confirm-action-dialog";
@@ -105,20 +107,24 @@ export function DeleteObjectsDialog({
         toast.success(`${deleted} ${deleted === 1 ? "Objekt" : "Objekte"} gelöscht`);
       }}
     >
-      {!specificVersions && folderCount > 0 && !versionsMode && (
-        <label
-          htmlFor={`${controlsId}-versions`}
-          className="flex items-center justify-between gap-3 text-sm"
-        >
-          Alle Versionen in Ordnern löschen
-          <Switch
-            id={`${controlsId}-versions`}
-            checked={allVersions}
-            onCheckedChange={setAllVersions}
-            aria-label="Alle Versionen löschen"
-          />
-        </label>
-      )}
+      <AnimatePresence initial={false}>
+        {!specificVersions && folderCount > 0 && !versionsMode && (
+          <motion.label
+            key="presence"
+            {...appear("rise")}
+            htmlFor={`${controlsId}-versions`}
+            className="flex items-center justify-between gap-3 text-sm"
+          >
+            Alle Versionen in Ordnern löschen
+            <Switch
+              id={`${controlsId}-versions`}
+              checked={allVersions}
+              onCheckedChange={setAllVersions}
+              aria-label="Alle Versionen löschen"
+            />
+          </motion.label>
+        )}
+      </AnimatePresence>
       <label
         htmlFor={`${controlsId}-governance`}
         className={`flex items-center justify-between gap-3 rounded-md px-2 py-1.5 text-sm ${bypass ? "bg-destructive/10 text-destructive" : ""}`}

@@ -1,5 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { Send } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,6 +18,7 @@ import {
   type ConvexStudioTarget,
   convexStudioFunctionsHttpRequest,
 } from "@/lib/db/convex-studio-functions";
+import { appear, presence } from "@/lib/motion-presets";
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"];
 
@@ -84,11 +86,17 @@ export function ConvexHttpTester({
     <div className="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
       <div className="space-y-2">
         <p className="text-xs font-medium text-muted-foreground">{routes.length} Routen</p>
-        {routes.length === 0 && (
-          <p className="rounded-lg p-3 text-xs text-muted-foreground bg-muted/30">
-            Keine HTTP-Aktionen in convex/http.ts definiert.
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {routes.length === 0 && (
+            <motion.p
+              key="presence"
+              {...appear("rise")}
+              className="rounded-lg p-3 text-xs text-muted-foreground bg-muted/30"
+            >
+              Keine HTTP-Aktionen in convex/http.ts definiert.
+            </motion.p>
+          )}
+        </AnimatePresence>
         <ul className="max-h-[60vh] space-y-1 overflow-auto">
           {routes.map((route) => {
             const active = route.method === method && route.path === path;
@@ -137,9 +145,17 @@ export function ConvexHttpTester({
               </SelectContent>
             </Select>
             <div className="flex min-w-48 flex-1 items-center rounded-md border px-2 font-mono text-xs">
-              {siteUrl && (
-                <span className="shrink-0 text-muted-foreground">{siteUrl.replace(/\/$/, "")}</span>
-              )}
+              <AnimatePresence initial={false}>
+                {siteUrl && (
+                  <motion.span
+                    key="presence"
+                    {...presence("fade")}
+                    className="shrink-0 text-muted-foreground"
+                  >
+                    {siteUrl.replace(/\/$/, "")}
+                  </motion.span>
+                )}
+              </AnimatePresence>
               <input
                 className="h-8 min-w-0 flex-1 bg-transparent outline-none"
                 value={path}
@@ -177,39 +193,56 @@ export function ConvexHttpTester({
             </div>
           </div>
         </form>
-        {send.isError && (
-          <p role="alert" className="text-xs text-destructive">
-            {send.error instanceof Error ? send.error.message : String(send.error)}
-          </p>
-        )}
-        {response && (
-          <div className="space-y-2 rounded-xl p-3 bg-muted/30">
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <Badge variant={response.status < 400 ? "secondary" : "destructive"}>
-                HTTP {response.status}
-              </Badge>
-              <span className="text-muted-foreground">{response.durationMs} ms</span>
-              <span className="text-muted-foreground">{response.size} Bytes</span>
-              {response.truncated && (
-                <span className="text-amber-600">Antwort auf 1 MB gekürzt</span>
-              )}
-              <span className="truncate font-mono text-muted-foreground" title={response.url}>
-                {response.url}
-              </span>
-            </div>
-            <details>
-              <summary className="cursor-pointer text-xs text-muted-foreground">
-                {response.headers.length} Header
-              </summary>
-              <pre className="mt-1 overflow-auto font-mono text-[11px] whitespace-pre-wrap">
-                {response.headers.map(([name, value]) => `${name}: ${value}`).join("\n")}
+        <AnimatePresence initial={false}>
+          {send.isError && (
+            <motion.p
+              key="presence"
+              {...presence("drop")}
+              role="alert"
+              className="text-xs text-destructive"
+            >
+              {send.error instanceof Error ? send.error.message : String(send.error)}
+            </motion.p>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {response && (
+            <motion.div
+              key="presence"
+              {...presence("rise")}
+              className="space-y-2 rounded-xl p-3 bg-muted/30"
+            >
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <Badge variant={response.status < 400 ? "secondary" : "destructive"}>
+                  HTTP {response.status}
+                </Badge>
+                <span className="text-muted-foreground">{response.durationMs} ms</span>
+                <span className="text-muted-foreground">{response.size} Bytes</span>
+                <AnimatePresence initial={false}>
+                  {response.truncated && (
+                    <motion.span key="presence" {...presence("fade")} className="text-amber-600">
+                      Antwort auf 1 MB gekürzt
+                    </motion.span>
+                  )}
+                </AnimatePresence>
+                <span className="truncate font-mono text-muted-foreground" title={response.url}>
+                  {response.url}
+                </span>
+              </div>
+              <details>
+                <summary className="cursor-pointer text-xs text-muted-foreground">
+                  {response.headers.length} Header
+                </summary>
+                <pre className="mt-1 overflow-auto font-mono text-[11px] whitespace-pre-wrap">
+                  {response.headers.map(([name, value]) => `${name}: ${value}`).join("\n")}
+                </pre>
+              </details>
+              <pre className="max-h-[50vh] overflow-auto rounded-lg bg-muted/30 p-3 font-mono text-xs whitespace-pre-wrap">
+                {prettyBody(response.body, response.headers) || "(leer)"}
               </pre>
-            </details>
-            <pre className="max-h-[50vh] overflow-auto rounded-lg bg-muted/30 p-3 font-mono text-xs whitespace-pre-wrap">
-              {prettyBody(response.body, response.headers) || "(leer)"}
-            </pre>
-          </div>
-        )}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

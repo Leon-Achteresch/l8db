@@ -1,4 +1,5 @@
 import { GripVerticalIcon, SettingsIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PanelErrorBoundary } from "@/components/error-boundary/panel-error-boundary";
 import { IconButton } from "@/components/icon-button";
@@ -12,6 +13,7 @@ import {
   type Widget,
   widgetOptions,
 } from "@/lib/dashboards";
+import { appear, presence } from "@/lib/motion-presets";
 import { ChartInteractionArea } from "./chart-interaction-area";
 import { ChartPointMenu } from "./chart-point-menu";
 import { CHART_RENDERERS, ChartHeadline, ChartLegend } from "./charts";
@@ -181,23 +183,33 @@ export function WidgetCardInner({
                 title={subtitle}
               >
                 {badge && <SourceBadge source={badge} />}
-                {subtitle && <span className="truncate">{subtitle}</span>}
+                <AnimatePresence initial={false}>
+                  {subtitle && (
+                    <motion.span key="presence" {...presence("fade")} className="truncate">
+                      {subtitle}
+                    </motion.span>
+                  )}
+                </AnimatePresence>
               </div>
             )}
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            {multi.failures.length > 0 && (
-              <span
-                role="img"
-                aria-label="Nicht alle Datenbanken geladen"
-                title={multi.failures
-                  .map((failure) => `${failure.label}: ${queryErrorMessage(failure.error)}`)
-                  .join("\n")}
-                className="grid size-6 place-items-center text-amber-600 dark:text-amber-400"
-              >
-                <TriangleAlertIcon className="size-3.5" />
-              </span>
-            )}
+            <AnimatePresence initial={false}>
+              {multi.failures.length > 0 && (
+                <motion.span
+                  key="presence"
+                  {...appear("rise")}
+                  role="img"
+                  aria-label="Nicht alle Datenbanken geladen"
+                  title={multi.failures
+                    .map((failure) => `${failure.label}: ${queryErrorMessage(failure.error)}`)
+                    .join("\n")}
+                  className="grid size-6 place-items-center text-amber-600 dark:text-amber-400"
+                >
+                  <TriangleAlertIcon className="size-3.5" />
+                </motion.span>
+              )}
+            </AnimatePresence>
             {periodPicker && (
               <PeriodPicker
                 value={locked ? viewPeriod : widget.period}

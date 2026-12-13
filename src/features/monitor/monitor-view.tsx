@@ -12,6 +12,7 @@ import {
   ScrollTextIcon,
   UsersIcon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { startTransition, useDeferredValue } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Badge } from "@/components/ui/badge";
@@ -34,6 +35,7 @@ import { WorkloadTab } from "@/features/monitor/monitor-view/workload-tab";
 import type { Capabilities } from "@/lib/db";
 import { useActiveCapabilities } from "@/lib/db-selection";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { useHasNewFeatures } from "@/lib/new-features";
 
 const PRIMARY_TABS: { value: MonitorTab; label: string; icon: LucideIcon }[] = [
@@ -145,13 +147,19 @@ export function MonitorView() {
         </div>
 
         <div className="mx-auto w-full max-w-[1600px] flex-1 px-6 pb-6 lg:px-9">
-          {!live.live && tab !== "performance" && tab !== "workload" && tab !== "logs" && (
-            <p className="mt-4 flex items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-              <ActivityIcon className="size-3.5" />
-              Live-Kennzahlen (TPS, CPU, I/O, Replikation) sind für diese Datenbank nicht verfügbar.
-              Sessions und Locks werden angezeigt, soweit unterstützt.
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {!live.live && tab !== "performance" && tab !== "workload" && tab !== "logs" && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="mt-4 flex items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
+              >
+                <ActivityIcon className="size-3.5" />
+                Live-Kennzahlen (TPS, CPU, I/O, Replikation) sind für diese Datenbank nicht
+                verfügbar. Sessions und Locks werden angezeigt, soweit unterstützt.
+              </motion.p>
+            )}
+          </AnimatePresence>
           <LiveOverviewTab m={live} />
           <LiveSessionsTab m={live} />
           <LiveConnectionsTab m={live} />

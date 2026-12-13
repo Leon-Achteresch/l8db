@@ -1,4 +1,5 @@
 import { FileInput } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -8,6 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { presence } from "@/lib/motion-presets";
 import {
   listSshConfigHosts,
   type SshConfigDraft,
@@ -69,7 +71,17 @@ export function SshConfigImport({ onApply }: { onApply: (draft: SshConfigDraft) 
           {loading ? "Lese ~/.ssh/config…" : "Aus ~/.ssh/config übernehmen"}
         </Button>
       )}
-      {error && <p className="text-[11px] text-muted-foreground">{error}</p>}
+      <AnimatePresence initial={false}>
+        {error && (
+          <motion.p
+            key="presence"
+            {...presence("rise")}
+            className="text-[11px] text-muted-foreground"
+          >
+            {error}
+          </motion.p>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import {
   Select,
   SelectContent,
@@ -5,12 +6,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-
 import {
   AUTO_REFRESH_INTERVALS,
   describeAutoRefreshInterval,
   normalizeAutoRefreshInterval,
 } from "@/lib/auto-refresh";
+import { presence } from "@/lib/motion-presets";
 
 type DataTableAutoRefreshProps = {
   intervalMs: number;
@@ -45,9 +46,17 @@ export function DataTableAutoRefresh({
           ))}
         </SelectContent>
       </Select>
-      {isActive && pauseReason && (
-        <span className="text-[10px] text-amber-600 dark:text-amber-400">{pauseReason}</span>
-      )}
+      <AnimatePresence initial={false}>
+        {isActive && pauseReason && (
+          <motion.span
+            key="presence"
+            {...presence("fade")}
+            className="text-[10px] text-amber-600 dark:text-amber-400"
+          >
+            {pauseReason}
+          </motion.span>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

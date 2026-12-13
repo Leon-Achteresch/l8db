@@ -1,7 +1,9 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Folder, FolderPlus } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +17,7 @@ import {
   neonObjects,
   neonStorage,
 } from "@/lib/db/cloud-accounts";
+import { appear, presence } from "@/lib/motion-presets";
 import { cloudErrorText } from "./add-cloud-connection";
 import { CloudLoadMore } from "./cloud-load-more";
 import { CloudSectionError } from "./cloud-section-error";
@@ -147,66 +150,75 @@ export function NeonStoragePanel({
             {entry.access_level === "public_read" && <Badge variant="outline">öffentlich</Badge>}
           </Button>
         ))}
-        {buckets.data?.length === 0 && (
-          <p className="text-sm text-muted-foreground">Noch keine Buckets.</p>
-        )}
-      </div>
-      {bucket && (
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center gap-2 text-sm">
-            <span className="font-medium">{bucket}</span>
-            <span className="text-muted-foreground">/{prefix}</span>
-            {prefix && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() =>
-                  setPrefix((current) => {
-                    const parts = current.split("/").filter(Boolean);
-                    parts.pop();
-                    return parts.length ? `${parts.join("/")}/` : "";
-                  })
-                }
-              >
-                Ebene hoch
-              </Button>
-            )}
-          </div>
-          {objects.isError && (
-            <CloudSectionError error={objects.error} onRetry={() => void objects.refetch()} />
+        <AnimatePresence initial={false}>
+          {buckets.data?.length === 0 && (
+            <motion.p key="presence" {...appear("rise")} className="text-sm text-muted-foreground">
+              Noch keine Buckets.
+            </motion.p>
           )}
-          <ul className="divide-y rounded-md border text-sm">
-            {folders.map((folder) => (
-              <li key={`folder:${folder}`}>
-                <button
-                  type="button"
-                  className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-muted"
-                  onClick={() => setPrefix(folder)}
-                >
-                  <Folder className="size-3.5" />
-                  {folder.slice(prefix.length)}
-                </button>
-              </li>
-            ))}
-            {files.map((file) => (
-              <li key={file.key} className="flex items-center justify-between gap-2 px-3 py-2">
-                <span className="truncate">{file.key.slice(prefix.length)}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">
-                  {formatSize(file.size)} · {file.last_modified ?? "–"}
-                </span>
-              </li>
-            ))}
-            {!objects.isLoading && folders.length === 0 && files.length === 0 && (
-              <li className="px-3 py-4 text-center text-muted-foreground">Leer.</li>
+        </AnimatePresence>
+      </div>
+      <AnimatePresence initial={false}>
+        {bucket && (
+          <motion.div key="presence" {...presence("rise")} className="flex flex-col gap-2">
+            <div className="flex items-center gap-2 text-sm">
+              <span className="font-medium">{bucket}</span>
+              <span className="text-muted-foreground">/{prefix}</span>
+              <AnimatePresence initial={false}>
+                {prefix && (
+                  <PresenceButton
+                    key="presence"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      setPrefix((current) => {
+                        const parts = current.split("/").filter(Boolean);
+                        parts.pop();
+                        return parts.length ? `${parts.join("/")}/` : "";
+                      })
+                    }
+                  >
+                    Ebene hoch
+                  </PresenceButton>
+                )}
+              </AnimatePresence>
+            </div>
+            {objects.isError && (
+              <CloudSectionError error={objects.error} onRetry={() => void objects.refetch()} />
             )}
-          </ul>
-          <CloudLoadMore
-            hasMore={Boolean(objects.hasNextPage)}
-            loading={objects.isFetchingNextPage}
-            onLoad={() => void objects.fetchNextPage()}
-          />
-        </div>
-      )}
+            <ul className="divide-y rounded-md border text-sm">
+              {folders.map((folder) => (
+                <li key={`folder:${folder}`}>
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-muted"
+                    onClick={() => setPrefix(folder)}
+                  >
+                    <Folder className="size-3.5" />
+                    {folder.slice(prefix.length)}
+                  </button>
+                </li>
+              ))}
+              {files.map((file) => (
+                <li key={file.key} className="flex items-center justify-between gap-2 px-3 py-2">
+                  <span className="truncate">{file.key.slice(prefix.length)}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {formatSize(file.size)} · {file.last_modified ?? "–"}
+                  </span>
+                </li>
+              ))}
+              {!objects.isLoading && folders.length === 0 && files.length === 0 && (
+                <li className="px-3 py-4 text-center text-muted-foreground">Leer.</li>
+              )}
+            </ul>
+            <CloudLoadMore
+              hasMore={Boolean(objects.hasNextPage)}
+              loading={objects.isFetchingNextPage}
+              onLoad={() => void objects.fetchNextPage()}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

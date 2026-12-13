@@ -1,4 +1,6 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo } from "react";
+import { presence } from "@/lib/motion-presets";
 
 import { type SavedPerfTest, summarizeRuns } from "@/lib/perf-test";
 
@@ -91,11 +93,17 @@ export function PerfSummaryComparison({
   return (
     <div className="flex flex-col gap-2 rounded-lg border bg-card p-3">
       <span className="text-xs font-semibold">Kennzahlen vergleichen</span>
-      {differentSql && (
-        <p className="text-xs text-amber-700 dark:text-amber-400">
-          Die beiden Tests haben unterschiedliche Abfragen gemessen.
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {differentSql && (
+          <motion.p
+            key="presence"
+            {...presence("rise")}
+            className="text-xs text-amber-700 dark:text-amber-400"
+          >
+            Die beiden Tests haben unterschiedliche Abfragen gemessen.
+          </motion.p>
+        )}
+      </AnimatePresence>
       <div className="overflow-x-auto rounded-md border">
         <table className="w-full text-xs">
           <thead className="bg-muted/50">

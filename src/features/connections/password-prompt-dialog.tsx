@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -13,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { connectionSummary } from "@/lib/connection-url";
 import type { SavedConnection } from "@/lib/connections";
+import { presence } from "@/lib/motion-presets";
 import { asksTeamUser, needsUser, usePasswordPrompt } from "@/lib/password-prompt";
 
 function currentUser(connection: SavedConnection): string {
@@ -91,25 +93,33 @@ export function PasswordPromptDialog() {
                   ? `Das gespeicherte Passwort für „${connection?.name}“ wurde abgelehnt.`
                   : `Für „${connection?.name}“ ist kein Passwort hinterlegt.`}
             </DialogDescription>
-            {connection?.team && targetOf(connection) && (
-              <p className="text-xs text-muted-foreground">
-                Von deiner Organisation bereitgestellt. Ziel: {targetOf(connection)}
-              </p>
-            )}
+            <AnimatePresence initial={false}>
+              {connection?.team && targetOf(connection) && (
+                <motion.p
+                  key="presence"
+                  {...presence("rise")}
+                  className="text-xs text-muted-foreground"
+                >
+                  Von deiner Organisation bereitgestellt. Ziel: {targetOf(connection)}
+                </motion.p>
+              )}
+            </AnimatePresence>
           </DialogHeader>
           <div className="grid gap-3 py-2">
-            {askUser && (
-              <div className="grid gap-1.5">
-                <Label htmlFor="prompt-user">Benutzer</Label>
-                <Input
-                  ref={userRef}
-                  id="prompt-user"
-                  autoComplete="username"
-                  value={user}
-                  onChange={(event) => setUser(event.target.value)}
-                />
-              </div>
-            )}
+            <AnimatePresence initial={false}>
+              {askUser && (
+                <motion.div key="presence" {...presence("rise")} className="grid gap-1.5">
+                  <Label htmlFor="prompt-user">Benutzer</Label>
+                  <Input
+                    ref={userRef}
+                    id="prompt-user"
+                    autoComplete="username"
+                    value={user}
+                    onChange={(event) => setUser(event.target.value)}
+                  />
+                </motion.div>
+              )}
+            </AnimatePresence>
             <div className="grid gap-1.5">
               <Label htmlFor="prompt-password">Passwort</Label>
               <Input
@@ -135,9 +145,17 @@ export function PasswordPromptDialog() {
               />
               <Label htmlFor="prompt-save">Passwort speichern</Label>
             </div>
-            {message && (
-              <p className="whitespace-pre-wrap break-words text-destructive text-sm">{message}</p>
-            )}
+            <AnimatePresence initial={false}>
+              {message && (
+                <motion.p
+                  key="presence"
+                  {...presence("drop")}
+                  className="whitespace-pre-wrap break-words text-destructive text-sm"
+                >
+                  {message}
+                </motion.p>
+              )}
+            </AnimatePresence>
           </div>
           <DialogFooter>
             <Button type="button" tabIndex={0} variant="outline" onClick={() => finish(null)}>

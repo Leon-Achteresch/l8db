@@ -1,10 +1,12 @@
 import { Database, Table } from "lucide";
 import { SearchIcon } from "lucide-react";
 import { MorphIcon } from "morphicons/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { queryErrorMessage } from "@/lib/connection-url";
+import { appear } from "@/lib/motion-presets";
 import { useTablesQuery, useViewsQuery } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
@@ -40,26 +42,40 @@ export function DatasetSourcePicker({
           className="pl-9"
         />
       </div>
-      {error && (
-        <div role="alert" className="space-y-2 text-xs text-destructive">
-          <p>{queryErrorMessage(error)}</p>
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() => {
-              void tables.refetch();
-              void views.refetch();
-            }}
+      <AnimatePresence initial={false}>
+        {error && (
+          <motion.div
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="space-y-2 text-xs text-destructive"
           >
-            Quellen erneut laden
-          </Button>
-        </div>
-      )}
-      {tables.isFetching && (
-        <p role="status" className="text-xs text-muted-foreground">
-          Quellen werden geladen…
-        </p>
-      )}
+            <p>{queryErrorMessage(error)}</p>
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => {
+                void tables.refetch();
+                void views.refetch();
+              }}
+            >
+              Quellen erneut laden
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {tables.isFetching && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            role="status"
+            className="text-xs text-muted-foreground"
+          >
+            Quellen werden geladen…
+          </motion.p>
+        )}
+      </AnimatePresence>
       <div className="max-h-72 overflow-y-auto rounded-lg border divide-y">
         {filtered.map((source) => (
           <button
@@ -87,13 +103,19 @@ export function DatasetSourcePicker({
             )}
           </button>
         ))}
-        {!tables.isFetching && !filtered.length && (
-          <p className="p-4 text-xs text-muted-foreground">
-            {search
-              ? "Keine passende Quelle. Versuche einen anderen Suchbegriff."
-              : "Keine Tabellen oder Views im aktiven Schema vorhanden."}
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {!tables.isFetching && !filtered.length && (
+            <motion.p
+              key="presence"
+              {...appear("fade")}
+              className="p-4 text-xs text-muted-foreground"
+            >
+              {search
+                ? "Keine passende Quelle. Versuche einen anderen Suchbegriff."
+                : "Keine Tabellen oder Views im aktiven Schema vorhanden."}
+            </motion.p>
+          )}
+        </AnimatePresence>
       </div>
       <p className="text-xs text-muted-foreground">
         Views sind bereits vorbereitete Daten. Du kannst sie direkt verwenden und für jeden Chart

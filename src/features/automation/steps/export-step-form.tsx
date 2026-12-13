@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useId } from "react";
 import { SegmentedControl } from "@/components/motion/segmented-control";
 import { Input } from "@/components/ui/input";
@@ -13,6 +14,7 @@ import { Switch } from "@/components/ui/switch";
 import { DEFAULT_CSV } from "@/lib/automation/defaults";
 import { EXPORT_FORMAT_LABELS } from "@/lib/automation/labels";
 import type { ExportFormat } from "@/lib/db/automation";
+import { presence } from "@/lib/motion-presets";
 import { ConnectionFields } from "../connection-fields";
 import { FormRow } from "../form-row";
 import { FormSection } from "../form-section";
@@ -115,7 +117,17 @@ export function ExportStepForm({ action, onChange }: StepFormProps<"export">) {
                 placeholder="SELECT * FROM orders WHERE created_at >= '${date-1d}'"
                 onChange={(sql) => onChange({ ...action, source: { ...source, sql } })}
               />
-              {sqlError && <p className="text-xs text-destructive">{sqlError}</p>}
+              <AnimatePresence initial={false}>
+                {sqlError && (
+                  <motion.p
+                    key="presence"
+                    {...presence("drop")}
+                    className="text-xs text-destructive"
+                  >
+                    {sqlError}
+                  </motion.p>
+                )}
+              </AnimatePresence>
             </div>
           ) : (
             <div className="grid gap-3 @lg/step:grid-cols-3">
@@ -204,70 +216,78 @@ export function ExportStepForm({ action, onChange }: StepFormProps<"export">) {
             />
           </FormRow>
         )}
-        {isCsv && (
-          <div className="grid gap-3 rounded-xl bg-muted/50 p-3 @lg/step:grid-cols-4">
-            {action.format === "csv" && (
-              <FormRow label="Trennzeichen">
+        <AnimatePresence initial={false}>
+          {isCsv && (
+            <motion.div
+              key="presence"
+              {...presence("rise")}
+              className="grid gap-3 rounded-xl bg-muted/50 p-3 @lg/step:grid-cols-4"
+            >
+              {action.format === "csv" && (
+                <FormRow label="Trennzeichen">
+                  <Input
+                    value={csv.delimiter}
+                    maxLength={1}
+                    className="font-mono"
+                    onChange={(event) =>
+                      onChange({ ...action, csv: { ...csv, delimiter: event.target.value } })
+                    }
+                  />
+                </FormRow>
+              )}
+              <FormRow label="NULL als">
                 <Input
-                  value={csv.delimiter}
-                  maxLength={1}
+                  value={csv.nullText}
+                  placeholder="leer"
                   className="font-mono"
                   onChange={(event) =>
-                    onChange({ ...action, csv: { ...csv, delimiter: event.target.value } })
+                    onChange({ ...action, csv: { ...csv, nullText: event.target.value } })
                   }
                 />
               </FormRow>
-            )}
-            <FormRow label="NULL als">
-              <Input
-                value={csv.nullText}
-                placeholder="leer"
-                className="font-mono"
-                onChange={(event) =>
-                  onChange({ ...action, csv: { ...csv, nullText: event.target.value } })
-                }
-              />
-            </FormRow>
-            <FormRow label="Zeilenende" bind={false}>
-              <Select
-                value={csv.lineEnding}
-                onValueChange={(lineEnding) => onChange({ ...action, csv: { ...csv, lineEnding } })}
-              >
-                <SelectTrigger aria-label="Zeilenende" className="w-full rounded-lg">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={"\n"}>LF (macOS, Linux)</SelectItem>
-                  <SelectItem value={"\r\n"}>CRLF (Windows)</SelectItem>
-                </SelectContent>
-              </Select>
-            </FormRow>
-            <div className="flex flex-col justify-end gap-2 pb-1">
-              <div className="flex items-center gap-2">
-                <Switch
-                  id={headerId}
-                  size="sm"
-                  checked={csv.header}
-                  onCheckedChange={(header) => onChange({ ...action, csv: { ...csv, header } })}
-                />
-                <Label htmlFor={headerId} className="text-xs font-normal">
-                  Kopfzeile
-                </Label>
+              <FormRow label="Zeilenende" bind={false}>
+                <Select
+                  value={csv.lineEnding}
+                  onValueChange={(lineEnding) =>
+                    onChange({ ...action, csv: { ...csv, lineEnding } })
+                  }
+                >
+                  <SelectTrigger aria-label="Zeilenende" className="w-full rounded-lg">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={"\n"}>LF (macOS, Linux)</SelectItem>
+                    <SelectItem value={"\r\n"}>CRLF (Windows)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </FormRow>
+              <div className="flex flex-col justify-end gap-2 pb-1">
+                <div className="flex items-center gap-2">
+                  <Switch
+                    id={headerId}
+                    size="sm"
+                    checked={csv.header}
+                    onCheckedChange={(header) => onChange({ ...action, csv: { ...csv, header } })}
+                  />
+                  <Label htmlFor={headerId} className="text-xs font-normal">
+                    Kopfzeile
+                  </Label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Switch
+                    id={bomId}
+                    size="sm"
+                    checked={csv.bom}
+                    onCheckedChange={(bom) => onChange({ ...action, csv: { ...csv, bom } })}
+                  />
+                  <Label htmlFor={bomId} className="text-xs font-normal">
+                    BOM für Excel
+                  </Label>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <Switch
-                  id={bomId}
-                  size="sm"
-                  checked={csv.bom}
-                  onCheckedChange={(bom) => onChange({ ...action, csv: { ...csv, bom } })}
-                />
-                <Label htmlFor={bomId} className="text-xs font-normal">
-                  BOM für Excel
-                </Label>
-              </div>
-            </div>
-          </div>
-        )}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </FormSection>
 
       <FormSection title="Ziel">

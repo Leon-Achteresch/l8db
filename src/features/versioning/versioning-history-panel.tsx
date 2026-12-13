@@ -1,7 +1,9 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { versioningRepository } from "@/lib/db";
 import { errorMessageOf } from "@/lib/error-details";
+import { appear } from "@/lib/motion-presets";
 import { historyMarks, parseReleaseCommits } from "@/lib/versioning/history";
 import { deployable } from "@/lib/versioning/model";
 import { findTickets } from "@/lib/versioning/review";
@@ -74,10 +76,28 @@ export function VersioningHistoryPanel({
           {status.branches.length} Branches · {commits.length} Commits
         </p>
         <div className="min-h-0 flex-1 overflow-auto overscroll-contain pb-2">
-          {error && <p className="px-4 py-2 text-xs text-destructive">{error}</p>}
-          {!error && !commits.length && (
-            <p className="px-4 py-2 text-xs text-muted-foreground">Noch keine Commits</p>
-          )}
+          <AnimatePresence initial={false}>
+            {error && (
+              <motion.p
+                key="presence"
+                {...appear("drop")}
+                className="px-4 py-2 text-xs text-destructive"
+              >
+                {error}
+              </motion.p>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {!error && !commits.length && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="px-4 py-2 text-xs text-muted-foreground"
+              >
+                Noch keine Commits
+              </motion.p>
+            )}
+          </AnimatePresence>
           <ol aria-label="Commit-Verlauf">
             {rows.map((row) => (
               <VersioningHistoryRow
@@ -104,18 +124,20 @@ export function VersioningHistoryPanel({
               />
             ))}
           </ol>
-          {commits.length >= limit && limit < 5000 && (
-            <div className="px-4 py-2">
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-7 text-xs"
-                onClick={() => setLimit((current) => Math.min(5000, current + PAGE))}
-              >
-                Ältere Commits laden
-              </Button>
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {commits.length >= limit && limit < 5000 && (
+              <motion.div key="presence" {...appear("rise")} className="px-4 py-2">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 text-xs"
+                  onClick={() => setLimit((current) => Math.min(5000, current + PAGE))}
+                >
+                  Ältere Commits laden
+                </Button>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </div>
       {selected && (
