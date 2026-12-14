@@ -3,6 +3,7 @@ import { writeTextFile } from "@tauri-apps/plugin-fs";
 import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { copyWithToast } from "@/lib/clipboard";
 import type { QueryResult } from "@/lib/db";
 import type { DataExportFormat } from "@/lib/export-formats";
 import { useActiveMasks } from "@/lib/masking-display";
@@ -37,9 +38,9 @@ export function useResultExport(result: QueryResult | null, loadAll?: FullResult
     ((needsFull && !loadAll) || Boolean(source.truncated && source.rows.length >= MAX_RESULT_ROWS));
 
   const startExport = useCallback(
-    async (format: "json" | "csv" | "xlsx" | DataExportFormat) => {
+    async (format: "json" | "copy-json" | "csv" | "xlsx" | DataExportFormat) => {
       if (!result || !source || exportPending.current) return;
-      if (format === "json" && !result.columns.length) return;
+      if ((format === "json" || format === "copy-json") && !result.columns.length) return;
       exportPending.current = true;
       setExporting(true);
       const readResult = async () => {
@@ -49,6 +50,12 @@ export function useResultExport(result: QueryResult | null, loadAll?: FullResult
         return loaded;
       };
       try {
+        if (format === "copy-json") {
+          const current = await readResult();
+          if (current)
+            await copyWithToast(JSON.stringify(resultJsonRows(current, masks), null, 2), "JSON");
+          return;
+        }
         if (format === "json") {
           const path = await save({
             defaultPath: "query-result.json",
@@ -78,6 +85,7 @@ export function useResultExport(result: QueryResult | null, loadAll?: FullResult
   const openXlsxExport = () => void startExport("xlsx");
   const openDataExport = (format: DataExportFormat) => void startExport(format);
   const handleExportJson = () => startExport("json");
+  const handleCopyJson = () => startExport("copy-json");
 
   return {
     exporting,
@@ -94,6 +102,7 @@ export function useResultExport(result: QueryResult | null, loadAll?: FullResult
     openDataExport,
     exportRows,
     handleExportJson,
+    handleCopyJson,
   };
 }
 

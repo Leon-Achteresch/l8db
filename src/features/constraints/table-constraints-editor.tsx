@@ -3,6 +3,7 @@ import { PlusIcon, TrashIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { CopyButton } from "@/components/copy-button";
 import { PresenceButton } from "@/components/motion/presence-button";
 import {
   AlertDialog,
@@ -246,9 +247,12 @@ export function TableConstraintsEditor({ schema, table, columns }: TableConstrai
             <AlertDialogDescription asChild>
               <div className="space-y-2">
                 {dropSql ? (
-                  <pre className="whitespace-pre-wrap rounded-md border bg-muted/30 p-2 font-mono text-[11px] text-foreground">
-                    {dropSql}
-                  </pre>
+                  <div className="relative">
+                    <pre className="whitespace-pre-wrap rounded-md border bg-muted/30 p-2 pr-9 font-mono text-[11px] text-foreground">
+                      {dropSql}
+                    </pre>
+                    <CopyButton text={dropSql} label="SQL" className="absolute top-1 right-1" />
+                  </div>
                 ) : dropError ? (
                   <span className="text-destructive">{dropError}</span>
                 ) : (

@@ -229,6 +229,11 @@ export function WidgetCardInner({
                     ? () => void interact.exportCsv(query.data)
                     : undefined
                 }
+                onCopy={
+                  query.data && !multi.active
+                    ? () => void interact.exportCsv(query.data, true)
+                    : undefined
+                }
                 onClearFilter={interact.clearOwnFilter}
               />
             )}

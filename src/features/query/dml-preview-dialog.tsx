@@ -1,5 +1,6 @@
 import { AlertTriangleIcon, LoaderIcon, OctagonAlertIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import { CopyButton } from "@/components/copy-button";
 import { PresenceButton } from "@/components/motion/presence-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -226,13 +227,16 @@ export function DmlPreviewDialog({
 
           <AnimatePresence initial={false}>
             {derivation && (
-              <motion.pre
-                key="presence"
-                {...appear("fade")}
-                className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted/50 p-2 font-mono text-xs"
-              >
-                {derivation.statement}
-              </motion.pre>
+              <motion.div key="presence" {...appear("fade")} className="relative">
+                <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted/50 p-2 pr-9 font-mono text-xs">
+                  {derivation.statement}
+                </pre>
+                <CopyButton
+                  text={derivation.statement}
+                  label="SQL"
+                  className="absolute top-1 right-1"
+                />
+              </motion.div>
             )}
           </AnimatePresence>
         </div>

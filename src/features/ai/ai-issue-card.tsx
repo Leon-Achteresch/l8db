@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { CopyButton } from "@/components/copy-button";
 import { InlineError } from "@/components/motion/inline-error";
 import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
@@ -194,6 +195,7 @@ export function AiIssueCard({
             </div>
             <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 bg-muted/30 px-6 py-3">
               <span className="mr-auto text-xs text-muted-foreground">Öffentlich sichtbar</span>
+              <CopyButton text={`${title}\n\n${body}`} label="Issue-Text" />
               <Button variant="ghost" disabled={pending} onClick={() => setOpen(false)}>
                 Schließen
               </Button>

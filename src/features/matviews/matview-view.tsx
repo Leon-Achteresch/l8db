@@ -6,6 +6,7 @@ import { RefreshCwIcon, RefreshCwOffIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { CopyButton } from "@/components/copy-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ObjectDropDialog } from "@/features/object-admin/object-drop-dialog";
@@ -143,9 +144,16 @@ export function MatviewView({ schema, name }: MatviewViewProps) {
           <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
             Definition anzeigen
           </summary>
-          <pre className="mt-2 max-h-40 overflow-auto font-mono text-xs whitespace-pre-wrap">
-            {info.definition}
-          </pre>
+          <div className="relative mt-2">
+            <pre className="max-h-40 overflow-auto pr-9 font-mono text-xs whitespace-pre-wrap">
+              {info.definition}
+            </pre>
+            <CopyButton
+              text={info.definition}
+              label="Definition"
+              className="absolute top-0 right-0"
+            />
+          </div>
         </details>
       )}
 

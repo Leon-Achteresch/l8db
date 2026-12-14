@@ -1,3 +1,4 @@
+import { CopyButton } from "@/components/copy-button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 type Artifact = {
@@ -56,8 +57,13 @@ export function VersioningReviewArtifact({ content }: { content: string }) {
         <TabsTrigger value="checks">Prüfungen</TabsTrigger>
         <TabsTrigger value="context">Kontext</TabsTrigger>
       </TabsList>
-      <TabsContent value="sql">
+      <TabsContent value="sql" className="relative">
         <pre className={code}>{artifact.sql.join("\n\n")}</pre>
+        <CopyButton
+          text={artifact.sql.join("\n\n")}
+          label="SQL"
+          className="absolute top-1 right-1"
+        />
       </TabsContent>
       <TabsContent value="schema" className="space-y-3">
         {artifact.execution.releases.map((release) => (

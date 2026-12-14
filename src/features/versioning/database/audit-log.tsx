@@ -1,13 +1,20 @@
 import { useQuery } from "@tanstack/react-query";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeTextFile } from "@tauri-apps/plugin-fs";
-import { DownloadIcon, RefreshCwIcon, ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
+import {
+  CopyIcon,
+  DownloadIcon,
+  RefreshCwIcon,
+  ShieldAlertIcon,
+  ShieldCheckIcon,
+} from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { copyWithToast } from "@/lib/clipboard";
 import { branchingAudit, branchingAuditExport } from "@/lib/db";
 import { appear } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
@@ -120,6 +127,18 @@ export function AuditLog({ workspace }: { workspace: BranchingWorkspace }) {
               label="Protokoll exportieren"
               disabled={!verification.valid}
               onClick={() => void exportLog()}
+            />
+            <VersioningIconButton
+              icon={CopyIcon}
+              label="Protokoll kopieren"
+              disabled={!verification.valid}
+              onClick={() =>
+                void branchingAuditExport()
+                  .then((data) => copyWithToast(data, "Protokoll"))
+                  .catch((error) =>
+                    toast.error(error instanceof Error ? error.message : String(error)),
+                  )
+              }
             />
             <VersioningIconButton
               icon={RefreshCwIcon}

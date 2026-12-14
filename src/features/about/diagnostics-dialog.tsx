@@ -1,7 +1,7 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeTextFile } from "@tauri-apps/plugin-fs";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, CopyIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -15,6 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { copyWithToast } from "@/lib/clipboard";
 import { useConnectionsStore } from "@/lib/connections";
 import { listProviders, type ProviderInfo } from "@/lib/db";
 import {
@@ -189,6 +190,14 @@ export function DiagnosticsDialog({ open, onOpenChange }: Props) {
           </Button>
           <Button variant="outline" onClick={() => void collect()} disabled={loading}>
             Neu sammeln
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => void copyWithToast(preview, "Diagnosepaket")}
+            disabled={loading || !preview}
+          >
+            <CopyIcon className="size-3.5" />
+            Kopieren
           </Button>
           <Button onClick={savePackage} disabled={busy || loading || enabled.size === 0}>
             Als JSON speichern

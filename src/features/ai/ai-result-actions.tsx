@@ -11,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { AiTable } from "@/lib/ai/result";
+import { copyWithToast } from "@/lib/clipboard";
 import { DEFAULT_CSV_OPTIONS, serializeCsv } from "@/lib/export";
 import { useTableTabs } from "@/lib/table-tabs";
 import { saveBytesToFile } from "@/lib/value-viewers/binary-file";
@@ -72,6 +73,17 @@ export function AiResultActions({
             >
               <FileText className="size-3.5" />
               Als CSV speichern
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() =>
+                void copyWithToast(
+                  serializeCsv(table.columns, table.rows, DEFAULT_CSV_OPTIONS),
+                  "CSV",
+                )
+              }
+            >
+              <Copy className="size-3.5" />
+              Als CSV kopieren
             </DropdownMenuItem>
             <DropdownMenuItem
               onSelect={() =>

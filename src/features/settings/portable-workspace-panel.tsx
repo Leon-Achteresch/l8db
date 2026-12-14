@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { SettingsRow } from "@/features/settings/settings-row";
+import { copyWithToast } from "@/lib/clipboard";
 import { pickImportFile } from "@/lib/import-file";
 import { presence } from "@/lib/motion-presets";
 import {
@@ -55,6 +56,18 @@ export function PortableWorkspacePanel() {
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={() => void exportFile()}>
             Exportieren
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              void copyWithToast(
+                JSON.stringify(exportPortableWorkspace(), null, 2),
+                "Arbeitsbereich",
+              )
+            }
+          >
+            Kopieren
           </Button>
           <Button size="sm" variant="outline" onClick={() => void importFile()}>
             Importieren

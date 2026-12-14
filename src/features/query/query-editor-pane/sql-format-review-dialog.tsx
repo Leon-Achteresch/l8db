@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useId, useRef, useState } from "react";
+import { CopyButton } from "@/components/copy-button";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -111,9 +112,10 @@ export function SqlFormatReviewDialog({
         <AnimatePresence initial={false}>
           {review.status === "ready" && highlight && (
             <motion.div key="presence" {...appear("rise")} className="min-w-0">
-              <p className="mb-2 text-xs font-medium text-muted-foreground">
-                Original → Formatiert
-              </p>
+              <div className="mb-2 flex items-center justify-between">
+                <p className="text-xs font-medium text-muted-foreground">Original → Formatiert</p>
+                <CopyButton text={review.formatted} label="Formatiertes SQL" />
+              </div>
               <div
                 className="h-[min(52dvh,32rem)] overflow-hidden rounded-md bg-muted/40"
                 data-slot="sql-format-diff"

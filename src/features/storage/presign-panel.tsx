@@ -3,6 +3,7 @@ import { CopyIcon, ExternalLinkIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { CopyButton } from "@/components/copy-button";
 import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -186,13 +187,16 @@ export function PresignPanel({
             </div>
             <AnimatePresence initial={false}>
               {method === "PUT" && (
-                <motion.code
-                  key="presence"
-                  {...appear("fade")}
-                  className="rounded bg-muted p-2 text-[11px] break-all"
-                >
-                  curl -X PUT --upload-file {basename(row.key)} "{link}"
-                </motion.code>
+                <motion.div key="presence" {...appear("fade")} className="relative">
+                  <code className="block rounded bg-muted p-2 pr-9 text-[11px] break-all">
+                    curl -X PUT --upload-file {basename(row.key)} "{link}"
+                  </code>
+                  <CopyButton
+                    text={`curl -X PUT --upload-file ${basename(row.key)} "${link}"`}
+                    label="curl-Befehl"
+                    className="absolute top-1 right-1"
+                  />
+                </motion.div>
               )}
             </AnimatePresence>
           </motion.div>

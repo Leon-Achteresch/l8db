@@ -13,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { copyWithToast } from "@/lib/clipboard";
 import { serializeConnectionExport } from "@/lib/connection-export";
 import { providerFor } from "@/lib/connection-url";
 import type { SavedConnection } from "@/lib/connections";
@@ -126,6 +127,20 @@ export function ConnectionExportDialog({ open, connections, onOpenChange }: Prop
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
             Abbrechen
+          </Button>
+          <Button
+            variant="outline"
+            disabled={busy || selected.size === 0}
+            onClick={() =>
+              void copyWithToast(
+                serializeConnectionExport(
+                  connections.filter((connection) => selected.has(connection.id)),
+                ),
+                "Verbindungen",
+              )
+            }
+          >
+            Kopieren
           </Button>
           <Button
             onClick={() => void exportSelected()}

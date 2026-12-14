@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { CopyButton } from "@/components/copy-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -280,7 +281,10 @@ function ConstraintEditorDialogContent({
           <AnimatePresence initial={false}>
             {preview && (previewSql || previewError) && (
               <motion.div key="presence" {...appear("rise")} className="space-y-1.5">
-                <Label className="text-xs">SQL-Vorschau</Label>
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs">SQL-Vorschau</Label>
+                  <CopyButton text={previewSql} label="SQL" />
+                </div>
                 {previewSql ? (
                   <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-md border bg-muted/30 p-2 font-mono text-[11px]">
                     {previewSql}

@@ -1,6 +1,6 @@
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeTextFile } from "@tauri-apps/plugin-fs";
-import { SaveIcon, Sparkles, XIcon } from "lucide-react";
+import { CopyIcon, SaveIcon, Sparkles, XIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
@@ -22,6 +22,7 @@ import { useAiEnabled } from "@/lib/ai/access";
 import { explainPlanPrompt } from "@/lib/ai/editor/chat-prompts";
 import { compactExplain } from "@/lib/ai/editor/compact";
 import { useAiStore } from "@/lib/ai/store";
+import { copyWithToast } from "@/lib/clipboard";
 import type { ExplainNode } from "@/lib/db";
 import {
   buildSavedExplainPlan,
@@ -81,6 +82,21 @@ export function ExplainPlanView({
       }));
   });
 
+  const serializedPlan = useCallback(
+    (capturedAt: Date) =>
+      serializeExplainPlan(
+        buildSavedExplainPlan(plan, {
+          sql,
+          connectionName,
+          databaseKind,
+          database,
+          analyzed,
+          capturedAt,
+        }),
+      ),
+    [plan, sql, connectionName, databaseKind, database, analyzed],
+  );
+
   const handleSave = useCallback(async () => {
     setSaving(true);
     try {
@@ -90,15 +106,7 @@ export function ExplainPlanView({
         filters: PLAN_FILTERS,
       });
       if (!path) return;
-      const saved = buildSavedExplainPlan(plan, {
-        sql,
-        connectionName,
-        databaseKind,
-        database,
-        analyzed,
-        capturedAt,
-      });
-      await writeTextFile(path, serializeExplainPlan(saved));
+      await writeTextFile(path, serializedPlan(capturedAt));
       toast.success("Ausführungsplan gespeichert.");
     } catch (error) {
       toast.error(
@@ -108,7 +116,7 @@ export function ExplainPlanView({
       setSaving(false);
       setConfirmOpen(false);
     }
-  }, [plan, sql, connectionName, databaseKind, database, analyzed]);
+  }, [serializedPlan, connectionName, analyzed]);
 
   return (
     <div className="flex min-h-0 w-full flex-col border-b bg-muted/20">
@@ -161,6 +169,15 @@ export function ExplainPlanView({
         >
           <SaveIcon className="size-3.5" />
           Plan speichern
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-7 gap-1.5 px-2 text-xs"
+          onClick={() => void copyWithToast(serializedPlan(new Date()), "Plan")}
+        >
+          <CopyIcon className="size-3.5" />
+          Kopieren
         </Button>
         <Button
           variant="ghost"

@@ -189,6 +189,10 @@ export function scriptNames(plans: ScriptPlan[]) {
   });
 }
 
+export async function migrationScriptText(plan: ScriptPlan, project: VersioningProject) {
+  return migrationScript({ ...plan, ledger: await scriptLedger(plan, project) }, project.name);
+}
+
 export async function saveMigrationScripts(source: ScriptPlan[], project: VersioningProject) {
   const plans = await Promise.all(
     source.map(async (plan) => ({ ...plan, ledger: await scriptLedger(plan, project) })),

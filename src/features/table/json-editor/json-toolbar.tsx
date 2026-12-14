@@ -6,6 +6,7 @@ import {
   ChevronsUpDownIcon,
   ChevronUpIcon,
   CodeXmlIcon,
+  CopyIcon,
   FileDownIcon,
   FileUpIcon,
   ListTreeIcon,
@@ -38,6 +39,7 @@ type Props = {
   onMinify: () => void;
   onSortAll: () => void;
   onSaveFile: () => void;
+  onCopy: () => void;
   onLoadFile: () => void;
 };
 
@@ -57,6 +59,7 @@ export function JsonToolbar({
   onMinify,
   onSortAll,
   onSaveFile,
+  onCopy,
   onLoadFile,
 }: Props) {
   const valid = state.parsed.ok;
@@ -208,6 +211,9 @@ export function JsonToolbar({
           )}
           <ToolButton label="Als .json speichern…" onClick={onSaveFile}>
             <FileDownIcon />
+          </ToolButton>
+          <ToolButton label="JSON kopieren" onClick={onCopy}>
+            <CopyIcon />
           </ToolButton>
         </div>
       </div>

@@ -3,7 +3,7 @@ import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { open as openDialog, save } from "@tauri-apps/plugin-dialog";
 import { writeTextFile } from "@tauri-apps/plugin-fs";
 import { CircleCheck, CircleHelp, CircleX, LoaderCircle } from "lucide";
-import { Download, Pencil, Plus, Settings2, Trash2 } from "lucide-react";
+import { Copy, Download, Pencil, Plus, Settings2, Trash2 } from "lucide-react";
 import { MorphIcon } from "morphicons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -58,6 +58,7 @@ import { recordAiSpend, settleAiSpend } from "@/lib/ai/spend";
 import { AI_PROVIDERS, type AiSession, aiUploadIds, useAiStore } from "@/lib/ai/store";
 import { aiLatestLeaf, aiThread } from "@/lib/ai/thread";
 import { mergeAiUsage, summarizeAiUsage } from "@/lib/ai/usage";
+import { copyWithToast } from "@/lib/clipboard";
 import { isReadOnlyConnection, type SavedConnection, useConnectionsStore } from "@/lib/connections";
 import {
   type AiAttachment,
@@ -1057,6 +1058,10 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
       })
       .catch((error) => toast.error(`Export fehlgeschlagen: ${String(error)}`));
   };
+  const copySession = (id: string) => {
+    const entry = state.sessions.find((item) => item.id === id);
+    if (entry) void copyWithToast(aiThreadMarkdown(entry.title, aiThread(entry)), "Gespräch");
+  };
   const cancel = () => {
     if (!runId) return;
     stopping.current = true;
@@ -1170,6 +1175,10 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
         <DropdownMenuItem onSelect={() => exportSession(item.id)}>
           <Download />
           Als Markdown exportieren
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => copySession(item.id)}>
+          <Copy />
+          Als Markdown kopieren
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem

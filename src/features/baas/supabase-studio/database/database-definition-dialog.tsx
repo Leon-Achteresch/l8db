@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { CopyButton } from "@/components/copy-button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabaseStudioDatabaseDefinition } from "@/lib/db/supabase-studio-database";
 
@@ -34,9 +35,16 @@ export function DatabaseDefinitionDialog({
             {String(definition.error)}
           </p>
         ) : (
-          <pre className="max-h-[60vh] overflow-auto rounded-lg bg-muted/40 p-3 font-mono text-xs whitespace-pre-wrap">
-            {definition.data ?? "Wird geladen…"}
-          </pre>
+          <div className="relative">
+            <pre className="max-h-[60vh] overflow-auto rounded-lg bg-muted/40 p-3 pr-10 font-mono text-xs whitespace-pre-wrap">
+              {definition.data ?? "Wird geladen…"}
+            </pre>
+            <CopyButton
+              text={definition.data}
+              label="Definition"
+              className="absolute top-1.5 right-1.5"
+            />
+          </div>
         )}
       </DialogContent>
     </Dialog>

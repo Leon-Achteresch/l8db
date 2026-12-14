@@ -3,6 +3,7 @@ import { CheckIcon, LoaderIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { CopyButton } from "@/components/copy-button";
 import { InlineError } from "@/components/motion/inline-error";
 import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
@@ -159,13 +160,16 @@ export function CompareApplyDialog({
           </DialogHeader>
           <AnimatePresence initial={false}>
             {statements.length > 0 && (
-              <motion.pre
-                key="presence"
-                {...appear("rise")}
-                className="max-h-72 overflow-auto rounded-md border bg-muted/40 p-3 text-xs"
-              >
-                {statements.join("\n\n")}
-              </motion.pre>
+              <motion.div key="presence" {...appear("rise")} className="relative">
+                <pre className="max-h-72 overflow-auto rounded-md border bg-muted/40 p-3 pr-9 text-xs">
+                  {statements.join("\n\n")}
+                </pre>
+                <CopyButton
+                  text={statements.join("\n\n")}
+                  label="SQL"
+                  className="absolute top-1 right-1"
+                />
+              </motion.div>
             )}
           </AnimatePresence>
           <AnimatePresence initial={false}>

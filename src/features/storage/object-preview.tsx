@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
+import { CopyButton } from "@/components/copy-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -95,15 +96,20 @@ export function ObjectPreview({
       ) : content.kind === "csv" ? (
         <SimpleResultTable columns={content.columns} rows={content.rows} />
       ) : (
-        <pre
-          className={
-            hex
-              ? "overflow-auto rounded bg-muted p-2 font-mono text-[10px] leading-4"
-              : "overflow-auto rounded bg-muted p-2 font-mono text-xs whitespace-pre-wrap break-all"
-          }
-        >
-          {content.text}
-        </pre>
+        <div className="relative">
+          <pre
+            className={
+              hex
+                ? "overflow-auto rounded bg-muted p-2 font-mono text-[10px] leading-4"
+                : "overflow-auto rounded bg-muted p-2 pr-9 font-mono text-xs whitespace-pre-wrap break-all"
+            }
+          >
+            {content.text}
+          </pre>
+          {!hex && (
+            <CopyButton text={content.text} label="Inhalt" className="absolute top-1 right-1" />
+          )}
+        </div>
       )}
       <AnimatePresence initial={false}>
         {content.kind === "pdf" && (

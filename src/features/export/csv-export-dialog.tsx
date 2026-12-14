@@ -1,4 +1,4 @@
-import { LoaderIcon, TrashIcon } from "lucide-react";
+import { CopyIcon, LoaderIcon, TrashIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import {
@@ -42,6 +42,7 @@ export function CsvExportDialog({
     fullSupported,
     handleCancelExport,
     handleDeleteTemplate,
+    handleCopy,
     handleExport,
     handleSaveTemplate,
     limitValid,
@@ -228,6 +229,12 @@ export function CsvExportDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
             Schließen
           </Button>
+          {!fullMode && (
+            <Button variant="outline" onClick={handleCopy} disabled={busy || Boolean(optionError)}>
+              <CopyIcon className="size-3.5" />
+              Kopieren
+            </Button>
+          )}
           <Button
             onClick={() => void handleExport()}
             disabled={

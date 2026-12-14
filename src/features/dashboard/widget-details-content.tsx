@@ -1,4 +1,4 @@
-import { CodeIcon, DownloadIcon } from "lucide-react";
+import { CodeIcon, CopyIcon, DownloadIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -11,9 +11,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { copyWithToast } from "@/lib/clipboard";
 import { queryErrorMessage } from "@/lib/connection-url";
 import { type DatasetShape, DEFAULT_OPTIONS, DETAIL_LIMIT } from "@/lib/dashboards";
 import { exportRowsCsv } from "@/lib/dashboards/csv";
+import { DEFAULT_CSV_OPTIONS, serializeCsv } from "@/lib/export";
 import { applyMasks } from "@/lib/masking";
 import { useActiveMasks } from "@/lib/masking-display";
 import { presence } from "@/lib/motion-presets";
@@ -61,6 +63,16 @@ export function WidgetDetailsContent() {
             }}
           >
             <DownloadIcon /> CSV exportieren
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!query.data || rows.length === 0}
+            onClick={() =>
+              void copyWithToast(serializeCsv(columns, rows, DEFAULT_CSV_OPTIONS), "CSV")
+            }
+          >
+            <CopyIcon /> CSV kopieren
           </Button>
           <Button size="sm" variant="ghost" onClick={() => setShowSql((v) => !v)}>
             <CodeIcon /> {showSql ? "SQL ausblenden" : "SQL anzeigen"}

@@ -54,6 +54,10 @@ export function ResultActions({ result, exportState }: ResultActionsProps) {
         <DropdownMenuItem onClick={() => void exportState.handleExportJson()}>
           Als JSON exportieren
         </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => void exportState.handleCopyJson()}>
+          Als JSON kopieren
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

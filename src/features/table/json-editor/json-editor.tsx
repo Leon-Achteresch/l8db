@@ -1,6 +1,7 @@
 import { Loader2Icon } from "lucide-react";
 import { lazy, Suspense, useMemo, useRef } from "react";
 import { toast } from "sonner";
+import { copyWithToast } from "@/lib/clipboard";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { getAt, type JsonPath, sortKeysDeep, stringifyJson, tableShape } from "@/lib/json-editor";
 import { cn } from "@/lib/utils";
@@ -112,6 +113,7 @@ export function JsonEditor({ text, onChange, readOnly, columnName, className }: 
         onMinify={minify}
         onSortAll={sortAll}
         onSaveFile={() => void saveFile()}
+        onCopy={() => void copyWithToast(text, "JSON")}
         onLoadFile={() => void loadFile()}
       />
       <div className="relative min-h-0 flex-1">

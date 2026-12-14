@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { CopyButton } from "@/components/copy-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -125,18 +126,32 @@ export function PaymentsSetupPanel({
             </ol>
             <details>
               <summary className="cursor-pointer text-muted-foreground">SQL anzeigen</summary>
-              <pre className="mt-2 max-h-72 overflow-auto rounded bg-muted/40 p-2 font-mono text-[11px]">
-                {preview.data.sql}
-              </pre>
+              <div className="relative mt-2">
+                <pre className="max-h-72 overflow-auto rounded bg-muted/40 p-2 pr-9 font-mono text-[11px]">
+                  {preview.data.sql}
+                </pre>
+                <CopyButton
+                  text={preview.data.sql}
+                  label="SQL"
+                  className="absolute top-1 right-1"
+                />
+              </div>
             </details>
             {preview.data.functions.map((fn) => (
               <details key={fn.slug}>
                 <summary className="cursor-pointer text-muted-foreground">
                   Quelltext {fn.slug}
                 </summary>
-                <pre className="mt-2 max-h-72 overflow-auto rounded bg-muted/40 p-2 font-mono text-[11px]">
-                  {fn.source}
-                </pre>
+                <div className="relative mt-2">
+                  <pre className="max-h-72 overflow-auto rounded bg-muted/40 p-2 pr-9 font-mono text-[11px]">
+                    {fn.source}
+                  </pre>
+                  <CopyButton
+                    text={fn.source}
+                    label="Quelltext"
+                    className="absolute top-1 right-1"
+                  />
+                </div>
               </details>
             ))}
             <div className="flex items-center gap-2">

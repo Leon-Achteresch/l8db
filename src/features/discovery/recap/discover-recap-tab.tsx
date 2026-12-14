@@ -1,4 +1,4 @@
-import { ImageDown } from "lucide-react";
+import { Copy, ImageDown } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { DiscoverFeatureCard } from "@/features/discovery/discover-feature-card";
 import { useAiEnabled } from "@/lib/ai/access";
+import { copyPng } from "@/lib/chart-image";
 import type { DatabaseKind } from "@/lib/db";
 import { useActiveCapabilities } from "@/lib/db-selection";
 import { FEATURE_CATALOG, featureAvailable } from "@/lib/discovery/catalog";
@@ -18,6 +19,7 @@ import { appear } from "@/lib/motion-presets";
 import { providerForKind } from "@/lib/providers";
 import { useSettingsStore } from "@/lib/settings";
 import { usageStatisticsStore } from "@/lib/usage-statistics";
+import { showCopiedMessage } from "@/lib/workspace-status";
 
 function familyLabel(kind: string): string {
   return providerForKind(kind as DatabaseKind)?.name ?? kind;
@@ -68,6 +70,17 @@ export function DiscoverRecapTab() {
     }
   };
 
+  const copyImage = () =>
+    void copyPng(
+      import("@/lib/discovery/recap/image").then(({ renderRecapPng }) =>
+        renderRecapPng(recap, familyLabel),
+      ),
+    )
+      .then(() => showCopiedMessage("Bild kopiert."))
+      .catch((error) =>
+        toast.error("Bild konnte nicht kopiert werden", { description: String(error) }),
+      );
+
   const stats: [string, string][] = [
     ["Abfragen", recap.queries.toLocaleString("de-DE")],
     ["Operationen", recap.operations.toLocaleString("de-DE")],
@@ -93,6 +106,10 @@ export function DiscoverRecapTab() {
         >
           <ImageDown />
           Als Bild speichern
+        </Button>
+        <Button size="sm" variant="ghost" disabled={recap.empty} onClick={copyImage}>
+          <Copy />
+          Bild kopieren
         </Button>
       </div>
 

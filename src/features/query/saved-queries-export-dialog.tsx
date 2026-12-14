@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { QueryHistoryDialogContent } from "@/features/query/query-history-dialog-content";
+import { copyWithToast } from "@/lib/clipboard";
 import { createFreshElementScroll } from "@/lib/fresh-element-scroll";
 import { observeVirtualScrollRect } from "@/lib/observe-virtual-scroll-rect";
 import { usePortalContainer } from "@/lib/portal-container";
@@ -174,6 +175,13 @@ export function SavedQueriesExportDialog({ open, queries, onOpenChange, onCloseA
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             Abbrechen
+          </Button>
+          <Button
+            variant="outline"
+            disabled={busy || chosen.length === 0}
+            onClick={() => void copyWithToast(serializeSavedQueryExport(chosen), "Queries")}
+          >
+            Kopieren
           </Button>
           <Button onClick={exportSelected} disabled={busy || chosen.length === 0}>
             {chosen.length === 1 ? "1 Query exportieren" : `${chosen.length} Queries exportieren`}

@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { CopyButton } from "@/components/copy-button";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -50,7 +51,10 @@ export function SqlConfirmationDialog() {
         <div className="max-h-80 space-y-3 overflow-auto">
           {request?.statements.map((statement, index) => (
             <div key={index} className="space-y-1 rounded-md border border-destructive/30 p-3">
-              <p className="text-sm font-medium text-destructive">{statement.reason}</p>
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-sm font-medium text-destructive">{statement.reason}</p>
+                <CopyButton text={statement.sql} label="SQL" className="-mt-1 -mr-1" />
+              </div>
               <pre className="whitespace-pre-wrap break-all font-mono text-xs">{statement.sql}</pre>
             </div>
           ))}

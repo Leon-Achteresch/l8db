@@ -31,12 +31,14 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuRadioGroup,
+  DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useActiveConnection } from "@/lib/connections";
 import { type NotebookLayout, useNotebookLayout, useNotebookStore } from "@/lib/notebook";
 import {
+  copyNotebook,
   exportNotebook,
   newNotebookDraft,
   openNotebook,
@@ -99,6 +101,13 @@ export function NotebookToolbar({
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => void exportNotebook("html")}>
               Export als HTML…
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => copyNotebook("md")}>
+              Als Markdown kopieren
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => copyNotebook("html")}>
+              Als HTML kopieren
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

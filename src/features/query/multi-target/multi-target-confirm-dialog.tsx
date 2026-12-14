@@ -1,6 +1,7 @@
 import { LoaderIcon, OctagonAlertIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { CopyButton } from "@/components/copy-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -77,9 +78,12 @@ export function MultiTargetConfirmDialog({
             </motion.div>
           )}
         </AnimatePresence>
-        <pre className="max-h-24 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted/50 p-2 font-mono text-xs">
-          {pending?.sql}
-        </pre>
+        <div className="relative">
+          <pre className="max-h-24 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted/50 p-2 pr-9 font-mono text-xs">
+            {pending?.sql}
+          </pre>
+          <CopyButton text={pending?.sql} label="SQL" className="absolute top-1 right-1" />
+        </div>
         <ul
           className="max-h-64 overflow-auto rounded-md border text-xs"
           data-testid="multi-target-confirm-targets"

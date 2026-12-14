@@ -4,12 +4,14 @@ import { toast } from "sonner";
 import { ResizableDrawer } from "@/components/resizable-drawer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { copyWithToast } from "@/lib/clipboard";
 import {
   confirmExpertSql,
   fileLabel,
   pickDashboardFile,
   pickDashboardTarget,
   readDashboardFile,
+  serializeDashboard,
   writeDashboardFile,
 } from "@/lib/dashboard-file";
 import { useDashboardWorkspaceStore } from "@/lib/dashboard-workspace";
@@ -110,6 +112,16 @@ export function DashboardLibraryDrawer({
               }
             >
               Speichern unter…
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!dashboard || busy}
+              onClick={() =>
+                dashboard && void copyWithToast(serializeDashboard(dashboard), "Dashboard")
+              }
+            >
+              Kopieren
             </Button>
             <Button
               size="sm"

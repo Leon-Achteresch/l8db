@@ -1,6 +1,6 @@
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
-import { FileJsonIcon, SaveIcon } from "lucide-react";
+import { CopyIcon, FileJsonIcon, SaveIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/select";
 import { PerfSummaryComparison } from "@/features/explain/perf-summary-comparison";
 import { PlanComparisonPanel } from "@/features/explain/plan-comparison-panel";
+import { copyWithToast } from "@/lib/clipboard";
 import type { SavedExplainPlan } from "@/lib/explain-file";
 import { formatCapturedAt } from "@/lib/explain-file";
 import { presence } from "@/lib/motion-presets";
@@ -128,6 +129,16 @@ export function PerfRunsReport({ current, running, fileBase, onError }: PerfRuns
         >
           <SaveIcon className="size-3.5" />
           Läufe speichern…
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-7 gap-1.5 px-2.5 text-xs"
+          onClick={() => current && void copyWithToast(serializePerfTest(current), "Läufe")}
+          disabled={!current || running}
+        >
+          <CopyIcon className="size-3.5" />
+          Kopieren
         </Button>
         <Button
           size="sm"

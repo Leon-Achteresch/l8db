@@ -1,4 +1,4 @@
-import { ChartNoAxesCombined, Download, Trash2 } from "lucide-react";
+import { ChartNoAxesCombined, Copy, Download, Trash2 } from "lucide-react";
 import { useMemo } from "react";
 import { toast } from "sonner";
 import { FeatureEmptyState } from "@/components/feature-empty-state/feature-empty-state";
@@ -26,6 +26,7 @@ import {
   formatUsageDate,
   summarizeUsageStatistics,
 } from "@/features/settings/usage-statistics-format";
+import { copyWithToast } from "@/lib/clipboard";
 import { useUsageStatistics } from "@/lib/hooks/use-usage-statistics";
 import { useSettingsStore } from "@/lib/settings";
 import { clearUsageStatistics, exportUsageStatistics } from "@/lib/usage-statistics";
@@ -98,6 +99,15 @@ export function SettingsUsageTab() {
           >
             <Download className="size-3.5" />
             JSON exportieren
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => void copyWithToast(exportUsageStatistics(), "Statistik")}
+            disabled={!summary.hasActivity}
+          >
+            <Copy className="size-3.5" />
+            Kopieren
           </Button>
           <AlertDialog>
             <AlertDialogTrigger asChild>

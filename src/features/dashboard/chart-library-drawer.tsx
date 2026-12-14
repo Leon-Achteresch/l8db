@@ -12,6 +12,7 @@ import {
   pickAndReadChart,
   pickAndWriteChart,
 } from "@/lib/chart-file";
+import { copyWithToast } from "@/lib/clipboard";
 import { useDashboardWorkspaceStore } from "@/lib/dashboard-workspace";
 import { CHARTS, type Dashboard, useDashboardsStore } from "@/lib/dashboards";
 import { useListAnimation } from "@/lib/hooks/use-list-animation";
@@ -137,6 +138,22 @@ export function ChartLibraryDrawer({
                     }
                   >
                     Datei speichern
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() =>
+                      void copyWithToast(
+                        JSON.stringify(
+                          makeChartFile(chart.widget, chart.dataset, chart.name),
+                          null,
+                          2,
+                        ),
+                        "Chart-Datei",
+                      )
+                    }
+                  >
+                    Kopieren
                   </Button>
                   <Button
                     size="xs"

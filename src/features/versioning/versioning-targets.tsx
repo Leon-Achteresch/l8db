@@ -1,6 +1,7 @@
 import {
   ArrowRightIcon,
   CircleAlertIcon,
+  CopyIcon,
   DatabaseIcon,
   EllipsisIcon,
   FileDownIcon,
@@ -28,6 +29,7 @@ import {
 } from "@/components/ui/dialog";
 import { DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { copyWithToast } from "@/lib/clipboard";
 import { useConnectionsStore } from "@/lib/connections";
 import { listSchemas, versioningRepository } from "@/lib/db";
 import { databaseFromConnectionString } from "@/lib/db-selection";
@@ -52,7 +54,7 @@ import {
   inspectTarget,
 } from "@/lib/versioning/deploy";
 import { deployFleet, type FleetResult, preflightFleet } from "@/lib/versioning/fleet";
-import { saveMigrationScripts } from "@/lib/versioning/migration-script";
+import { migrationScriptText, saveMigrationScripts } from "@/lib/versioning/migration-script";
 import { loadStandaloneChanges } from "@/lib/versioning/repository";
 import { snapshotTargets } from "@/lib/versioning/rollout-snapshot";
 import { addTarget, recordLedgerSummaries } from "@/lib/versioning/targets";
@@ -1163,6 +1165,16 @@ export function VersioningTargets({ workspace }: { workspace: VersioningWorkspac
                         if (await saveMigrationScripts([item], project))
                           toast.success("Migrationsskript gespeichert");
                       })
+                    }
+                  />
+                  <VersioningIconButton
+                    icon={CopyIcon}
+                    label={`Migrationsskript für ${item.target.name} kopieren`}
+                    className="size-7"
+                    onClick={() =>
+                      void run(async () =>
+                        copyWithToast(await migrationScriptText(item, project), "Migrationsskript"),
+                      )
                     }
                   />
                 </div>

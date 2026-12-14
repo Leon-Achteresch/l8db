@@ -1,5 +1,6 @@
 import { ChevronsUpDownIcon, LoaderIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import { CopyButton } from "@/components/copy-button";
 import { ProviderLogo } from "@/components/provider-logo";
 import { Button } from "@/components/ui/button";
 import {
@@ -222,13 +223,16 @@ export function CopyTableDialog({
               ))}
               <AnimatePresence initial={false}>
                 {preview.statements.length > 0 && (
-                  <motion.pre
-                    key="presence"
-                    {...appear("rise")}
-                    className="max-h-60 overflow-auto rounded-md border bg-muted p-2 font-mono text-xs"
-                  >
-                    {preview.statements.join(";\n\n")}
-                  </motion.pre>
+                  <motion.div key="presence" {...appear("rise")} className="relative">
+                    <pre className="max-h-60 overflow-auto rounded-md border bg-muted p-2 pr-9 font-mono text-xs">
+                      {preview.statements.join(";\n\n")}
+                    </pre>
+                    <CopyButton
+                      text={preview.statements.join(";\n\n")}
+                      label="SQL"
+                      className="absolute top-1 right-1"
+                    />
+                  </motion.div>
                 )}
               </AnimatePresence>
             </motion.div>

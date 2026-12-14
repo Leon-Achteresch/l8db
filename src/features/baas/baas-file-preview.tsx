@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Download, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
+import { CopyButton } from "@/components/copy-button";
 import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
@@ -76,14 +77,17 @@ export function BaasFilePreview({
             )}
           </AnimatePresence>
         </div>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Dateivorschau schließen"
-          onClick={onClose}
-        >
-          <X className="size-3.5" />
-        </Button>
+        <div className="flex shrink-0 items-center gap-1">
+          {text !== null && <CopyButton text={text} label="Inhalt" />}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Dateivorschau schließen"
+            onClick={onClose}
+          >
+            <X className="size-3.5" />
+          </Button>
+        </div>
       </div>
       {preview.isPending ? (
         <p className="mt-4 text-xs text-muted-foreground">Datei wird geladen…</p>

@@ -3,6 +3,7 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { writeTextFile } from "@tauri-apps/plugin-fs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { copyWithToast } from "@/lib/clipboard";
 import { useActiveConnection } from "@/lib/connections";
 import { cancelTableExport, exportTableCsv, type TableExportProgress } from "@/lib/db";
 import { useActiveCapabilities, useActiveDatabase } from "@/lib/db-selection";
@@ -206,6 +207,11 @@ export function useCsvExport({
     }
   };
 
+  const handleCopy = () => {
+    if (optionError) return;
+    void copyWithToast(serializeCsv(columns, maskedRows, options), "CSV");
+  };
+
   return {
     applyTemplate,
     busy,
@@ -214,6 +220,7 @@ export function useCsvExport({
     fullSupported,
     handleCancelExport,
     handleDeleteTemplate,
+    handleCopy,
     handleExport,
     handleSaveTemplate,
     limitValid,

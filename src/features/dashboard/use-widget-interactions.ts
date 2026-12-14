@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { KeyboardEvent, MouseEvent } from "react";
 import { useCallback, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { copyWithToast } from "@/lib/clipboard";
 import { useActiveConnection } from "@/lib/connections";
 import {
   applyCrossFilters,
@@ -27,6 +28,7 @@ import {
 import { exportRowsCsv } from "@/lib/dashboards/csv";
 import type { QueryResult } from "@/lib/db";
 import { useActiveDatabase } from "@/lib/db-selection";
+import { DEFAULT_CSV_OPTIONS, serializeCsv } from "@/lib/export";
 import { applyMasks, resolveMasks } from "@/lib/masking";
 import { connectionMaskRules, useMaskingDisplay } from "@/lib/masking-display";
 import { loadMcpConfig } from "@/lib/mcp";
@@ -213,7 +215,7 @@ export function useWidgetInteractions({
     openDetails(conditions, point.label);
   };
 
-  const exportCsv = async (result: QueryResult | undefined) => {
+  const exportCsv = async (result: QueryResult | undefined, copy = false) => {
     if (!result || !effective) return;
     const shape = datasetShape(effective);
     const columns = [
@@ -265,6 +267,10 @@ export function useWidgetInteractions({
           ),
         );
         masked = applyMasks(names, rows, masks);
+      }
+      if (copy) {
+        await copyWithToast(serializeCsv(names, masked, DEFAULT_CSV_OPTIONS), "CSV");
+        return;
       }
       const saved = await exportRowsCsv(title, names, masked);
       if (saved) toast.success("CSV exportiert");

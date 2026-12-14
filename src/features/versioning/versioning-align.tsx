@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { CopyButton } from "@/components/copy-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
@@ -90,13 +91,12 @@ export function VersioningAlign({
             ))}
             <AnimatePresence initial={false}>
               {draft.sql && (
-                <motion.pre
-                  key="presence"
-                  {...appear("rise")}
-                  className="max-h-64 overflow-auto whitespace-pre-wrap text-[11px]"
-                >
-                  {draft.sql}
-                </motion.pre>
+                <motion.div key="presence" {...appear("rise")} className="relative">
+                  <pre className="max-h-64 overflow-auto whitespace-pre-wrap pr-9 text-[11px]">
+                    {draft.sql}
+                  </pre>
+                  <CopyButton text={draft.sql} label="SQL" className="absolute top-0 right-0" />
+                </motion.div>
               )}
             </AnimatePresence>
             <ol className="list-decimal space-y-1 pl-4 text-muted-foreground">

@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { CopyButton } from "@/components/copy-button";
 import { Button } from "@/components/ui/button";
 import {
   type WorkspacePending as Pending,
@@ -119,6 +120,7 @@ export function WorkspacePending({ profile }: { profile: WorkspaceProfile }) {
             <time className="text-xs text-muted-foreground">
               {new Date(query.createdAt * 1000).toLocaleString()}
             </time>
+            {detail?.id === query.id && <CopyButton text={detail.sql} label="SQL" />}
           </div>
           <pre className="max-h-64 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs whitespace-pre-wrap">
             {detail?.id === query.id ? detail.sql : `${query.sqlPreview}…`}

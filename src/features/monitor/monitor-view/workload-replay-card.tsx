@@ -1,5 +1,6 @@
 import { FileJsonIcon, PlayIcon, RepeatIcon, SaveIcon, SquareIcon, XIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import { CopyButton } from "@/components/copy-button";
 import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -25,7 +26,7 @@ import {
   stripSqlNoise,
 } from "@/lib/perf-test";
 import { supports } from "@/lib/providers";
-import { detectPlaceholders, skipReason } from "@/lib/workload";
+import { detectPlaceholders, serializeWorkload, skipReason } from "@/lib/workload";
 
 export function WorkloadReplayCard({ replay }: { replay: WorkloadReplayState }) {
   const { workload, target, result, baseline } = replay;
@@ -70,6 +71,7 @@ export function WorkloadReplayCard({ replay }: { replay: WorkloadReplayState }) 
             <SaveIcon className="size-3.5" />
             Workload speichern…
           </Button>
+          <CopyButton text={workload && (() => serializeWorkload(workload))} label="Workload" />
           <AnimatePresence initial={false}>
             {workload && (
               <motion.span
@@ -244,6 +246,7 @@ export function WorkloadReplayCard({ replay }: { replay: WorkloadReplayState }) 
                   <SaveIcon className="size-3.5" />
                   Ergebnis speichern…
                 </Button>
+                <CopyButton text={() => serializeWorkload(result)} label="Ergebnis" />
                 <Button
                   size="sm"
                   variant="ghost"

@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
+import { CopyButton } from "@/components/copy-button";
 import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
@@ -194,9 +195,12 @@ export function SqlImportPanel({
         )}
       </AnimatePresence>
       {draft.sql !== null ? (
-        <pre className="min-h-0 flex-1 overflow-auto px-4 py-3 font-mono text-xs leading-5 whitespace-pre-wrap">
-          {draft.sql}
-        </pre>
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <pre className="min-h-0 flex-1 overflow-auto px-4 py-3 pr-11 font-mono text-xs leading-5 whitespace-pre-wrap">
+            {draft.sql}
+          </pre>
+          <CopyButton text={draft.sql} label="SQL" className="absolute top-2 right-3" />
+        </div>
       ) : (
         <div className="flex flex-1 items-center justify-center">
           <Button variant="outline" size="sm" disabled={running} onClick={onPickFile}>

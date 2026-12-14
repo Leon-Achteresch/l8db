@@ -1,4 +1,11 @@
-import { DownloadIcon, RotateCcwIcon, SparklesIcon, UploadIcon, XIcon } from "lucide-react";
+import {
+  CopyIcon,
+  DownloadIcon,
+  RotateCcwIcon,
+  SparklesIcon,
+  UploadIcon,
+  XIcon,
+} from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -9,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useAiEnabled } from "@/lib/ai/access";
 import { useAiStore } from "@/lib/ai/store";
+import { copyWithToast } from "@/lib/clipboard";
 import {
   compileDashboardStylesheet,
   DASHBOARD_DESIGN_PRESETS,
@@ -233,6 +241,14 @@ export function DashboardDesignPanel({
               }}
             >
               <DownloadIcon /> Exportieren
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy || !design.css}
+              onClick={() => void copyWithToast(design.css, "CSS")}
+            >
+              <CopyIcon /> Kopieren
             </Button>
             <IconButton
               variant="ghost"
