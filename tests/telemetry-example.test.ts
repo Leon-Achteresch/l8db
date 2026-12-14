@@ -41,6 +41,7 @@ const fakePage = {
 };
 const hadDocument = "document" in globalThis;
 const hadMutationObserver = "MutationObserver" in globalThis;
+const platform = Object.getOwnPropertyDescriptor(globalThis.navigator, "platform");
 
 class FakeMutationObserver {
   observe() {}
@@ -55,11 +56,17 @@ beforeAll(() => {
       configurable: true,
       value: FakeMutationObserver,
     });
+  Object.defineProperty(globalThis.navigator, "platform", {
+    configurable: true,
+    value: "MacIntel",
+  });
 });
 
 afterAll(() => {
   if (!hadDocument) Reflect.deleteProperty(globalThis, "document");
   if (!hadMutationObserver) Reflect.deleteProperty(globalThis, "MutationObserver");
+  if (platform) Object.defineProperty(globalThis.navigator, "platform", platform);
+  else Reflect.deleteProperty(globalThis.navigator, "platform");
 });
 
 afterEach(() => {
