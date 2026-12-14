@@ -24,6 +24,7 @@ useSettingsStore.getState().setFilterBarStyle(normalizeFilterBarStyle(params.get
 if (params.get("filterMode") === "sql") useSettingsStore.getState().setTableFilterMode("sql");
 if (params.has("sorting"))
   useSettingsStore.getState().setFilterBarSorting(params.get("sorting") !== "off");
+if (params.has("orderBy")) useSettingsStore.getState().setFilterBarOrderBy(true);
 document.documentElement.classList.toggle("dark", params.get("theme") !== "light");
 
 const columns = ["id", "message_id", "status", "tokens", "created_at"];

@@ -352,6 +352,15 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     key: "filterBarSorting",
   },
   {
+    id: "filter-bar-order-by",
+    tabId: "appearance",
+    title: "ORDER BY neben dem Filter",
+    description:
+      "Ein ORDER BY-Feld direkt neben dem Filter, erreichbar mit Tab. Es setzt dieselbe Sortierung wie ein Klick auf den Spaltenkopf; ein ORDER BY im SQL-Filter wandert beim Anwenden dorthin.",
+    keywords: ["order by", "sortierung", "sortieren", "sort", "tab", "filter", "datagrip"],
+    key: "filterBarOrderBy",
+  },
+  {
     id: "table-filter-mode",
     tabId: "appearance",
     title: "Standardmodus für Tabellenfilter",

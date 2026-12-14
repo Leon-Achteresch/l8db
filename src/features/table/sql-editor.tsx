@@ -1,4 +1,9 @@
-import { autocompletion, type Completion, completionKeymap } from "@codemirror/autocomplete";
+import {
+  acceptCompletion,
+  autocompletion,
+  type Completion,
+  completionKeymap,
+} from "@codemirror/autocomplete";
 import { sql } from "@codemirror/lang-sql";
 import { Compartment, EditorState, type StateEffect, Transaction } from "@codemirror/state";
 import { EditorView, placeholder as editorPlaceholder, keymap } from "@codemirror/view";
@@ -20,6 +25,8 @@ interface SqlEditorProps {
   autoFocus?: boolean;
   singleLine?: boolean;
   onModSubmit?: () => void;
+  onTab?: (shift: boolean) => boolean;
+  ariaLabel?: string;
 }
 
 const language = new Compartment();
@@ -77,12 +84,15 @@ export function SqlEditor({
   autoFocus = false,
   singleLine = false,
   onModSubmit,
+  onTab,
+  ariaLabel,
 }: SqlEditorProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
   const onSubmitRef = useRef(onSubmit);
   const onModSubmitRef = useRef(onModSubmit);
+  const onTabRef = useRef(onTab);
   const suppressChangeRef = useRef(false);
   const columnSignature = JSON.stringify(columns);
   const { resolvedTheme } = useTheme();
@@ -99,6 +109,7 @@ export function SqlEditor({
     editorLineHeight,
     resolvedTheme,
     singleLine,
+    ariaLabel,
   });
   const applied = useRef({
     columnSignature,
@@ -113,6 +124,7 @@ export function SqlEditor({
   onChangeRef.current = onChange;
   onSubmitRef.current = onSubmit;
   onModSubmitRef.current = onModSubmit;
+  onTabRef.current = onTab;
 
   useEffect(() => {
     const container = containerRef.current;
@@ -139,6 +151,12 @@ export function SqlEditor({
               );
               return true;
             },
+          },
+          {
+            key: "Tab",
+            run: (view) =>
+              onTabRef.current ? acceptCompletion(view) || onTabRef.current(false) : false,
+            shift: () => onTabRef.current?.(true) ?? false,
           },
           ...completionKeymap,
           ...(settings.singleLine
@@ -171,6 +189,9 @@ export function SqlEditor({
         ]),
         hint.of(settings.placeholder ? editorPlaceholder(settings.placeholder) : []),
         settings.singleLine ? [] : EditorView.lineWrapping,
+        settings.ariaLabel
+          ? EditorView.contentAttributes.of({ "aria-label": settings.ariaLabel })
+          : [],
         EditorView.updateListener.of((update) => {
           if (update.docChanged && !suppressChangeRef.current)
             onChangeRef.current?.(update.state.doc.toString());

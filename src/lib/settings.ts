@@ -152,6 +152,7 @@ export interface SettingsState {
   tableStyle: TableStyle;
   filterBarStyle: FilterBarStyle;
   filterBarSorting: boolean;
+  filterBarOrderBy: boolean;
   tableFilterMode: TableFilterMode;
   connectionTimeout: number;
   sslDefaultMode: SslDefaultMode;
@@ -236,6 +237,7 @@ export interface SettingsState {
   setTableStyle: (value: TableStyle) => void;
   setFilterBarStyle: (value: FilterBarStyle) => void;
   setFilterBarSorting: (value: boolean) => void;
+  setFilterBarOrderBy: (value: boolean) => void;
   setTableFilterMode: (value: TableFilterMode) => void;
   setConnectionTimeout: (v: number) => void;
   setSslDefaultMode: (v: SslDefaultMode) => void;
@@ -260,6 +262,7 @@ export const TABLE_APPEARANCE_DEFAULTS = {
   tableStyle: "classic",
   filterBarStyle: "classic",
   filterBarSorting: false,
+  filterBarOrderBy: false,
   tableFilterMode: "simple",
 } satisfies Partial<SettingsState>;
 
@@ -378,6 +381,7 @@ export const DEFAULT_SETTINGS = {
   tableStyle: "classic" as TableStyle,
   filterBarStyle: "classic" as FilterBarStyle,
   filterBarSorting: false,
+  filterBarOrderBy: false,
   tableFilterMode: "simple" as TableFilterMode,
   connectionTimeout: 15,
   sslDefaultMode: "prefer" as SslDefaultMode,
@@ -528,6 +532,7 @@ export const useSettingsStore = create<SettingsState>()(
       setFilterBarStyle: (filterBarStyle) =>
         set({ filterBarStyle: normalizeFilterBarStyle(filterBarStyle) }),
       setFilterBarSorting: (filterBarSorting) => set({ filterBarSorting }),
+      setFilterBarOrderBy: (filterBarOrderBy) => set({ filterBarOrderBy }),
       setTableFilterMode: (tableFilterMode) =>
         set({ tableFilterMode: tableFilterMode === "sql" ? "sql" : "simple" }),
       resetAppearance: () => set({ ...LAYOUT_APPEARANCE_DEFAULTS, ...TABLE_APPEARANCE_DEFAULTS }),
@@ -590,6 +595,7 @@ export const useSettingsStore = create<SettingsState>()(
           tableStyle: normalizeTableStyle(saved?.tableStyle),
           filterBarStyle: normalizeFilterBarStyle(saved?.filterBarStyle),
           filterBarSorting: saved?.filterBarSorting === true,
+          filterBarOrderBy: saved?.filterBarOrderBy === true,
           tableFilterMode: saved?.tableFilterMode === "sql" ? "sql" : "simple",
           editorKeymap: saved?.editorKeymap === "vim" ? "vim" : "default",
           dmlPreviewMode: normalizeDmlPreviewMode(saved?.dmlPreviewMode),

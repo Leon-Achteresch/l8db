@@ -21,6 +21,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useActiveConnection } from "@/lib/connections";
 import type { DetailedColumnInfo } from "@/lib/db";
 import { useActiveCapabilities } from "@/lib/db-selection";
+import { formatOrderBy } from "@/lib/filter-order-by";
 import {
   normalizeFilterExpressionQuotes,
   type ParsedFilter,
@@ -35,8 +36,10 @@ import { useSettingsStore } from "@/lib/settings";
 import { compileFilterConditions } from "@/lib/sql-filter";
 import type { FilterCondition as Condition } from "@/lib/table-view-state";
 import { FilterGroupingPreview } from "./filter-bar/filter-grouping-preview";
+import { FilterOrderByField } from "./filter-bar/filter-order-by-field";
 import { type FilterBarSort, FilterSortControl } from "./filter-bar/filter-sort-control";
 import { useFilterFocusHotkey } from "./filter-bar/use-filter-focus-hotkey";
+import { focusOrderBy, focusWhere, useFilterOrderBy } from "./filter-bar/use-filter-order-by";
 import { ActiveFilterBadge } from "./table-filter-panel/active-filter-badge";
 import { FilterConditionRow } from "./table-filter-panel/filter-condition-row";
 import { createId, emptyCondition } from "./table-filter-panel/filter-conditions";
@@ -110,6 +113,7 @@ export function TableFilterPanel({
   const setCombinator = ruleMode ? setRuleCombinator : setFilterCombinator;
   const [sql, setSql] = useTableViewState(stateKey, "filterSql", "");
   const [parseError, setParseError] = useState("");
+  const order = useFilterOrderBy(sort, columns);
   const [badgeDraft, setBadgeDraft] = useState<string | null>(null);
 
   const compiledSimple = useMemo(
@@ -147,10 +151,11 @@ export function TableFilterPanel({
   const switchMode = (next: FilterMode) => {
     if (next === mode) return;
     setParseError("");
-    if (next === "simple" && !json && sql.trim() !== compiledSimple) {
-      if (sql.trim()) {
+    const taken = next === "simple" && !json ? order.take(sql.trim()) : { where: sql };
+    if (next === "simple" && !json && taken.where !== compiledSimple) {
+      if (taken.where) {
         try {
-          importFilter(parseFilterExpression(sql, columns, kind));
+          importFilter(parseFilterExpression(taken.where, columns, kind));
         } catch (cause) {
           setParseError(
             cause instanceof Error ? cause.message : "Filter konnte nicht gelesen werden.",
@@ -165,6 +170,7 @@ export function TableFilterPanel({
     if (next === "sql" && (!json || !sql.trim())) {
       setSql(compiledSimple);
     }
+    if (taken.sorting) order.setText(formatOrderBy(taken.sorting));
     setMode(next);
   };
 
@@ -184,11 +190,23 @@ export function TableFilterPanel({
       addRule();
       return;
     }
-    const next =
-      !native && !json && mode === "sql" ? normalizeFilterExpressionQuotes(draft) : draft;
+    const sqlMode = !native && !json && mode === "sql";
+    const normalized = sqlMode ? normalizeFilterExpressionQuotes(draft) : draft;
+    const next = order.submit(sqlMode ? normalized : null, "where") ?? normalized;
     if (next !== draft) setSql(next);
     onApply(next, native || mode === "sql");
     setOpen(true);
+  };
+
+  const submitOrder = () => {
+    if (ruleMode || native || json || mode !== "sql" || !isDirty) {
+      order.submit(null, "order");
+      return;
+    }
+    const next = order.submit(normalizeFilterExpressionQuotes(draft), "order");
+    if (next === null) return;
+    if (next !== draft) setSql(next);
+    onApply(next, true);
   };
 
   const reset = () => {
@@ -251,7 +269,17 @@ export function TableFilterPanel({
           />
         ))}
 
-        <FilterSortControl sort={sort} columns={columns} />
+        {order.enabled ? (
+          <FilterOrderByField
+            order={order}
+            invalid={order.error !== ""}
+            onSubmit={submitOrder}
+            onBackTab={() => focusWhere(rootRef.current)}
+            className="max-w-80 flex-1"
+          />
+        ) : (
+          <FilterSortControl sort={sort} columns={columns} />
+        )}
 
         {!native && (
           <RuleColorPopover
@@ -265,6 +293,8 @@ export function TableFilterPanel({
           />
         )}
       </div>
+
+      <InlineError className="px-3 pb-1.5 text-xs text-destructive">{order.error}</InlineError>
 
       <Collapse open={open} durationMs={260}>
         <div className="min-h-0 max-h-[min(22rem,calc(55vh-7rem))] space-y-3 overflow-y-auto px-3 pb-3">
@@ -354,7 +384,7 @@ export function TableFilterPanel({
               </p>
             </div>
           ) : (
-            <div className="space-y-1.5" data-filter-focus>
+            <div className="space-y-1.5" data-filter-focus data-filter-sql>
               <Suspense
                 fallback={
                   <div className="h-36" role="status">
@@ -369,6 +399,9 @@ export function TableFilterPanel({
                     setParseError("");
                   }}
                   onSubmit={apply}
+                  onTab={
+                    order.enabled ? (shift) => !shift && focusOrderBy(rootRef.current) : undefined
+                  }
                   columns={columns}
                   placeholder={caps.filter_hint}
                   className="h-36"

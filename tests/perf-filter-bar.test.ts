@@ -377,3 +377,71 @@ test("date filter inputs load the date picker only when the calendar opens", () 
     [],
   );
 });
+
+test("ORDER BY field parses, splits and renders bounded on 5000 columns and huge filters", async () => {
+  const { formatOrderBy, parseOrderBy, splitFilterOrderBy } = await import("@/lib/filter-order-by");
+  const initial = useSettingsStore.getInitialState();
+  const last = COLUMNS[4_999];
+  const huge = `${"status_10 = 'x ORDER BY y' AND (a IN (SELECT b FROM c ORDER BY d)) AND ".repeat(20_000)}id > 1 ORDER BY ${last.toUpperCase()} DESC`;
+  let order = "";
+  const split = measure(() => {
+    order = splitFilterOrderBy(huge).order ?? "";
+  }, 20);
+  const parse = measure(() => {
+    for (const text of [`${last} DESC`, last.toUpperCase(), `"${last}" asc`, "nope", "a, b"])
+      parseOrderBy(text, COLUMNS, COLUMNS);
+    formatOrderBy([{ id: last, desc: true }]);
+  });
+  const sort = {
+    sorting: [{ id: last, desc: true }],
+    sortableColumns: COLUMNS,
+    onChange: () => {},
+  };
+  const props = (stateKey: string) => ({
+    stateKey,
+    columns: COLUMNS,
+    activeFilter: "",
+    onApply: () => {},
+    sort,
+  });
+  invokes.length = 0;
+  initial.filterBarOrderBy = true;
+  try {
+    renderToStaticMarkup(createElement(FilterOmnibar, props("order-by-warm")));
+    await Bun.sleep(0);
+    for (let index = 0; index < 50; index++)
+      renderToStaticMarkup(createElement(FilterPillBar, props(`order-by-warm-${index}`)));
+    let markup = "";
+    const render = measure(() => {
+      markup = renderToStaticMarkup(createElement(FilterOmnibar, props("order-by-perf")));
+    }, 20);
+    const bytes = retainedBytes(() => {
+      for (let index = 0; index < 200; index++)
+        renderToStaticMarkup(createElement(FilterPillBar, props(`order-by-${index}`)));
+    });
+    await reportScenario("filter-bar-order-by", {
+      columns: COLUMNS.length,
+      filterBytes: huge.length,
+      split,
+      parse,
+      render,
+      markupBytes: markup.length,
+      retainedBytes: bytes,
+      invokes: invokes.length,
+    });
+    expect(order).toBe(`${last.toUpperCase()} DESC`);
+    expect(parseOrderBy(order, COLUMNS, COLUMNS)).toEqual({ sorting: [{ id: last, desc: true }] });
+    expect(markup).toContain("data-order-by");
+    expect(markup).toContain("relative size-full");
+    expect(markup.split("column_").length - 1).toBeLessThanOrEqual(2);
+    expect(split.medianMs).toBeLessThan(40);
+    expect(split.p95Ms).toBeLessThan(80);
+    expect(parse.medianMs).toBeLessThan(5);
+    expect(parse.p95Ms).toBeLessThan(15);
+    expect(render.medianMs).toBeLessThan(20);
+    expect(bytes).toBeLessThan(4 * 1024 * 1024);
+    expect(invokes).toEqual([]);
+  } finally {
+    initial.filterBarOrderBy = false;
+  }
+});

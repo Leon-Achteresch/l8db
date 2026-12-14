@@ -5,12 +5,14 @@ import { FilterAiPopover } from "./filter-ai-popover";
 import { FilterConditionPopover } from "./filter-condition-popover";
 import { FilterConditionTokens } from "./filter-condition-tokens";
 import { FilterModeToggle } from "./filter-mode-toggle";
+import { FilterOrderByField } from "./filter-order-by-field";
 import { FilterRuleTokens } from "./filter-rule-tokens";
 import { FilterSortControl } from "./filter-sort-control";
 import { FilterSqlField } from "./filter-sql-field";
 import { useFilterAi } from "./use-filter-ai";
 import { type FilterBarProps, useFilterBarModel } from "./use-filter-bar-model";
 import { useFilterFocusHotkey } from "./use-filter-focus-hotkey";
+import { focusOrderBy, focusWhere } from "./use-filter-order-by";
 
 export function FilterPillBar(props: FilterBarProps) {
   const model = useFilterBarModel(props);
@@ -63,11 +65,22 @@ export function FilterPillBar(props: FilterBarProps) {
                 model.setError("");
               }}
               onSubmit={() => model.applySql(model.sql)}
+              onTab={model.order.enabled ? () => focusOrderBy(rootRef.current) : undefined}
             />
           </div>
         )}
         <FilterRuleTokens model={model} variant="pill" showLabel={!model.rules.length} />
-        <FilterSortControl sort={props.sort} columns={model.columns} />
+        {model.order.enabled ? (
+          <FilterOrderByField
+            order={model.order}
+            invalid={model.order.error !== ""}
+            onSubmit={model.submitOrder}
+            onBackTab={() => focusWhere(rootRef.current)}
+            className="flex-[0_1_18rem]"
+          />
+        ) : (
+          <FilterSortControl sort={props.sort} columns={model.columns} />
+        )}
         <span className="flex-1" />
         {model.hasFilter ? (
           <Button
@@ -84,9 +97,9 @@ export function FilterPillBar(props: FilterBarProps) {
         ) : null}
         {ai.enabled && <FilterAiPopover ai={ai} model={model} />}
       </div>
-      {model.error ? (
+      {model.error || model.order.error ? (
         <p role="alert" className="mt-1.5 text-xs text-destructive">
-          {model.error}
+          {model.error || model.order.error}
         </p>
       ) : null}
     </div>
