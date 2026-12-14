@@ -35,7 +35,6 @@ export interface AiSession {
   leafId?: string;
   nativeLeafId?: string;
   connectionIds: string[];
-  connectionId?: string | null;
   updatedAt: number;
   deleted?: boolean;
   failed?: boolean;
@@ -45,11 +44,6 @@ export interface AiSession {
   spend?: AiSpend;
   spendSeen?: AiSpend;
   summary?: { upTo: string; count: number; text: string };
-}
-export function aiSessionConnection(session: AiSession): string | null {
-  return session.connectionId !== undefined
-    ? session.connectionId
-    : (session.connectionIds[0] ?? null);
 }
 export interface StoredProfile extends AiProfile {
   updatedAt: number;
@@ -123,9 +117,17 @@ function sanitizeRich(rich: NonNullable<AiMessage["rich"]>) {
   return result;
 }
 const sanitizedMessages = new WeakMap<AiMessage, AiMessage>();
-function sanitizeSession(session: AiSession): AiSession {
+function sanitizeSession({
+  connectionId,
+  ...session
+}: AiSession & { connectionId?: unknown }): AiSession {
+  const ids = Array.isArray(session.connectionIds) ? session.connectionIds : [];
   return {
     ...session,
+    connectionIds:
+      typeof connectionId === "string" && !ids.includes(connectionId)
+        ? [connectionId, ...ids]
+        : ids,
     messages: session.messages.map((message, index) => {
       const cached = sanitizedMessages.get(message);
       if (cached) return cached;
@@ -364,8 +366,20 @@ async function loadSessions() {
     legacySessions = false;
     persistData();
   }
-  applySessions(await readAiSessions());
+  const general: AiSession[] = [];
+  const stored = (await readAiSessions()).map((session) => {
+    if (!("connectionId" in session)) return session;
+    try {
+      const migrated = { ...sanitizeSession(session), updatedAt: session.updatedAt + 1 };
+      general.push(migrated);
+      return migrated;
+    } catch {
+      return session;
+    }
+  });
+  applySessions(stored);
   loadFailed = false;
+  if (general.length) await writeAiSessions(general).catch(() => undefined);
 }
 function flushSessions(): Promise<void> {
   flushing = flushing.then(async () => {

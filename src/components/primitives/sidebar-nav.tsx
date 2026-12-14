@@ -5,6 +5,7 @@ import { GlideMenu } from "./glide-menu";
 import { type SidebarNavItem, SidebarNavRow } from "./sidebar-nav-row";
 
 const EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
+const PAGE = 100;
 
 export function SidebarNav({
   label,
@@ -38,6 +39,7 @@ export function SidebarNav({
   const [collapsed, setCollapsed] = useState(false);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
+  const [limit, setLimit] = useState(PAGE);
   const search = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (searching) search.current?.focus();
@@ -178,7 +180,7 @@ export function SidebarNav({
           </div>
           <div className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 pb-2">
             <GlideMenu rowSelector="[data-row]" className="flex flex-col gap-px">
-              {visible.map((item) => (
+              {visible.slice(0, limit).map((item) => (
                 <SidebarNavRow
                   key={item.id}
                   item={item}
@@ -190,6 +192,15 @@ export function SidebarNav({
                 />
               ))}
             </GlideMenu>
+            {visible.length > limit && (
+              <button
+                type="button"
+                onClick={() => setLimit((value) => value + PAGE)}
+                className="flex h-8 w-full items-center rounded-md px-2 text-xs text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Ältere anzeigen
+              </button>
+            )}
             {needle && !visible.length && (
               <p className="px-2 py-2 text-xs text-muted-foreground">Keine Gespräche gefunden</p>
             )}

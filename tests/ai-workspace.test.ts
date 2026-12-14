@@ -14,7 +14,6 @@ import { readAiSessions, writeAiSessions } from "@/lib/ai/session-db";
 import {
   AI_PROVIDERS,
   type AiSession,
-  aiSessionConnection,
   aiSessionsLoaded,
   mergeAiRecords,
   useAiStore,
@@ -518,18 +517,82 @@ test("AI storage keeps saving other chats when one chat cannot be stored", () =>
     }
   }));
 
-test("AI sessions belong to the connection they were started on", () => {
-  const base = {
-    id: "s",
-    title: "",
-    profileId: "codex",
-    nativeId: null,
-    cwd: "",
-    messages: [],
-    updatedAt: 0,
-  };
-  expect(aiSessionConnection({ ...base, connectionIds: ["a", "b"], connectionId: "b" })).toBe("b");
-  expect(aiSessionConnection({ ...base, connectionIds: ["a"], connectionId: null })).toBeNull();
-  expect(aiSessionConnection({ ...base, connectionIds: ["a", "b"] })).toBe("a");
-  expect(aiSessionConnection({ ...base, connectionIds: [] })).toBeNull();
+test("AI startup turns connection-bound chats into general chats once and keeps their context", () =>
+  withStorage(async () => {
+    const legacy = (id: string, connectionId: string | null, connectionIds: string[], at: number) =>
+      ({
+        ...storedSession(id, `Antwort ${id}`, { connectionIds, updatedAt: at }),
+        connectionId,
+      }) as AiSession;
+    await writeAiSessions([
+      legacy("bound-a", "a", ["a", "b"], 100),
+      legacy("bound-b", "b", [], 200),
+      legacy("bound-none", null, ["c"], 300),
+      { ...legacy("bound-broken", "x", [], 350), messages: null } as unknown as AiSession,
+      storedSession("already-general", "Bleibt", { connectionIds: ["d"], updatedAt: 400 }),
+    ]);
+    const local = {
+      ...storedSession("local-bound", "Lokal", { updatedAt: 50 }),
+      connectionId: "e",
+    };
+    localStorage.setItem(
+      "l8db.ai",
+      JSON.stringify({ profiles: [], sessions: [local], servers: [] }),
+    );
+    const put = IDBObjectStore.prototype.put;
+    const written: string[] = [];
+    IDBObjectStore.prototype.put = function (...args: Parameters<IDBObjectStore["put"]>) {
+      written.push((args[0] as AiSession).id);
+      return put.apply(this, args);
+    };
+    try {
+      const fresh = (await import("@/lib/ai/store?general")) as typeof import("@/lib/ai/store");
+      await fresh.aiSessionsLoaded;
+      const ids = ["bound-a", "bound-b", "bound-none", "already-general", "local-bound"];
+      const raw = await readAiSessions(ids);
+      expect(raw.some((session) => "connectionId" in session)).toBe(false);
+      const byId = new Map(
+        fresh.useAiStore
+          .getState()
+          .sessions.filter((session) => ids.includes(session.id))
+          .map((session) => [session.id, session]),
+      );
+      expect([...byId.values()].some((session) => "connectionId" in session)).toBe(false);
+      expect(byId.get("bound-a")?.connectionIds).toEqual(["a", "b"]);
+      expect(byId.get("bound-b")?.connectionIds).toEqual(["b"]);
+      expect(byId.get("bound-none")?.connectionIds).toEqual(["c"]);
+      expect(byId.get("local-bound")?.connectionIds).toEqual(["e"]);
+      expect(byId.get("already-general")?.updatedAt).toBe(400);
+      expect(ids.map((id) => byId.get(id)?.updatedAt)).toEqual([101, 201, 301, 400, 50]);
+      expect(byId.get("bound-a")?.messages[0].text).toBe("Antwort bound-a");
+      expect(written.sort()).toEqual(["bound-a", "bound-b", "bound-none", "local-bound"]);
+      expect(fresh.useAiStore.getState().persistenceError).toBe("");
+      expect(
+        fresh.useAiStore.getState().sessions.some((entry) => entry.id === "bound-broken"),
+      ).toBe(false);
+      written.length = 0;
+      const again = (await import(
+        "@/lib/ai/store?general-again"
+      )) as typeof import("@/lib/ai/store");
+      await again.aiSessionsLoaded;
+      await Bun.sleep(200);
+      expect(written).toEqual([]);
+    } finally {
+      IDBObjectStore.prototype.put = put;
+    }
+  }));
+
+test("AI chats stay general when saved with a leftover connection binding", () => {
+  const previous = useAiStore.getState();
+  try {
+    useAiStore.getState().saveSession({
+      ...storedSession("leftover", "x", { connectionIds: ["b"] }),
+      connectionId: "a",
+    } as AiSession);
+    const saved = useAiStore.getState().sessions.find((session) => session.id === "leftover");
+    expect(saved && "connectionId" in saved).toBe(false);
+    expect(saved?.connectionIds).toEqual(["a", "b"]);
+  } finally {
+    useAiStore.setState(previous);
+  }
 });

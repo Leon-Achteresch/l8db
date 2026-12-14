@@ -55,13 +55,7 @@ import { aiFigures, aiThreadMarkdown } from "@/lib/ai/result";
 import { mergeAiRich, normalizeAiRich } from "@/lib/ai/rich";
 import { useAiSetupNeeded } from "@/lib/ai/setup";
 import { recordAiSpend, settleAiSpend } from "@/lib/ai/spend";
-import {
-  AI_PROVIDERS,
-  type AiSession,
-  aiSessionConnection,
-  aiUploadIds,
-  useAiStore,
-} from "@/lib/ai/store";
+import { AI_PROVIDERS, type AiSession, aiUploadIds, useAiStore } from "@/lib/ai/store";
 import { aiLatestLeaf, aiThread } from "@/lib/ai/thread";
 import { mergeAiUsage, summarizeAiUsage } from "@/lib/ai/usage";
 import { isReadOnlyConnection, type SavedConnection, useConnectionsStore } from "@/lib/connections";
@@ -144,9 +138,7 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
   const profile = state.profiles.find((entry) => entry.id === state.profileId) ?? state.profiles[0];
   const connections = useConnectionsStore((value) => value.connections);
   const activeId = useConnectionsStore((value) => value.activeId);
-  const sessions = state.sessions.filter(
-    (entry) => !entry.deleted && aiSessionConnection(entry) === activeId,
-  );
+  const sessions = state.sessions.filter((entry) => !entry.deleted);
   const session = sessions.find((entry) => entry.id === state.sessionId);
   const [cwd, setCwd] = useState("");
   const [prompt, setPrompt] = useState("");
@@ -165,7 +157,8 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
   const [skills, setSkills] = useState<{ name: string; path: string }[]>([]);
   const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
   const [selectedServers, setSelectedServers] = useState<string[]>([]);
-  const [mentioned, setMentioned] = useState<string[]>([]);
+  const [mentionState, setMentioned] = useState<string[]>([]);
+  const mentioned = mentionState.filter((id) => id !== activeId);
   const [contextItems, setContextItems] = useState<ChatContextItem[]>([]);
   const [editorContext, setEditorContext] = useState(true);
   const editorTabId = useRouterState({
@@ -551,7 +544,6 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
       cwd,
       messages: [],
       connectionIds: [],
-      connectionId: useConnectionsStore.getState().activeId,
       updatedAt: Date.now(),
     };
     const resume =
