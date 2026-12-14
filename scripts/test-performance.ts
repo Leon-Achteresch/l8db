@@ -105,6 +105,8 @@ const SUITES = {
     "tests/abandoned-jobs.test.ts",
     "tests/perf-filter-bar.test.ts",
     "tests/perf-blog-suggestions.test.ts",
+    "tests/perf-usage-consent.test.ts",
+    "tests/perf-telemetry-samplers.test.ts",
     "tests/performance-report.test.ts",
     "tests/perf-app-storage.test.ts",
     "tests/perf-storage-usage.test.ts",

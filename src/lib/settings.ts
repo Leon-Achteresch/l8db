@@ -77,6 +77,7 @@ export interface SettingsState {
   setCrashReports: (value: boolean) => void;
   usageMetrics: boolean;
   usageMetricsConsent: number;
+  usageMetricsAsked: number;
   setUsageMetrics: (value: boolean) => void;
   localUsageStats: boolean;
   setLocalUsageStats: (value: boolean) => void;
@@ -262,7 +263,7 @@ export const TABLE_APPEARANCE_DEFAULTS = {
   tableFilterMode: "simple",
 } satisfies Partial<SettingsState>;
 
-export const USAGE_METRICS_CONSENT = 2;
+export const USAGE_METRICS_CONSENT = 3;
 
 export const UI_SCALE_MIN = 80;
 export const UI_SCALE_MAX = 150;
@@ -298,6 +299,7 @@ export const DEFAULT_SETTINGS = {
   crashReports: false,
   usageMetrics: false,
   usageMetricsConsent: 0,
+  usageMetricsAsked: 0,
   localUsageStats: false,
   autoUpdateInstall: false,
   updateChannel: "stable" as UpdateChannel,
@@ -416,7 +418,11 @@ export const useSettingsStore = create<SettingsState>()(
       setUpdateChannel: (updateChannel) => set({ updateChannel }),
       setCrashReports: (crashReports) => set({ crashReports }),
       setUsageMetrics: (usageMetrics) =>
-        set({ usageMetrics, usageMetricsConsent: usageMetrics ? USAGE_METRICS_CONSENT : 0 }),
+        set({
+          usageMetrics,
+          usageMetricsConsent: usageMetrics ? USAGE_METRICS_CONSENT : 0,
+          usageMetricsAsked: USAGE_METRICS_CONSENT,
+        }),
       setLocalUsageStats: (localUsageStats) => set({ localUsageStats }),
       setSkippedUpdateVersion: (skippedUpdateVersion) => set({ skippedUpdateVersion }),
       setTourFinished: (tourFinished) => set({ tourFinished }),
@@ -532,6 +538,7 @@ export const useSettingsStore = create<SettingsState>()(
           ...DEFAULT_SETTINGS,
           tourFinished: state.tourFinished,
           onboardingDone: state.onboardingDone,
+          usageMetricsAsked: state.usageMetricsAsked,
         })),
     })),
     {
@@ -561,6 +568,8 @@ export const useSettingsStore = create<SettingsState>()(
             saved?.usageMetrics === true && typeof saved.usageMetricsConsent === "number"
               ? saved.usageMetricsConsent
               : 0,
+          usageMetricsAsked:
+            typeof saved?.usageMetricsAsked === "number" ? saved.usageMetricsAsked : 0,
           localUsageStats: saved?.localUsageStats === true,
           translateFilterOperators: saved?.translateFilterOperators !== false,
           uiScale: normalizeUiScale(saved?.uiScale),

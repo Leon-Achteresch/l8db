@@ -2499,7 +2499,10 @@ export async function seedSupabaseStudio(page: Page): Promise<void> {
   await page.addInitScript(() => {
     localStorage.setItem(
       "l8db.settings",
-      JSON.stringify({ state: { tourFinished: true, onboardingDone: true }, version: 1 }),
+      JSON.stringify({
+        state: { tourFinished: true, onboardingDone: true, usageMetricsAsked: 3 },
+        version: 1,
+      }),
     );
   });
 }

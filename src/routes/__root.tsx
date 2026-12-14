@@ -25,6 +25,7 @@ import { RouteNotFoundView } from "@/features/shell/route-not-found-view";
 import { SqlFileDrop } from "@/features/shell/sql-file-drop";
 import { AppTourHost } from "@/features/tour/app-tour-host";
 import { UpdateAvailableGate } from "@/features/updates/update-available-gate";
+import { UsageConsentHost } from "@/features/usage-consent/usage-consent-host";
 import { useDashboardChoiceStore } from "@/lib/dashboards/choice";
 import { useFeatureVideoStore } from "@/lib/feature-videos/store";
 import { useTasksStore } from "@/lib/tasks";
@@ -103,6 +104,7 @@ function RootComponent() {
           <WindowCloseGuard />
           <AppTourHost />
           <OnboardingHost />
+          {backgroundReady && <UsageConsentHost />}
           {backgroundReady && (
             <Suspense fallback={null}>
               <AutoSyncHost />

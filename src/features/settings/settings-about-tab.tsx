@@ -11,6 +11,8 @@ import { OpenSourceLicensesDialog } from "@/features/settings/open-source-licens
 import { ReportIssueDialog } from "@/features/settings/report-issue-dialog";
 import { SettingsRow } from "@/features/settings/settings-row";
 import { UpdateSection } from "@/features/settings/update-section";
+import { UsageExampleButton } from "@/features/settings/usage-example-button";
+import { UsageMetricsControl } from "@/features/settings/usage-metrics-control";
 import { copyText } from "@/lib/clipboard";
 import { useSettingsStore } from "@/lib/settings";
 import { websiteUrl } from "@/lib/website";
@@ -22,8 +24,6 @@ export function SettingsAboutTab() {
   const [licensesOpen, setLicensesOpen] = useState(false);
   const crashReports = useSettingsStore((s) => s.crashReports);
   const setCrashReports = useSettingsStore((s) => s.setCrashReports);
-  const usageMetrics = useSettingsStore((s) => s.usageMetrics);
-  const setUsageMetrics = useSettingsStore((s) => s.setUsageMetrics);
 
   const copyDiagnosticInfo = async () => {
     const info = await collectDiagnosticText();
@@ -87,12 +87,12 @@ export function SettingsAboutTab() {
             aria-label="Absturzberichte senden"
           />
         </SettingsRow>
-        <SettingsRow settingId="usage-metrics" featureId="settings.about.usage-metrics">
-          <Switch
-            checked={usageMetrics}
-            onCheckedChange={setUsageMetrics}
-            aria-label="Nutzungs- und Leistungsdaten an Sentry senden"
-          />
+        <SettingsRow
+          settingId="usage-metrics"
+          featureId="settings.about.usage-metrics"
+          aside={<UsageExampleButton />}
+        >
+          <UsageMetricsControl />
         </SettingsRow>
         <SettingsRow settingId="bug-report" featureId="settings.about.report-issue">
           <Button variant="outline" size="sm" onClick={() => setReportOpen(true)}>

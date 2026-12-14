@@ -18,6 +18,8 @@ import { Switch } from "@/components/ui/switch";
 import { SettingsRow } from "@/features/settings/settings-row";
 import { SettingsUsageAreas } from "@/features/settings/settings-usage-areas";
 import { SettingsUsageOperations } from "@/features/settings/settings-usage-operations";
+import { UsageExampleButton } from "@/features/settings/usage-example-button";
+import { UsageMetricsControl } from "@/features/settings/usage-metrics-control";
 import {
   formatUsageActivity,
   formatUsageCount,
@@ -34,8 +36,6 @@ export function SettingsUsageTab() {
   const summary = useMemo(() => summarizeUsageStatistics(statistics), [statistics]);
   const localUsageStats = useSettingsStore((state) => state.localUsageStats);
   const setLocalUsageStats = useSettingsStore((state) => state.setLocalUsageStats);
-  const usageMetrics = useSettingsStore((state) => state.usageMetrics);
-  const setUsageMetrics = useSettingsStore((state) => state.setUsageMetrics);
 
   const downloadStatistics = () => {
     let url: string | undefined;
@@ -72,12 +72,8 @@ export function SettingsUsageTab() {
         werden nicht erfasst.
       </p>
 
-      <SettingsRow settingId="usage-metrics">
-        <Switch
-          checked={usageMetrics}
-          onCheckedChange={setUsageMetrics}
-          aria-label="Nutzungs- und Leistungsdaten an Sentry senden"
-        />
+      <SettingsRow settingId="usage-metrics" aside={<UsageExampleButton />}>
+        <UsageMetricsControl />
       </SettingsRow>
 
       <div className="flex flex-wrap items-center justify-between gap-3">

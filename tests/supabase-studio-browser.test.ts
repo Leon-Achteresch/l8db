@@ -24,7 +24,12 @@ async function openStudio(section: string, sorting = false) {
       localStorage.setItem(
         "l8db.settings",
         JSON.stringify({
-          state: { tourFinished: true, onboardingDone: true, filterBarSorting: true },
+          state: {
+            tourFinished: true,
+            onboardingDone: true,
+            usageMetricsAsked: 3,
+            filterBarSorting: true,
+          },
           version: 1,
         }),
       );

@@ -40,7 +40,10 @@ test.skipIf(!process.env.L8DB_REDIS_BROWSER)(
       ({ database, provider, port }) => {
         localStorage.setItem(
           "l8db.settings",
-          JSON.stringify({ state: { tourFinished: true, onboardingDone: true }, version: 0 }),
+          JSON.stringify({
+            state: { tourFinished: true, onboardingDone: true, usageMetricsAsked: 3 },
+            version: 0,
+          }),
         );
         localStorage.setItem(
           "l8db.connections",

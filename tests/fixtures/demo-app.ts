@@ -319,7 +319,7 @@ export async function seedDemoApp(
       localStorage.setItem(
         "l8db.settings",
         JSON.stringify({
-          state: { tourFinished: true, onboardingDone: true, ...settings },
+          state: { tourFinished: true, onboardingDone: true, usageMetricsAsked: 3, ...settings },
           version: 0,
         }),
       );

@@ -86,7 +86,10 @@ function mockTauriInit(seeds: Record<string, string>) {
     if (!key.startsWith("test.")) localStorage.setItem(key, value);
 }
 const ONBOARDED = {
-  "l8db.settings": JSON.stringify({ state: { onboardingDone: true }, version: 0 }),
+  "l8db.settings": JSON.stringify({
+    state: { onboardingDone: true, usageMetricsAsked: 3 },
+    version: 0,
+  }),
 };
 
 async function createServer() {
@@ -383,7 +386,7 @@ test.skipIf(!process.env.L8DB_TOUR_BROWSER)(
     try {
       await page.addInitScript(mockTauriInit, {
         "l8db.settings": JSON.stringify({
-          state: { tourFinished: true, onboardingDone: true },
+          state: { tourFinished: true, onboardingDone: true, usageMetricsAsked: 3 },
           version: 0,
         }),
       });

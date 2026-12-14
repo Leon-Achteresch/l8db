@@ -20,6 +20,7 @@ interface Props {
   featureId?: NewFeatureId;
   resetDisabled?: boolean;
   stacked?: boolean;
+  aside?: ReactNode;
 }
 
 export function SettingsRow({
@@ -30,6 +31,7 @@ export function SettingsRow({
   featureId,
   resetDisabled,
   stacked = false,
+  aside,
 }: Props) {
   const { ref, isNew } = useNewFeatureVisibility<HTMLDivElement>(featureId);
   const { modified, reset } = useModifiedSettings();
@@ -92,8 +94,15 @@ export function SettingsRow({
           </code>
         ) : null}
       </div>
-      {children ? (
-        <div className={cn("flex min-w-0 flex-wrap", stacked ? "w-full" : "shrink-0 justify-end")}>
+      {children || aside ? (
+        <div
+          className={cn(
+            "flex min-w-0 flex-wrap",
+            stacked ? "w-full" : "shrink-0 justify-end",
+            aside && "items-center gap-2",
+          )}
+        >
+          {aside}
           <fieldset disabled={managed} className="contents">
             {children}
           </fieldset>

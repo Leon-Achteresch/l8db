@@ -708,7 +708,10 @@ export const EXTRA = {
 export function automationStorage(theme: "light" | "dark"): Record<string, string> {
   return {
     theme,
-    "l8db.settings": JSON.stringify({ state: { onboardingDone: true }, version: 0 }),
+    "l8db.settings": JSON.stringify({
+      state: { onboardingDone: true, usageMetricsAsked: 3 },
+      version: 0,
+    }),
     "l8db.tour": JSON.stringify({ state: { offerDismissed: true }, version: 0 }),
     "l8db.connections": JSON.stringify({
       state: { connections: [CONNECTION], activeId: null, recentIds: [] },
