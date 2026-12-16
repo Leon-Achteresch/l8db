@@ -404,10 +404,12 @@ export const TableTabsSortableTab = memo(function TableTabsSortableTab({
             <ContextMenuSeparator />
             <ContextMenuItem
               onSelect={() => {
-                void import("@/lib/shared-tab-open").then(({ captureSharedTab, copySharedTabLink }) => {
-                  const shared = captureSharedTab(tab);
-                  if (shared) void copySharedTabLink(shared);
-                });
+                void import("@/lib/shared-tab-open").then(
+                  ({ captureSharedTab, copySharedTabLink }) => {
+                    const shared = captureSharedTab(tab);
+                    if (shared) void copySharedTabLink(shared);
+                  },
+                );
               }}
             >
               Link kopieren

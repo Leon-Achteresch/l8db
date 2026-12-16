@@ -72,7 +72,10 @@ function collectDataGripNodes(
       const name = current.name;
       if (name === "data-source" || (name.length === 11 && name.toLowerCase() === "data-source")) {
         dataSources.push(current);
-      } else if (name === "sshConfig" || (name.length === 9 && name.toLowerCase() === "sshconfig")) {
+      } else if (
+        name === "sshConfig" ||
+        (name.length === 9 && name.toLowerCase() === "sshconfig")
+      ) {
         const id = attribute(current, "id");
         if (id && !configs.has(id)) configs.set(id, current);
       }
@@ -162,7 +165,8 @@ function absorb(fragment: Fragment, element: XmlElement) {
       if (!ssh) ssh = child;
     }
   }
-  const resolvedUser = userName || username || user || attribute(element, "user-name", "username", "user");
+  const resolvedUser =
+    userName || username || user || attribute(element, "user-name", "username", "user");
   if (resolvedUser) fragment.user = resolvedUser;
   fragment.product ||= attribute(dbInfo ?? element, "product");
   if (ssh && sshEnabled(ssh)) fragment.ssh = ssh;

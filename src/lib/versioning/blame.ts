@@ -56,7 +56,11 @@ export function parseBlame(porcelain: string): { text: string; lines: BlameCommi
         lines[line - 1] = current;
         content[line - 1] = porcelain.slice(pos + 1, end);
       }
-    } else if (end - pos >= 44 && porcelain.charCodeAt(pos + 40) === 32 && isHex40(porcelain, pos)) {
+    } else if (
+      end - pos >= 44 &&
+      porcelain.charCodeAt(pos + 40) === 32 &&
+      isHex40(porcelain, pos)
+    ) {
       let i = pos + 41;
       const d1 = i;
       while (i < end) {
@@ -218,7 +222,11 @@ export function mapLines(file: string, text: string): (number | null)[] {
     leftStart++;
     rightStart++;
   }
-  while (leftEnd > leftStart && rightEnd > rightStart && left[leftEnd - 1] === right[rightEnd - 1]) {
+  while (
+    leftEnd > leftStart &&
+    rightEnd > rightStart &&
+    left[leftEnd - 1] === right[rightEnd - 1]
+  ) {
     leftEnd--;
     rightEnd--;
     map[rightEnd] = leftEnd;

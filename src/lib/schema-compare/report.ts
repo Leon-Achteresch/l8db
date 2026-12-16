@@ -32,7 +32,7 @@ const ATTRIBUTE_LABEL_ENTRIES = Object.entries(ATTRIBUTE_LABELS);
 function hasBidiChars(text: string): boolean {
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i);
-    if (c >= 0x2028 && ((c <= 0x202e) || (c >= 0x2066 && c <= 0x2069))) return true;
+    if (c >= 0x2028 && (c <= 0x202e || (c >= 0x2066 && c <= 0x2069))) return true;
   }
   return false;
 }

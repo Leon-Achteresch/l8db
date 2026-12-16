@@ -109,9 +109,10 @@ function writeCanonical(value: unknown): string {
     for (let i = 0; i < len; i++) {
       if (i > 0) out += ",";
       const item = value[i];
-      out += item === undefined || typeof item === "function" || typeof item === "symbol"
-        ? "null"
-        : writeCanonical(item);
+      out +=
+        item === undefined || typeof item === "function" || typeof item === "symbol"
+          ? "null"
+          : writeCanonical(item);
     }
     return `${out}]`;
   }
@@ -141,7 +142,8 @@ function writeCanonical(value: unknown): string {
 }
 
 export function canonicalJson(value: unknown): string {
-  if (value === undefined || typeof value === "function" || typeof value === "symbol") return "null";
+  if (value === undefined || typeof value === "function" || typeof value === "symbol")
+    return "null";
   return writeCanonical(value);
 }
 

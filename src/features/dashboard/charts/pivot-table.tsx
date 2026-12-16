@@ -48,8 +48,7 @@ export function PivotTable({
   const measure = shape.metrics[0];
   const queried = exact && !exact.complete ? exact : null;
   const needFallbackTotals = Boolean(options.totals && !queried);
-  const fastSumTotals =
-    needFallbackTotals && (measure?.agg === undefined || measure.agg === "sum");
+  const fastSumTotals = needFallbackTotals && (measure?.agg === undefined || measure.agg === "sum");
   const rowSums = fastSumTotals ? new Float64Array(numRows) : null;
   const rowCounts = fastSumTotals ? new Uint32Array(numRows) : null;
   const colSums = fastSumTotals ? new Float64Array(numCols) : null;
@@ -106,16 +105,14 @@ export function PivotTable({
     if (queried?.pending) return "…";
     if (exactRows) return show(exactRows.get(y));
     if (queried) return "–";
-    if (fastSumTotals && rowSums && rowCounts)
-      return rowCounts[ri] > 0 ? show(rowSums[ri]) : "–";
+    if (fastSumTotals && rowSums && rowCounts) return rowCounts[ri] > 0 ? show(rowSums[ri]) : "–";
     return fallback(rowValues?.[ri]);
   };
   const columnTotal = (ci: number, x: string) => {
     if (queried?.pending) return "…";
     if (exactColumns) return show(exactColumns.get(x));
     if (queried) return "–";
-    if (fastSumTotals && colSums && colCounts)
-      return colCounts[ci] > 0 ? show(colSums[ci]) : "–";
+    if (fastSumTotals && colSums && colCounts) return colCounts[ci] > 0 ? show(colSums[ci]) : "–";
     return fallback(colValues?.[ci]);
   };
   const grandTotal = queried?.pending

@@ -91,9 +91,7 @@ function parse4(text: string, offset: number): number {
   return hi * 100 + lo;
 }
 
-export function oracleMoment(
-  value: string,
-): {
+export function oracleMoment(value: string): {
   day: string;
   time: string;
   fraction: string;

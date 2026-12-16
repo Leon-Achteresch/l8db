@@ -455,7 +455,8 @@ export function placeOpenTab(key: string, before: string | null) {
     }
   }
   if (fromIndex === -1) return;
-  const target = beforeIndex === -1 ? tabs.length - 1 : beforeIndex > fromIndex ? beforeIndex - 1 : beforeIndex;
+  const target =
+    beforeIndex === -1 ? tabs.length - 1 : beforeIndex > fromIndex ? beforeIndex - 1 : beforeIndex;
   if (target === fromIndex) return;
   const tab = tabs[fromIndex];
   const next = tabs.slice();

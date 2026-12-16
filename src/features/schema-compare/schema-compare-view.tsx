@@ -255,7 +255,9 @@ export function SchemaCompareView({ tabId }: { tabId?: string } = {}) {
   );
 
   const activeItem = activeKey ? (itemsByKey.get(activeKey) ?? null) : null;
-  const activeRelated = activeItem ? (childrenByParent.get(activeItem.name) ?? EMPTY_ITEMS) : EMPTY_ITEMS;
+  const activeRelated = activeItem
+    ? (childrenByParent.get(activeItem.name) ?? EMPTY_ITEMS)
+    : EMPTY_ITEMS;
 
   const runnable = !problem && !loading;
 

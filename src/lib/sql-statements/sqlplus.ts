@@ -111,7 +111,10 @@ export function substitute(
           continue;
         }
       }
-    } else if (code === close.charCodeAt(0) && (close.length === 1 || text.startsWith(close, index))) {
+    } else if (
+      code === close.charCodeAt(0) &&
+      (close.length === 1 || text.startsWith(close, index))
+    ) {
       index += close.length;
       close = null;
       continue;
