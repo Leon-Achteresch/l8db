@@ -129,7 +129,9 @@ run("keyboard runs, cancels and restarts without showing an old report", async (
   await setScenario(page, "findings");
   await page.keyboard.press("Enter");
   expect(await status(page).textContent()).toContain("Prüft die ganze Datei");
-  expect(await page.locator("section > p").count()).toBe(0);
+  await page.waitForFunction(() => document.querySelectorAll("section > p").length === 0, null, {
+    timeout: 1000,
+  });
   await status(page).getByText("1.234 Befunde").waitFor();
   expect(await page.locator("section tbody tr").count()).toBe(10);
   expect(await page.getByText("+1.224 weitere Befunde").count()).toBe(1);
