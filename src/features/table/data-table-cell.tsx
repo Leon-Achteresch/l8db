@@ -8,7 +8,6 @@ import { useQueryQolSettings } from "@/lib/query-qol-settings";
 import { stagedMarkOf } from "@/lib/staged-edits";
 import { cellPreviewLimit, tableCellPreview, truncateCellPreview } from "@/lib/table-cell-preview";
 import { timestampCellText } from "@/lib/timestamp-display";
-import { cn } from "@/lib/utils";
 import { cellValueBadge } from "@/lib/value-viewers/detect";
 import { GridStyleContext } from "./data-table/grid-style-context";
 import { DataTableCellBadge } from "./data-table-cell/data-table-cell-badge";
@@ -96,15 +95,15 @@ export const DataTableCell = memo(function DataTableCell({
   const columnId = column.id;
   const editable = canSave && (!canEditCell || canEditCell(row.original, columnId));
   const value = cellIndex > 0 ? row.getValue(columnId) : undefined;
-  const timestamps = useQueryQolSettings((s) => s.timestamps);
   const dataType = column.columnDef.meta?.dataType;
   const gridStyle = useContext(GridStyleContext);
+  const timestamps = gridStyle.timestamps ?? useQueryQolSettings.getState().timestamps;
+  const numbers = gridStyle.numbers ?? useQueryQolSettings.getState().numbers;
   const kind = gridStyle.databaseKind;
   const timestamp = useMemo(
     () => timestampCellText(value, timestamps, kind, dataType),
     [value, timestamps, kind, dataType],
   );
-  const numbers = useQueryQolSettings((state) => state.numbers);
   const number = useMemo(
     () => (cellIndex > 0 && !hasCustomContent ? numberCellText(value, numbers, dataType) : null),
     [cellIndex, hasCustomContent, value, numbers, dataType],
@@ -159,6 +158,24 @@ export const DataTableCell = memo(function DataTableCell({
               ? "color-mix(in oklab, var(--primary) 15%, transparent)"
               : "color-mix(in oklab, var(--muted) 40%, transparent)"
             : "transparent";
+
+  const cellClassName = buildCellClassName({
+    tableStyle,
+    cellIndex,
+    previewKind: preview.kind,
+    monochromeCells,
+    columnStyle,
+    hasBadge: !!badge,
+    hasCustomContent,
+    isMarked,
+    isSticky,
+    isPinned: pinnedOffset !== null,
+    stagedCell,
+    isSelected,
+    isMatch,
+    isActiveMatch,
+    isActive,
+  });
 
   return (
     <td
@@ -215,65 +232,7 @@ export const DataTableCell = memo(function DataTableCell({
             ? { gridColumn }
             : undefined
       }
-      className={cn(
-        "align-middle border-b border-r border-border/30 select-text cursor-default text-left overflow-hidden whitespace-nowrap text-ellipsis font-mono text-xs leading-5",
-        tableStyle === "classic"
-          ? "px-3 py-[var(--ui-cell-padding)]"
-          : tableStyle === "semantic"
-            ? "px-2 py-[max(0rem,calc(var(--ui-cell-padding)-0.125rem))]"
-            : "px-2 py-[max(0rem,calc(var(--ui-cell-padding)-0.25rem))]",
-        cellIndex > 0 &&
-          tableStyle !== "semantic" &&
-          (tableStyle !== "classic" && preview.kind === "null"
-            ? "text-muted-foreground italic"
-            : monochromeCells
-              ? cn("text-foreground", preview.kind === "number" && "tabular-nums")
-              : VALUE_CLASSES[preview.kind]),
-        cellIndex > 0 &&
-          tableStyle === "semantic" &&
-          (columnStyle?.primaryKey && !badge
-            ? "text-amber-600 dark:text-amber-400"
-            : columnStyle?.numeric
-              ? "text-foreground"
-              : columnStyle?.kind === "uuid"
-                ? "text-foreground/85"
-                : "text-foreground/90"),
-        tableStyle === "semantic" &&
-          cellIndex > 0 &&
-          !columnStyle?.numeric &&
-          columnStyle?.kind !== "key" &&
-          columnStyle?.kind !== "uuid" &&
-          "font-sans",
-        tableStyle === "semantic" && hasCustomContent && "text-blue-600 dark:text-blue-400",
-        tableStyle !== "classic" && columnStyle?.numeric && "text-right tabular-nums",
-        cellIndex === 0 &&
-          "w-12 border-r border-border sticky left-0 z-10 text-center text-muted-foreground select-none",
-        cellIndex === 0 && tableStyle !== "classic" && "px-1",
-        cellIndex === 0 && isMarked && "text-primary",
-        pinnedOffset !== null &&
-          "sticky z-10 border-r border-border shadow-[1px_0_0_0_var(--border)]",
-        isSticky &&
-          cn(
-            "after:pointer-events-none after:absolute after:inset-0 after:-z-10 after:bg-[var(--cell-tint)]",
-            isMarked
-              ? "bg-[color-mix(in_oklab,var(--primary)_10%,var(--background))]"
-              : "bg-[var(--row-bg,var(--background))] row-hover:bg-[color-mix(in_oklab,var(--muted)_15%,var(--row-bg,var(--background)))]",
-          ),
-        stagedCell && !isSelected && "bg-amber-400/20",
-        !isSticky && isSelected && "bg-primary/10",
-        !isSticky && isMatch && "bg-amber-400/15",
-        isActiveMatch &&
-          cn(
-            "outline outline-2 -outline-offset-2 outline-amber-500",
-            !isSticky && "relative z-2 bg-amber-400/30",
-          ),
-        isActive &&
-          cn(
-            "outline outline-2 outline-inset -outline-offset-2 outline-primary/70 shadow-[inset_0_0_0_1px_rgba(59,130,246,0.1)]",
-            !isSticky && "relative z-1 bg-primary/[0.03]",
-          ),
-        !isActive && cellIndex > 0 && !isSticky && "grid-hover:bg-muted/10",
-      )}
+      className={cellClassName}
     >
       {cellIndex === 0 ? (
         <button
@@ -377,3 +336,100 @@ export const DataTableCell = memo(function DataTableCell({
     </td>
   );
 });
+
+const CELL_BASE =
+  "align-middle border-b cursor-default overflow-hidden whitespace-nowrap text-ellipsis text-xs leading-5";
+
+function buildCellClassName(p: {
+  tableStyle: string;
+  cellIndex: number;
+  previewKind: keyof typeof VALUE_CLASSES;
+  monochromeCells: boolean;
+  columnStyle: { primaryKey: boolean; numeric: boolean; kind: string } | undefined;
+  hasBadge: boolean;
+  hasCustomContent: boolean;
+  isMarked: boolean;
+  isSticky: boolean;
+  isPinned: boolean;
+  stagedCell: boolean;
+  isSelected: boolean;
+  isMatch: boolean;
+  isActiveMatch: boolean;
+  isActive: boolean;
+}): string {
+  const font =
+    p.tableStyle === "semantic" &&
+    p.cellIndex > 0 &&
+    !p.columnStyle?.numeric &&
+    p.columnStyle?.kind !== "key" &&
+    p.columnStyle?.kind !== "uuid"
+      ? "font-sans"
+      : "font-mono";
+  const padX =
+    p.cellIndex === 0 && p.tableStyle !== "classic"
+      ? "px-1"
+      : p.tableStyle === "classic"
+        ? "px-3"
+        : "px-2";
+  const padY =
+    p.tableStyle === "classic"
+      ? "py-[var(--ui-cell-padding)]"
+      : p.tableStyle === "semantic"
+        ? "py-[max(0rem,calc(var(--ui-cell-padding)-0.125rem))]"
+        : "py-[max(0rem,calc(var(--ui-cell-padding)-0.25rem))]";
+  const borderR = p.isSticky ? "border-r border-border" : "border-r border-border/30";
+  const select = p.cellIndex === 0 ? "select-none" : "select-text";
+  const align =
+    p.cellIndex === 0
+      ? "text-center"
+      : p.tableStyle !== "classic" && p.columnStyle?.numeric
+        ? "text-right tabular-nums"
+        : "text-left";
+  let textColor = "";
+  if (p.cellIndex === 0) {
+    textColor = p.isMarked ? "text-primary" : "text-muted-foreground";
+  } else if (p.tableStyle === "semantic") {
+    textColor = p.hasCustomContent
+      ? "text-blue-600 dark:text-blue-400"
+      : p.columnStyle?.primaryKey && !p.hasBadge
+        ? "text-amber-600 dark:text-amber-400"
+        : p.columnStyle?.numeric
+          ? "text-foreground"
+          : p.columnStyle?.kind === "uuid"
+            ? "text-foreground/85"
+            : "text-foreground/90";
+  } else if (p.tableStyle !== "classic" && p.previewKind === "null") {
+    textColor = "text-muted-foreground italic";
+  } else if (p.monochromeCells) {
+    textColor = p.previewKind === "number" ? "text-foreground tabular-nums" : "text-foreground";
+  } else {
+    textColor = VALUE_CLASSES[p.previewKind];
+  }
+  let out = `${CELL_BASE} ${borderR} ${select} ${align} ${font} ${padX} ${padY} ${textColor}`;
+  if (p.isSticky) {
+    out +=
+      p.cellIndex === 0
+        ? " w-12 sticky left-0 z-10"
+        : " sticky z-10 shadow-[1px_0_0_0_var(--border)]";
+    if (p.cellIndex === 0 && p.isPinned) out += " shadow-[1px_0_0_0_var(--border)]";
+    out +=
+      " after:pointer-events-none after:absolute after:inset-0 after:-z-10 after:bg-[var(--cell-tint)]";
+    if (p.stagedCell && !p.isSelected) out += " bg-amber-400/20";
+    else
+      out += p.isMarked
+        ? " bg-[color-mix(in_oklab,var(--primary)_10%,var(--background))]"
+        : " bg-[var(--row-bg,var(--background))] row-hover:bg-[color-mix(in_oklab,var(--muted)_15%,var(--row-bg,var(--background)))]";
+  } else {
+    if (p.isActive) out += " relative z-1 bg-primary/[0.03]";
+    else if (p.isActiveMatch) out += " relative z-2 bg-amber-400/30";
+    else if (p.isMatch) out += " bg-amber-400/15";
+    else if (p.isSelected) out += " bg-primary/10";
+    else if (p.stagedCell) out += " bg-amber-400/20";
+    if (!p.isActive && p.cellIndex > 0) out += " grid-hover:bg-muted/10";
+  }
+  if (p.isActive)
+    out +=
+      " outline outline-2 outline-inset -outline-offset-2 outline-primary/70 shadow-[inset_0_0_0_1px_rgba(59,130,246,0.1)]";
+  else if (p.isActiveMatch) out += " outline outline-2 -outline-offset-2 outline-amber-500";
+  return out;
+}

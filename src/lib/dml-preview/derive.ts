@@ -281,6 +281,7 @@ function normalizedStatement(raw: string, dialect: string): { text: string; toke
 }
 
 function maskLiterals(text: string, dialect: string): string {
+  if (text.indexOf("'") < 0 && text.indexOf("$") < 0) return text;
   const parts: string[] = [];
   let cursor = 0;
   let i = 0;
@@ -431,18 +432,28 @@ function stripLockHints(text: string, dialect: string): string {
     .trim();
 }
 
-function functionIssue(text: string, dialect: string): string | null {
-  const masked = maskLiterals(text, dialect);
-  const words = sqlTokens(masked, dialect);
-  for (const [index, token] of words.entries()) {
-    if (SIDE_EFFECT_WORDS.has(token.word))
-      return `Sequenzzugriff (${token.word}) verändert Zähler und wird nicht ausgeführt.`;
-    if (token.word === "NEXT" && words[index + 1]?.word === "VALUE")
-      return "Sequenzzugriff (NEXT VALUE FOR) verändert Zähler und wird nicht ausgeführt.";
+const FUNC_CALL_PATTERN =
+  /("(?:[^"]|"")*"|`(?:[^`]|``)*`|\[(?:[^\]]|\]\])*\]|[A-Za-z_][\w$#]*)(?:\s*\.\s*("(?:[^"]|"")*"|`(?:[^`]|``)*`|\[(?:[^\]]|\]\])*\]|[A-Za-z_][\w$#]*))*\s*\(/g;
+
+const SIDE_EFFECT_HINT_RE = /\b(?:nextval|currval|setval|next)\b/i;
+
+function functionIssueFrom(masked: string, words: Token[] | null): string | null {
+  if (words) {
+    for (let index = 0; index < words.length; index++) {
+      const token = words[index];
+      if (SIDE_EFFECT_WORDS.has(token.word))
+        return `Sequenzzugriff (${token.word}) verändert Zähler und wird nicht ausgeführt.`;
+      if (token.word === "NEXT" && words[index + 1]?.word === "VALUE")
+        return "Sequenzzugriff (NEXT VALUE FOR) verändert Zähler und wird nicht ausgeführt.";
+    }
   }
-  const pattern =
-    /("(?:[^"]|"")*"|`(?:[^`]|``)*`|\[(?:[^\]]|\]\])*\]|[A-Za-z_][\w$#]*)(?:\s*\.\s*("(?:[^"]|"")*"|`(?:[^`]|``)*`|\[(?:[^\]]|\]\])*\]|[A-Za-z_][\w$#]*))*\s*\(/g;
-  for (const match of masked.matchAll(pattern)) {
+  if (masked.indexOf("(") < 0) return null;
+  FUNC_CALL_PATTERN.lastIndex = 0;
+  for (
+    let match = FUNC_CALL_PATTERN.exec(masked);
+    match !== null;
+    match = FUNC_CALL_PATTERN.exec(masked)
+  ) {
     const full = match[0].replace(/\s*\($/, "");
     const parts = full.split(/\s*\.\s*/);
     const name = unquote(parts[parts.length - 1]).toUpperCase();
@@ -452,6 +463,12 @@ function functionIssue(text: string, dialect: string): string | null {
     return `Funktion „${full}“ wird für die Vorschau nicht ausgeführt, weil Seiteneffekte nicht ausgeschlossen sind.`;
   }
   return null;
+}
+
+function functionIssue(text: string, dialect: string): string | null {
+  const masked = maskLiterals(text, dialect);
+  const words = SIDE_EFFECT_HINT_RE.test(masked) ? sqlTokens(masked, dialect) : null;
+  return functionIssueFrom(masked, words);
 }
 
 function firstIssue(parts: string[], dialect: string): string | null {
@@ -464,9 +481,12 @@ function firstIssue(parts: string[], dialect: string): string | null {
 
 function simpleExpression(text: string, dialect: string): boolean {
   if (!text || /^DEFAULT$/i.test(text.trim())) return false;
-  const words = sqlTokens(maskLiterals(text, dialect), dialect);
-  if (words.some((token) => token.word === "SELECT")) return false;
-  return functionIssue(text, dialect) === null;
+  const masked = maskLiterals(text, dialect);
+  const words = sqlTokens(masked, dialect);
+  for (let i = 0; i < words.length; i++) {
+    if (words[i].word === "SELECT") return false;
+  }
+  return functionIssueFrom(masked, words) === null;
 }
 
 function findClauses(tokens: Token[], from: number, words: string[]): Clause[] {
@@ -863,11 +883,53 @@ export function hasBindParameters(sql: string, kind?: DatabaseKind): boolean {
   return editorBindParams(sql, kind).length > 0;
 }
 
+const MAYBE_DML_FIRST = new Set(["UPDATE", "DELETE", "MERGE", "INSERT", "WITH"]);
+
+function isAsciiWordStart(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
+}
+
+function isAsciiWordPart(code: number): boolean {
+  return isAsciiWordStart(code) || (code >= 48 && code <= 57) || code === 36;
+}
+
+function firstTopLevelWord(sql: string, dialect: string): string | null {
+  const len = sql.length;
+  let i = 0;
+  while (i < len && sql.charCodeAt(i) <= 32) i++;
+  if (i >= len) return null;
+  const code = sql.charCodeAt(i);
+  if (isAsciiWordStart(code)) {
+    if (
+      dialect !== "oracle" ||
+      !(
+        ((code === 113 || code === 81) && sql.charCodeAt(i + 1) === 39) ||
+        ((code === 110 || code === 78) &&
+          (sql.charCodeAt(i + 1) === 113 || sql.charCodeAt(i + 1) === 81) &&
+          sql.charCodeAt(i + 2) === 39)
+      )
+    ) {
+      let end = i + 1;
+      while (end < len && isAsciiWordPart(sql.charCodeAt(end))) end++;
+      return sql.slice(i, end).toUpperCase();
+    }
+  }
+  const first = sqlTokens(sql, dialect, undefined, undefined, 1)[0];
+  if (first?.depth !== 0) return null;
+  return first.word;
+}
+
 export function needsDmlPreview(sql: string, dialect: string): boolean {
   if (!sql.trim()) return false;
-  return splitSqlStatements(sql, dialect).statements.some(
-    (statement) => kindOfTokens(sqlTokens(statement.text, dialect)) !== null,
-  );
+  const { statements } = splitSqlStatements(sql, dialect);
+  for (let i = 0; i < statements.length; i++) {
+    const stmt = statements[i].text;
+    const first = firstTopLevelWord(stmt, dialect);
+    if (!first || !MAYBE_DML_FIRST.has(first)) continue;
+    if (first === "UPDATE" || first === "DELETE" || first === "MERGE") return true;
+    if (kindOfTokens(sqlTokens(stmt, dialect)) !== null) return true;
+  }
+  return false;
 }
 
 export function deriveDmlPreview(
@@ -875,27 +937,59 @@ export function deriveDmlPreview(
   dialect: string,
   limit = 100,
 ): DmlPreviewDerivation | null {
-  const statements = splitSqlStatements(sql, dialect).statements.flatMap((statement) => {
-    const { text, tokens } = normalizedStatement(statement.text, dialect);
-    if (!text) return [];
-    return [{ text, tokens, kind: kindOfTokens(tokens) }];
-  });
-  const relevant = statements.filter((statement) => statement.kind !== null);
-  if (!relevant.length) return null;
-  const firstKind = relevant[0].kind;
+  const stmts = splitSqlStatements(sql, dialect).statements;
+  const rawTexts = new Array<string>(stmts.length);
+  for (let i = 0; i < stmts.length; i++) rawTexts[i] = stmts[i].text;
+  let totalNonEmpty = 0;
+  let firstRelevant: { text: string; tokens: Token[]; kind: DmlKind | "cte" } | null = null;
+  let whereMissing = false;
+  for (let i = 0; i < rawTexts.length; i++) {
+    const raw = rawTexts[i];
+    const first = firstTopLevelWord(raw, dialect);
+    if (first !== null && !MAYBE_DML_FIRST.has(first)) {
+      if (first !== ";") {
+        totalNonEmpty++;
+        if (totalNonEmpty > 1 && firstRelevant && whereMissing) break;
+        continue;
+      }
+    }
+    if (totalNonEmpty >= 1 && firstRelevant !== null) {
+      if (first === "UPDATE" || first === "DELETE") {
+        totalNonEmpty++;
+        if (!whereMissing && !hasTopLevelWhere(sqlTokens(raw, dialect))) whereMissing = true;
+        if (whereMissing) break;
+        continue;
+      }
+      if (first === "INSERT" || first === "MERGE" || first === "WITH") {
+        totalNonEmpty++;
+        continue;
+      }
+    }
+    const { text, tokens } = normalizedStatement(raw, dialect);
+    if (!text) continue;
+    totalNonEmpty++;
+    const kind = kindOfTokens(tokens);
+    if (kind !== null) {
+      if (firstRelevant === null) {
+        firstRelevant = { text, tokens, kind };
+      }
+      if ((kind === "update" || kind === "delete") && !hasTopLevelWhere(tokens)) {
+        whereMissing = true;
+        if (totalNonEmpty > 1) break;
+      }
+    }
+  }
+  if (!firstRelevant) return null;
+  const firstKind = firstRelevant.kind;
   const kind = firstKind === "cte" ? null : firstKind;
-  if (statements.length > 1)
+  if (totalNonEmpty > 1)
     return unavailable(
       sql.trim(),
       kind,
       "Das Skript enthält mehrere Anweisungen. Die Vorschau ist nur für eine einzelne Anweisung möglich, weil jede Anweisung die Daten der nächsten verändert.",
-      relevant.some(
-        (statement) =>
-          (statement.kind === "update" || statement.kind === "delete") &&
-          !hasTopLevelWhere(statement.tokens),
-      ),
+      whereMissing,
     );
-  const { text, tokens } = relevant[0];
+  const { text, tokens } = firstRelevant;
   const safeLimit = Math.max(1, Math.min(1000, Math.floor(limit)));
   if (firstKind === "cte")
     return unavailable(

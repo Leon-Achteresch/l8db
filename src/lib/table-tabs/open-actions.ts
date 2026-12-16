@@ -51,19 +51,31 @@ export function createOpenActions(
         table: tab.table,
         entityType: tab.entityType ?? "table",
       };
-      const key = tabKey(tableTab);
       set((state) => {
-        const index = state.tabs.findIndex((t) => tabKey(t) === key);
-        if (index === -1) {
-          return storeFor([...state.tabs, tableTab], state);
+        const tabs = state.tabs;
+        let index = -1;
+        for (let i = 0; i < tabs.length; i++) {
+          const t = tabs[i];
+          if (
+            t.kind === "table" &&
+            !t.connectionId &&
+            t.schema === tableTab.schema &&
+            t.table === tableTab.table
+          ) {
+            index = i;
+            break;
+          }
         }
-        const existing = state.tabs[index];
-        if (existing.kind === "table" && (existing.entityType ?? "table") === tableTab.entityType) {
+        if (index === -1) {
+          return storeFor([...tabs, tableTab], state);
+        }
+        const existing = tabs[index] as TableTab;
+        if ((existing.entityType ?? "table") === tableTab.entityType) {
           return state;
         }
-        const tabs = [...state.tabs];
-        tabs[index] = tableTab;
-        return storeFor(tabs, state);
+        const next = tabs.slice();
+        next[index] = tableTab;
+        return storeFor(next, state);
       });
     },
 

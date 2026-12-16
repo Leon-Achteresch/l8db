@@ -1,18 +1,10 @@
 import { type UseQueryResult, useQueries, useQuery } from "@tanstack/react-query";
 import { useCallback } from "react";
-import {
-  type AppwriteProfile,
-  appwriteProfiles,
-  type ConvexProfile,
-  convexProfiles,
-  type FirebaseProfile,
-  firebaseProfiles,
-  type PocketBaseProfile,
-  pocketbaseProfiles,
-  type SupabaseProjectList,
-  supabaseIsConnected,
-  supabaseProjects,
-} from "@/lib/db";
+import { type AppwriteProfile, appwriteProfiles } from "@/lib/db/appwrite";
+import { type ConvexProfile, convexProfiles } from "@/lib/db/convex";
+import { type FirebaseProfile, firebaseProfiles } from "@/lib/db/firebase";
+import { type PocketBaseProfile, pocketbaseProfiles } from "@/lib/db/pocketbase";
+import { type SupabaseProjectList, supabaseIsConnected, supabaseProjects } from "@/lib/db/supabase";
 import type { BaasProvider } from "./baas-providers";
 
 export interface BaasConnection {

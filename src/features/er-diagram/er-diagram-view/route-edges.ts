@@ -1,5 +1,4 @@
 import type { Edge } from "@xyflow/react";
-import { buildEdges } from "@/features/er-diagram/er-diagram-view/build-graph";
 import type { ErClusterFrame } from "@/features/er-diagram/er-diagram-view/cluster-layout";
 import {
   CLUSTER_GAP,
@@ -14,11 +13,17 @@ import {
 } from "@/features/er-diagram/er-diagram-view/route-relationship";
 import type { TableNodeType } from "@/features/er-diagram/er-diagram-view/types";
 import type { ForeignKeyInfo } from "@/lib/db";
+import { erForeignKeyKey } from "@/lib/er-clusters";
 import { erTableKey } from "@/lib/er-focus";
 
 type TableEndpoint = { node: TableNodeType; frame: ErClusterFrame };
 type Connection = {
-  edge: Edge;
+  id: string;
+  sourceId: string;
+  targetId: string;
+  sourceHandle: string;
+  targetHandle: string;
+  label: string;
   source?: TableEndpoint;
   target?: TableEndpoint;
   sourceFrame: ErClusterFrame;
@@ -27,21 +32,45 @@ type Connection = {
   highlighted: boolean;
 };
 
+const LABEL_STYLE = { fontSize: 10, fill: "var(--color-muted-foreground)" };
+const LABEL_BG_STYLE = { fill: "var(--color-card)", fillOpacity: 0.9 };
+const MARKER_END = {
+  type: "arrowclosed" as const,
+  color: "var(--color-primary)",
+  width: 16,
+  height: 16,
+};
+
+function routeCacheKey(clusterId: string, a: ErPoint, b: ErPoint): string {
+  return `${clusterId}\0${a.x},${a.y}\0${b.x},${b.y}`;
+}
+
 function endpoint(
   node: TableNodeType,
   handle: string | null | undefined,
   source: boolean,
 ): ErPoint {
-  const column = Math.max(
-    0,
-    node.data.columns.findIndex(
-      (entry) => entry.name + (source ? "-source" : "-target") === handle,
-    ),
-  );
+  const columns = node.data.columns;
+  const suffix = source ? "-source" : "-target";
+  let column = 0;
+  for (let i = 0; i < columns.length; i++) {
+    if (columns[i].name + suffix === handle) {
+      column = i;
+      break;
+    }
+  }
   return {
     x: node.position.x + (source ? NODE_WIDTH + 4 : -4),
     y: node.position.y + HEADER_HEIGHT + column * (ROW_HEIGHT + 1) + ROW_HEIGHT / 2,
   };
+}
+
+function appendTranslated(target: ErPoint[], points: ErPoint[], frame: ErClusterFrame): void {
+  const ox = frame.position.x;
+  const oy = frame.position.y;
+  for (let i = 0; i < points.length; i++) {
+    target.push({ x: points[i].x + ox, y: points[i].y + oy });
+  }
 }
 
 export function buildRoutedEdges(
@@ -53,94 +82,157 @@ export function buildRoutedEdges(
   routeCache = new Map<string, ErPoint[]>(),
 ): Edge[] {
   const nodes = new Map<string, TableEndpoint>();
-  const tableFrames = new Map(
-    frames.flatMap((frame) =>
-      frame.cluster.tables.map((table) => [erTableKey(table.schema, table.name), frame] as const),
-    ),
-  );
+  const schemaTableFrames = new Map<string, Map<string, ErClusterFrame>>();
   const obstacles = new Map<string, ErObstacle[]>();
-  const keys = new Set<ForeignKeyInfo>();
-  for (const frame of frames) {
-    for (const fk of frame.cluster.relatedForeignKeys) keys.add(fk);
-    if (!expanded.has(frame.cluster.id)) continue;
-    const tables = loaded.get(frame.cluster.id) ?? [];
-    obstacles.set(
-      frame.cluster.id,
-      tables.map((node) => ({
-        ...node.position,
-        width: NODE_WIDTH,
-        height: node.height ?? HEADER_HEIGHT,
-      })),
-    );
-    for (const node of tables) nodes.set(node.id, { node, frame });
-  }
-  const connections = new Map<string, Connection>();
-  for (const edge of buildEdges([...keys])) {
-    const source = nodes.get(edge.source);
-    const target = nodes.get(edge.target);
-    const sourceFrame = source?.frame ?? tableFrames.get(edge.source);
-    const targetFrame = target?.frame ?? tableFrames.get(edge.target);
-    if (!sourceFrame || !targetFrame || (!source && !target && sourceFrame === targetFrame))
-      continue;
-    const id =
-      source && target
-        ? edge.id
-        : "cluster-link:" +
-          JSON.stringify([
-            source?.node.id ?? sourceFrame.cluster.id,
-            target?.node.id ?? targetFrame.cluster.id,
-          ]);
-    const highlighted = selected.has(edge.source) || selected.has(edge.target);
-    const existing = connections.get(id);
-    if (existing) {
-      existing.count++;
-      existing.highlighted ||= highlighted;
-    } else
-      connections.set(id, {
-        edge: { ...edge, id },
-        source,
-        target,
-        sourceFrame,
-        targetFrame,
-        count: 1,
-        highlighted,
-      });
-  }
   const columnRight = new Map<number, number>();
   const rowBottom = new Map<number, number>();
-  for (const frame of frames) {
-    columnRight.set(
-      frame.position.x,
-      Math.max(columnRight.get(frame.position.x) ?? 0, frame.position.x + frame.width),
-    );
-    rowBottom.set(
-      frame.position.y,
-      Math.max(rowBottom.get(frame.position.y) ?? 0, frame.position.y + frame.height),
-    );
+  const hasExpanded = expanded.size > 0;
+  const hasSelected = selected.size > 0;
+
+  for (let f = 0; f < frames.length; f++) {
+    const frame = frames[f];
+    const tables = frame.cluster.tables;
+    for (let t = 0; t < tables.length; t++) {
+      const table = tables[t];
+      let byName = schemaTableFrames.get(table.schema);
+      if (!byName) {
+        byName = new Map<string, ErClusterFrame>();
+        schemaTableFrames.set(table.schema, byName);
+      }
+      byName.set(table.name, frame);
+    }
+    const right = frame.position.x + frame.width;
+    const prevRight = columnRight.get(frame.position.x);
+    if (prevRight === undefined || right > prevRight) columnRight.set(frame.position.x, right);
+    const bottom = frame.position.y + frame.height;
+    const prevBottom = rowBottom.get(frame.position.y);
+    if (prevBottom === undefined || bottom > prevBottom) rowBottom.set(frame.position.y, bottom);
+
+    if (!hasExpanded || !expanded.has(frame.cluster.id)) continue;
+    const loadedTables = loaded.get(frame.cluster.id) ?? [];
+    const obs = new Array<ErObstacle>(loadedTables.length);
+    for (let i = 0; i < loadedTables.length; i++) {
+      const node = loadedTables[i];
+      obs[i] = {
+        x: node.position.x,
+        y: node.position.y,
+        width: NODE_WIDTH,
+        height: node.height ?? HEADER_HEIGHT,
+      };
+      nodes.set(node.id, { node, frame });
+    }
+    obstacles.set(frame.cluster.id, obs);
   }
+
+  const seenFk = new Set<ForeignKeyInfo>();
+  const seenConstraints = new Set<string>();
+  const detailConnections = new Map<string, Connection>();
+  const clusterLinks = new Map<string, Map<string, Connection>>();
+  const connectionList: Connection[] = [];
+
+  for (let f = 0; f < frames.length; f++) {
+    const fks = frames[f].cluster.relatedForeignKeys;
+    for (let i = 0; i < fks.length; i++) {
+      const fk = fks[i];
+      if (seenFk.has(fk)) continue;
+      seenFk.add(fk);
+      const sourceFrameLookup = schemaTableFrames.get(fk.from_schema)?.get(fk.from_table);
+      const targetFrameLookup = schemaTableFrames.get(fk.to_schema)?.get(fk.to_table);
+      let sourceTableId = "";
+      let targetTableId = "";
+      let source: TableEndpoint | undefined;
+      let target: TableEndpoint | undefined;
+      if (hasExpanded) {
+        sourceTableId = erTableKey(fk.from_schema, fk.from_table);
+        targetTableId = erTableKey(fk.to_schema, fk.to_table);
+        source = nodes.get(sourceTableId);
+        target = nodes.get(targetTableId);
+      }
+      const sourceFrame = source?.frame ?? sourceFrameLookup;
+      const targetFrame = target?.frame ?? targetFrameLookup;
+      if (!sourceFrame || !targetFrame || (!source && !target && sourceFrame === targetFrame)) {
+        continue;
+      }
+      const constraintKey = erForeignKeyKey(fk);
+      if (source && target) {
+        const existing = detailConnections.get(constraintKey);
+        if (existing) {
+          existing.label += `, ${fk.from_column} → ${fk.to_column}`;
+          continue;
+        }
+        const highlighted =
+          hasSelected && (selected.has(sourceTableId) || selected.has(targetTableId));
+        const conn: Connection = {
+          id: constraintKey,
+          sourceId: sourceTableId,
+          targetId: targetTableId,
+          sourceHandle: `${fk.from_column}-source`,
+          targetHandle: `${fk.to_column}-target`,
+          label: `${fk.from_column} → ${fk.to_column}`,
+          source,
+          target,
+          sourceFrame,
+          targetFrame,
+          count: 1,
+          highlighted,
+        };
+        detailConnections.set(constraintKey, conn);
+        connectionList.push(conn);
+        continue;
+      }
+      if (seenConstraints.has(constraintKey)) continue;
+      seenConstraints.add(constraintKey);
+      const fromLinkId = source?.node.id ?? sourceFrame.cluster.id;
+      const toLinkId = target?.node.id ?? targetFrame.cluster.id;
+      const highlighted =
+        hasSelected &&
+        (selected.has(sourceTableId || erTableKey(fk.from_schema, fk.from_table)) ||
+          selected.has(targetTableId || erTableKey(fk.to_schema, fk.to_table)));
+      let targets = clusterLinks.get(fromLinkId);
+      let existing = targets?.get(toLinkId);
+      if (existing) {
+        existing.count++;
+        if (highlighted) existing.highlighted = true;
+      } else {
+        if (!targets) {
+          targets = new Map<string, Connection>();
+          clusterLinks.set(fromLinkId, targets);
+        }
+        existing = {
+          id: `cluster-link:${JSON.stringify([fromLinkId, toLinkId])}`,
+          sourceId: fromLinkId,
+          targetId: toLinkId,
+          sourceHandle: source ? `${fk.from_column}-source` : "cluster-source",
+          targetHandle: target ? `${fk.to_column}-target` : "cluster-target",
+          label: "",
+          source,
+          target,
+          sourceFrame,
+          targetFrame,
+          count: 1,
+          highlighted,
+        };
+        targets.set(toLinkId, existing);
+        connectionList.push(existing);
+      }
+    }
+  }
+
   const previousLocal = new Map<string, ErPoint[][]>();
   const edges: Edge[] = [];
-  const translate = (points: ErPoint[], frame: ErClusterFrame) =>
-    points.map((point) => ({ x: point.x + frame.position.x, y: point.y + frame.position.y }));
-  for (const {
-    edge,
-    source,
-    target,
-    sourceFrame,
-    targetFrame,
-    count,
-    highlighted,
-  } of connections.values()) {
+  for (let i = 0; i < connectionList.length; i++) {
+    const conn = connectionList[i];
+    const { source, target, sourceFrame, targetFrame, count, highlighted } = conn;
     const from = source
-      ? endpoint(source.node, edge.sourceHandle, true)
+      ? endpoint(source.node, conn.sourceHandle, true)
       : { x: sourceFrame.width + 4, y: sourceFrame.height / 2 };
     const to = target
-      ? endpoint(target.node, edge.targetHandle, false)
+      ? endpoint(target.node, conn.targetHandle, false)
       : { x: -4, y: targetFrame.height / 2 };
     let points: ErPoint[];
     if (sourceFrame === targetFrame) {
       const routes = previousLocal.get(sourceFrame.cluster.id) ?? [];
-      const key = JSON.stringify([sourceFrame.cluster.id, from, to]);
+      const key = routeCacheKey(sourceFrame.cluster.id, from, to);
       const route =
         routeCache.get(key) ??
         routeRelationship(from, to, obstacles.get(sourceFrame.cluster.id) ?? [], routes);
@@ -148,22 +240,36 @@ export function buildRoutedEdges(
       routeCache.set(key, route);
       routes.push(route);
       previousLocal.set(sourceFrame.cluster.id, routes);
-      points = translate(route, sourceFrame);
+      points = [];
+      appendTranslated(points, route, sourceFrame);
     } else {
       const sourceExit = { x: sourceFrame.width + CLUSTER_GAP / 3, y: from.y };
       const targetEntry = { x: -CLUSTER_GAP / 3, y: to.y };
-      const outgoingKey = JSON.stringify([sourceFrame.cluster.id, from, sourceExit]);
-      const incomingKey = JSON.stringify([targetFrame.cluster.id, targetEntry, to]);
-      const outgoing =
-        routeCache.get(outgoingKey) ??
-        routeRelationship(from, sourceExit, obstacles.get(sourceFrame.cluster.id) ?? []);
-      const incoming =
-        routeCache.get(incomingKey) ??
-        routeRelationship(targetEntry, to, obstacles.get(targetFrame.cluster.id) ?? []);
-      const globalFrom = translate([sourceExit], sourceFrame)[0];
-      const globalTo = translate([targetEntry], targetFrame)[0];
+      const sourceObs = obstacles.get(sourceFrame.cluster.id);
+      const targetObs = obstacles.get(targetFrame.cluster.id);
+      let outgoing: ErPoint[] | null;
+      if (!sourceObs || sourceObs.length === 0) {
+        outgoing = [from, sourceExit];
+      } else {
+        const outgoingKey = routeCacheKey(sourceFrame.cluster.id, from, sourceExit);
+        outgoing = routeCache.get(outgoingKey) ?? routeRelationship(from, sourceExit, sourceObs);
+        if (outgoing) routeCache.set(outgoingKey, outgoing);
+      }
+      if (!outgoing) continue;
+      let incoming: ErPoint[] | null;
+      if (!targetObs || targetObs.length === 0) {
+        incoming = [targetEntry, to];
+      } else {
+        const incomingKey = routeCacheKey(targetFrame.cluster.id, targetEntry, to);
+        incoming = routeCache.get(incomingKey) ?? routeRelationship(targetEntry, to, targetObs);
+        if (incoming) routeCache.set(incomingKey, incoming);
+      }
+      if (!incoming) continue;
+      const globalFromY = sourceExit.y + sourceFrame.position.y;
+      const globalToY = targetEntry.y + targetFrame.position.y;
       let hash = 0;
-      for (const character of edge.id) hash = (hash * 31 + character.charCodeAt(0)) | 0;
+      const id = conn.id;
+      for (let k = 0; k < id.length; k++) hash = (hash * 31 + id.charCodeAt(k)) | 0;
       const lane = ((Math.abs(hash) % 5) - 2) * 12;
       const sourceX =
         (columnRight.get(sourceFrame.position.x) ?? sourceFrame.position.x + sourceFrame.width) +
@@ -174,49 +280,38 @@ export function buildRoutedEdges(
         (rowBottom.get(sourceFrame.position.y) ?? sourceFrame.position.y + sourceFrame.height) +
         CLUSTER_GAP / 2 +
         lane;
-      const middle = [
-        globalFrom,
-        { x: sourceX, y: globalFrom.y },
+      points = [];
+      appendTranslated(points, outgoing, sourceFrame);
+      points.push(
+        { x: sourceX, y: globalFromY },
         { x: sourceX, y: channelY },
         { x: targetX, y: channelY },
-        { x: targetX, y: globalTo.y },
-        globalTo,
-      ];
-      if (!outgoing || !incoming) continue;
-      routeCache.set(outgoingKey, outgoing);
-      routeCache.set(incomingKey, incoming);
-      points = [
-        ...translate(outgoing, sourceFrame),
-        ...middle.slice(1, -1),
-        ...translate(incoming, targetFrame),
-      ];
+        { x: targetX, y: globalToY },
+      );
+      appendTranslated(points, incoming, targetFrame);
     }
     const label =
       source && target
-        ? `${edge.source}: ${edge.label} (${edge.target})`
-        : (source?.node.data.label ?? sourceFrame.cluster.label) +
-          " → " +
-          (target?.node.data.label ?? targetFrame.cluster.label) +
-          " · " +
-          count +
-          " FK";
+        ? `${conn.sourceId}: ${conn.label} (${conn.targetId})`
+        : `${source?.node.data.label ?? sourceFrame.cluster.label} → ${target?.node.data.label ?? targetFrame.cluster.label} · ${count} FK`;
     edges.push({
-      ...edge,
-      source: source?.node.id ?? sourceFrame.cluster.id,
-      target: target?.node.id ?? targetFrame.cluster.id,
-      sourceHandle: source ? edge.sourceHandle : "cluster-source",
-      targetHandle: target ? edge.targetHandle : "cluster-target",
+      id: conn.id,
+      source: conn.sourceId,
+      target: conn.targetId,
+      sourceHandle: conn.sourceHandle,
+      targetHandle: conn.targetHandle,
       type: "erRelationship",
       animated: false,
       label: undefined,
+      labelStyle: LABEL_STYLE,
+      labelBgStyle: LABEL_BG_STYLE,
+      markerEnd: MARKER_END,
       ariaLabel: label,
       data: { points, highlighted, label, count },
       style: {
-        ...edge.style,
+        stroke: "var(--color-primary)",
         strokeWidth: highlighted && !exporting ? 2.5 : 1.4,
-        ...(selected.size === 0 || highlighted || exporting
-          ? { strokeOpacity: 0.8 }
-          : { opacity: 0.2 }),
+        ...(!hasSelected || highlighted || exporting ? { strokeOpacity: 0.8 } : { opacity: 0.2 }),
         vectorEffect: "non-scaling-stroke",
       },
       selectable: false,

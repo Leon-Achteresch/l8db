@@ -534,12 +534,19 @@ export function useSeenNewFeatures(): ReadonlySet<NewFeatureId> {
 }
 
 export function useHasNewFeatures(scope: string | undefined): boolean {
-  return hasNewFeatures(scope, useSeenNewFeatures());
+  useAiEnabled();
+  useNewFeatureBadgesEnabled();
+  const get = () => hasNewFeatures(scope, store.getSnapshot());
+  return useSyncExternalStore(store.subscribe, get, get);
 }
 
 export function useHasAnyNewFeatures(): boolean {
-  const seen = useSeenNewFeatures();
-  const ai = aiEnabled();
-  if (!newFeatureBadgesEnabled()) return false;
-  return currentFeatureIds(appVersion).some((id) => !seen.has(id) && (ai || !isAiFeatureId(id)));
+  const ai = useAiEnabled();
+  const enabled = useNewFeatureBadgesEnabled();
+  const get = () => {
+    if (!enabled) return false;
+    const seen = store.getSnapshot();
+    return currentFeatureIds(appVersion).some((id) => !seen.has(id) && (ai || !isAiFeatureId(id)));
+  };
+  return useSyncExternalStore(store.subscribe, get, get);
 }

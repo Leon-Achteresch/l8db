@@ -1,7 +1,7 @@
 import { GitBranchIcon } from "lucide-react";
 import { NewBadge } from "@/components/new-badge";
 import type { ConnectionEnvironment } from "@/lib/connections";
-import { environmentInfo } from "@/lib/environments";
+import { environmentInfo } from "@/lib/environments-core";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 
 interface TabStatusMarkersProps {

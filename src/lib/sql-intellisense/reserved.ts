@@ -50,6 +50,23 @@ const RESERVED: Partial<Record<DatabaseKind, Set<string>>> = {
   cassandra: CASSANDRA,
 };
 
+const MAX_LENGTH = new Map<Set<string>, number>();
+for (const set of [ANSI, POSTGRES, DUCKDB, ORACLE, MYSQL, MSSQL, SNOWFLAKE, BIGQUERY, CASSANDRA]) {
+  let max = 0;
+  for (const w of set) if (w.length > max) max = w.length;
+  MAX_LENGTH.set(set, max);
+}
+
 export function isReserved(word: string, dialect?: DatabaseKind): boolean {
-  return ((dialect && RESERVED[dialect]) || ANSI).has(word.toUpperCase());
+  const set = (dialect && RESERVED[dialect]) || ANSI;
+  const max = MAX_LENGTH.get(set) ?? 64;
+  if (word.length > max) return false;
+  return set.has(word.toUpperCase());
+}
+
+export function isReservedUpper(upperWord: string, dialect?: DatabaseKind): boolean {
+  const set = (dialect && RESERVED[dialect]) || ANSI;
+  const max = MAX_LENGTH.get(set) ?? 64;
+  if (upperWord.length > max) return false;
+  return set.has(upperWord);
 }

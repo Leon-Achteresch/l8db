@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { useShallow } from "zustand/shallow";
 import { useConnectionsStore } from "@/lib/connections";
 import { ISLAND_TASK_DELAY, type IslandView, useIslandStore } from "@/lib/dynamic-island";
-import { connectionEnvironment, environmentInfo } from "@/lib/environments";
+import { connectionEnvironment, environmentInfo } from "@/lib/environments-core";
 import { useUpdatePrompt } from "@/lib/hooks/use-update-prompt";
 import { useConnectionSwitch } from "@/lib/ssh";
 import { isQueryTask, isTaskActive, useTasksStore } from "@/lib/tasks";

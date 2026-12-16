@@ -10,7 +10,7 @@ import {
   TriangleAlertIcon,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { SqlEditorPane } from "@/features/extensions/extension-view/sql-editor-pane";
@@ -29,6 +29,7 @@ interface SchemaCompareScriptProps {
   result: CompareResult;
   script: SyncScript;
   text: string;
+  getText: () => string;
   plan: { create: number; alter: number; drop: number };
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -38,10 +39,11 @@ function count(value: number, one: string, many: string): string {
   return `${value} ${value === 1 ? one : many}`;
 }
 
-export function SchemaCompareScript({
+export const SchemaCompareScript = memo(function SchemaCompareScript({
   result,
   script,
   text,
+  getText,
   plan,
   open,
   onOpenChange,
@@ -64,7 +66,7 @@ export function SchemaCompareScript({
       filters: [{ name: "SQL", extensions: ["sql"] }],
     });
     if (!path) return;
-    await writeTextFile(path, text);
+    await writeTextFile(path, open ? text : getText());
     toast.success("Sync-Skript gespeichert");
   };
 
@@ -128,7 +130,7 @@ export function SchemaCompareScript({
             className="h-7 text-xs"
             disabled={empty}
             onClick={() =>
-              void copyText(text).then(
+              void copyText(open ? text : getText()).then(
                 () => showCopiedMessage("Sync-Skript kopiert"),
                 () => toast.error("Kopieren fehlgeschlagen"),
               )
@@ -176,7 +178,7 @@ export function SchemaCompareScript({
                 : "Nur möglich, wenn die Zielverbindung aktiv ist"
             }
             onClick={() => {
-              openQueryTabWithSql(text, `Sync ${result.targetSchema}`);
+              openQueryTabWithSql(open ? text : getText(), `Sync ${result.targetSchema}`);
               toast.success("Skript im SQL-Arbeitsplatz geöffnet (nicht ausgeführt)");
             }}
           >
@@ -220,12 +222,14 @@ export function SchemaCompareScript({
           </motion.div>
         )}
       </AnimatePresence>
-      <SchemaCompareRunDialog
-        open={running}
-        onOpenChange={setRunning}
-        result={result}
-        statements={script.statements}
-      />
+      {running && (
+        <SchemaCompareRunDialog
+          open={running}
+          onOpenChange={setRunning}
+          result={result}
+          statements={script.statements}
+        />
+      )}
     </section>
   );
-}
+});

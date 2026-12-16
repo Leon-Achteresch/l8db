@@ -7,7 +7,7 @@ import {
 } from "@/components/ui/context-menu";
 import { CompareObjectMenuItem } from "@/features/sidebar/compare-object-menu-item";
 import { formatMenuShortcut, MENU_KEYS } from "@/lib/hotkeys";
-import { SQL_TEMPLATE_LABELS } from "@/lib/sql-templates";
+import { SQL_TEMPLATE_LABELS } from "@/lib/sql-template-labels";
 import type { SidebarEntityActions } from "./use-sidebar-entity-actions";
 
 interface EntityMenuItemsProps {

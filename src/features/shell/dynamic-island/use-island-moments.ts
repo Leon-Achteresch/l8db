@@ -15,7 +15,7 @@ import {
   versionMoment,
   welcomeBackMoment,
 } from "@/lib/dynamic-island";
-import { isProduction } from "@/lib/environments";
+import { isProduction } from "@/lib/environments-core";
 import { useSettingsStore } from "@/lib/settings";
 import { useConnectionSwitch } from "@/lib/ssh";
 import { isOwnTask, isQueryTask, isTaskActive, useTasksStore } from "@/lib/tasks";

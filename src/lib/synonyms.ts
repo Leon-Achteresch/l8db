@@ -1,4 +1,4 @@
-import type { SynonymInfo } from "@/lib/db";
+import type { SynonymInfo } from "@/lib/db/catalog";
 
 export interface SynonymTarget {
   owner: string;

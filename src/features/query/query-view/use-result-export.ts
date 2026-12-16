@@ -7,7 +7,7 @@ import { copyWithToast } from "@/lib/clipboard";
 import type { QueryResult } from "@/lib/db";
 import type { DataExportFormat } from "@/lib/export-formats";
 import { useActiveMasks } from "@/lib/masking-display";
-import { resultJsonRows } from "../query-result-masking";
+import { serializeResultJson } from "../query-result-masking";
 import { MAX_RESULT_ROWS } from "./constants";
 import { type FullResultLoader, loadFullResult } from "./load-full-result";
 
@@ -25,12 +25,7 @@ export function useResultExport(result: QueryResult | null, loadAll?: FullResult
   const { active: masks } = useActiveMasks(result?.columns ?? []);
 
   const exportOpen = csvExportOpen || xlsxExportOpen || dataExportFormat !== null;
-  const [exportSource, setExportSource] = useState<QueryResult | null>(null);
-  if (exportSource !== source && (exportOpen || exportSource)) {
-    setExportSource(exportOpen ? source : null);
-  }
-
-  const exportRows = exportSource?.rows ?? NO_ROWS;
+  const exportRows = exportOpen ? (source?.rows ?? NO_ROWS) : NO_ROWS;
 
   const needsFull = Boolean(result?.autoLimit) && source === result;
   const partial =
@@ -41,6 +36,12 @@ export function useResultExport(result: QueryResult | null, loadAll?: FullResult
     async (format: "json" | "copy-json" | "csv" | "xlsx" | DataExportFormat) => {
       if (!result || !source || exportPending.current) return;
       if ((format === "json" || format === "copy-json") && !result.columns.length) return;
+      if ((!needsFull || !loadAll) && format !== "json" && format !== "copy-json") {
+        if (format === "csv") setCsvExportOpen(true);
+        else if (format === "xlsx") setXlsxExportOpen(true);
+        else setDataExportFormat(format);
+        return;
+      }
       exportPending.current = true;
       setExporting(true);
       const readResult = async () => {
@@ -52,8 +53,7 @@ export function useResultExport(result: QueryResult | null, loadAll?: FullResult
       try {
         if (format === "copy-json") {
           const current = await readResult();
-          if (current)
-            await copyWithToast(JSON.stringify(resultJsonRows(current, masks), null, 2), "JSON");
+          if (current) await copyWithToast(serializeResultJson(current, masks), "JSON");
           return;
         }
         if (format === "json") {
@@ -63,8 +63,7 @@ export function useResultExport(result: QueryResult | null, loadAll?: FullResult
           });
           if (!path) return;
           const current = await readResult();
-          if (current)
-            await writeTextFile(path, JSON.stringify(resultJsonRows(current, masks), null, 2));
+          if (current) await writeTextFile(path, serializeResultJson(current, masks));
           return;
         }
         if (!(await readResult())) return;

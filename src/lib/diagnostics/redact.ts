@@ -1,4 +1,4 @@
-import { stripConnectionSecrets } from "@/lib/connection-export";
+import { stripConnectionSecrets } from "@/lib/connection-export/export";
 import type { SavedConnection } from "@/lib/connections";
 import type { DatabaseKind, ProviderInfo } from "@/lib/db";
 import { DRIVER_FAMILY_TITLES, driverTypeLabel } from "@/lib/drivers";

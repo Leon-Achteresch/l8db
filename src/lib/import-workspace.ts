@@ -4,7 +4,7 @@ import type { ScriptRunEntry } from "@/features/query/script-result-list";
 import type { ScriptRunMode } from "@/features/query/script-run-dialog";
 import { createChangedOnlyJsonStorage } from "@/lib/buffered-storage";
 import type { CsvColumnMapping, CsvEmptyFieldMode, ImportTargetColumn } from "@/lib/csv-import";
-import type { CsvImportOutcome, ImportFormat, ImportPreview } from "@/lib/db";
+import type { CsvImportOutcome, ImportFormat, ImportPreview } from "@/lib/db/columns";
 import { ownKeys } from "@/lib/window-sync";
 
 export interface SqlImportDraft {

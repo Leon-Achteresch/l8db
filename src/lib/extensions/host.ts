@@ -3,9 +3,9 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
 import { toast } from "sonner";
 import { copyText, pasteText } from "@/lib/clipboard";
-import { mergeVaultConnections, toVaultConnection } from "@/lib/connection-export/vault";
 import { useConnectionsStore } from "@/lib/connections";
-import { executeQuery, executeQueryWithParams, isReadOnlyActive } from "@/lib/db";
+import { isReadOnlyActive } from "@/lib/db/core";
+import { executeQuery, executeQueryWithParams } from "@/lib/db/rows";
 import { databaseFromConnectionString, useDbSelectionStore } from "@/lib/db-selection";
 import { gridCellText } from "@/lib/grid-search";
 import { loadSecret, rememberSecret } from "@/lib/secrets";
@@ -169,6 +169,7 @@ export function createExtensionHost() {
       return useExtensionPrompts.getState().request(request);
     },
     async listConnections() {
+      const { toVaultConnection } = await import("@/lib/connection-export/vault");
       const saved = useConnectionsStore.getState().connections.filter((c) => !c.temporary);
       return Promise.all(
         saved.map(async (connection) =>
@@ -177,6 +178,7 @@ export function createExtensionHost() {
       );
     },
     async saveConnections(items) {
+      const { mergeVaultConnections } = await import("@/lib/connection-export/vault");
       const store = useConnectionsStore.getState();
       const merge = mergeVaultConnections(items, store.connections);
       for (const [id, password] of merge.passwords)
@@ -216,7 +218,12 @@ export function createExtensionHost() {
       let transitions = Promise.resolve();
       const update = () => {
         const current = database();
-        if (JSON.stringify(current) === JSON.stringify(previous)) return;
+        if (
+          current?.connectionId === previous?.connectionId &&
+          current?.name === previous?.name &&
+          current?.kind === previous?.kind
+        )
+          return;
         const closed = previous;
         previous = current;
         transitions = transitions

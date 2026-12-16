@@ -1,5 +1,3 @@
-import { splitSqlStatements } from "@/lib/sql-statements";
-
 const AUTO_TITLE = /^(?:Query|Abfrage) \d+$/;
 const VERBS: Record<string, string> = {
   SELECT: "Select",
@@ -102,79 +100,16 @@ const IDENT =
 
 type Token = { text: string; upper: string; depth: number };
 
-function tokenize(sql: string): Token[] {
-  const tokens: Token[] = [];
-  let depth = 0;
-  let i = 0;
-  const n = sql.length;
-  while (i < n) {
-    const ch = sql[i];
-    if (/\s/.test(ch)) {
-      i += 1;
-      continue;
-    }
-    if (ch === "-" && sql[i + 1] === "-") {
-      const end = sql.indexOf("\n", i);
-      i = end === -1 ? n : end + 1;
-      continue;
-    }
-    if (ch === "/" && sql[i + 1] === "*") {
-      const end = sql.indexOf("*/", i + 2);
-      i = end === -1 ? n : end + 2;
-      continue;
-    }
-    if (ch === "'") {
-      let j = i + 1;
-      while (j < n) {
-        if (sql[j] === "'" && sql[j + 1] === "'") j += 2;
-        else if (sql[j] === "'") break;
-        else j += 1;
-      }
-      i = j + 1;
-      continue;
-    }
-    if (ch === "$") {
-      const tag = /^\$[A-Za-z_]*\$/.exec(sql.slice(i));
-      if (tag) {
-        const end = sql.indexOf(tag[0], i + tag[0].length);
-        i = end === -1 ? n : end + tag[0].length;
-        continue;
-      }
-    }
-    if (ch === "(") {
-      depth += 1;
-      tokens.push({ text: ch, upper: ch, depth });
-      i += 1;
-      continue;
-    }
-    if (ch === ")") {
-      tokens.push({ text: ch, upper: ch, depth });
-      depth = Math.max(0, depth - 1);
-      i += 1;
-      continue;
-    }
-    if (ch === '"' || ch === "`" || ch === "[") {
-      const close = ch === "[" ? "]" : ch;
-      const end = sql.indexOf(close, i + 1);
-      const j = end === -1 ? n : end + 1;
-      tokens.push({ text: sql.slice(i, j), upper: sql.slice(i, j).toUpperCase(), depth });
-      i = j;
-      continue;
-    }
-    const word = /^[\w$\u00C0-\uFFFF.]+/.exec(sql.slice(i));
-    if (word) {
-      tokens.push({ text: word[0], upper: word[0].toUpperCase(), depth });
-      i += word[0].length;
-      continue;
-    }
-    tokens.push({ text: ch, upper: ch, depth });
-    i += 1;
-  }
-  return tokens;
+const WORD_STICKY = /[\w$\u00C0-\uFFFF.]+/y;
+const DOLLAR_TAG_STICKY = /\$[A-Za-z_]*\$/y;
+
+function isSpaceCode(code: number): boolean {
+  return code === 32 || code === 9 || code === 10 || code === 13 || code === 12 || code === 11;
 }
 
 function unquote(raw: string): string {
-  const last = raw.split(".").pop() ?? "";
+  const dot = raw.lastIndexOf(".");
+  const last = dot >= 0 ? raw.slice(dot + 1) : raw;
   return last.replace(/^["`[]|["`\]]$/g, "");
 }
 
@@ -198,8 +133,7 @@ function objectAfter(tokens: Token[], from: number, depth: number): string | nul
   return null;
 }
 
-function titleForStatement(text: string): string | null {
-  const tokens = tokenize(text);
+function titleForTokens(tokens: Token[]): string | null {
   let start = 0;
   while (start < tokens.length && tokens[start].text === "(") start += 1;
   const head = tokens[start];
@@ -256,11 +190,95 @@ function titleForStatement(text: string): string | null {
 const labelCache = new WeakMap<object, string>();
 
 export function queryTitleFromSql(sql: string): string | null {
-  for (const statement of splitSqlStatements(sql).statements) {
-    const title = titleForStatement(statement.text);
-    if (title) return title;
+  const tokens: Token[] = [];
+  let depth = 0;
+  let i = 0;
+  const n = sql.length;
+  while (i < n) {
+    const code = sql.charCodeAt(i);
+    if (isSpaceCode(code)) {
+      i += 1;
+      continue;
+    }
+    if (code === 45 && sql.charCodeAt(i + 1) === 45) {
+      const end = sql.indexOf("\n", i + 2);
+      i = end === -1 ? n : end + 1;
+      continue;
+    }
+    if (code === 47 && sql.charCodeAt(i + 1) === 42) {
+      const end = sql.indexOf("*/", i + 2);
+      i = end === -1 ? n : end + 2;
+      continue;
+    }
+    if (code === 39) {
+      let j = i + 1;
+      while (j < n) {
+        const next = sql.indexOf("'", j);
+        if (next === -1) {
+          j = n;
+          break;
+        }
+        if (sql.charCodeAt(next + 1) === 39) j = next + 2;
+        else {
+          j = next + 1;
+          break;
+        }
+      }
+      i = j;
+      continue;
+    }
+    if (code === 36) {
+      DOLLAR_TAG_STICKY.lastIndex = i;
+      const tag = DOLLAR_TAG_STICKY.exec(sql);
+      if (tag) {
+        const end = sql.indexOf(tag[0], i + tag[0].length);
+        i = end === -1 ? n : end + tag[0].length;
+        continue;
+      }
+    }
+    if (code === 59 && depth === 0) {
+      if (tokens.length > 0) {
+        const title = titleForTokens(tokens);
+        if (title) return title;
+        tokens.length = 0;
+      }
+      i += 1;
+      continue;
+    }
+    if (code === 40) {
+      depth += 1;
+      tokens.push({ text: "(", upper: "(", depth });
+      i += 1;
+      continue;
+    }
+    if (code === 41) {
+      tokens.push({ text: ")", upper: ")", depth });
+      depth = Math.max(0, depth - 1);
+      i += 1;
+      continue;
+    }
+    if (code === 34 || code === 96 || code === 91) {
+      const close = code === 91 ? "]" : sql[i];
+      const end = sql.indexOf(close, i + 1);
+      const j = end === -1 ? n : end + 1;
+      const text = sql.slice(i, j);
+      tokens.push({ text, upper: text.toUpperCase(), depth });
+      i = j;
+      continue;
+    }
+    WORD_STICKY.lastIndex = i;
+    const word = WORD_STICKY.exec(sql);
+    if (word) {
+      const text = word[0];
+      tokens.push({ text, upper: text.toUpperCase(), depth });
+      i += text.length;
+      continue;
+    }
+    const ch = sql[i];
+    tokens.push({ text: ch, upper: ch, depth });
+    i += 1;
   }
-  return null;
+  return tokens.length > 0 ? titleForTokens(tokens) : null;
 }
 
 export function queryTabLabel(tab: { title: string; sql: string; filePath?: string }): string {

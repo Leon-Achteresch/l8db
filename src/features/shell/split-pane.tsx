@@ -16,7 +16,7 @@ import {
   useConnectionsStore,
   usesTunnel,
 } from "@/lib/connections";
-import { useConnectionEnvironment } from "@/lib/environments";
+import { useConnectionEnvironment } from "@/lib/environments-core";
 import {
   MasterSelectionContext,
   masterDetailKey,

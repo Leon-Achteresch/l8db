@@ -9,15 +9,14 @@ import {
   useConnectionsStore,
   visibleSchemas,
 } from "@/lib/connections";
+import { listDatabases, listSchemas } from "@/lib/db/catalog";
+import { cancelExecution } from "@/lib/db/core";
 import {
-  cancelExecution,
   copyTableToConnection,
-  listDatabases,
-  listSchemas,
   type TableCopyMode,
   type TableCopyOutcome,
   type TableCopyProgress,
-} from "@/lib/db";
+} from "@/lib/db/transfer";
 import { useActiveDatabase } from "@/lib/db-selection";
 import { prepareConnection } from "@/lib/prepare-connection";
 import { capabilitiesFor } from "@/lib/providers";

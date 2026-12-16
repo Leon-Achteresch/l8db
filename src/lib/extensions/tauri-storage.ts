@@ -1,4 +1,4 @@
-import { communityExtensionStore, deleteSecret, loadSecret, storeSecret } from "@/lib/db";
+import { communityExtensionStore, deleteSecret, loadSecret, storeSecret } from "@/lib/db/admin";
 import type {
   ExtensionArchive,
   ExtensionStorage,

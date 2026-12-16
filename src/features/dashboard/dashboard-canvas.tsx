@@ -49,10 +49,7 @@ export const DashboardCanvas = memo(function DashboardCanvas({
   const locked = storedLock || presenting;
   const update = useDashboardsStore((s) => s.update);
   const { ref: gridHost, width } = useElementSize<HTMLDivElement>();
-  const [measured, setMeasured] = useState(false);
-  useEffect(() => {
-    if (width > 0) setMeasured(true);
-  }, [width]);
+  const measured = width > 0;
   const layout = useMemo<GridItem[]>(
     () =>
       widgets.map((w) => ({

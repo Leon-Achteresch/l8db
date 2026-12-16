@@ -32,87 +32,159 @@ export interface BlameTarget {
   part?: "spec" | "body";
 }
 
+function isHex40(text: string, start: number): boolean {
+  for (let i = start; i < start + 40; i++) {
+    const c = text.charCodeAt(i);
+    if (!((c >= 48 && c <= 57) || (c >= 97 && c <= 102))) return false;
+  }
+  return true;
+}
+
 export function parseBlame(porcelain: string): { text: string; lines: BlameCommit[] } {
   const commits = new Map<string, BlameCommit>();
   const lines: BlameCommit[] = [];
   const content: string[] = [];
   let current: BlameCommit | null = null;
   let line = 0;
-  for (const row of porcelain.split("\n")) {
-    if (row.startsWith("\t")) {
+  const len = porcelain.length;
+  let pos = 0;
+  while (pos <= len) {
+    const nl = porcelain.indexOf("\n", pos);
+    const end = nl < 0 ? len : nl;
+    if (pos < end && porcelain.charCodeAt(pos) === 9) {
       if (current && line > 0) {
         lines[line - 1] = current;
-        content[line - 1] = row.slice(1);
+        content[line - 1] = porcelain.slice(pos + 1, end);
       }
-      continue;
+    } else if (end - pos >= 44 && porcelain.charCodeAt(pos + 40) === 32 && isHex40(porcelain, pos)) {
+      let i = pos + 41;
+      const d1 = i;
+      while (i < end) {
+        const c = porcelain.charCodeAt(i);
+        if (c < 48 || c > 57) break;
+        i++;
+      }
+      if (i > d1 && i < end && porcelain.charCodeAt(i) === 32) {
+        i++;
+        const d2 = i;
+        let parsed = 0;
+        while (i < end) {
+          const c = porcelain.charCodeAt(i);
+          if (c < 48 || c > 57) break;
+          parsed = parsed * 10 + (c - 48);
+          i++;
+        }
+        if (i > d2) {
+          const hash = porcelain.slice(pos, pos + 40);
+          let entry = commits.get(hash);
+          if (!entry) {
+            entry = { hash, author: "", mail: "", time: 0, summary: "" };
+            commits.set(hash, entry);
+          }
+          current = entry;
+          line = parsed;
+        }
+      }
+    } else if (current && pos < end) {
+      const first = porcelain.charCodeAt(pos);
+      if (first === 97) {
+        if (porcelain.startsWith("author ", pos)) {
+          current.author = porcelain.slice(pos + 7, end);
+        } else if (porcelain.startsWith("author-mail ", pos)) {
+          let vStart = pos + 12;
+          let vEnd = end;
+          if (vStart < vEnd && porcelain.charCodeAt(vStart) === 60) vStart++;
+          if (vEnd > vStart && porcelain.charCodeAt(vEnd - 1) === 62) vEnd--;
+          current.mail = porcelain.slice(vStart, vEnd);
+        } else if (porcelain.startsWith("author-time ", pos)) {
+          current.time = Number(porcelain.slice(pos + 12, end)) * 1000;
+        }
+      } else if (first === 115 && porcelain.startsWith("summary ", pos)) {
+        current.summary = porcelain.slice(pos + 8, end);
+      }
     }
-    const header = /^([0-9a-f]{40}) \d+ (\d+)/.exec(row);
-    if (header) {
-      current = commits.get(header[1]) ?? {
-        hash: header[1],
-        author: "",
-        mail: "",
-        time: 0,
-        summary: "",
-      };
-      commits.set(header[1], current);
-      line = Number(header[2]);
-      continue;
-    }
-    if (!current) continue;
-    const space = row.indexOf(" ");
-    const key = space < 0 ? row : row.slice(0, space);
-    const value = space < 0 ? "" : row.slice(space + 1);
-    if (key === "author") current.author = value;
-    else if (key === "author-mail") current.mail = value.replace(/^<|>$/g, "");
-    else if (key === "author-time") current.time = Number(value) * 1000;
-    else if (key === "summary") current.summary = value;
+    if (nl < 0) break;
+    pos = nl + 1;
   }
   return { text: content.join("\n"), lines };
 }
 
-const normalize = (value: string) => {
-  const lines = value
-    .replace(/\r\n?/g, "\n")
-    .split("\n")
-    .map((line) => line.trimEnd());
-  while (lines.length && lines[lines.length - 1] === "") lines.pop();
-  return lines;
-};
-
-function uniqueAnchors(left: string[], right: string[]): [number, number][] {
-  const seen = new Map<string, { left: number; right: number; at: number }>();
-  left.forEach((line, index) => {
-    const entry = seen.get(line);
-    if (entry) entry.left++;
-    else seen.set(line, { left: 1, right: 0, at: index });
-  });
-  for (const line of right) {
-    const entry = seen.get(line);
-    if (entry) entry.right++;
+function splitNormalized(value: string): { lines: string[]; total: number } {
+  const normalized = value.indexOf("\r") >= 0 ? value.replace(/\r\n?/g, "\n") : value;
+  const raw = normalized.split("\n");
+  const total = raw.length;
+  for (let i = 0; i < total; i++) {
+    const line = raw[i];
+    const len = line.length;
+    if (len > 0 && line.charCodeAt(len - 1) <= 32) {
+      raw[i] = line.trimEnd();
+    }
   }
-  const pairs: [number, number][] = [];
-  right.forEach((line, index) => {
-    const entry = seen.get(line);
-    if (entry?.left === 1 && entry.right === 1) pairs.push([entry.at, index]);
-  });
-  const tails: number[] = [];
-  const previous = new Int32Array(pairs.length).fill(-1);
-  pairs.forEach(([at], index) => {
+  while (raw.length > 0 && raw[raw.length - 1] === "") raw.pop();
+  return { lines: raw, total };
+}
+
+function uniqueAnchorsRange(
+  left: string[],
+  right: string[],
+  leftStart: number,
+  leftEnd: number,
+  rightStart: number,
+  rightEnd: number,
+): { leftIdx: Int32Array; rightIdx: Int32Array; count: number } {
+  const seen = new Map<string, number>();
+  for (let i = leftStart; i < leftEnd; i++) {
+    const line = left[i];
+    if (seen.has(line)) seen.set(line, -1);
+    else seen.set(line, i);
+  }
+  const leftLen = leftEnd - leftStart;
+  const rightPos = new Int32Array(leftLen).fill(-1);
+  for (let j = rightStart; j < rightEnd; j++) {
+    const l = seen.get(right[j]);
+    if (l !== undefined && l >= 0) {
+      const slot = l - leftStart;
+      rightPos[slot] = rightPos[slot] === -1 ? j : -2;
+    }
+  }
+  const pairLeft: number[] = [];
+  const pairRight: number[] = [];
+  for (let j = rightStart; j < rightEnd; j++) {
+    const l = seen.get(right[j]);
+    if (l !== undefined && l >= 0 && rightPos[l - leftStart] === j) {
+      pairLeft.push(l);
+      pairRight.push(j);
+    }
+  }
+  const n = pairLeft.length;
+  if (n === 0) {
+    return { leftIdx: new Int32Array(0), rightIdx: new Int32Array(0), count: 0 };
+  }
+  const tails = new Int32Array(n);
+  let tailsLen = 0;
+  const previous = new Int32Array(n).fill(-1);
+  for (let index = 0; index < n; index++) {
+    const at = pairLeft[index];
     let low = 0;
-    let high = tails.length;
+    let high = tailsLen;
     while (low < high) {
       const middle = (low + high) >> 1;
-      if (pairs[tails[middle]][0] < at) low = middle + 1;
+      if (pairLeft[tails[middle]] < at) low = middle + 1;
       else high = middle;
     }
     if (low > 0) previous[index] = tails[low - 1];
     tails[low] = index;
-  });
-  const anchors: [number, number][] = [];
-  for (let index = tails.at(-1) ?? -1; index >= 0; index = previous[index])
-    anchors.push(pairs[index]);
-  return anchors.reverse();
+    if (low === tailsLen) tailsLen++;
+  }
+  const leftIdx = new Int32Array(tailsLen);
+  const rightIdx = new Int32Array(tailsLen);
+  let write = tailsLen - 1;
+  for (let index = tails[tailsLen - 1]; index >= 0; index = previous[index]) {
+    leftIdx[write] = pairLeft[index];
+    rightIdx[write] = pairRight[index];
+    write--;
+  }
+  return { leftIdx, rightIdx, count: tailsLen };
 }
 
 function mapGap(
@@ -134,16 +206,41 @@ function mapGap(
 }
 
 export function mapLines(file: string, text: string): (number | null)[] {
-  const left = normalize(file);
-  const right = normalize(text);
-  const map: (number | null)[] = new Array(text.replace(/\r\n?/g, "\n").split("\n").length).fill(
-    null,
+  const left = splitNormalized(file).lines;
+  const { lines: right, total } = splitNormalized(text);
+  const map: (number | null)[] = new Array(total).fill(null);
+  let leftStart = 0;
+  let rightStart = 0;
+  let leftEnd = left.length;
+  let rightEnd = right.length;
+  while (leftStart < leftEnd && rightStart < rightEnd && left[leftStart] === right[rightStart]) {
+    map[rightStart] = leftStart;
+    leftStart++;
+    rightStart++;
+  }
+  while (leftEnd > leftStart && rightEnd > rightStart && left[leftEnd - 1] === right[rightEnd - 1]) {
+    leftEnd--;
+    rightEnd--;
+    map[rightEnd] = leftEnd;
+  }
+  if (leftStart === leftEnd || rightStart === rightEnd) return map;
+  const { leftIdx, rightIdx, count } = uniqueAnchorsRange(
+    left,
+    right,
+    leftStart,
+    leftEnd,
+    rightStart,
+    rightEnd,
   );
-  let oldLine = 0;
-  let newLine = 0;
-  for (const [at, index] of [...uniqueAnchors(left, right), [left.length, right.length]]) {
-    mapGap(left.slice(oldLine, at), right.slice(newLine, index), oldLine, newLine, map);
-    if (index < right.length) map[index] = at;
+  let oldLine = leftStart;
+  let newLine = rightStart;
+  for (let k = 0; k <= count; k++) {
+    const at = k < count ? leftIdx[k] : leftEnd;
+    const index = k < count ? rightIdx[k] : rightEnd;
+    if (oldLine < at && newLine < index) {
+      mapGap(left.slice(oldLine, at), right.slice(newLine, index), oldLine, newLine, map);
+    }
+    if (k < count) map[index] = at;
     oldLine = at + 1;
     newLine = index + 1;
   }

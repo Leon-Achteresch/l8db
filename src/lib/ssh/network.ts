@@ -6,7 +6,8 @@ import type {
   SshConnection,
   SshJumpHost,
 } from "@/lib/connections";
-import { type DatabaseKind, openCommandTunnel, openProxyTunnel, openSshTunnel } from "@/lib/db";
+import { openCommandTunnel, openProxyTunnel, openSshTunnel } from "@/lib/db/admin";
+import type { DatabaseKind } from "@/lib/db/providers";
 import { providerForKind } from "@/lib/providers";
 import { loadSecret } from "@/lib/secrets";
 import type {

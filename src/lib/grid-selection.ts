@@ -139,8 +139,23 @@ export function isCellInSelection(
 
 export function serializeSelectionCell(value: unknown): string {
   if (value === null || value === undefined) return "";
-  const text = typeof value === "object" ? JSON.stringify(value) : String(value);
-  return /[\t\r\n]|^"/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  if (typeof value === "number") return String(value);
+  const text =
+    typeof value === "string"
+      ? value
+      : typeof value === "object"
+        ? JSON.stringify(value)
+        : String(value);
+  if (
+    text.length > 0 &&
+    (text.charCodeAt(0) === 34 ||
+      text.indexOf("\t") >= 0 ||
+      text.indexOf("\n") >= 0 ||
+      text.indexOf("\r") >= 0)
+  ) {
+    return `"${text.indexOf('"') >= 0 ? text.replace(/"/g, '""') : text}"`;
+  }
+  return text;
 }
 
 export function selectionToTsv(
@@ -149,12 +164,20 @@ export function selectionToTsv(
   options?: { includeHeader?: boolean },
 ): string {
   if (!range) return "";
+  const cols = range.columnIds;
+  const colCount = cols.length;
+  const start = Math.max(0, range.rowStart);
+  const end = Math.min(rows.length - 1, range.rowEnd);
   const lines: string[] = [];
-  if (options?.includeHeader) lines.push(range.columnIds.join("\t"));
-  for (let rowIndex = range.rowStart; rowIndex <= range.rowEnd; rowIndex += 1) {
+  if (options?.includeHeader) lines.push(cols.join("\t"));
+  const cells = new Array<string>(colCount);
+  for (let rowIndex = start; rowIndex <= end; rowIndex += 1) {
     const row = rows[rowIndex];
     if (!row) continue;
-    lines.push(range.columnIds.map((columnId) => serializeSelectionCell(row[columnId])).join("\t"));
+    for (let c = 0; c < colCount; c += 1) {
+      cells[c] = serializeSelectionCell(row[cols[c]]);
+    }
+    lines.push(cells.join("\t"));
   }
   return lines.join("\n");
 }
@@ -206,22 +229,71 @@ function startTotals(rowCount: number, columnCount: number): SelectionTotals {
   };
 }
 
+const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
+const MIN_SAFE_BIGINT = BigInt(Number.MIN_SAFE_INTEGER);
+
+function isNumericStart(code: number): boolean {
+  return (code >= 48 && code <= 57) || code === 43 || code === 45 || code === 46 || code <= 32;
+}
+
 function countCell(totals: SelectionTotals, value: unknown) {
   const { stats } = totals;
   stats.cellCount += 1;
-  const cell = classifyNumericCell(value);
-  if (cell.kind === "null") {
+  if (value === null || value === undefined) {
     stats.nullCount += 1;
-  } else if (cell.kind === "text") {
-    stats.textCount += 1;
-  } else if (cell.kind === "unsupported") {
-    stats.unsupportedCount += 1;
-  } else {
-    stats.numericCount += 1;
-    totals.sum += cell.value;
-    if (cell.value < totals.min) totals.min = cell.value;
-    if (cell.value > totals.max) totals.max = cell.value;
+    return;
   }
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) {
+      stats.unsupportedCount += 1;
+      return;
+    }
+    stats.numericCount += 1;
+    totals.sum += value;
+    if (value < totals.min) totals.min = value;
+    if (value > totals.max) totals.max = value;
+    return;
+  }
+  if (typeof value === "string") {
+    const len = value.length;
+    if (len === 0 || !isNumericStart(value.charCodeAt(0))) {
+      stats.textCount += 1;
+      return;
+    }
+    const text = value.trim();
+    if (text === "" || !NUMERIC_PATTERN.test(text)) {
+      stats.textCount += 1;
+      return;
+    }
+    const digits = text.replace(/^[+-]/, "").split(/[eE]/)[0].replace(".", "").replace(/^0+/, "");
+    if (digits.replace(/0+$/, "").length > MAX_SIGNIFICANT_DIGITS) {
+      stats.unsupportedCount += 1;
+      return;
+    }
+    const parsed = Number(text);
+    if (!Number.isFinite(parsed)) {
+      stats.unsupportedCount += 1;
+      return;
+    }
+    stats.numericCount += 1;
+    totals.sum += parsed;
+    if (parsed < totals.min) totals.min = parsed;
+    if (parsed > totals.max) totals.max = parsed;
+    return;
+  }
+  if (typeof value === "bigint") {
+    if (value > MAX_SAFE_BIGINT || value < MIN_SAFE_BIGINT) {
+      stats.unsupportedCount += 1;
+      return;
+    }
+    const num = Number(value);
+    stats.numericCount += 1;
+    totals.sum += num;
+    if (num < totals.min) totals.min = num;
+    if (num > totals.max) totals.max = num;
+    return;
+  }
+  stats.textCount += 1;
 }
 
 function finishTotals({ stats, sum, min, max }: SelectionTotals): SelectionStats {
@@ -239,11 +311,15 @@ export function summarizeSelection(
   range: GridSelectionRange | null,
 ): SelectionStats | null {
   if (!range || range.columnIds.length === 0) return null;
-  const totals = startTotals(range.rowEnd - range.rowStart + 1, range.columnIds.length);
-  for (let rowIndex = range.rowStart; rowIndex <= range.rowEnd; rowIndex += 1) {
+  const cols = range.columnIds;
+  const colCount = cols.length;
+  const totals = startTotals(range.rowEnd - range.rowStart + 1, colCount);
+  const start = Math.max(0, range.rowStart);
+  const end = Math.min(rows.length - 1, range.rowEnd);
+  for (let rowIndex = start; rowIndex <= end; rowIndex += 1) {
     const row = rows[rowIndex];
     if (!row) continue;
-    for (const columnId of range.columnIds) countCell(totals, row[columnId]);
+    for (let c = 0; c < colCount; c += 1) countCell(totals, row[cols[c]]);
   }
   return finishTotals(totals);
 }

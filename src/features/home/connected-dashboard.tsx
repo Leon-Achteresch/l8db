@@ -15,10 +15,14 @@ import { appear, presence } from "@/lib/motion-presets";
 import { useRefreshConnection, useTablesQuery } from "@/lib/queries";
 import { useTableTabs } from "@/lib/table-tabs";
 import { HomeAtlas } from "./atlas/home-atlas";
-import { HomeAddWidgetMenu } from "./home-add-widget-menu";
 import { InventoryLine } from "./inventory-line";
 
 const HomeGrid = lazy(() => import("./home-grid").then(({ HomeGrid }) => ({ default: HomeGrid })));
+const HomeAddWidgetMenu = lazy(() =>
+  import("./home-add-widget-menu").then(({ HomeAddWidgetMenu }) => ({
+    default: HomeAddWidgetMenu,
+  })),
+);
 
 export function ConnectedDashboard({ connection }: { connection: SavedConnection }) {
   const database = useActiveDatabase();
@@ -146,7 +150,9 @@ export function ConnectedDashboard({ connection }: { connection: SavedConnection
                 >
                   Leeren
                 </Button>
-                <HomeAddWidgetMenu connectionId={connection.id} />
+                <Suspense fallback={null}>
+                  <HomeAddWidgetMenu connectionId={connection.id} />
+                </Suspense>
                 <Button variant="outline" size="sm" onClick={() => setEditing(false)}>
                   <Check className="size-3.5" />
                   Fertig

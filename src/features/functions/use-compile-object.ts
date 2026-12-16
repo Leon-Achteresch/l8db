@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import { useActiveConnection } from "@/lib/connections";
-import { type CompileResult, compileObject } from "@/lib/db";
+import { type CompileResult, compileObject } from "@/lib/db/transactions";
 import { useActiveDatabase } from "@/lib/db-selection";
 import { resultToast } from "@/lib/result-toast";
 import { effectiveConnectionString } from "@/lib/ssh";

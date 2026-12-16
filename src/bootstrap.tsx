@@ -8,9 +8,14 @@ import { afterFirstPaint } from "@/lib/after-first-paint";
 import { initAppearance } from "@/lib/appearance";
 import { initBootPaint } from "@/lib/boot-paint";
 import { persistConnectionSnapshots, restoreConnectionSnapshot } from "@/lib/connection-snapshot";
-import { initConnectionSecrets, isMainWindow, windowConnectionId } from "@/lib/connections";
+import {
+  initActiveConnectionSecret,
+  initConnectionSecrets,
+  isMainWindow,
+  windowConnectionId,
+} from "@/lib/connections";
 import { initCrashReporting } from "@/lib/crash-reporting";
-import { reportStartup } from "@/lib/db";
+import { reportStartup } from "@/lib/db/windows";
 import { installDiagnosticsErrorCapture } from "@/lib/diagnostics";
 import { initExecutionSettings } from "@/lib/execution-settings";
 import { createExtensionHost } from "@/lib/extensions/host";
@@ -100,7 +105,12 @@ function render() {
 
 let startupReady = false;
 
-Promise.all([organizationReady, executionSettings.ready, initConnectionSecrets(), loadProviders()])
+Promise.all([
+  organizationReady,
+  executionSettings.ready,
+  initActiveConnectionSecret(windowConnectionId),
+  loadProviders(),
+])
   .then(async () => {
     await initTeam(isMainWindow);
     await restoreSshTunnel();
@@ -127,6 +137,7 @@ Promise.all([organizationReady, executionSettings.ready, initConnectionSecrets()
     }).observe(container, { childList: true });
     render();
     recordStartup(performance.now(), startupReady);
+    void initConnectionSecrets().catch(() => undefined);
     if (isMainWindow) {
       const disposeSnapshots = persistConnectionSnapshots(queryClient);
       if (import.meta.hot) import.meta.hot.dispose(disposeSnapshots);

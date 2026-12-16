@@ -7,7 +7,7 @@ import { create } from "zustand";
 import { appRouter } from "@/lib/app-router";
 import { flushAppStorage } from "@/lib/app-storage";
 import { useConnectionsStore } from "@/lib/connections";
-import { closeTabWindow, listTabWindows, openTabWindow, type TabWindow } from "@/lib/db";
+import { closeTabWindow, listTabWindows, openTabWindow, type TabWindow } from "@/lib/db/windows";
 import { navigateToTab, tabLabel } from "@/lib/tab-navigation";
 import {
   adoptStoredTab,

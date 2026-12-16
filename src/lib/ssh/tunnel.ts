@@ -1,5 +1,5 @@
 import { type SavedConnection, useConnectionsStore, usesTunnel } from "@/lib/connections";
-import { listSshTunnels } from "@/lib/db";
+import { listSshTunnels } from "@/lib/db/admin";
 import { useSettingsStore } from "@/lib/settings";
 import { loadNetworkSecrets, openNetworkTunnel } from "./network";
 import { watchTunnelFailures } from "./tunnel-failures";

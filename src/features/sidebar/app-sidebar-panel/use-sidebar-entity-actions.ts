@@ -4,19 +4,10 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { copyWithToast } from "@/lib/clipboard";
 import { useActiveConnection } from "@/lib/connections";
-import {
-  describeTableColumns,
-  dropTable,
-  getTableDdl,
-  tableColumnList,
-  truncateTable,
-} from "@/lib/db";
 import { useActiveCapabilities, useActiveDatabase, useDbSelectionStore } from "@/lib/db-selection";
-import { EMPTY_CSV_IMPORT, useImportWorkspace } from "@/lib/import-workspace";
 import { favoriteId, useObjectFavoritesStore } from "@/lib/object-favorites";
 import { openDetached } from "@/lib/split-view";
-import { previewQuery } from "@/lib/sql-filter/quote";
-import { SQL_TEMPLATE_LABELS, type SqlTemplate, templateSql } from "@/lib/sql-templates";
+import { SQL_TEMPLATE_LABELS, type SqlTemplate } from "@/lib/sql-template-labels";
 import { effectiveConnectionString } from "@/lib/ssh";
 import { useTableExportRequest } from "@/lib/table-export-request";
 import { useTableTabs } from "@/lib/table-tabs";
@@ -42,6 +33,7 @@ export function useSidebarEntityActions(type: "table" | "view") {
     if (!confirmAction || !activeConnection) return;
     setActionLoading(true);
     try {
+      const { dropTable, truncateTable } = await import("@/lib/db/roles");
       const connStr = effectiveConnectionString(activeConnection);
       const kind = activeConnection.kind;
       if (confirmAction.kind === "drop") {
@@ -73,7 +65,8 @@ export function useSidebarEntityActions(type: "table" | "view") {
     }
   };
 
-  const handleOpenInEditor = (itemSchema: string, itemName: string) => {
+  const handleOpenInEditor = async (itemSchema: string, itemName: string) => {
+    const { previewQuery } = await import("@/lib/sql-filter/quote");
     const id = openQueryTabWithSql(
       previewQuery(itemSchema, itemName, activeConnection?.kind, caps.query_language),
     );
@@ -83,6 +76,7 @@ export function useSidebarEntityActions(type: "table" | "view") {
   const handleScriptTable = async (itemSchema: string, itemName: string, copy = false) => {
     if (!activeConnection) return;
     try {
+      const { getTableDdl } = await import("@/lib/db/rows");
       const ddl = await getTableDdl(
         activeConnection.kind,
         effectiveConnectionString(activeConnection),
@@ -102,6 +96,10 @@ export function useSidebarEntityActions(type: "table" | "view") {
     if (!activeConnection) return;
     const connection = activeConnection;
     try {
+      const [{ describeTableColumns, tableColumnList }, { templateSql }] = await Promise.all([
+        import("@/lib/db/columns"),
+        import("@/lib/sql-templates"),
+      ]);
       const columns = await queryClient.fetchQuery({
         queryKey: ["columns-detailed", connection.id, activeDatabase, itemSchema, itemName],
         queryFn: () =>
@@ -151,8 +149,9 @@ export function useSidebarEntityActions(type: "table" | "view") {
     });
   };
 
-  const handleImport = (itemSchema: string, itemName: string) => {
+  const handleImport = async (itemSchema: string, itemName: string) => {
     if (!activeConnection) return;
+    const { EMPTY_CSV_IMPORT, useImportWorkspace } = await import("@/lib/import-workspace");
     useDbSelectionStore.getState().setSchema(activeConnection.id, itemSchema);
     const key = JSON.stringify([activeConnection.id, activeDatabase, itemSchema]);
     const { csv, patchCsv } = useImportWorkspace.getState();

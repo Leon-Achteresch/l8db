@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { createSafeJsonStorage } from "@/lib/buffered-storage";
 
-import { listTransactions } from "@/lib/db";
+import { listTransactions } from "@/lib/db/transactions";
 import { mergeOwnChanges, syncAcrossWindows } from "@/lib/window-sync";
 
 export interface TransactionChange {
@@ -76,6 +76,38 @@ function persistedTransactions(mine: ActiveTransaction[]): ActiveTransaction[] {
   return sharedTransactions;
 }
 
+type PersistedTransactionState = {
+  transactions: ActiveTransaction[];
+  panelOpen: boolean;
+  panelDocked: boolean;
+};
+
+function createTransactionStorage() {
+  const base = createSafeJsonStorage<PersistedTransactionState>();
+  if (!base) return undefined;
+  let lastTransactions: ActiveTransaction[] | undefined;
+  let lastPanelOpen: boolean | undefined;
+  let lastPanelDocked: boolean | undefined;
+  return {
+    getItem: base.getItem.bind(base),
+    removeItem: base.removeItem.bind(base),
+    setItem: (name: string, value: { state: PersistedTransactionState; version?: number }) => {
+      const next = value.state;
+      if (
+        next.transactions === lastTransactions &&
+        next.panelOpen === lastPanelOpen &&
+        next.panelDocked === lastPanelDocked
+      ) {
+        return;
+      }
+      lastTransactions = next.transactions;
+      lastPanelOpen = next.panelOpen;
+      lastPanelDocked = next.panelDocked;
+      return base.setItem(name, value);
+    },
+  };
+}
+
 export const useTransactionStore = create<TransactionStoreState>()(
   persist(
     (set, get) => ({
@@ -134,7 +166,7 @@ export const useTransactionStore = create<TransactionStoreState>()(
     }),
     {
       name: "l8db.transactions",
-      storage: createSafeJsonStorage(),
+      storage: createTransactionStorage(),
       partialize: (state) => ({
         transactions: persistedTransactions(state.transactions),
         panelOpen: state.panelOpen,

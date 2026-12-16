@@ -2,14 +2,12 @@ import { useActiveCapabilities } from "@/lib/db-selection";
 import {
   useExtensionsQuery,
   useFunctionsQuery,
-  useMaterializedViewsQuery,
   useProceduresQuery,
   useRolesQuery,
-  useSequencesQuery,
-  useSynonymsQuery,
-  useTablesQuery,
-  useViewsQuery,
-} from "@/lib/queries";
+} from "@/lib/queries/routine-queries";
+import { useMaterializedViewsQuery, useSynonymsQuery } from "@/lib/queries/schema-extra-queries";
+import { useTablesQuery, useViewsQuery } from "@/lib/queries/schema-queries";
+import { useSequencesQuery } from "@/lib/queries/table-meta-queries";
 import type { SidebarTabValue } from "./sidebar-tab";
 
 export function useSidebarObjectQueries(selectedTab: SidebarTabValue) {

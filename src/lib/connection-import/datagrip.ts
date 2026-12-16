@@ -7,7 +7,7 @@ import {
   type ExternalSsh,
   emptyExternalConnection,
 } from "./types";
-import { attribute, childElement, childText, findElements, parseXml, type XmlElement } from "./xml";
+import { attribute, childText, parseXml, type XmlElement } from "./xml";
 
 export interface DataGripFile {
   name: string;
@@ -52,15 +52,6 @@ function emptyFragment(uuid: string): Fragment {
   };
 }
 
-function userOf(element: XmlElement): string {
-  return (
-    childText(element, "user-name") ||
-    childText(element, "username") ||
-    childText(element, "user") ||
-    attribute(element, "user-name", "username", "user")
-  );
-}
-
 function sshAuthOf(value: string, keyFile: string): SshAuth {
   const normalized = value.toUpperCase();
   if (normalized.includes("OPEN_SSH") || normalized.includes("AGENT")) return "agent";
@@ -69,10 +60,25 @@ function sshAuthOf(value: string, keyFile: string): SshAuth {
   return keyFile ? "key" : "password";
 }
 
-function collectSshConfigs(root: XmlElement, into: Map<string, XmlElement>) {
-  for (const config of findElements(root, "sshConfig")) {
-    const id = attribute(config, "id");
-    if (id && !into.has(id)) into.set(id, config);
+function collectDataGripNodes(
+  root: XmlElement,
+  configs: Map<string, XmlElement>,
+  dataSources: XmlElement[],
+) {
+  const pending: XmlElement[] = [root];
+  while (pending.length) {
+    const current = pending.pop() as XmlElement;
+    if (current !== root) {
+      const name = current.name;
+      if (name === "data-source" || (name.length === 11 && name.toLowerCase() === "data-source")) {
+        dataSources.push(current);
+      } else if (name === "sshConfig" || (name.length === 9 && name.toLowerCase() === "sshconfig")) {
+        const id = attribute(current, "id");
+        if (id && !configs.has(id)) configs.set(id, current);
+      }
+    }
+    const children = current.children;
+    for (let index = children.length - 1; index >= 0; index--) pending.push(children[index]);
   }
 }
 
@@ -127,13 +133,38 @@ function resolveSsh(
 function absorb(fragment: Fragment, element: XmlElement) {
   fragment.name ||= attribute(element, "name");
   fragment.group ||= attribute(element, "group", "group-name");
-  fragment.driverRef ||= childText(element, "driver-ref");
-  fragment.driverClass ||= childText(element, "jdbc-driver");
-  fragment.url ||= childText(element, "jdbc-url");
-  fragment.user = userOf(element) || fragment.user;
-  fragment.product ||= attribute(childElement(element, "database-info") ?? element, "product");
-  if (childText(element, "read-only").toLowerCase() === "true") fragment.readOnly = true;
-  const ssh = childElement(element, "ssh-properties");
+  let userName = "";
+  let username = "";
+  let user = "";
+  let dbInfo: XmlElement | undefined;
+  let ssh: XmlElement | undefined;
+  const children = element.children;
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i];
+    const tag = child.name.toLowerCase();
+    if (tag === "driver-ref") {
+      if (!fragment.driverRef) fragment.driverRef = child.text.trim();
+    } else if (tag === "jdbc-driver") {
+      if (!fragment.driverClass) fragment.driverClass = child.text.trim();
+    } else if (tag === "jdbc-url") {
+      if (!fragment.url) fragment.url = child.text.trim();
+    } else if (tag === "user-name") {
+      if (!userName) userName = child.text.trim();
+    } else if (tag === "username") {
+      if (!username) username = child.text.trim();
+    } else if (tag === "user") {
+      if (!user) user = child.text.trim();
+    } else if (tag === "database-info") {
+      if (!dbInfo) dbInfo = child;
+    } else if (tag === "read-only") {
+      if (child.text.trim().toLowerCase() === "true") fragment.readOnly = true;
+    } else if (tag === "ssh-properties") {
+      if (!ssh) ssh = child;
+    }
+  }
+  const resolvedUser = userName || username || user || attribute(element, "user-name", "username", "user");
+  if (resolvedUser) fragment.user = resolvedUser;
+  fragment.product ||= attribute(dbInfo ?? element, "product");
   if (ssh && sshEnabled(ssh)) fragment.ssh = ssh;
 }
 
@@ -197,8 +228,10 @@ export function parseDataGripConfig(files: DataGripFile[]): ExternalParseResult 
       broken.push(file.name);
       continue;
     }
-    collectSshConfigs(root, configs);
-    for (const element of findElements(root, "data-source")) {
+    const sources: XmlElement[] = [];
+    collectDataGripNodes(root, configs, sources);
+    for (let i = 0; i < sources.length; i++) {
+      const element = sources[i];
       sawDataSources = true;
       const uuid = attribute(element, "uuid") || attribute(element, "name");
       if (!uuid) continue;

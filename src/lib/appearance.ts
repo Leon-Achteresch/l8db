@@ -17,14 +17,7 @@ export function initAppearance() {
     )
       apply();
   });
-  const sync = (event: StorageEvent) => {
-    if (event.key === "l8db.settings") {
-      void useSettingsStore.persist.rehydrate();
-    }
-  };
-  window.addEventListener("storage", sync);
   return () => {
     unsubscribe();
-    window.removeEventListener("storage", sync);
   };
 }

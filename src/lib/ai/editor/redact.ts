@@ -15,35 +15,81 @@ function isUrlStop(code: number): boolean {
 }
 
 function redactUrlCredentials(text: string): string {
-  if (!text.includes("://")) return text;
+  let index = text.indexOf("://");
+  if (index < 0) return text;
+  const len = text.length;
   let out = "";
   let last = 0;
-  let index = text.indexOf("://");
   while (index >= 0) {
     const start = index + 3;
     let end = start;
-    while (end < text.length && !isUrlStop(text.charCodeAt(end))) end++;
-    const authority = text.slice(start, end);
-    const at = authority.lastIndexOf("@");
-    const colon = at > 0 ? authority.indexOf(":") : -1;
-    if (colon >= 0 && colon < at - 1) {
-      out += `${text.slice(last, start + colon + 1)}${MASK}`;
-      last = start + at;
+    let at = -1;
+    let colon = -1;
+    while (end < len) {
+      const code = text.charCodeAt(end);
+      if (isUrlStop(code)) break;
+      if (code === 64) at = end;
+      else if (code === 58 && colon < 0) colon = end;
+      end++;
+    }
+    if (at > start && colon >= start && colon < at - 1) {
+      out += `${text.slice(last, colon + 1)}${MASK}`;
+      last = at;
     }
     index = text.indexOf("://", Math.max(end, start));
   }
   return last === 0 ? text : out + text.slice(last);
 }
 
-const KEY_TOKEN =
-  /^(?:x-)?(?:password|passwd|pwd|secret|client[_-]?secret|secret[_-]?key|token|access[_-]?token|refresh[_-]?token|auth[_-]?token|api[_-]?key|apikey)$/;
+const KEY_TOKEN_BASES = [
+  "password",
+  "passwd",
+  "pwd",
+  "secret",
+  "clientsecret",
+  "client_secret",
+  "client-secret",
+  "secretkey",
+  "secret_key",
+  "secret-key",
+  "token",
+  "accesstoken",
+  "access_token",
+  "access-token",
+  "refreshtoken",
+  "refresh_token",
+  "refresh-token",
+  "authtoken",
+  "auth_token",
+  "auth-token",
+  "apikey",
+  "api_key",
+  "api-key",
+];
+const KEY_TOKENS = new Set<string>([
+  ...KEY_TOKEN_BASES,
+  ...KEY_TOKEN_BASES.map((name) => `x-${name}`),
+]);
 
 const TRIGGERS =
   /password|passwd|pwd|secret|token|apikey|api[_-]key|private key|authorization|bearer|identified|sk-|akia|asia|gh[pousr]_|github_pat_|xox[abprs]-|aiza|glpat-|eyj/g;
 
 const NAMED_TRIGGERS = new Set(["private key", "authorization", "bearer", "identified"]);
 
-const KEY_TRIGGER = /^(?:password|passwd|pwd|secret|token|apikey|api[_-]key)$/;
+const KEY_TRIGGERS = new Set([
+  "password",
+  "passwd",
+  "pwd",
+  "secret",
+  "token",
+  "apikey",
+  "api_key",
+  "api-key",
+]);
+
+function isWsCode(code: number): boolean {
+  return code === 32 || code === 9 || code === 10 || code === 13 || code === 12 || code === 11;
+}
 
 interface TriggerScan {
   keys: number[];
@@ -53,13 +99,17 @@ interface TriggerScan {
 function scanTriggers(lower: string): TriggerScan {
   const keys: number[] = [];
   const found = new Set<string>();
+  const len = lower.length;
   TRIGGERS.lastIndex = 0;
   let match = TRIGGERS.exec(lower);
   while (match) {
     const word = match[0];
-    if (KEY_TRIGGER.test(word)) {
+    if (KEY_TRIGGERS.has(word)) {
       keys.push(match.index);
-      if (word === "password") found.add(word);
+      if (word === "password") {
+        const after = match.index + 8;
+        if (after < len && isWsCode(lower.charCodeAt(after))) found.add(word);
+      }
     } else found.add(NAMED_TRIGGERS.has(word) ? word : "shape");
     match = TRIGGERS.exec(lower);
   }
@@ -68,9 +118,24 @@ function scanTriggers(lower: string): TriggerScan {
 
 const QUOTED_VALUE = /["']?\s*(?::=|=|:)\s*("(?:[^"\\\n]|\\.){0,1000}"|'(?:[^'\n]|''){0,1000}')/y;
 
-const PLAIN_VALUE = /=([^\s;,&"'}\]$:?@][^\s;,&"'}\]]{0,500})/y;
-
 const COLON_VALUE = /[ \t]*:[ \t]+([^\s"'][^\r\n]{0,500})/y;
+
+function isPlainStop(code: number): boolean {
+  return (
+    isWsCode(code) ||
+    code === 59 ||
+    code === 44 ||
+    code === 38 ||
+    code === 34 ||
+    code === 39 ||
+    code === 125 ||
+    code === 93
+  );
+}
+
+function isPlainFirstDisallowed(code: number): boolean {
+  return isPlainStop(code) || code === 36 || code === 58 || code === 63 || code === 64;
+}
 
 function isKeyChar(code: number): boolean {
   return (
@@ -91,47 +156,92 @@ function atLineStart(text: string, index: number): boolean {
   return true;
 }
 
+function mightStartQuotedValue(text: string, from: number, len: number): boolean {
+  let cursor = from;
+  if (cursor < len) {
+    const c = text.charCodeAt(cursor);
+    if (c === 34 || c === 39) cursor++;
+  }
+  while (cursor < len && isWsCode(text.charCodeAt(cursor))) cursor++;
+  if (cursor >= len) return false;
+  const op = text.charCodeAt(cursor);
+  if (op === 58) {
+    cursor++;
+    if (cursor < len && text.charCodeAt(cursor) === 61) cursor++;
+  } else if (op === 61) {
+    cursor++;
+  } else {
+    return false;
+  }
+  while (cursor < len && isWsCode(text.charCodeAt(cursor))) cursor++;
+  if (cursor >= len) return false;
+  const quote = text.charCodeAt(cursor);
+  return quote === 34 || quote === 39;
+}
+
 function redactKeyValues(text: string, lower: string, positions: number[]): string {
   const edits: { start: number; end: number; value: string }[] = [];
+  const len = text.length;
   let scannedTo = 0;
-  for (const found of positions) {
+  let prevStart = -1;
+  let sorted = true;
+  for (let p = 0; p < positions.length; p++) {
+    const found = positions[p];
     if (found < scannedTo) continue;
     let start = found;
     while (start > 0 && isKeyChar(lower.charCodeAt(start - 1))) start--;
     let end = found;
-    while (end < lower.length && isKeyChar(lower.charCodeAt(end))) end++;
+    while (end < len && isKeyChar(lower.charCodeAt(end))) end++;
     scannedTo = end;
-    if (!KEY_TOKEN.test(lower.slice(start, end))) continue;
-    QUOTED_VALUE.lastIndex = end;
-    const quoted = QUOTED_VALUE.exec(text);
-    if (quoted) {
-      const value = quoted[1];
-      const valueStart = QUOTED_VALUE.lastIndex - value.length;
-      edits.push({ start: valueStart, end: QUOTED_VALUE.lastIndex, value: maskQuoted(value) });
-      continue;
+    if (!KEY_TOKENS.has(lower.slice(start, end))) continue;
+    if (end >= len) continue;
+    if (mightStartQuotedValue(text, end, len)) {
+      QUOTED_VALUE.lastIndex = end;
+      const quoted = QUOTED_VALUE.exec(text);
+      if (quoted) {
+        const value = quoted[1];
+        const valueStart = QUOTED_VALUE.lastIndex - value.length;
+        if (valueStart < prevStart) sorted = false;
+        prevStart = valueStart;
+        edits.push({ start: valueStart, end: QUOTED_VALUE.lastIndex, value: maskQuoted(value) });
+        continue;
+      }
     }
-    PLAIN_VALUE.lastIndex = end;
-    const plain = PLAIN_VALUE.exec(text);
-    if (plain) {
-      edits.push({ start: end + 1, end: PLAIN_VALUE.lastIndex, value: MASK });
-      continue;
+    const nextCode = text.charCodeAt(end);
+    if (nextCode === 61 && end + 1 < len) {
+      const valStart = end + 1;
+      const firstCode = text.charCodeAt(valStart);
+      if (!isPlainFirstDisallowed(firstCode)) {
+        let valEnd = valStart + 1;
+        const limit = Math.min(valStart + 501, len);
+        while (valEnd < limit && !isPlainStop(text.charCodeAt(valEnd))) valEnd++;
+        if (valStart < prevStart) sorted = false;
+        prevStart = valStart;
+        edits.push({ start: valStart, end: valEnd, value: MASK });
+        continue;
+      }
     }
+    if (nextCode !== 58 && nextCode !== 32 && nextCode !== 9) continue;
     if (!atLineStart(text, start)) continue;
     COLON_VALUE.lastIndex = end;
     const colon = COLON_VALUE.exec(text);
     if (colon) {
+      const valStart = COLON_VALUE.lastIndex - colon[1].length;
+      if (valStart < prevStart) sorted = false;
+      prevStart = valStart;
       edits.push({
-        start: COLON_VALUE.lastIndex - colon[1].length,
+        start: valStart,
         end: COLON_VALUE.lastIndex,
         value: MASK,
       });
     }
   }
   if (edits.length === 0) return text;
-  edits.sort((a, b) => a.start - b.start);
+  if (!sorted) edits.sort((a, b) => a.start - b.start);
   let out = "";
   let last = 0;
-  for (const edit of edits) {
+  for (let i = 0; i < edits.length; i++) {
+    const edit = edits[i];
     if (edit.start < last) continue;
     out += text.slice(last, edit.start) + edit.value;
     last = edit.end;

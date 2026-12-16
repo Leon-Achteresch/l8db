@@ -14,7 +14,8 @@ import {
 import type { CommandItem } from "@/components/motion/command-palette";
 import { SEARCH_ITEMS } from "@/features/settings/settings-search-results/search-items";
 import { aiEnabled, isAiFeatureId } from "@/lib/ai/access";
-import type { Capabilities, PackageMemberInfo } from "@/lib/db";
+import type { Capabilities } from "@/lib/db/providers";
+import type { PackageMemberInfo } from "@/lib/db/types";
 import {
   FEATURE_CATALOG,
   type FeatureEntry,

@@ -4,17 +4,15 @@ import { extractUrlPassword, injectUrlPassword, loadSecret, storeSecret } from "
 import { loadQuerySecret, markQuerySecretResolved, useConnectionsStore } from "./store";
 import type { SavedConnection } from "./types";
 
+const resolvedSecretIds = new Set<string>();
 let secretsInitialized = false;
 
-export async function initConnectionSecrets(): Promise<void> {
-  if (secretsInitialized) return;
-  secretsInitialized = true;
-  const { connections } = useConnectionsStore.getState();
-  if (connections.length === 0) return;
+async function resolveConnectionSecrets(targets: SavedConnection[]): Promise<void> {
+  if (targets.length === 0) return;
   let changed = false;
   let plaintextParams = false;
   const next = await Promise.all(
-    connections.map((connection) =>
+    targets.map((connection) =>
       (async () => {
         if (isProfileConnection(connection.kind)) return connection;
         const inlineParams = splitSecretParams(connection.connectionString).secrets;
@@ -57,7 +55,7 @@ export async function initConnectionSecrets(): Promise<void> {
     ),
   );
   if (changed) {
-    const originals = new Map(connections.map((connection) => [connection.id, connection]));
+    const originals = new Map(targets.map((connection) => [connection.id, connection]));
     const initialized = new Map(next.map((connection) => [connection.id, connection]));
     useConnectionsStore.setState((state) => {
       let hasUpdates = false;
@@ -84,10 +82,31 @@ export async function initConnectionSecrets(): Promise<void> {
     });
   }
   const restored = new Map(next.map((connection) => [connection.id, connection.connectionString]));
-  for (const connection of useConnectionsStore.getState().connections)
-    if (restored.get(connection.id) === connection.connectionString)
-      markQuerySecretResolved(connection);
+  for (const connection of useConnectionsStore.getState().connections) {
+    if (restored.has(connection.id)) {
+      resolvedSecretIds.add(connection.id);
+      if (restored.get(connection.id) === connection.connectionString)
+        markQuerySecretResolved(connection);
+    }
+  }
   if (plaintextParams) useConnectionsStore.setState({});
+}
+
+export async function initActiveConnectionSecret(targetId?: string | null): Promise<void> {
+  const { connections, activeId } = useConnectionsStore.getState();
+  const id = targetId ?? activeId;
+  if (!id || resolvedSecretIds.has(id)) return;
+  const target = connections.find((connection) => connection.id === id);
+  if (!target) return;
+  await resolveConnectionSecrets([target]);
+}
+
+export async function initConnectionSecrets(): Promise<void> {
+  if (secretsInitialized) return;
+  secretsInitialized = true;
+  const { connections } = useConnectionsStore.getState();
+  const remaining = connections.filter((connection) => !resolvedSecretIds.has(connection.id));
+  await resolveConnectionSecrets(remaining);
 }
 
 export function isReadOnlyConnection(

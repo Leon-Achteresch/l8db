@@ -1,4 +1,4 @@
-import { useConnectionEnvironment } from "@/lib/environments";
+import { useConnectionEnvironment } from "@/lib/environments-core";
 import { useFocusedConnection } from "@/lib/hooks/use-focused-connection";
 
 export function EnvironmentBadge() {

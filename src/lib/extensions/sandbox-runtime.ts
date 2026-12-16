@@ -1,6 +1,15 @@
 import type { ExtensionDescriptor, ExtensionRuntime, Json, RpcHandler } from "./contracts";
-import frameScript from "./sandbox-frame.js?raw";
-import bootstrap from "./worker-bootstrap.js?raw";
+
+let sandboxScriptsPromise: Promise<[string, string]> | null = null;
+function loadSandboxScripts(): Promise<[string, string]> {
+  if (!sandboxScriptsPromise) {
+    sandboxScriptsPromise = Promise.all([
+      import("./sandbox-frame.js?raw").then((m) => m.default),
+      import("./worker-bootstrap.js?raw").then((m) => m.default),
+    ]);
+  }
+  return sandboxScriptsPromise;
+}
 
 interface Sandbox {
   frame: HTMLIFrameElement;
@@ -20,6 +29,7 @@ export class SandboxRuntime implements ExtensionRuntime {
   private sandboxes = new Map<string, Sandbox>();
   constructor(private readonly timeout = 10000) {}
   async load(extension: ExtensionDescriptor, rpc: RpcHandler, failure: (error: Error) => void) {
+    const [frameScript, bootstrap] = await loadSandboxScripts();
     const id = extension.archive.manifest.id;
     await this.unload(id);
     const frame = document.createElement("iframe");

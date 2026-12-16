@@ -160,21 +160,23 @@ export function MonitorView() {
               </motion.p>
             )}
           </AnimatePresence>
-          <LiveOverviewTab m={live} />
-          <LiveSessionsTab m={live} />
-          <LiveConnectionsTab m={live} />
-          <LiveResourcesTab m={live} />
-          <LiveLocksTab
-            m={live}
-            onOpenSession={(pid) => {
-              live.selectSession(pid);
-              changeTab("sessions");
-            }}
-          />
-          <LiveIoTab m={live} />
-          <LiveReplicationTab m={live} />
-          <LogsTab m={m} connection={connection} />
-          <PerformanceTab m={m} />
+          {tab === "live" && <LiveOverviewTab m={live} />}
+          {tab === "sessions" && <LiveSessionsTab m={live} />}
+          {tab === "connections" && <LiveConnectionsTab m={live} />}
+          {tab === "resources" && <LiveResourcesTab m={live} />}
+          {tab === "locks" && (
+            <LiveLocksTab
+              m={live}
+              onOpenSession={(pid) => {
+                live.selectSession(pid);
+                changeTab("sessions");
+              }}
+            />
+          )}
+          {tab === "io" && <LiveIoTab m={live} />}
+          {tab === "replication" && <LiveReplicationTab m={live} />}
+          {tab === "logs" && <LogsTab m={m} connection={connection} />}
+          {tab === "performance" && <PerformanceTab m={m} />}
           <WorkloadTab m={m} active={tab === "workload"} />
         </div>
       </Tabs>

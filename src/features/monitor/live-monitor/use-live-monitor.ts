@@ -202,32 +202,65 @@ export function useLiveMonitor() {
     locksQuery.dataUpdatedAt ?? 0,
   );
 
-  const runAction = async (
-    pid: number,
-    action: "cancel" | "terminate",
-    confirmText?: string,
-  ): Promise<void> => {
-    if (!connection) return;
-    if (confirmText && !window.confirm(confirmText)) return;
-    setActingPid(pid);
-    try {
-      const run = action === "cancel" ? cancelSession : terminateSession;
-      const result = await run(
-        connection.kind,
-        effectiveConnectionString(connection),
+  const runAction = useCallback(
+    async (pid: number, action: "cancel" | "terminate", confirmText?: string): Promise<void> => {
+      if (!connection) return;
+      if (confirmText && !window.confirm(confirmText)) return;
+      setActingPid(pid);
+      try {
+        const run = action === "cancel" ? cancelSession : terminateSession;
+        const result = await run(
+          connection.kind,
+          effectiveConnectionString(connection),
+          pid,
+          database ?? undefined,
+        );
+        (result ? toast.success : toast.info)(
+          sessionActionMessage(action, result, connection.kind, pid),
+        );
+        refresh();
+      } catch (error) {
+        toast.error(typeof error === "string" ? error : String(error));
+      } finally {
+        setActingPid(null);
+      }
+    },
+    [connection, database, refresh],
+  );
+
+  const resetFilters = useCallback(() => setFilters(EMPTY_FILTERS), [setFilters]);
+  const selectSession = useCallback(
+    (pid: number) => {
+      setSelectedPid(pid);
+      setDetailsOpen(true);
+    },
+    [setSelectedPid, setDetailsOpen],
+  );
+  const closeDetails = useCallback(() => setDetailsOpen(false), [setDetailsOpen]);
+  const stopQuery = useCallback(
+    (pid: number) => {
+      void runAction(pid, "cancel");
+    },
+    [runAction],
+  );
+  const terminate = useCallback(
+    (pid: number) => {
+      void runAction(
         pid,
-        database ?? undefined,
+        "terminate",
+        `Sitzung mit ${sessionIdLabel(connection?.kind)} ${pid} wirklich beenden? Offene Transaktionen gehen verloren.`,
       );
-      (result ? toast.success : toast.info)(
-        sessionActionMessage(action, result, connection.kind, pid),
-      );
-      refresh();
-    } catch (error) {
-      toast.error(typeof error === "string" ? error : String(error));
-    } finally {
-      setActingPid(null);
-    }
-  };
+    },
+    [connection?.kind, runAction],
+  );
+  const copyQuery = useCallback((sql: string) => void copyWithToast(sql, "Abfrage"), []);
+  const openInEditor = useCallback(
+    (sql: string, pid: number) => {
+      const id = openQueryTabWithSql(sql, `PID ${pid}`);
+      void navigate({ to: "/query/$id", params: { id } });
+    },
+    [navigate, openQueryTabWithSql],
+  );
 
   return {
     connection,
@@ -259,33 +292,22 @@ export function useLiveMonitor() {
     locks,
     filters,
     setFilters,
-    resetFilters: () => setFilters(EMPTY_FILTERS),
+    resetFilters,
     filterOptions,
     filteredSessions,
     selectedSession: detailsOpen ? selectedSession : null,
     highlightedPid: detailsOpen ? (selectedSession?.pid ?? null) : null,
-    selectSession: (pid: number) => {
-      setSelectedPid(pid);
-      setDetailsOpen(true);
-    },
-    closeDetails: () => setDetailsOpen(false),
+    selectSession,
+    closeDetails,
     actingPid,
     waitingLocks,
     connections,
     activeSessions,
     lastUpdatedAt,
-    stopQuery: (pid: number) => runAction(pid, "cancel"),
-    terminate: (pid: number) =>
-      runAction(
-        pid,
-        "terminate",
-        `Sitzung mit ${sessionIdLabel(connection?.kind)} ${pid} wirklich beenden? Offene Transaktionen gehen verloren.`,
-      ),
-    copyQuery: (sql: string) => void copyWithToast(sql, "Abfrage"),
-    openInEditor: (sql: string, pid: number) => {
-      const id = openQueryTabWithSql(sql, `PID ${pid}`);
-      void navigate({ to: "/query/$id", params: { id } });
-    },
+    stopQuery,
+    terminate,
+    copyQuery,
+    openInEditor,
   };
 }
 

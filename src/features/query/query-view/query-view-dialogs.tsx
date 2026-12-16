@@ -55,6 +55,9 @@ interface QueryViewDialogsProps {
   substitution: SubstitutionPrompt["dialog"];
 }
 
+const NO_ROWS: Record<string, unknown>[] = [];
+const NO_COLUMNS: string[] = [];
+
 export function QueryViewDialogs({
   tabId,
   sql,
@@ -139,24 +142,24 @@ export function QueryViewDialogs({
       <XlsxExportDialog
         open={exportState.xlsxExportOpen}
         onOpenChange={exportState.setXlsxExportOpen}
-        columns={result?.columns ?? []}
-        rows={exportState.exportRows}
+        columns={result?.columns ?? NO_COLUMNS}
+        rows={exportState.xlsxExportOpen ? exportState.exportRows : NO_ROWS}
         defaultFileName="query-result.xlsx"
       />
 
       <DataExportDialog
         format={exportState.dataExportFormat}
         onClose={() => exportState.setDataExportFormat(null)}
-        columns={result?.columns ?? []}
-        rows={exportState.exportRows}
+        columns={result?.columns ?? NO_COLUMNS}
+        rows={exportState.dataExportFormat !== null ? exportState.exportRows : NO_ROWS}
         baseFileName="query-result"
       />
 
       <CsvExportDialog
         open={exportState.csvExportOpen}
         onOpenChange={exportState.setCsvExportOpen}
-        columns={result?.columns ?? []}
-        rows={exportState.exportRows}
+        columns={result?.columns ?? NO_COLUMNS}
+        rows={exportState.csvExportOpen ? exportState.exportRows : NO_ROWS}
         defaultFileName="query-result.csv"
       />
 

@@ -30,7 +30,7 @@ import {
   Zap,
 } from "lucide";
 
-import type { Capabilities } from "@/lib/db";
+import type { Capabilities } from "@/lib/db/providers";
 import type { FileRouteTypes } from "@/routeTree.gen";
 
 export type AppSidebarNavItem = {

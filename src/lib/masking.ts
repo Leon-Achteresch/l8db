@@ -117,6 +117,16 @@ function shuffled<T>(values: T[], seed: bigint): T[] {
   return out;
 }
 
+export function shuffleColumnValues(
+  rows: Record<string, unknown>[],
+  column: string,
+  seed = 0,
+): unknown[] {
+  const values = new Array<unknown>(rows.length);
+  for (let i = 0; i < rows.length; i++) values[i] = rows[i][column];
+  return shuffled(values, fnv1a(column) ^ BigInt(seed));
+}
+
 export function applyMasks(
   columns: string[],
   rows: Record<string, unknown>[],
@@ -129,13 +139,7 @@ export function applyMasks(
   const shuffledColumns = new Map<string, unknown[]>();
   for (const mask of active) {
     if (mask.mode !== "shuffle") continue;
-    shuffledColumns.set(
-      mask.column,
-      shuffled(
-        rows.map((row) => row[mask.column]),
-        fnv1a(mask.column) ^ BigInt(seed),
-      ),
-    );
+    shuffledColumns.set(mask.column, shuffleColumnValues(rows, mask.column, seed));
   }
   return rows.map((row, index) => {
     const out: Record<string, unknown> = { ...row };

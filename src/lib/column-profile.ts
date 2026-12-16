@@ -35,18 +35,12 @@ function numericValue(value: unknown, kind: GridColumnKind): number | null {
   return null;
 }
 
-function histogram(numbers: number[], binCount: number): number[] {
-  let min = Number.POSITIVE_INFINITY;
-  let max = Number.NEGATIVE_INFINITY;
-  for (const value of numbers) {
-    if (value < min) min = value;
-    if (value > max) max = value;
-  }
+function histogram(numbers: number[], min: number, max: number, binCount: number): number[] {
   const span = max - min;
   const bins = Array.from({ length: span === 0 ? 1 : binCount }, () => 0);
-  for (const value of numbers) {
+  for (let i = 0; i < numbers.length; i++) {
     const index =
-      span === 0 ? 0 : Math.min(binCount - 1, Math.floor(((value - min) / span) * binCount));
+      span === 0 ? 0 : Math.min(binCount - 1, Math.floor(((numbers[i] - min) / span) * binCount));
     bins[index]++;
   }
   return bins;
@@ -58,41 +52,60 @@ export function columnProfile(
   categorical: boolean,
   binCount = 12,
 ): ColumnProfile {
-  if (values.length === 0) return { type: "empty" };
-  const present = values.filter((value) => value !== null && value !== undefined);
-  const nullRatio = (values.length - present.length) / values.length;
-  if (present.length === 0)
-    return { type: "distinct", distinct: 0, total: values.length, nullRatio };
+  const total = values.length;
+  if (total === 0) return { type: "empty" };
+  let presentCount = 0;
+  for (let i = 0; i < total; i++) {
+    if (values[i] !== null && values[i] !== undefined) presentCount++;
+  }
+  const nullRatio = (total - presentCount) / total;
+  if (presentCount === 0) return { type: "distinct", distinct: 0, total, nullRatio };
 
   if (kind === "boolean") {
-    const trues = present.filter(
-      (value) => value === true || value === "true" || value === 1,
-    ).length;
-    return { type: "boolean", trueRatio: trues / present.length, nullRatio };
+    let trues = 0;
+    for (let i = 0; i < total; i++) {
+      const value = values[i];
+      if (value === true || value === "true" || value === 1) trues++;
+    }
+    return { type: "boolean", trueRatio: trues / presentCount, nullRatio };
   }
 
   if (categorical) {
     const counts = new Map<string, number>();
-    for (const value of present) counts.set(String(value), (counts.get(String(value)) ?? 0) + 1);
+    for (let i = 0; i < total; i++) {
+      const value = values[i];
+      if (value === null || value === undefined) continue;
+      const key = String(value);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
     const parts = [...counts]
       .map(([value, count]) => ({ value, count }))
       .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
-    return { type: "categories", parts, total: values.length, nullRatio };
+    return { type: "categories", parts, total, nullRatio };
   }
 
   if (kind === "number" || kind === "date") {
     const numbers: number[] = [];
-    for (const value of present) {
+    let min = Number.POSITIVE_INFINITY;
+    let max = Number.NEGATIVE_INFINITY;
+    let allNumeric = true;
+    for (let i = 0; i < total; i++) {
+      const value = values[i];
+      if (value === null || value === undefined) continue;
       const number = numericValue(value, kind);
-      if (number !== null) numbers.push(number);
+      if (number === null) {
+        allNumeric = false;
+        break;
+      }
+      if (number < min) min = number;
+      if (number > max) max = number;
+      numbers.push(number);
     }
-    if (numbers.length === present.length) {
-      const min = Math.min(...numbers);
-      const max = Math.max(...numbers);
+    if (allNumeric && numbers.length === presentCount) {
       const label = kind === "date" ? dateLabel : (value: number) => numberFormat.format(value);
       return {
         type: "histogram",
-        bins: histogram(numbers, binCount),
+        bins: histogram(numbers, min, max, binCount),
         min: label(min),
         max: label(max),
         nullRatio,
@@ -100,8 +113,11 @@ export function columnProfile(
     }
   }
 
-  const distinct = new Set(
-    present.map((value) => (typeof value === "object" ? JSON.stringify(value) : String(value))),
-  ).size;
-  return { type: "distinct", distinct, total: present.length, nullRatio };
+  const distinct = new Set<string>();
+  for (let i = 0; i < total; i++) {
+    const value = values[i];
+    if (value === null || value === undefined) continue;
+    distinct.add(typeof value === "object" ? JSON.stringify(value) : String(value));
+  }
+  return { type: "distinct", distinct: distinct.size, total: presentCount, nullRatio };
 }

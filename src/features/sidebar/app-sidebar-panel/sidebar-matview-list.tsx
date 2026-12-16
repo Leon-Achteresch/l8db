@@ -32,7 +32,7 @@ import { CompareObjectMenuItem } from "@/features/sidebar/compare-object-menu-it
 import { SidebarWindow } from "@/features/sidebar/sidebar-window";
 import { copyNameActions } from "@/lib/clipboard";
 import { useActiveConnection } from "@/lib/connections";
-import { createMaterializedView } from "@/lib/db";
+import { createMaterializedView } from "@/lib/db/schema-objects";
 import { useActiveDatabase } from "@/lib/db-selection";
 import { formatMenuShortcut, MENU_KEYS, menuKeyHandler } from "@/lib/hotkeys";
 import { appear } from "@/lib/motion-presets";

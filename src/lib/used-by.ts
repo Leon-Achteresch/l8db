@@ -1,4 +1,4 @@
-import type { DependencyInfo } from "@/lib/db";
+import type { DependencyInfo } from "@/lib/db/catalog";
 
 export type DependencyRoute =
   | { kind: "table"; schema: string; name: string }

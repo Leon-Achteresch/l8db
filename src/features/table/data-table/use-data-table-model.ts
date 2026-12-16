@@ -18,6 +18,9 @@ import { useGridSearch } from "./use-grid-search";
 import { useGridStyle } from "./use-grid-style";
 import { useRowVirtualizer } from "./use-row-virtualizer";
 import { useVisibleColumns } from "./use-visible-columns";
+
+const VIRTUAL_ROW_MODEL = getVirtualRowModel();
+
 export function useDataTableModel({
   stateKey,
   layoutKey,
@@ -146,7 +149,7 @@ export function useDataTableModel({
       const ctid = row.__ctid__ as string | undefined;
       return ctid ?? `row-${infinite ? rowOffset + index : index}`;
     },
-    getCoreRowModel: getVirtualRowModel(),
+    getCoreRowModel: VIRTUAL_ROW_MODEL,
   });
 
   const rows = table.getRowModel().rows;

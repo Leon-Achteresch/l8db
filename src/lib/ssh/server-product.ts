@@ -1,5 +1,5 @@
 import type { SavedConnection } from "@/lib/connections";
-import { executeQuery } from "@/lib/db";
+import { executeQuery } from "@/lib/db/rows";
 import {
   productFromProbe,
   rememberServerProduct,

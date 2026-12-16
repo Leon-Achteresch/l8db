@@ -4,17 +4,46 @@ import {
   operatorNeedsValue,
   parseFilterList,
 } from "./operators";
-import { oracleMoment, quoteLike, quoteLiteral, quoteString, textMatch } from "./quote";
+import {
+  isValidCalendarDate,
+  nextCalendarDay,
+  oracleMoment,
+  quoteLike,
+  quoteLiteral,
+  quoteString,
+  textMatch,
+} from "./quote";
 
-function nextDay(value: string, kind?: FilterKind, dataType?: string): string | null {
-  const type = dataType?.toLowerCase().trim() ?? "";
-  if (!/timestamp|datetime/.test(type) && !(kind === "oracle" && type === "date")) return null;
-  const moment = kind === "oracle" ? oracleMoment(value) : null;
-  const day = moment ? (moment.time ? "" : moment.day) : value.trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
-  const time = Date.parse(`${day}T00:00:00Z`);
-  if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== day) return null;
-  return new Date(time + 86_400_000).toISOString().slice(0, 10);
+const TIMESTAMP_OR_DATETIME = /timestamp|datetime/;
+const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function dayRange(
+  value: string,
+  kind?: FilterKind,
+  dataType?: string,
+): { start: string; end: string } | null {
+  const type = dataType ? dataType.toLowerCase().trim() : "";
+  const isTimestamp = TIMESTAMP_OR_DATETIME.test(type);
+  const isOracleDate = kind === "oracle" && type === "date";
+  if (!isTimestamp && !isOracleDate) return null;
+  if (kind === "oracle") {
+    const moment = oracleMoment(value);
+    if (!moment || moment.time) return null;
+    const endDay = nextCalendarDay(moment.year, moment.month, moment.date);
+    return { start: `DATE '${moment.day}'`, end: `DATE '${endDay}'` };
+  }
+  const day = value.trim();
+  const match = ISO_DAY.exec(day);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const date = Number(match[3]);
+  if (!isValidCalendarDate(year, month, date)) return null;
+  const endDay = nextCalendarDay(year, month, date);
+  return {
+    start: quoteLiteral(day, kind, dataType),
+    end: quoteLiteral(endDay, kind, dataType),
+  };
 }
 
 export function compileConditionExpression(
@@ -25,20 +54,29 @@ export function compileConditionExpression(
   dataType?: string,
 ): string | null {
   if (kind === "mongodb" || kind === "redis") return null;
-  if (!filterOperatorsForKind(kind).some((op) => op.key === operator)) return null;
+  const ops = filterOperatorsForKind(kind);
+  let supported = false;
+  for (let i = 0; i < ops.length; i++) {
+    if (ops[i].key === operator) {
+      supported = true;
+      break;
+    }
+  }
+  if (!supported) return null;
   if (operatorNeedsValue(operator) && value.trim() === "") return null;
   if (kind === "dynamodb" && (operator === "contains" || operator === "startsWith"))
     return `${operator === "contains" ? "contains" : "begins_with"}(${columnExpression}, ${quoteString(value, kind)})`;
-  const end = ["eq", "neq", "gt", "lte"].includes(operator) ? nextDay(value, kind, dataType) : null;
-  if (end) {
-    const start = quoteLiteral(value.trim(), kind, dataType);
-    const before = `${columnExpression} < ${quoteLiteral(end, kind, dataType)}`;
-    const after = `${columnExpression} >= ${quoteLiteral(end, kind, dataType)}`;
-    if (operator === "gt") return after;
-    if (operator === "lte") return before;
-    if (operator === "neq") return `(${columnExpression} < ${start} OR ${after})`;
-    const range = `${columnExpression} >= ${start} AND ${before}`;
-    return kind === "cassandra" ? range : `(${range})`;
+  if (operator === "eq" || operator === "neq" || operator === "gt" || operator === "lte") {
+    const rangeBounds = dayRange(value, kind, dataType);
+    if (rangeBounds) {
+      const before = `${columnExpression} < ${rangeBounds.end}`;
+      const after = `${columnExpression} >= ${rangeBounds.end}`;
+      if (operator === "gt") return after;
+      if (operator === "lte") return before;
+      if (operator === "neq") return `(${columnExpression} < ${rangeBounds.start} OR ${after})`;
+      const range = `${columnExpression} >= ${rangeBounds.start} AND ${before}`;
+      return kind === "cassandra" ? range : `(${range})`;
+    }
   }
   switch (operator) {
     case "in":
@@ -49,9 +87,11 @@ export function compileConditionExpression(
       const clauses: string[] = [];
       const chunkSize = kind === "oracle" ? 1000 : values.length;
       for (let offset = 0; offset < values.length; offset += chunkSize) {
-        const literals = values
-          .slice(offset, offset + chunkSize)
-          .map((item) => quoteLiteral(item, kind, dataType));
+        const end = Math.min(values.length, offset + chunkSize);
+        const literals = new Array<string>(end - offset);
+        for (let i = offset; i < end; i++) {
+          literals[i - offset] = quoteLiteral(values[i], kind, dataType);
+        }
         clauses.push(`${columnExpression} ${sqlOperator} (${literals.join(", ")})`);
       }
       return clauses.length === 1

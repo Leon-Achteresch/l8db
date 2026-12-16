@@ -25,7 +25,15 @@ import { MasterSelectionContext, useMasterDetail } from "@/lib/master-detail";
 import type { TableRow } from "../data-table-types";
 import { INDEX_COLUMN } from "./constants";
 
-const NO_CELLS = new Map<number, Set<string>>();
+export interface SelectedByRow {
+  readonly size: number;
+  get(rowIndex: number): Set<string> | undefined;
+}
+
+const NO_CELLS: SelectedByRow = {
+  size: 0,
+  get: () => undefined,
+};
 
 export function useGridSelection(
   activeCell: GridCellRef | null,
@@ -56,15 +64,18 @@ export function useGridSelection(
     [selectedRange, extraCells],
   );
   const selectedCount = selectedCells ? selectedCells.length : selectionCellCount(selectedRange);
-  const selectedByRow = useMemo(() => {
+  const selectedByRow = useMemo<SelectedByRow>(() => {
     if (selectedCount <= 1) return NO_CELLS;
     if (selectedCells) return cellsByRow(selectedCells);
-    const rows = new Map<number, Set<string>>();
-    if (!selectedRange) return rows;
+    if (!selectedRange) return NO_CELLS;
     const columns = new Set(selectedRange.columnIds);
-    for (let row = selectedRange.rowStart; row <= selectedRange.rowEnd; row += 1)
-      rows.set(row, columns);
-    return rows;
+    const start = selectedRange.rowStart;
+    const end = selectedRange.rowEnd;
+    const size = end >= start ? end - start + 1 : 0;
+    return {
+      size,
+      get: (row: number) => (row >= start && row <= end ? columns : undefined),
+    };
   }, [selectedCount, selectedCells, selectedRange]);
   const selectionStats = useMemo(() => {
     if (selectedCount <= 1) return null;
@@ -75,11 +86,21 @@ export function useGridSelection(
 
   const selectionKey = useContext(MasterSelectionContext);
   const masterRows = useMemo(() => {
-    if (selectedByRow.size < 2) return undefined;
-    return [...selectedByRow.keys()]
-      .sort((a, b) => a - b)
-      .flatMap((index) => (data[index] ? [data[index]] : []));
-  }, [selectedByRow, data]);
+    if (!selectionKey || selectedByRow.size < 2) return undefined;
+    if (selectedCells) {
+      const rowSet = new Set<number>();
+      for (let i = 0; i < selectedCells.length; i++) rowSet.add(selectedCells[i].rowIndex);
+      if (rowSet.size < 2) return undefined;
+      return [...rowSet]
+        .sort((a, b) => a - b)
+        .flatMap((index) => (data[index] ? [data[index]] : []));
+    }
+    if (!selectedRange) return undefined;
+    const start = Math.max(0, selectedRange.rowStart);
+    const end = Math.min(data.length - 1, selectedRange.rowEnd);
+    if (end < start) return undefined;
+    return start === 0 && end === data.length - 1 ? data : data.slice(start, end + 1);
+  }, [selectionKey, selectedByRow, selectedCells, selectedRange, data]);
   useEffect(() => {
     if (!selectionKey) return;
     const row = activeCell ? data[activeCell.rowIndex] : undefined;

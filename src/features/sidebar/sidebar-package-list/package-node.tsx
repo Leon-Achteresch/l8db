@@ -1,6 +1,5 @@
-import { useNavigate } from "@tanstack/react-router";
 import { ChevronRightIcon, PackageIcon } from "lucide-react";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { CopyAsMenu } from "@/components/copy-as-menu";
 import { ObjectTimesMenuFooter } from "@/components/object-times-menu-footer";
 import { ToolsMenu } from "@/components/tools-menu";
@@ -19,12 +18,9 @@ import { copyNameActions } from "@/lib/clipboard";
 import { formatMenuShortcut, MENU_KEYS, menuKeyHandler } from "@/lib/hotkeys";
 import { middleClick } from "@/lib/middle-click";
 import { PACKAGE_TYPES } from "@/lib/object-times";
-import { usePaneTabTarget } from "@/lib/pane-tab-target";
 import type { PackagePart } from "@/lib/plsql";
-import { useTableTabs } from "@/lib/table-tabs";
 import { PackageMatchingMembers } from "./package-matching-members";
 import { PartNode } from "./part-node";
-import { usePackageNavigate } from "./use-package-navigate";
 
 export type DropKind = "package" | "body";
 
@@ -35,34 +31,32 @@ interface PackageNodeProps {
   invalid: boolean;
   canCopy: boolean;
   canCompile: boolean;
-  onCopy: () => void;
-  onCompile: (part: PackagePart) => void;
-  onDrop: (kind: DropKind) => void;
+  hasTarget: boolean;
+  onOpen: (schema: string, name: string, part?: PackagePart) => void;
+  onOpenBackground: (schema: string, name: string) => void;
+  onOpenInEditor: (schema: string, name: string) => void;
+  onCopy: (schema: string, name: string) => void;
+  onCompile: (schema: string, name: string, part: PackagePart) => void;
+  onDrop: (schema: string, name: string, kind: DropKind) => void;
 }
 
-export function PackageNode({
+export const PackageNode = memo(function PackageNode({
   schema,
   name,
   matchingMembers,
   invalid,
   canCopy,
   canCompile,
+  hasTarget,
+  onOpen,
+  onOpenBackground,
+  onOpenInEditor,
   onCopy,
   onCompile,
   onDrop,
 }: PackageNodeProps) {
-  const go = usePackageNavigate(schema, name);
-  const target = usePaneTabTarget();
-  const openPackageTab = useTableTabs((state) => state.openPackageTab);
-  const navigate = useNavigate();
-  const openQueryTabWithSql = useTableTabs((state) => state.openQueryTabWithSql);
   const [open, setOpen] = useState(false);
   const label = `${schema}.${name}`;
-
-  const openInEditor = () => {
-    const id = openQueryTabWithSql(`BEGIN\n  ${label}.;\nEND;`, label);
-    void navigate({ to: "/query/$id", params: { id } });
-  };
 
   return (
     <SidebarMenuItem>
@@ -70,14 +64,14 @@ export function PackageNode({
         <ContextMenuTrigger
           asChild
           onKeyDown={menuKeyHandler({
-            newQuery: openInEditor,
+            newQuery: () => onOpenInEditor(schema, name),
             ...copyNameActions(name, label),
-            drop: () => onDrop("package"),
+            drop: () => onDrop(schema, name, "package"),
           })}
         >
           <SidebarMenuButton
-            onClick={() => go()}
-            {...middleClick(target ? undefined : () => openPackageTab({ schema, name }))}
+            onClick={() => onOpen(schema, name)}
+            {...middleClick(hasTarget ? undefined : () => onOpenBackground(schema, name))}
           >
             <ChevronRightIcon
               aria-expanded={open}
@@ -93,13 +87,17 @@ export function PackageNode({
           </SidebarMenuButton>
         </ContextMenuTrigger>
         <ContextMenuContent>
-          <ContextMenuItem onSelect={() => go()}>
+          <ContextMenuItem onSelect={() => onOpen(schema, name)}>
             Öffnen
             <ContextMenuShortcut>{formatMenuShortcut(MENU_KEYS.open)}</ContextMenuShortcut>
           </ContextMenuItem>
-          <ContextMenuItem onSelect={() => go("spec")}>Spec öffnen</ContextMenuItem>
-          <ContextMenuItem onSelect={() => go("body")}>Body öffnen</ContextMenuItem>
-          <ContextMenuItem onSelect={openInEditor}>
+          <ContextMenuItem onSelect={() => onOpen(schema, name, "spec")}>
+            Spec öffnen
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={() => onOpen(schema, name, "body")}>
+            Body öffnen
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={() => onOpenInEditor(schema, name)}>
             Neue Abfrage für {name}
             <ContextMenuShortcut>{formatMenuShortcut(MENU_KEYS.newQuery)}</ContextMenuShortcut>
           </ContextMenuItem>
@@ -108,21 +106,27 @@ export function PackageNode({
           <ContextMenuSeparator />
           {canCompile ? (
             <>
-              <ContextMenuItem onSelect={() => onCompile("spec")}>Spec kompilieren</ContextMenuItem>
-              <ContextMenuItem onSelect={() => onCompile("body")}>Body kompilieren</ContextMenuItem>
+              <ContextMenuItem onSelect={() => onCompile(schema, name, "spec")}>
+                Spec kompilieren
+              </ContextMenuItem>
+              <ContextMenuItem onSelect={() => onCompile(schema, name, "body")}>
+                Body kompilieren
+              </ContextMenuItem>
             </>
           ) : null}
           <ToolsMenu>
             <CompareObjectMenuItem schema={schema} name={name} objectType="package" />
             {canCopy ? (
-              <ContextMenuItem onSelect={onCopy}>In anderem Schema erstellen…</ContextMenuItem>
+              <ContextMenuItem onSelect={() => onCopy(schema, name)}>
+                In anderem Schema erstellen…
+              </ContextMenuItem>
             ) : null}
           </ToolsMenu>
           <ContextMenuSeparator />
-          <ContextMenuItem variant="destructive" onSelect={() => onDrop("body")}>
+          <ContextMenuItem variant="destructive" onSelect={() => onDrop(schema, name, "body")}>
             Body löschen…
           </ContextMenuItem>
-          <ContextMenuItem variant="destructive" onSelect={() => onDrop("package")}>
+          <ContextMenuItem variant="destructive" onSelect={() => onDrop(schema, name, "package")}>
             Package löschen…
             <ContextMenuShortcut>{formatMenuShortcut(MENU_KEYS.drop)}</ContextMenuShortcut>
           </ContextMenuItem>
@@ -140,4 +144,4 @@ export function PackageNode({
       ) : null}
     </SidebarMenuItem>
   );
-}
+});

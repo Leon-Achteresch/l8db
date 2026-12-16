@@ -1,6 +1,6 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronRightIcon, TriangleAlertIcon } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { CatalogObjectType } from "@/lib/db";
 import {
@@ -50,14 +50,54 @@ const STATUS_ACTION: Record<DiffStatus, string> = {
   identical: "identisch",
 };
 
-export function SchemaCompareTree({
+type GroupBucket = {
+  id: string;
+  label: string;
+  keys: string[];
+  depth: number;
+  items: DiffItem[];
+  children?: GroupBucket[];
+};
+
+const EMPTY_NOTES: Record<string, string> = {};
+
+function buildTypeBuckets(pool: DiffItem[], prefix: string, depth: number): GroupBucket[] {
+  const byType = new Map<CatalogObjectType, DiffItem[]>();
+  for (let i = 0; i < pool.length; i++) {
+    const item = pool[i];
+    let list = byType.get(item.type);
+    if (!list) {
+      list = [];
+      byType.set(item.type, list);
+    }
+    list.push(item);
+  }
+  const buckets: GroupBucket[] = [];
+  for (const type of TYPE_ORDER) {
+    const inType = byType.get(type);
+    if (!inType || inType.length === 0) continue;
+    inType.sort(
+      (a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status] || a.name.localeCompare(b.name),
+    );
+    buckets.push({
+      id: `${prefix}${type}`,
+      label: OBJECT_TYPE_META[type].plural,
+      keys: inType.map((item) => item.key),
+      depth,
+      items: inType,
+    });
+  }
+  return buckets;
+}
+
+export const SchemaCompareTree = memo(function SchemaCompareTree({
   items,
   grouping,
   identicalCount,
   showIdentical,
   onShowIdenticalChange,
   selection,
-  notes = {},
+  notes = EMPTY_NOTES,
   activeKey,
   expandAll,
   onToggle,
@@ -66,47 +106,66 @@ export function SchemaCompareTree({
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const scrollRef = useRef<HTMLDivElement>(null);
 
+  const { buckets, identicalItems } = useMemo(() => {
+    const changed: DiffItem[] = [];
+    const identical: DiffItem[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (item.status === "identical") identical.push(item);
+      else changed.push(item);
+    }
+    if (grouping === "type") {
+      return { buckets: buildTypeBuckets(changed, "", 0), identicalItems: identical };
+    }
+    const byStatus = new Map<DiffStatus, DiffItem[]>();
+    for (let i = 0; i < changed.length; i++) {
+      const item = changed[i];
+      let list = byStatus.get(item.status);
+      if (!list) {
+        list = [];
+        byStatus.set(item.status, list);
+      }
+      list.push(item);
+    }
+    const out: GroupBucket[] = [];
+    for (const status of STATUS_ORDER) {
+      const inStatus = byStatus.get(status);
+      if (!inStatus || inStatus.length === 0) continue;
+      const id = `status|${status}`;
+      out.push({
+        id,
+        label: `${STATUS_LABEL[status]} – ${STATUS_ACTION[status]}`,
+        keys: inStatus.map((item) => item.key),
+        depth: 0,
+        items: inStatus,
+        children: buildTypeBuckets(inStatus, `${id}|`, 1),
+      });
+    }
+    return { buckets: out, identicalItems: identical };
+  }, [items, grouping]);
+
   const rows = useMemo(() => {
     const out: Row[] = [];
-    const changed = items.filter((item) => item.status !== "identical");
-    const pushType = (pool: DiffItem[], prefix: string, depth: number) => {
-      for (const type of TYPE_ORDER) {
-        const inType = pool
-          .filter((item) => item.type === type)
-          .sort(
-            (a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status] || a.name.localeCompare(b.name),
-          );
-        if (inType.length === 0) continue;
-        const id = `${prefix}${type}`;
-        out.push({
-          kind: "group",
-          id,
-          label: OBJECT_TYPE_META[type as CatalogObjectType].plural,
-          count: inType.length,
-          keys: inType.map((item) => item.key),
-          depth,
-        });
-        if (!expandAll && collapsed.has(id)) continue;
-        for (const item of inType) out.push({ kind: "item", id: item.key, item, depth });
+    const pushBucket = (bucket: GroupBucket) => {
+      out.push({
+        kind: "group",
+        id: bucket.id,
+        label: bucket.label,
+        count: bucket.items.length,
+        keys: bucket.keys,
+        depth: bucket.depth,
+      });
+      if (!expandAll && collapsed.has(bucket.id)) return;
+      if (bucket.children) {
+        for (let i = 0; i < bucket.children.length; i++) pushBucket(bucket.children[i]);
+      } else {
+        for (let i = 0; i < bucket.items.length; i++) {
+          const item = bucket.items[i];
+          out.push({ kind: "item", id: item.key, item, depth: bucket.depth });
+        }
       }
     };
-    if (grouping === "type") pushType(changed, "", 0);
-    else
-      for (const status of STATUS_ORDER) {
-        const inStatus = changed.filter((item) => item.status === status);
-        if (inStatus.length === 0) continue;
-        const id = `status|${status}`;
-        out.push({
-          kind: "group",
-          id,
-          label: `${STATUS_LABEL[status]} – ${STATUS_ACTION[status]}`,
-          count: inStatus.length,
-          keys: inStatus.map((item) => item.key),
-          depth: 0,
-        });
-        if (!expandAll && collapsed.has(id)) continue;
-        pushType(inStatus, `${id}|`, 1);
-      }
+    for (let i = 0; i < buckets.length; i++) pushBucket(buckets[i]);
     if (identicalCount > 0) {
       out.push({
         kind: "group",
@@ -116,12 +175,15 @@ export function SchemaCompareTree({
         keys: [],
         depth: 0,
       });
-      if (showIdentical)
-        for (const item of items.filter((entry) => entry.status === "identical"))
+      if (showIdentical) {
+        for (let i = 0; i < identicalItems.length; i++) {
+          const item = identicalItems[i];
           out.push({ kind: "item", id: item.key, item, depth: 0 });
+        }
+      }
     }
     return out;
-  }, [items, grouping, collapsed, expandAll, identicalCount, showIdentical]);
+  }, [buckets, identicalItems, collapsed, expandAll, identicalCount, showIdentical]);
 
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -145,9 +207,14 @@ export function SchemaCompareTree({
   };
 
   const groupState = (keys: string[]): boolean | "indeterminate" => {
-    const count = keys.filter((key) => selection[key]).length;
-    if (count === 0) return false;
-    return count === keys.length ? true : "indeterminate";
+    let seenTrue = false;
+    let seenFalse = false;
+    for (let i = 0; i < keys.length; i++) {
+      if (selection[keys[i]]) seenTrue = true;
+      else seenFalse = true;
+      if (seenTrue && seenFalse) return "indeterminate";
+    }
+    return seenTrue;
   };
 
   return (
@@ -289,4 +356,4 @@ export function SchemaCompareTree({
       </div>
     </div>
   );
-}
+});

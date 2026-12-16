@@ -1,26 +1,41 @@
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { memo, useMemo, useState } from "react";
+import { lazy, memo, Suspense, useMemo, useState } from "react";
 import { ObjectTimesMenuFooter } from "@/components/object-times-menu-footer";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { SidebarMenuItem } from "@/components/ui/sidebar";
-import { ObjectDropDialog } from "@/features/object-admin/object-drop-dialog";
 import { ObjectRenameInput } from "@/features/object-admin/object-rename-input";
-import { CopyToSchemaDialog } from "@/features/schema-copy/copy-to-schema-dialog";
 import { SidebarWindow } from "@/features/sidebar/sidebar-window";
-import { CopyTableDialog } from "@/features/table-copy/copy-table-dialog";
 import { copyNameActions } from "@/lib/clipboard";
-import type { SchemaCopyObjectType } from "@/lib/db";
+import type { SchemaCopyObjectType } from "@/lib/db/admin";
 import { menuKeyHandler } from "@/lib/hotkeys";
 import { buildInvalidSet, isViewInvalid } from "@/lib/invalid-objects";
 import { middleClick } from "@/lib/middle-click";
 import { TABLE_TYPES, VIEW_TYPES } from "@/lib/object-times";
-import { useInvalidObjectsQuery } from "@/lib/queries";
+import { useInvalidObjectsQuery } from "@/lib/queries/routine-queries";
 import { EntityConfirmDialog } from "./entity-confirm-dialog";
 import { EntityMatchingColumns } from "./entity-matching-columns";
 import { EntityMenuItems } from "./entity-menu-items";
 import { SidebarEntityButton } from "./sidebar-entity-button";
 import { useSidebarEntityActions } from "./use-sidebar-entity-actions";
 import { matchingColumnsWindow, type SidebarEntityMatch } from "./use-sidebar-entity-filter";
+
+const ObjectDropDialog = lazy(() =>
+  import("@/features/object-admin/object-drop-dialog").then(({ ObjectDropDialog }) => ({
+    default: ObjectDropDialog,
+  })),
+);
+
+const CopyToSchemaDialog = lazy(() =>
+  import("@/features/schema-copy/copy-to-schema-dialog").then(({ CopyToSchemaDialog }) => ({
+    default: CopyToSchemaDialog,
+  })),
+);
+
+const CopyTableDialog = lazy(() =>
+  import("@/features/table-copy/copy-table-dialog").then(({ CopyTableDialog }) => ({
+    default: CopyTableDialog,
+  })),
+);
 
 export const SidebarEntityResults = memo(function SidebarEntityResults({
   filtered,
@@ -56,8 +71,16 @@ export const SidebarEntityResults = memo(function SidebarEntityResults({
 
   return (
     <>
-      <CopyToSchemaDialog target={copyTarget} onClose={() => setCopyTarget(null)} />
-      <CopyTableDialog source={tableCopySource} onClose={() => setTableCopySource(null)} />
+      {copyTarget && (
+        <Suspense fallback={null}>
+          <CopyToSchemaDialog target={copyTarget} onClose={() => setCopyTarget(null)} />
+        </Suspense>
+      )}
+      {tableCopySource && (
+        <Suspense fallback={null}>
+          <CopyTableDialog source={tableCopySource} onClose={() => setTableCopySource(null)} />
+        </Suspense>
+      )}
       <EntityConfirmDialog
         confirmAction={confirmAction}
         actionLoading={actionLoading}
@@ -67,18 +90,22 @@ export const SidebarEntityResults = memo(function SidebarEntityResults({
         onClose={() => setConfirmAction(null)}
         onConfirm={actions.handleConfirmAction}
       />
-      <ObjectDropDialog
-        open={dropTarget !== null}
-        onOpenChange={(open) => {
-          if (!open) setDropTarget(null);
-        }}
-        schema={dropTarget?.schema ?? ""}
-        name={dropTarget?.name ?? ""}
-        objectType={type}
-        onDropped={() => {
-          if (dropTarget && isOpen(dropTarget)) void navigate({ to: "/" });
-        }}
-      />
+      {dropTarget && (
+        <Suspense fallback={null}>
+          <ObjectDropDialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setDropTarget(null);
+            }}
+            schema={dropTarget.schema}
+            name={dropTarget.name}
+            objectType={type}
+            onDropped={() => {
+              if (isOpen(dropTarget)) void navigate({ to: "/" });
+            }}
+          />
+        </Suspense>
+      )}
       {filtered.length === 0 ? (
         <p className="py-1 text-sm text-muted-foreground">Keine Treffer.</p>
       ) : (

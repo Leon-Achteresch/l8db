@@ -144,8 +144,8 @@ export function LiveSessionsCard({ m }: { m: LiveMonitorState }) {
                     selected={m.highlightedPid === session.pid}
                     acting={m.actingPid === session.pid}
                     onSelect={m.selectSession}
-                    onStop={(pid) => void m.stopQuery(pid)}
-                    onTerminate={(pid) => void m.terminate(pid)}
+                    onStop={m.stopQuery}
+                    onTerminate={m.terminate}
                     onCopy={m.copyQuery}
                     onOpen={m.openInEditor}
                   />

@@ -52,6 +52,25 @@ function oracleDescriptor(connection: ExternalConnection, port: number): string 
   return `(DESCRIPTION=(ADDRESS=(PROTOCOL=TCP)(HOST=${connection.host})(PORT=${port}))(CONNECT_DATA=(SID=${connection.database})))`;
 }
 
+const SIMPLE_QUERY_PART = /^[A-Za-z0-9_.-]*$/;
+
+function serializeParams(params: Array<[string, string]>): string {
+  const len = params.length;
+  if (len === 0) return "";
+  let simple = true;
+  for (let i = 0; i < len; i++) {
+    if (!SIMPLE_QUERY_PART.test(params[i][0]) || !SIMPLE_QUERY_PART.test(params[i][1])) {
+      simple = false;
+      break;
+    }
+  }
+  if (!simple) return new URLSearchParams(params).toString();
+  if (len === 1) return `${params[0][0]}=${params[0][1]}`;
+  let out = `${params[0][0]}=${params[0][1]}`;
+  for (let i = 1; i < len; i++) out += `&${params[i][0]}=${params[i][1]}`;
+  return out;
+}
+
 export function externalConnectionString(
   connection: ExternalConnection,
   transport: ResolvedTransport | null,
@@ -68,13 +87,18 @@ export function externalConnectionString(
   const passwordOnly = !user && Boolean(connection.password) && kind === "redis";
   const auth = user ? `${encodeURIComponent(user)}@` : passwordOnly ? "@" : "";
   const portPart = transport.port && !connection.srv ? `:${transport.port}` : "";
-  const query = new URLSearchParams(transport.params);
+  const needsOracleDescriptor =
+    kind === "oracle" && (connection.oracleSid || connection.oracleDescriptor);
   let path = connection.database ? `/${encodeURIComponent(connection.database)}` : "";
-  if (kind === "oracle" && (connection.oracleSid || connection.oracleDescriptor)) {
+  let search = "";
+  if (needsOracleDescriptor) {
     path = "/";
+    const query = new URLSearchParams(transport.params);
     query.set("connect_string", oracleDescriptor(connection, transport.port ?? 1521));
+    search = query.toString();
+  } else if (transport.params.length > 0) {
+    search = serializeParams(transport.params);
   }
-  const search = query.toString();
   return `${scheme}://${auth}${hostForUrl(connection.host)}${portPart}${path}${search ? `?${search}` : ""}`;
 }
 

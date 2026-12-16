@@ -149,13 +149,20 @@ export function comparePlan(kind: ChartKind, shape: DatasetShape): ComparePlan {
   return { chart: kind === "kpi" ? "line" : "column", layout: "series" };
 }
 
+const MIDNIGHT = /^(\d{4}-\d{2}-\d{2})[T ]00:00(?::00(?:\.0+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/;
+
 function mergeKey(value: unknown): string {
   if (value === null || value === undefined) return "\u0000";
   if (typeof value === "string") {
-    const midnight = /^(\d{4}-\d{2}-\d{2})[T ]00:00(?::00(?:\.0+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(
-      value,
-    );
-    return midnight ? midnight[1] : value;
+    const len = value.length;
+    if (len >= 16) {
+      const sep = value.charCodeAt(10);
+      if ((sep === 84 || sep === 32) && value.startsWith("00:00", 11)) {
+        const midnight = MIDNIGHT.exec(value);
+        if (midnight) return midnight[1];
+      }
+    }
+    return value;
   }
   return String(value);
 }
@@ -179,16 +186,43 @@ function weekStart(key: string): string | null {
   return isoDay(at - ((new Date(at).getUTCDay() + 6) % 7) * DAY_MS);
 }
 
+function isDigit(code: number): boolean {
+  return code >= 48 && code <= 57;
+}
+
+function isIsoDatePrefix(key: string): boolean {
+  const len = key.length;
+  if (len < 10) return false;
+  if (len > 10) {
+    const sep = key.charCodeAt(10);
+    if (sep !== 84 && sep !== 32) return false;
+  }
+  return (
+    key.charCodeAt(4) === 45 &&
+    key.charCodeAt(7) === 45 &&
+    isDigit(key.charCodeAt(0)) &&
+    isDigit(key.charCodeAt(1)) &&
+    isDigit(key.charCodeAt(2)) &&
+    isDigit(key.charCodeAt(3)) &&
+    isDigit(key.charCodeAt(5)) &&
+    isDigit(key.charCodeAt(6)) &&
+    isDigit(key.charCodeAt(8)) &&
+    isDigit(key.charCodeAt(9))
+  );
+}
+
 function bucketKey(value: unknown, bucket: TimeBucket | undefined): string {
   const key = mergeKey(value);
   if (bucket === "week") return weekStart(key) ?? key;
-  const date = bucket && bucket !== "none" ? DATE.exec(key) : null;
-  if (!date) return key;
-  const [, year, month, day] = date;
-  if (bucket === "year") return year;
-  if (bucket === "month") return `${year}-${month}`;
-  if (bucket === "quarter") return `${year}-Q${Math.ceil(Number(month) / 3)}`;
-  return `${year}-${month}-${day}`;
+  if (!bucket || bucket === "none") return key;
+  if (!isIsoDatePrefix(key)) return key;
+  if (bucket === "year") return key.slice(0, 4);
+  if (bucket === "month") return key.slice(0, 7);
+  if (bucket === "quarter") {
+    const month = (key.charCodeAt(5) - 48) * 10 + (key.charCodeAt(6) - 48);
+    return `${key.slice(0, 4)}-Q${Math.ceil(month / 3)}`;
+  }
+  return key.length === 10 ? key : key.slice(0, 10);
 }
 
 function freeKey(shape: DatasetShape, parts: SourcePart[]): string {
@@ -203,22 +237,27 @@ function freeKey(shape: DatasetShape, parts: SourcePart[]): string {
   return key;
 }
 
-function compareKeys(a: string, b: string): number {
-  const x = a === "" ? Number.NaN : Number(a);
-  const y = b === "" ? Number.NaN : Number(b);
-  if (Number.isFinite(x) && Number.isFinite(y)) return x - y;
-  return a < b ? -1 : a > b ? 1 : 0;
+function parseFiniteNumericKey(value: string): number {
+  const len = value.length;
+  if (len === 0) return Number.NaN;
+  const first = value.charCodeAt(0);
+  if (!((first >= 48 && first <= 57) || first === 45 || first === 43 || first === 46)) {
+    return Number.NaN;
+  }
+  if (len >= 5 && value.charCodeAt(4) === 45) return Number.NaN;
+  const last = value.charCodeAt(len - 1);
+  if (!((last >= 48 && last <= 57) || last === 46)) return Number.NaN;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : Number.NaN;
 }
 
-function direction(keys: string[]): 1 | -1 | 0 {
-  let up = true;
-  let down = true;
-  for (let i = 1; i < keys.length; i++) {
-    const order = compareKeys(keys[i - 1], keys[i]);
-    if (order > 0) up = false;
-    if (order < 0) down = false;
+function compareKeys(a: string, b: string): number {
+  const x = parseFiniteNumericKey(a);
+  if (!Number.isNaN(x)) {
+    const y = parseFiniteNumericKey(b);
+    if (!Number.isNaN(y)) return x - y;
   }
-  return up ? 1 : down ? -1 : 0;
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 export function sourceMetricKey(key: string, source: number): string {
@@ -269,39 +308,92 @@ export function mergeSources(
         agg: metric.agg,
       });
   const dimension = shape.dimension ?? tag;
+  const dimension2 = shape.dimension2;
+  const shapeMetrics = shape.metrics;
+  const metricCount = shapeMetrics.length;
+  const hasBucket = Boolean(bucket && bucket !== "none");
   const merged = new Map<string, Row>();
   let order: 1 | -1 | 0 | null = null;
-  parts.forEach((part, index) => {
-    if (!part.rows) return;
-    const keys: string[] = [];
-    for (const row of part.rows) {
-      const first = bucketKey(row[dimension], bucket);
-      keys.push(first);
-      const key = shape.dimension2 ? `${first}\u0001${mergeKey(row[shape.dimension2])}` : first;
+  let hasNumericKey = false;
+  for (let index = 0; index < parts.length; index++) {
+    const partRows = parts[index].rows;
+    if (!partRows) continue;
+    const partKeys = new Array<string>(metricCount);
+    const srcKeys = new Array<string>(metricCount);
+    for (let m = 0; m < metricCount; m++) {
+      srcKeys[m] = shapeMetrics[m].key;
+      partKeys[m] = sourceMetricKey(shapeMetrics[m].key, index);
+    }
+    const trackOrder: boolean =
+      order === null && byDimension !== false && partRows.length > (byDimension ? 1 : 2);
+    let up = true;
+    let down = true;
+    let prevFirst = "";
+    for (let r = 0; r < partRows.length; r++) {
+      const row = partRows[r];
+      const first = hasBucket ? bucketKey(row[dimension], bucket) : mergeKey(row[dimension]);
+      if (trackOrder) {
+        if (r > 0 && (up || down)) {
+          const cmp = compareKeys(prevFirst, first);
+          if (cmp > 0) up = false;
+          else if (cmp < 0) down = false;
+        }
+        prevFirst = first;
+      }
+      const key = dimension2 ? `${first}\u0001${mergeKey(row[dimension2])}` : first;
       let target = merged.get(key);
       if (!target) {
+        if (!hasNumericKey && !Number.isNaN(parseFiniteNumericKey(first))) hasNumericKey = true;
         target = { [dimension]: row[dimension] };
-        if (shape.dimension2) target[shape.dimension2] = row[shape.dimension2];
+        if (dimension2) target[dimension2] = row[dimension2];
         merged.set(key, target);
       }
-      for (const metric of shape.metrics)
-        target[sourceMetricKey(metric.key, index)] = row[metric.key];
+      for (let m = 0; m < metricCount; m++) {
+        target[partKeys[m]] = row[srcKeys[m]];
+      }
     }
-    if (order === null && keys.length > (byDimension ? 1 : 2))
-      order = byDimension === false ? 0 : direction(keys);
-  });
-  const rows = [...merged.entries()];
+    if (order === null && partRows.length > (byDimension ? 1 : 2)) {
+      order = byDimension === false ? 0 : up ? 1 : down ? -1 : 0;
+    }
+  }
+  let outRows: Row[];
   if (order) {
     const sign = order;
-    rows.sort(([a], [b]) => sign * compareKeys(a.split("\u0001")[0], b.split("\u0001")[0]));
+    const entries = [...merged.entries()];
+    if (dimension2) {
+      entries.sort(([a], [b]) => {
+        const ai = a.indexOf("\u0001");
+        const bi = b.indexOf("\u0001");
+        const ak = ai < 0 ? a : a.slice(0, ai);
+        const bk = bi < 0 ? b : b.slice(0, bi);
+        if (!hasNumericKey) return ak < bk ? -sign : ak > bk ? sign : 0;
+        return sign * compareKeys(ak, bk);
+      });
+    } else if (!hasNumericKey) {
+      entries.sort(([a], [b]) => (a < b ? -sign : a > b ? sign : 0));
+    } else {
+      entries.sort(([a], [b]) => sign * compareKeys(a, b));
+    }
+    outRows = new Array<Row>(entries.length);
+    for (let i = 0; i < entries.length; i++) outRows[i] = entries[i][1];
+  } else {
+    outRows = [...merged.values()];
   }
-  if (delta)
-    for (const [, row] of rows)
-      for (const metric of shape.metrics) {
-        const base = numberOrNull(row[sourceMetricKey(metric.key, 0)]);
-        const other = numberOrNull(row[sourceMetricKey(metric.key, 1)]);
-        row[`${metric.key}${DELTA_SUFFIX}`] =
-          base === null || other === null ? null : Number((other - base).toPrecision(12));
+  if (delta) {
+    const deltaInfo = shapeMetrics.map((metric) => ({
+      k0: sourceMetricKey(metric.key, 0),
+      k1: sourceMetricKey(metric.key, 1),
+      dk: `${metric.key}${DELTA_SUFFIX}`,
+    }));
+    for (let i = 0; i < outRows.length; i++) {
+      const row = outRows[i];
+      for (let m = 0; m < deltaInfo.length; m++) {
+        const { k0, k1, dk } = deltaInfo[m];
+        const base = numberOrNull(row[k0]);
+        const other = numberOrNull(row[k1]);
+        row[dk] = base === null || other === null ? null : Number((other - base).toPrecision(12));
       }
-  return { shape: { ...shape, metrics }, rows: rows.map(([, row]) => row) };
+    }
+  }
+  return { shape: { ...shape, metrics }, rows: outRows };
 }

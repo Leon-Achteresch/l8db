@@ -81,7 +81,12 @@ export function useVersioning() {
     let active = true;
     let loading = false;
     const check = async () => {
-      if (loading || document.visibilityState === "hidden") return;
+      if (
+        loading ||
+        document.visibilityState === "hidden" ||
+        document.documentElement.hasAttribute("data-user-idle")
+      )
+        return;
       loading = true;
       try {
         await refresh();

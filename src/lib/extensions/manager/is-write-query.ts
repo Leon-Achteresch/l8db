@@ -1,7 +1,6 @@
 import { writesData } from "@/lib/sql-safety";
 
-export const SECRET_KEY_PATTERN = /^[a-zA-Z0-9_-]{1,80}$/;
-export const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"];
+export { HTTP_METHODS, SECRET_KEY_PATTERN } from "./rpc-constants";
 
 export function isWriteQuery(sql: string, kind?: string): boolean {
   const cleaned = sql

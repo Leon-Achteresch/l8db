@@ -35,7 +35,12 @@ import {
   toggleServerOutput,
   useServerOutputStore,
 } from "@/lib/server-output";
-import { expandSessionViews, runSessionViewStatement, sessionViewsFor } from "@/lib/session-views";
+import {
+  expandSessionViews,
+  runSessionViewStatement,
+  sessionViewsFor,
+  temporaryViewMode,
+} from "@/lib/session-views";
 import { requestSqlConfirmation } from "@/lib/sql-confirmation";
 import { readSqlText } from "@/lib/sql-file";
 import { scriptPolicyIssue } from "@/lib/sql-safety";
@@ -215,6 +220,7 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
   const { connection, database, mode } = request;
   const url = effectiveConnectionString(connection);
   const oracle = connection.kind === "oracle";
+  const emulatedTempViews = temporaryViewMode(connection.kind) === "emulated";
   const split = splitSqlStatements(request.sql, connection.kind, { slashRuns: oracle });
   if (split.unterminated)
     throw new Error(
@@ -405,8 +411,12 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
         for (let round = 0; round < OUTPUT_ROUNDS; round += 1) {
           const batch = await read();
           messages.push(...batch);
-          if (!oracle || batch.filter((line) => line.level === "OUTPUT").length < OUTPUT_BATCH)
-            break;
+          if (!oracle || batch.length < OUTPUT_BATCH) break;
+          let outputCount = 0;
+          for (let i = 0; i < batch.length; i++) {
+            if (batch[i].level === "OUTPUT") outputCount += 1;
+          }
+          if (outputCount < OUTPUT_BATCH) break;
         }
       } catch {
         if (!messages.length) return;
@@ -414,7 +424,7 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
       if (!messages.length) return;
       const room = Math.max(0, MAX_SCRIPT_OUTPUT - outputLines);
       outputLines += messages.length;
-      if (room) add(entry, messages.slice(0, room));
+      if (room) add(entry, messages.length <= room ? messages : messages.slice(0, room));
       if (messages.length > room && outputLines - messages.length <= MAX_SCRIPT_OUTPUT)
         say(
           entry,
@@ -1036,17 +1046,15 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
         },
       };
       const used =
-        oracle && !/^\s*CREATE\b/i.test(sql)
+        oracle && plus.binds.size > 0 && !/^\s*CREATE\b/i.test(sql)
           ? bindNames(sql).filter((name) => plus.binds.has(name))
           : [];
       const activeTxId = txId;
-      const expanded = expandSessionViews(
-        sql,
-        sessionViewsFor(connection.id, database),
-        connection.kind,
-      );
+      const views = sessionViewsFor(connection.id, database);
+      const expanded = views.length > 0 ? expandSessionViews(sql, views, connection.kind) : sql;
       const rowLimit = oracle ? 0 : (request.selectRowLimit ?? 0);
-      const limited = applySelectRowLimit(expanded, connection.kind, rowLimit);
+      const limited =
+        rowLimit > 0 ? applySelectRowLimit(expanded, connection.kind, rowLimit) : expanded;
       const mark = (result: QueryResult): QueryResult =>
         rowLimit > 0 &&
         limited !== expanded &&
@@ -1080,8 +1088,10 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
         if (activeTxId) record(activeTxId, entry.sql, bound.result, []);
         return mark(bound.result);
       }
-      const sessionResult = await runSessionViewStatement(connection, database, sql);
-      if (sessionResult) return sessionResult;
+      if (emulatedTempViews) {
+        const sessionResult = await runSessionViewStatement(connection, database, sql);
+        if (sessionResult) return sessionResult;
+      }
       if (!activeTxId)
         return mark(
           await executeQuery(connection.kind, url, limited, database ?? undefined, options),
@@ -1098,9 +1108,14 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
       lastSql = item;
       let sql = item.text;
       if (oracle) {
-        sql = substitute(item.text, session.state, values).text;
-        entry.sql = mask(item.text) ?? sql;
-        if (plus.verify && sql !== item.text) add(entry, verifyLines(item.text, entry.sql));
+        const marker = session.state.marker;
+        if (marker !== null && item.text.includes(marker)) {
+          sql = substitute(item.text, session.state, values).text;
+          entry.sql = mask(item.text) ?? sql;
+          if (plus.verify && sql !== item.text) add(entry, verifyLines(item.text, entry.sql));
+        } else {
+          entry.sql = sql;
+        }
         if (sql !== previewed.get(item))
           await confirmSqlExecution(connection.kind, url, sql, database ?? undefined).catch(abort);
       }
@@ -1115,14 +1130,15 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
         IMPLICIT_COMMIT.has(verb) &&
         !(verb === "ALTER" && ["SESSION", "SYSTEM"].includes(words[1]));
       const plsql = oracle && ["BEGIN", "DECLARE", "CALL", "EXEC", "EXECUTE"].includes(verb);
-      const ends = plsql && /\b(COMMIT|ROLLBACK)\b/i.test(sql);
+      const plsqlTxMatch = plsql ? /\b(COMMIT|ROLLBACK)\b/i.exec(sql) : null;
+      const ends = plsqlTxMatch !== null;
       entry.status = "running";
       progress.changed(entry);
       const started = performance.now();
       let failure: string | null = null;
       try {
         const active = txId;
-        if (active && (ddl || (plsql && /\bCOMMIT\b/i.test(sql))))
+        if (active && (ddl || (ends && /\bCOMMIT\b/i.test(sql))))
           await confirmCommit(active, false);
         let result: QueryResult;
         if (ending) {
@@ -1139,7 +1155,7 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
         plus.sqlcode = 0;
         if (oracle) {
           entry.feedback ??= sqlplusFeedback(sql, result);
-          if (result.columns.length && result.rows.length)
+          if (plus.columns.size > 0 && result.columns.length && result.rows.length)
             for (const [column, target] of plus.columns) {
               const key = result.columns.find((name) => name.toUpperCase() === column);
               if (!key) continue;
@@ -1148,8 +1164,10 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
               if (target.newValue) session.state.defines[target.newValue] = text;
               if (target.oldValue) session.state.defines[target.oldValue] = text;
             }
-          const created = createdObject(sql);
-          if (created) plus.lastObject = created;
+          if (verb === "CREATE") {
+            const created = createdObject(sql);
+            if (created) plus.lastObject = created;
+          }
         }
         if (txId && ddl) useTransactionStore.getState().clearChanges(txId);
         else if (txId && ends) await settle();
@@ -1228,8 +1246,10 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
       }
     }
     for (const item of items) {
-      for (const [name, value] of Object.entries(item.defines ?? {}))
-        session.state.defines[name] = substitute(value, session.state, values).text;
+      if (item.defines) {
+        for (const [name, value] of Object.entries(item.defines))
+          session.state.defines[name] = substitute(value, session.state, values).text;
+      }
       const entry = entryOf.get(item);
       if (!entry) continue;
       if (stopped || halted) {

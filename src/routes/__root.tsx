@@ -2,20 +2,14 @@ import { createRootRoute } from "@tanstack/react-router";
 import { MotionConfig } from "motion/react";
 import { ThemeProvider } from "next-themes";
 import { lazy, Suspense, startTransition, useEffect, useState } from "react";
-import { TeamServerNotice } from "@/features/shell/team-server-notice";
 import { WindowCloseGuard } from "@/features/shell/window-close-guard";
 import { WorkbenchHost } from "@/features/shell/workbench-host";
 import { isMainWindow, popoutTabKey } from "@/lib/window-role";
 import "../index.css";
 
 import { DbThemeRoot } from "@/components/db-theme-root";
-import { SleighLayer } from "@/components/seasonal/sleigh-layer";
-import { SpiderLayer } from "@/components/seasonal/spider-layer";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { PasswordPromptDialog } from "@/features/connections/password-prompt-dialog";
-import { OnboardingHost } from "@/features/onboarding/onboarding-host";
-import { SqlConfirmationDialog } from "@/features/query/sql-confirmation-dialog";
 import { AppFrame } from "@/features/shell/app-frame";
 import { AppHeader } from "@/features/shell/app-header";
 import { AppHotkeys } from "@/features/shell/app-hotkeys";
@@ -23,12 +17,63 @@ import { PopoutHeader } from "@/features/shell/popout-header";
 import { RouteErrorView } from "@/features/shell/route-error-view";
 import { RouteNotFoundView } from "@/features/shell/route-not-found-view";
 import { SqlFileDrop } from "@/features/shell/sql-file-drop";
-import { AppTourHost } from "@/features/tour/app-tour-host";
-import { UpdateAvailableGate } from "@/features/updates/update-available-gate";
-import { UsageConsentHost } from "@/features/usage-consent/usage-consent-host";
 import { useDashboardChoiceStore } from "@/lib/dashboards/choice";
 import { useFeatureVideoStore } from "@/lib/feature-videos/store";
 import { useTasksStore } from "@/lib/tasks";
+
+const SleighLayer = lazy(() =>
+  import("@/components/seasonal/sleigh-layer").then(({ SleighLayer }) => ({
+    default: SleighLayer,
+  })),
+);
+
+const SpiderLayer = lazy(() =>
+  import("@/components/seasonal/spider-layer").then(({ SpiderLayer }) => ({
+    default: SpiderLayer,
+  })),
+);
+
+const PasswordPromptDialog = lazy(() =>
+  import("@/features/connections/password-prompt-dialog").then(({ PasswordPromptDialog }) => ({
+    default: PasswordPromptDialog,
+  })),
+);
+
+const OnboardingHost = lazy(() =>
+  import("@/features/onboarding/onboarding-host").then(({ OnboardingHost }) => ({
+    default: OnboardingHost,
+  })),
+);
+
+const SqlConfirmationDialog = lazy(() =>
+  import("@/features/query/sql-confirmation-dialog").then(({ SqlConfirmationDialog }) => ({
+    default: SqlConfirmationDialog,
+  })),
+);
+
+const AppTourHost = lazy(() =>
+  import("@/features/tour/app-tour-host").then(({ AppTourHost }) => ({
+    default: AppTourHost,
+  })),
+);
+
+const UpdateAvailableGate = lazy(() =>
+  import("@/features/updates/update-available-gate").then(({ UpdateAvailableGate }) => ({
+    default: UpdateAvailableGate,
+  })),
+);
+
+const UsageConsentHost = lazy(() =>
+  import("@/features/usage-consent/usage-consent-host").then(({ UsageConsentHost }) => ({
+    default: UsageConsentHost,
+  })),
+);
+
+const TeamServerNotice = lazy(() =>
+  import("@/features/shell/team-server-notice").then(({ TeamServerNotice }) => ({
+    default: TeamServerNotice,
+  })),
+);
 
 const TeamServerGate = lazy(() =>
   import("@/features/shell/team-server-gate").then(({ TeamServerGate }) => ({
@@ -91,12 +136,20 @@ function RootComponent() {
             <SqlFileDrop />
             {popoutTabKey === null ? <AppHeader /> : <PopoutHeader />}
             <AppFrame />
-            <SpiderLayer />
-            <SleighLayer />
+            <Suspense fallback={null}>
+              <SpiderLayer />
+              <SleighLayer />
+            </Suspense>
           </DbThemeRoot>
-          <UpdateAvailableGate />
-          <PasswordPromptDialog />
-          <SqlConfirmationDialog />
+          <Suspense fallback={null}>
+            <UpdateAvailableGate />
+            <PasswordPromptDialog />
+            <SqlConfirmationDialog />
+            <AppTourHost />
+            <OnboardingHost />
+            {isMainWindow && <TeamServerNotice />}
+            <TeamServerGate />
+          </Suspense>
           {(backgroundReady || tasksOpen) && (
             <Suspense fallback={null}>
               <TasksDialog />
@@ -108,9 +161,11 @@ function RootComponent() {
             </Suspense>
           )}
           <WindowCloseGuard />
-          <AppTourHost />
-          <OnboardingHost />
-          {backgroundReady && <UsageConsentHost />}
+          {backgroundReady && (
+            <Suspense fallback={null}>
+              <UsageConsentHost />
+            </Suspense>
+          )}
           {backgroundReady && (
             <Suspense fallback={null}>
               <AutoSyncHost />
@@ -131,10 +186,6 @@ function RootComponent() {
               <DiscoveryHost />
             </Suspense>
           )}
-          {isMainWindow && <TeamServerNotice />}
-          <Suspense fallback={null}>
-            <TeamServerGate />
-          </Suspense>
           <Toaster />
         </TooltipProvider>
       </ThemeProvider>

@@ -27,7 +27,7 @@ import type { FullTableExportSource } from "@/features/export/csv-export-dialog"
 import { useActiveConnection } from "@/lib/connections";
 import { isNumericType } from "@/lib/dashboards/sql";
 import { useActiveDatabase } from "@/lib/db-selection";
-import { applyMasks, type ColumnMask, DEFAULT_MASK_TEXT, type MaskMode } from "@/lib/export";
+import { type ColumnMask, DEFAULT_MASK_TEXT, type MaskMode } from "@/lib/export";
 import { MASK_MODES } from "@/lib/masking";
 import { useActiveMasks } from "@/lib/masking-display";
 import { presence } from "@/lib/motion-presets";
@@ -91,19 +91,14 @@ export function XlsxExportDialog({
     [columns, selected],
   );
 
-  const maskedRows = useMemo(
-    () => applyMasks(exportColumns, rows, masks),
-    [exportColumns, rows, masks],
-  );
-
   const error = useMemo(
     () =>
       xlsxInputError({
         columns: exportColumns,
-        rows: maskedRows,
+        rows,
         options: { sheetName, header, nullText },
       }),
-    [exportColumns, maskedRows, sheetName, header, nullText],
+    [exportColumns, rows, sheetName, header, nullText],
   );
 
   const maskFor = (column: string) => masks.find((m) => m.column === column) ?? null;

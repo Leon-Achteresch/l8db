@@ -33,9 +33,7 @@ import type { ConnectionEnvironment } from "@/lib/connections";
 import { EASE_OUT, SPRING_PRESS, SPRING_TAB } from "@/lib/ease";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { focusNeighborTab } from "@/lib/keyboard-nav";
-import { useSavedTabsStore } from "@/lib/saved-tabs";
 import { useSettingsStore } from "@/lib/settings";
-import { captureSharedTab, copySharedTabLink } from "@/lib/shared-tab-open";
 import type { SplitEdge } from "@/lib/split-layout";
 import { isBoundToSplit, useSplitView } from "@/lib/split-view";
 import { useStagedEdits } from "@/lib/staged-edits";
@@ -406,19 +404,26 @@ export const TableTabsSortableTab = memo(function TableTabsSortableTab({
             <ContextMenuSeparator />
             <ContextMenuItem
               onSelect={() => {
-                const shared = captureSharedTab(tab);
-                if (shared) void copySharedTabLink(shared);
+                void import("@/lib/shared-tab-open").then(({ captureSharedTab, copySharedTabLink }) => {
+                  const shared = captureSharedTab(tab);
+                  if (shared) void copySharedTabLink(shared);
+                });
               }}
             >
               Link kopieren
             </ContextMenuItem>
             <ContextMenuItem
               onSelect={() => {
-                const shared = captureSharedTab(tab);
-                if (!shared) return;
-                if (useSavedTabsStore.getState().saveTab(shared, label))
-                  toast.success(`${label} global gespeichert`);
-                else toast.error(`${label} konnte nicht gespeichert werden`);
+                void Promise.all([
+                  import("@/lib/shared-tab-open"),
+                  import("@/lib/saved-tabs"),
+                ]).then(([{ captureSharedTab }, { useSavedTabsStore }]) => {
+                  const shared = captureSharedTab(tab);
+                  if (!shared) return;
+                  if (useSavedTabsStore.getState().saveTab(shared, label))
+                    toast.success(`${label} global gespeichert`);
+                  else toast.error(`${label} konnte nicht gespeichert werden`);
+                });
               }}
             >
               Global speichern

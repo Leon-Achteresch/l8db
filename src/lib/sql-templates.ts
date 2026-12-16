@@ -1,5 +1,8 @@
-import type { DatabaseKind } from "@/lib/db";
+import type { DatabaseKind } from "@/lib/db/providers";
 import { quoteIdent } from "@/lib/sql-filter/quote";
+import type { SqlTemplate } from "@/lib/sql-template-labels";
+
+export { SQL_TEMPLATE_LABELS, type SqlTemplate } from "@/lib/sql-template-labels";
 
 export type TemplateColumn = { name: string; is_primary_key?: boolean };
 
@@ -54,15 +57,6 @@ function updateTemplateSql(
     : "/* Bedingung */";
   return `UPDATE ${target(schema, name, kind)}\nSET ${set.join(",\n    ")}\nWHERE ${where};`;
 }
-
-export const SQL_TEMPLATE_LABELS = {
-  select: "SELECT-Anweisung",
-  insert: "INSERT-Vorlage",
-  update: "UPDATE-Vorlage",
-  columns: "Spaltenliste",
-} as const;
-
-export type SqlTemplate = keyof typeof SQL_TEMPLATE_LABELS;
 
 export function templateSql(
   template: SqlTemplate,

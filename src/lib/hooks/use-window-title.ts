@@ -2,7 +2,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect } from "react";
 import { type ConnectionEnvironment, useConnectionsStore } from "@/lib/connections";
 import { useActiveDatabase } from "@/lib/db-selection";
-import { useConnectionEnvironment } from "@/lib/environments";
+import { useConnectionEnvironment } from "@/lib/environments-core";
 import { useFocusedConnection } from "@/lib/hooks/use-focused-connection";
 
 export const APP_TITLE = "l8db";

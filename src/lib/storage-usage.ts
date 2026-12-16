@@ -70,7 +70,6 @@ export const CONNECTION_REMOVABLE_KEYS = new Set([
   "l8db.tasks",
   "l8db-dashboards",
 ]);
-const OWNER_FIELDS = ["connectionId", "closedConnectionId"];
 
 export interface StorageArea {
   key: string;
@@ -105,7 +104,17 @@ export function storageAreas(entries: Iterable<[string, string]>): StorageArea[]
 
 function ownerOfKey(prop: string, parent: string | undefined, known: Set<string>) {
   if (parent?.endsWith("ByConnection") || known.has(prop)) return prop;
-  if (!prop.startsWith("[")) return undefined;
+  if (prop.charCodeAt(0) !== 91) return undefined;
+  if (prop.charCodeAt(1) === 34) {
+    const end = prop.indexOf('"', 2);
+    if (end !== -1 && prop.indexOf("\\", 2) === -1) {
+      const first = prop.slice(2, end);
+      if (known.has(first)) {
+        const next = prop.charCodeAt(end + 1);
+        if (next === 44 || next === 93) return first;
+      }
+    }
+  }
   try {
     const parsed = JSON.parse(prop) as unknown;
     if (Array.isArray(parsed) && typeof parsed[0] === "string" && known.has(parsed[0]))
@@ -116,43 +125,90 @@ function ownerOfKey(prop: string, parent: string | undefined, known: Set<string>
 
 function ownerOfValue(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  for (const field of OWNER_FIELDS) {
-    const owner = (value as Record<string, unknown>)[field];
-    if (typeof owner === "string" && owner) return owner;
-  }
+  const obj = value as Record<string, unknown>;
+  const c1 = obj.connectionId;
+  if (typeof c1 === "string" && c1) return c1;
+  const c2 = obj.closedConnectionId;
+  if (typeof c2 === "string" && c2) return c2;
   return undefined;
 }
 
-function walk(
+function walkRead(
   node: unknown,
   parent: string | undefined,
   known: Set<string>,
   found: (owner: string, value: unknown, keyLength: number) => void,
-  remove?: string,
+): void {
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i++) {
+      const item = node[i];
+      const owner = ownerOfValue(item);
+      if (owner === undefined) walkRead(item, undefined, known, found);
+      else found(owner, item, 0);
+    }
+    return;
+  }
+  if (!node || typeof node !== "object") return;
+  const obj = node as Record<string, unknown>;
+  for (const prop in obj) {
+    const child = obj[prop];
+    const owner = ownerOfKey(prop, parent, known) ?? ownerOfValue(child);
+    if (owner === undefined) walkRead(child, prop, known, found);
+    else found(owner, child, prop.length);
+  }
+}
+
+function walkRemove(
+  node: unknown,
+  parent: string | undefined,
+  known: Set<string>,
+  remove: string,
+  onRemoved: () => void,
 ): unknown {
   if (Array.isArray(node)) {
-    const items: unknown[] = [];
-    for (const item of node) {
+    let items: unknown[] | null = null;
+    for (let i = 0; i < node.length; i++) {
+      const item = node[i];
       const owner = ownerOfValue(item);
-      if (owner === undefined) items.push(walk(item, undefined, known, found, remove));
-      else {
-        found(owner, item, 0);
-        if (owner !== remove) items.push(item);
+      if (owner === undefined) {
+        const nextItem = walkRemove(item, undefined, known, remove, onRemoved);
+        if (nextItem !== item && items === null) items = node.slice(0, i);
+        if (items !== null) items.push(nextItem);
+      } else if (owner === remove) {
+        onRemoved();
+        if (items === null) items = node.slice(0, i);
+      } else if (items !== null) {
+        items.push(item);
       }
     }
-    return items;
+    return items ?? node;
   }
   if (!node || typeof node !== "object") return node;
-  const result: Record<string, unknown> = {};
-  for (const [prop, child] of Object.entries(node)) {
+  const obj = node as Record<string, unknown>;
+  let result: Record<string, unknown> | null = null;
+  const keys = Object.keys(obj);
+  for (let i = 0; i < keys.length; i++) {
+    const prop = keys[i];
+    const child = obj[prop];
     const owner = ownerOfKey(prop, parent, known) ?? ownerOfValue(child);
-    if (owner === undefined) result[prop] = walk(child, prop, known, found, remove);
-    else {
-      found(owner, child, prop.length);
-      if (owner !== remove) result[prop] = child;
+    if (owner === undefined) {
+      const nextChild = walkRemove(child, prop, known, remove, onRemoved);
+      if (nextChild !== child && result === null) {
+        result = {};
+        for (let j = 0; j < i; j++) result[keys[j]] = obj[keys[j]];
+      }
+      if (result !== null) result[prop] = nextChild;
+    } else if (owner === remove) {
+      onRemoved();
+      if (result === null) {
+        result = {};
+        for (let j = 0; j < i; j++) result[keys[j]] = obj[keys[j]];
+      }
+    } else if (result !== null) {
+      result[prop] = child;
     }
   }
-  return result;
+  return result ?? obj;
 }
 
 function parse(value: string): unknown {
@@ -173,12 +229,15 @@ export function connectionShares(
     if (PROTECTED_STORAGE_KEYS.has(key)) continue;
     const parsed = parse(value);
     if (!parsed || typeof parsed !== "object") continue;
-    walk(parsed, undefined, known, (owner, child, keyLength) => {
+    walkRead(parsed, undefined, known, (owner, child, keyLength) => {
       const bytes = (keyLength + JSON.stringify(child).length) * 2;
-      const share = shares.get(owner) ?? { bytes: 0, areas: new Map() };
+      let share = shares.get(owner);
+      if (!share) {
+        share = { bytes: 0, areas: new Map() };
+        shares.set(owner, share);
+      }
       share.bytes += bytes;
       share.areas.set(key, (share.areas.get(key) ?? 0) + bytes);
-      shares.set(owner, share);
     });
   }
   return shares;
@@ -190,20 +249,15 @@ export function withoutConnection(
   connectionId: string,
   connectionIds: Iterable<string>,
 ): string | null {
-  const parsed = parse(value);
   if (!CONNECTION_REMOVABLE_KEYS.has(key)) return null;
+  const parsed = parse(value);
   if (!parsed || typeof parsed !== "object") return null;
   let removed = false;
-  const known = new Set([...connectionIds, connectionId]);
-  const next = walk(
-    parsed,
-    undefined,
-    known,
-    (owner) => {
-      if (owner === connectionId) removed = true;
-    },
-    connectionId,
-  );
+  const known = new Set(connectionIds);
+  known.add(connectionId);
+  const next = walkRemove(parsed, undefined, known, connectionId, () => {
+    removed = true;
+  });
   return removed ? JSON.stringify(next) : null;
 }
 

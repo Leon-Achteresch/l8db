@@ -1,4 +1,4 @@
-import type { RowCount } from "@/lib/db";
+import type { RowCount } from "@/lib/db/types";
 
 const full = new Intl.NumberFormat("de-DE");
 const compact = new Intl.NumberFormat("de-DE", { notation: "compact" });

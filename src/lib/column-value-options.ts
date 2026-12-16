@@ -1,4 +1,5 @@
-import type { ColumnValueOptions, ConstraintInfo, DetailedColumnInfo } from "@/lib/db";
+import type { DetailedColumnInfo } from "@/lib/db/columns";
+import type { ColumnValueOptions, ConstraintInfo } from "@/lib/db/schema-objects";
 
 type Token =
   | { type: "string"; value: string }

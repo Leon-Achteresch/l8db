@@ -191,6 +191,21 @@ useConnectionsStore.subscribe((state, previous) => {
 
 let syncing = false;
 
+function hasSchemaCompareTab(tabs: readonly Tab[]): boolean {
+  for (let i = 0; i < tabs.length; i++) {
+    if (isSchemaCompare(tabs[i])) return true;
+  }
+  return false;
+}
+
+function isPureAppend(previous: readonly Tab[], current: readonly Tab[]): boolean {
+  if (current.length < previous.length) return false;
+  for (let i = 0; i < previous.length; i++) {
+    if (previous[i] !== current[i]) return false;
+  }
+  return true;
+}
+
 useTableTabs.subscribe((state, previous) => {
   if (
     syncing ||
@@ -199,6 +214,41 @@ useTableTabs.subscribe((state, previous) => {
       state.tabs === previous.tabs)
   )
     return;
+  if (state.recentlyClosed === previous.recentlyClosed) {
+    let maybeRemoved = false;
+    if (state.tabs !== previous.tabs && !isPureAppend(previous.tabs, state.tabs)) {
+      if (state.tabs.length === previous.tabs.length) {
+        for (let i = 0; i < previous.tabs.length; i++) {
+          if (previous.tabs[i] !== state.tabs[i] && isSchemaCompare(previous.tabs[i])) {
+            maybeRemoved = true;
+            break;
+          }
+        }
+      } else if (hasSchemaCompareTab(previous.tabs)) {
+        maybeRemoved = true;
+      }
+    }
+    if (!maybeRemoved && state.tabsByConnection !== previous.tabsByConnection) {
+      for (const [key, prevList] of Object.entries(previous.tabsByConnection)) {
+        const nextList = state.tabsByConnection[key];
+        if (nextList === prevList) continue;
+        if (nextList && isPureAppend(prevList, nextList)) continue;
+        if (nextList && nextList.length === prevList.length) {
+          for (let i = 0; i < prevList.length; i++) {
+            if (prevList[i] !== nextList[i] && isSchemaCompare(prevList[i])) {
+              maybeRemoved = true;
+              break;
+            }
+          }
+          if (maybeRemoved) break;
+        } else if (hasSchemaCompareTab(prevList)) {
+          maybeRemoved = true;
+          break;
+        }
+      }
+    }
+    if (!maybeRemoved) return;
+  }
   const all = (value: TabsState) => [
     value.tabs,
     value.recentlyClosed,

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { toast } from "sonner";
-import { useWriteModeStore } from "@/lib/environments";
+import { useWriteModeStore } from "@/lib/environments-core";
 import { finishManagedTransaction } from "@/lib/managed-transactions";
 import { useSettingsStore } from "@/lib/settings";
 import { useTransactionStore } from "@/lib/transactions";

@@ -1,5 +1,5 @@
 import { useTheme } from "next-themes";
-import { useEffect, useId, useImperativeHandle, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
 
 import { VimStatusLine } from "@/components/editor/vim-status-line";
 import { attachEditorAi, type EditorAiController } from "@/lib/ai/editor";
@@ -27,8 +27,16 @@ import {
   STATIC_EDITOR_OPTIONS,
   themeFor,
 } from "./query-editor-pane/editor-utils";
-import { SqlFormatReviewDialog } from "./query-editor-pane/sql-format-review-dialog";
 import { type QueryEditorPaneProps, REVIEW_SQL_FORMAT_ACTION } from "./query-editor-pane/types";
+
+const SqlFormatReviewDialog = lazy(() =>
+  import("./query-editor-pane/sql-format-review-dialog").then((m) => ({
+    default: m.SqlFormatReviewDialog,
+  })),
+);
+
+let appliedMonacoTheme: string | null = null;
+
 import { useEditorBookmarks } from "./query-editor-pane/use-editor-bookmarks";
 import { useEditorOptionsSync } from "./query-editor-pane/use-editor-options-sync";
 import { useEditorSettings } from "./query-editor-pane/use-editor-settings";
@@ -69,6 +77,7 @@ export function QueryEditorPane({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const vimStatusRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
+  const lastEmittedValueRef = useRef<string | undefined>(value);
   const decorationsRef = useRef<monaco.editor.IEditorDecorationsCollection | null>(null);
   const onSearchTabsRef = useRef(onSearchTabs);
   const onChangeRef = useRef(onChange);
@@ -132,10 +141,12 @@ export function QueryEditorPane({
     const container = containerRef.current;
     if (!container) return;
 
+    const initialTheme = themeFor(resolvedTheme);
+    appliedMonacoTheme = initialTheme;
     const editor = monaco.editor.create(container, {
       value,
       language,
-      theme: themeFor(resolvedTheme),
+      theme: initialTheme,
       automaticLayout: true,
       ...buildEditorOptions(editorSettings),
       ...STATIC_EDITOR_OPTIONS,
@@ -148,15 +159,16 @@ export function QueryEditorPane({
     slotDecorationsRef.current = Array.from({ length: 9 }, () =>
       editor.createDecorationsCollection([]),
     );
-    applyBookmarks(bookmarksRef.current);
-    applySlots(slotsRef.current);
-    refreshLintMarkers(editor, registryRef.current);
+    if (bookmarksRef.current.length > 0) applyBookmarks(bookmarksRef.current);
+    if (Object.keys(slotsRef.current).length > 0) applySlots(slotsRef.current);
     const plsqlLint = attachPlsqlLint(editor);
 
     const selectionSub = editor.onDidChangeCursorSelection((event) => {
       const model = editor.getModel();
       if (!model) return;
-      onSelectionChangeRef.current?.(model.getValueInRange(event.selection));
+      onSelectionChangeRef.current?.(
+        event.selection.isEmpty() ? "" : model.getValueInRange(event.selection),
+      );
       const position = event.selection.getPosition();
       const offset = model.getOffsetAt(position);
       onCursorChangeRef.current?.(offset);
@@ -169,7 +181,11 @@ export function QueryEditorPane({
 
     let lintTimer: ReturnType<typeof setTimeout> | null = null;
     const changeSub = editor.onDidChangeModelContent(() => {
-      if (!suppressPublishRef.current) onChangeRef.current(editor.getValue());
+      if (!suppressPublishRef.current) {
+        const nextValue = editor.getValue();
+        lastEmittedValueRef.current = nextValue;
+        onChangeRef.current(nextValue);
+      }
       if (Object.keys(slotsRef.current).length > 0) publishSlots();
       if (bookmarksRef.current.length > 0) publishBookmarks();
       if (lintTimer) clearTimeout(lintTimer);
@@ -302,10 +318,12 @@ export function QueryEditorPane({
 
   useEffect(() => {
     const editor = editorRef.current;
-    if (editor && editor.getValue() !== value) {
+    if (!editor || value === lastEmittedValueRef.current) return;
+    if (editor.getValue() !== value) {
       suppressPublishRef.current = true;
       editor.setValue(value);
       suppressPublishRef.current = false;
+      lastEmittedValueRef.current = value;
       applyBookmarks(bookmarksRef.current);
       applySlots(slotsRef.current);
     }
@@ -328,12 +346,16 @@ export function QueryEditorPane({
   useEffect(() => {
     const editor = editorRef.current;
     const model = editor?.getModel();
-    if (model) monaco.editor.setModelLanguage(model, language);
-    if (editor) refreshLintMarkers(editor, registry);
+    if (model && model.getLanguageId() !== language)
+      monaco.editor.setModelLanguage(model, language);
+    if (editor && model && model.getValueLength() > 0) refreshLintMarkers(editor, registry);
   }, [registry, language]);
 
   useEffect(() => {
-    monaco.editor.setTheme(themeFor(resolvedTheme));
+    const nextTheme = themeFor(resolvedTheme);
+    if (appliedMonacoTheme === nextTheme) return;
+    appliedMonacoTheme = nextTheme;
+    monaco.editor.setTheme(nextTheme);
   }, [resolvedTheme]);
 
   useEditorOptionsSync(editorRef, editorSettings);
@@ -344,12 +366,14 @@ export function QueryEditorPane({
       <EditorAiLayer controller={aiController} />
       {vimEnabled && <VimStatusLine ref={vimStatusRef} />}
       {formatReview.review && (
-        <SqlFormatReviewDialog
-          review={formatReview.review}
-          onClose={formatReview.close}
-          onApply={formatReview.apply}
-          onRestoreFocus={formatReview.focus}
-        />
+        <Suspense fallback={null}>
+          <SqlFormatReviewDialog
+            review={formatReview.review}
+            onClose={formatReview.close}
+            onApply={formatReview.apply}
+            onRestoreFocus={formatReview.focus}
+          />
+        </Suspense>
       )}
     </div>
   );

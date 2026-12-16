@@ -5,6 +5,33 @@ export type TableCellPreview = {
   kind: "null" | "true" | "false" | "number" | "object" | "date" | "uuid" | "text";
 };
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ISO_DATE_RE =
+  /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:\s*(?:Z|[+-]\d{2}(?::?\d{2})?))?)?$/i;
+const HAS_DIGIT_RE = /\d/;
+
+function isLikelyDateString(raw: string): boolean {
+  if (raw.length < 10) return false;
+  if (raw.charCodeAt(4) === 45 && raw.charCodeAt(7) === 45) {
+    const match = ISO_DATE_RE.exec(raw);
+    if (match) {
+      const month = Number(match[2]);
+      const day = Number(match[3]);
+      if (month >= 1 && month <= 12 && day >= 1 && day <= 28) {
+        const hour = match[4] ? Number(match[4]) : 0;
+        const minute = match[5] ? Number(match[5]) : 0;
+        const second = match[6] ? Number(match[6]) : 0;
+        if (hour <= 23 && minute <= 59 && second <= 59) return true;
+      }
+    }
+  }
+  if (!raw.includes("-") && !raw.includes("T") && !raw.includes(":")) return false;
+  if (!HAS_DIGIT_RE.test(raw)) return false;
+  if (raw.includes("{") || raw.includes("[") || raw.includes("@") || raw.includes("://"))
+    return false;
+  return !Number.isNaN(Date.parse(raw));
+}
+
 export function tableCellPreview(
   value: unknown,
   limit = TABLE_CELL_PREVIEW_LIMIT,
@@ -17,13 +44,13 @@ export function tableCellPreview(
   const text = truncateCellPreview(raw, limit);
   if (raw.length <= TABLE_CELL_PREVIEW_LIMIT) {
     if (
-      raw.length >= 10 &&
-      (raw.includes("-") || raw.includes("T") || raw.includes(":")) &&
-      !Number.isNaN(Date.parse(raw))
+      raw.length === 36 &&
+      raw.charCodeAt(8) === 45 &&
+      raw.charCodeAt(13) === 45 &&
+      UUID_RE.test(raw)
     )
-      return { text, kind: "date" };
-    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw))
       return { text, kind: "uuid" };
+    if (isLikelyDateString(raw)) return { text, kind: "date" };
   }
   return { text, kind: "text" };
 }

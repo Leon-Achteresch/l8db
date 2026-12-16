@@ -5,10 +5,9 @@ import {
   deleteRowInTransaction,
   duplicateRowInTransaction,
   insertRowInTransaction,
-  type RowCount,
-  type TableData,
   updateRowInTransaction,
-} from "@/lib/db";
+} from "@/lib/db/transactions";
+import type { RowCount, TableData } from "@/lib/db/types";
 import { useActiveDatabase } from "@/lib/db-selection";
 import { runTableTransaction } from "@/lib/managed-transactions";
 

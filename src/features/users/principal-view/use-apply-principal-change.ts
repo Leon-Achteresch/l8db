@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { toast } from "sonner";
 import { useActiveConnection } from "@/lib/connections";
-import { applyPrincipalChange, type PrincipalChange } from "@/lib/db";
+import { applyPrincipalChange, type PrincipalChange } from "@/lib/db/principals";
 import { useActiveDatabase } from "@/lib/db-selection";
 import { effectiveConnectionString } from "@/lib/ssh";
 

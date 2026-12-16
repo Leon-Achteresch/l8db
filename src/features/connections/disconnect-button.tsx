@@ -3,7 +3,7 @@ import { Unplug } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useActiveConnection, useConnectionsStore } from "@/lib/connections";
 import { isConnectionQuery } from "@/lib/query-client";
-import { useSessionViewsStore } from "@/lib/session-views";
+import { useSessionViewsStore } from "@/lib/session-views-store";
 import { activateConnectionWithToast, useConnectionSwitch } from "@/lib/ssh";
 import { getTransactionForConnection } from "@/lib/transactions";
 import { cn } from "@/lib/utils";

@@ -28,12 +28,24 @@ export function createQueryActions(
   return {
     updateQuerySql: (id, sql) =>
       set((state) => {
-        const tab = state.tabs.find((entry) => entry.kind === "query" && entry.id === id);
-        const patch =
-          tab?.kind === "query" && tab.lastExecutedSql === undefined
-            ? { sql, lastExecutedSql: tab.sql }
-            : { sql };
-        return storeFor(patchQueryTab(state.tabs, id, patch), state);
+        const tabs = state.tabs;
+        let index = -1;
+        for (let i = 0; i < tabs.length; i++) {
+          const entry = tabs[i];
+          if (entry.kind === "query" && entry.id === id) {
+            index = i;
+            break;
+          }
+        }
+        if (index === -1) return state;
+        const tab = tabs[index] as QueryTab;
+        const updated: QueryTab =
+          tab.lastExecutedSql === undefined
+            ? { ...tab, sql, lastExecutedSql: tab.sql }
+            : { ...tab, sql };
+        const next = tabs.slice();
+        next[index] = updated;
+        return storeFor(next, state);
       }),
 
     markQueryTabExecuted: (id, sql) =>

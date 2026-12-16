@@ -62,10 +62,35 @@ const INT_TEXT = /^-?\d{1,30}$/;
 const NUMBER_TEXT = /^-?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
 const DATE_TEXT = /^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}(:?\d{2})?)?)?$/;
 
+function isDigitCode(code: number): boolean {
+  return code >= 48 && code <= 57;
+}
+
+function isIsoDateFast(value: string): boolean {
+  const len = value.length;
+  if (len < 10) return false;
+  if (value.charCodeAt(4) !== 45 || value.charCodeAt(7) !== 45) return false;
+  if (
+    !isDigitCode(value.charCodeAt(0)) ||
+    !isDigitCode(value.charCodeAt(1)) ||
+    !isDigitCode(value.charCodeAt(2)) ||
+    !isDigitCode(value.charCodeAt(3)) ||
+    !isDigitCode(value.charCodeAt(5)) ||
+    !isDigitCode(value.charCodeAt(6)) ||
+    !isDigitCode(value.charCodeAt(8)) ||
+    !isDigitCode(value.charCodeAt(9))
+  ) {
+    return false;
+  }
+  return len === 10 || DATE_TEXT.test(value);
+}
+
 function stringKind(value: string): number {
-  if (value.length === 0 || value.length > 40) return TEXT;
+  const len = value.length;
+  if (len === 0 || len > 40) return TEXT;
   const first = value.charCodeAt(0);
   if (!((first >= 48 && first <= 57) || first === 45 || first === 46)) return TEXT;
+  if (len >= 10 && value.charCodeAt(4) === 45 && isIsoDateFast(value)) return DATE;
   if (INT_TEXT.test(value)) return INT;
   if (NUMBER_TEXT.test(value)) return NUMBER;
   if (DATE_TEXT.test(value)) return DATE;
@@ -107,13 +132,6 @@ function distinctKey(value: unknown): unknown {
   return `j:${stringify(value)}`;
 }
 
-function sampleIndexes(total: number): number[] {
-  if (total <= STATS_SAMPLE) return Array.from({ length: total }, (_, index) => index);
-  return Array.from({ length: STATS_SAMPLE }, (_, index) =>
-    Math.floor((index * total) / STATS_SAMPLE),
-  );
-}
-
 function formatNumber(value: number): string {
   if (!Number.isFinite(value)) return String(value);
   if (Number.isInteger(value)) return String(value);
@@ -144,89 +162,132 @@ export function compactResult(
   const includeValues = options.includeValues === true;
   const sampleRows = Math.max(0, options.sampleRows ?? 8);
   const maxCell = Math.max(1, options.maxCell ?? 80);
-  const header = [`${rows.length} Zeilen`];
-  if (result.totalRows != null && result.totalRows !== rows.length)
+  const total = rows.length;
+  const colCount = columns.length;
+  const header = [`${total} Zeilen`];
+  if (result.totalRows != null && result.totalRows !== total)
     header[0] += ` von ${result.totalRows}`;
-  header.push(`${columns.length} Spalten`);
+  header.push(`${colCount} Spalten`);
   if (result.truncated) header.push("gekürzt");
   const lines = [header.join(", ")];
-  const indexes = sampleIndexes(rows.length);
-  const sampled = indexes.length < rows.length;
+  const sampled = total > STATS_SAMPLE;
+  const sampleCount = sampled ? STATS_SAMPLE : total;
   const approx = sampled ? "~" : "";
-  const stats = columns.map(() => ({
-    nulls: 0,
-    kinds: 0,
-    distinct: new Set<unknown>(),
-    minNumber: Number.POSITIVE_INFINITY,
-    maxNumber: Number.NEGATIVE_INFINITY,
-    minDate: null as string | null,
-    maxDate: null as string | null,
-    minLength: Number.POSITIVE_INFINITY,
-    maxLength: 0,
-  }));
-  for (const index of indexes) {
-    const row = rows[index];
-    for (let position = 0; position < columns.length; position++) {
-      const stat = stats[position];
-      const value = row?.[columns[position]];
+  const nulls = new Int32Array(colCount);
+  const kinds = new Int32Array(colCount);
+  const minLength = new Int32Array(colCount).fill(0x7fffffff);
+  const maxLength = new Int32Array(colCount);
+  const minNumber = includeValues
+    ? new Float64Array(colCount).fill(Number.POSITIVE_INFINITY)
+    : null;
+  const maxNumber = includeValues
+    ? new Float64Array(colCount).fill(Number.NEGATIVE_INFINITY)
+    : null;
+  const minDate = includeValues ? new Array<string | null>(colCount).fill(null) : null;
+  const maxDate = includeValues ? new Array<string | null>(colCount).fill(null) : null;
+  const distincts = new Array<Set<unknown>>(colCount);
+  for (let c = 0; c < colCount; c++) distincts[c] = new Set<unknown>();
+
+  for (let i = 0; i < sampleCount; i++) {
+    const row = rows[sampled ? Math.floor((i * total) / STATS_SAMPLE) : i];
+    if (!row) {
+      for (let c = 0; c < colCount; c++) nulls[c]++;
+      continue;
+    }
+    for (let c = 0; c < colCount; c++) {
+      const value = row[columns[c]];
       if (value === null || value === undefined) {
-        stat.nulls++;
+        nulls[c]++;
         continue;
       }
-      const kind = kindOf(value);
-      stat.kinds |= 1 << kind;
-      stat.distinct.add(kind === JSON_KIND || kind === DATE ? distinctKey(value) : value);
-      if (kind === INT || kind === NUMBER) {
-        const number = numericValue(value);
-        if (number < stat.minNumber) stat.minNumber = number;
-        if (number > stat.maxNumber) stat.maxNumber = number;
-      } else if (kind === DATE) {
-        if (!includeValues) continue;
-        const text = dateValue(value);
-        if (stat.minDate === null || text < stat.minDate) stat.minDate = text;
-        if (stat.maxDate === null || text > stat.maxDate) stat.maxDate = text;
-      } else if (kind === TEXT) {
-        const length = (value as string).length;
-        if (length < stat.minLength) stat.minLength = length;
-        if (length > stat.maxLength) stat.maxLength = length;
+      const valueType = typeof value;
+      let kind: number;
+      if (valueType === "number") {
+        kind = Number.isInteger(value) ? INT : NUMBER;
+        distincts[c].add(value);
+        if (minNumber !== null && maxNumber !== null) {
+          if ((value as number) < minNumber[c]) minNumber[c] = value as number;
+          if ((value as number) > maxNumber[c]) maxNumber[c] = value as number;
+        }
+      } else if (valueType === "string") {
+        kind = stringKind(value as string);
+        distincts[c].add(value);
+        if (kind === TEXT) {
+          const length = (value as string).length;
+          if (length < minLength[c]) minLength[c] = length;
+          if (length > maxLength[c]) maxLength[c] = length;
+        } else if (includeValues) {
+          if (kind === INT || kind === NUMBER) {
+            const num = Number(value);
+            if (minNumber !== null && maxNumber !== null) {
+              if (num < minNumber[c]) minNumber[c] = num;
+              if (num > maxNumber[c]) maxNumber[c] = num;
+            }
+          } else if (kind === DATE && minDate !== null && maxDate !== null) {
+            if (minDate[c] === null || (value as string) < (minDate[c] as string))
+              minDate[c] = value as string;
+            if (maxDate[c] === null || (value as string) > (maxDate[c] as string))
+              maxDate[c] = value as string;
+          }
+        }
+      } else {
+        kind = kindOf(value);
+        distincts[c].add(distinctKey(value));
+        if (includeValues) {
+          if ((kind === INT || kind === NUMBER) && minNumber !== null && maxNumber !== null) {
+            const num = numericValue(value);
+            if (num < minNumber[c]) minNumber[c] = num;
+            if (num > maxNumber[c]) maxNumber[c] = num;
+          } else if (kind === DATE && minDate !== null && maxDate !== null) {
+            const text = dateValue(value);
+            if (minDate[c] === null || text < (minDate[c] as string)) minDate[c] = text;
+            if (maxDate[c] === null || text > (maxDate[c] as string)) maxDate[c] = text;
+          }
+        }
       }
+      kinds[c] |= 1 << kind;
     }
   }
-  for (const [position, column] of columns.entries()) {
-    const stat = stats[position];
-    const nonNull = indexes.length - stat.nulls;
-    const present = KINDS.filter((_, kind) => stat.kinds & (1 << kind));
+  for (let c = 0; c < colCount; c++) {
+    const column = columns[c];
+    const colNulls = nulls[c];
+    const colKinds = kinds[c];
+    const nonNull = sampleCount - colNulls;
     let type: string;
-    if (present.length === 0) type = "null";
-    else if (present.length === 1) type = present[0];
-    else if (stat.kinds === ((1 << INT) | (1 << NUMBER))) type = "number";
+    if (colKinds === 0) type = "null";
+    else if ((colKinds & (colKinds - 1)) === 0) type = KINDS[31 - Math.clz32(colKinds)];
+    else if (colKinds === ((1 << INT) | (1 << NUMBER))) type = "number";
     else type = "mixed";
     const parts = [`${column}: ${type}`];
-    if (stat.nulls > 0) parts.push(`${approx}${percent(stat.nulls, indexes.length)} NULL`);
+    if (colNulls > 0) parts.push(`${approx}${percent(colNulls, sampleCount)} NULL`);
     if (nonNull > 0) {
-      const unique = stat.distinct.size === nonNull && !sampled ? " (unique)" : "";
-      parts.push(`${sampled ? "≥" : ""}${stat.distinct.size} distinct${unique}`);
+      const distinctCount = distincts[c].size;
+      const unique = distinctCount === nonNull && !sampled ? " (unique)" : "";
+      parts.push(`${sampled ? "≥" : ""}${distinctCount} distinct${unique}`);
     }
-    if (stat.kinds & (1 << TEXT) && stat.maxLength > 0) {
+    if (colKinds & (1 << TEXT) && maxLength[c] > 0) {
       parts.push(
-        stat.minLength === stat.maxLength
-          ? `len ${stat.minLength}`
-          : `len ${stat.minLength}–${stat.maxLength}`,
+        minLength[c] === maxLength[c]
+          ? `len ${minLength[c]}`
+          : `len ${minLength[c]}–${maxLength[c]}`,
       );
     }
     if (includeValues) {
-      if ((type === "int" || type === "number") && Number.isFinite(stat.minNumber)) {
-        parts.push(`${formatNumber(stat.minNumber)}…${formatNumber(stat.maxNumber)}`);
-      } else if (type === "date" && stat.minDate !== null) {
-        parts.push(
-          `${truncateValue(stat.minDate, maxCell)}…${truncateValue(stat.maxDate, maxCell)}`,
-        );
+      if (
+        (type === "int" || type === "number") &&
+        minNumber !== null &&
+        maxNumber !== null &&
+        Number.isFinite(minNumber[c])
+      ) {
+        parts.push(`${formatNumber(minNumber[c])}…${formatNumber(maxNumber[c])}`);
+      } else if (type === "date" && minDate !== null && maxDate !== null && minDate[c] !== null) {
+        parts.push(`${truncateValue(minDate[c], maxCell)}…${truncateValue(maxDate[c], maxCell)}`);
       }
     }
     lines.push(`- ${parts.join(", ")}`);
   }
-  if (includeValues && sampleRows > 0 && rows.length > 0 && columns.length > 0) {
-    const shown = Math.min(sampleRows, rows.length);
+  if (includeValues && sampleRows > 0 && total > 0 && colCount > 0) {
+    const shown = Math.min(sampleRows, total);
     lines.push(`Beispielzeilen (${shown}):`);
     lines.push(columns.map((column) => tsvCell(column, maxCell)).join("\t"));
     for (let index = 0; index < shown; index++) {

@@ -42,10 +42,8 @@ export function SidebarMeasuredWindow({
     const observer = new ResizeObserver(measure);
     observer.observe(scroller);
     for (const child of scroller.children) observer.observe(child);
-    scroller.addEventListener("scroll", measure, { passive: true });
     return () => {
       observer.disconnect();
-      scroller.removeEventListener("scroll", measure);
     };
   }, []);
 
@@ -61,6 +59,8 @@ export function SidebarMeasuredWindow({
     useFlushSync: false,
   });
   const items = virtualizer.getVirtualItems();
+  const itemRangeKey =
+    items.length === 0 ? "" : `${items[0].index}:${items[items.length - 1].index}:${items.length}`;
 
   useLayoutEffect(() => {
     const list = listRef.current;
@@ -71,7 +71,7 @@ export function SidebarMeasuredWindow({
       element.dataset.index = String(item.index);
       virtualizer.measureElement(element);
     });
-  });
+  }, [itemRangeKey, count]);
 
   const first = items[0];
   const last = items[items.length - 1];

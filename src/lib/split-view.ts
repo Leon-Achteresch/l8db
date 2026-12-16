@@ -79,14 +79,22 @@ type Live = Pick<SplitState, "panes" | "paneTabs" | "layout" | "masters" | "focu
 const SINGLE: Live = { panes: [], paneTabs: [], layout: null, masters: [], focusedPane: 0 };
 const SNAPSHOT_VERSION = 2;
 let detaching = false;
+let reorderingTabs = false;
 let liveSource: Tab[] | null = null;
 let liveByKey = new Map<string, Tab>();
+let liveKeysCache: string[] | null = null;
 
 function liveTabs(): Map<string, Tab> {
   const { tabs } = useTableTabs.getState();
   if (tabs !== liveSource) {
     liveSource = tabs;
-    liveByKey = new Map(tabs.map((tab) => [tabKey(tab), tab]));
+    liveKeysCache = null;
+    const map = new Map<string, Tab>();
+    for (let i = 0; i < tabs.length; i++) {
+      const tab = tabs[i];
+      map.set(tabKey(tab), tab);
+    }
+    liveByKey = map;
   }
   return liveByKey;
 }
@@ -156,7 +164,11 @@ interface SplitState {
 }
 
 function openKeys(): string[] {
-  return useTableTabs.getState().tabs.map(tabKey);
+  const map = liveTabs();
+  if (liveKeysCache === null) {
+    liveKeysCache = Array.from(map.keys());
+  }
+  return liveKeysCache;
 }
 
 function keepKey(key: string): boolean {
@@ -168,7 +180,7 @@ export function isBoundToSplit(state: Pick<SplitState, "paneConnections">, key: 
 }
 
 function placeable(ws: PaneWorkspace, key: string): boolean {
-  return paneOf(ws, key) !== -1 || openKeys().includes(key);
+  return paneOf(ws, key) !== -1 || liveTabs().has(key);
 }
 
 function storedLayout(layout: unknown, count: number): SplitTree {
@@ -429,24 +441,52 @@ function workspace(state: SplitState): PaneWorkspace {
 
 export function placeOpenTab(key: string, before: string | null) {
   const { tabs } = useTableTabs.getState();
-  const tab = tabs.find((entry) => tabKey(entry) === key);
-  if (!tab) return;
-  const rest = tabs.filter((entry) => entry !== tab);
-  const found = before === null ? -1 : rest.findIndex((entry) => tabKey(entry) === before);
-  const at = found === -1 ? rest.length : found;
-  const next = [...rest.slice(0, at), tab, ...rest.slice(at)];
-  if (next.every((entry, index) => entry === tabs[index])) return;
-  useTableTabs.setState((state) => storeFor(next, state));
+  let fromIndex = -1;
+  let beforeIndex = -1;
+  const needBefore = before !== null && before !== key;
+  for (let i = 0; i < tabs.length; i++) {
+    const entryKey = tabKey(tabs[i]);
+    if (entryKey === key) {
+      fromIndex = i;
+      if (!needBefore || beforeIndex !== -1) break;
+    } else if (needBefore && entryKey === before) {
+      beforeIndex = i;
+      if (fromIndex !== -1) break;
+    }
+  }
+  if (fromIndex === -1) return;
+  const target = beforeIndex === -1 ? tabs.length - 1 : beforeIndex > fromIndex ? beforeIndex - 1 : beforeIndex;
+  if (target === fromIndex) return;
+  const tab = tabs[fromIndex];
+  const next = tabs.slice();
+  if (fromIndex < target) {
+    for (let i = fromIndex; i < target; i++) next[i] = next[i + 1];
+  } else {
+    for (let i = fromIndex; i > target; i--) next[i] = next[i - 1];
+  }
+  next[target] = tab;
+  reorderingTabs = true;
+  try {
+    useTableTabs.setState((state) => storeFor(next, state));
+  } finally {
+    reorderingTabs = false;
+  }
 }
 
 function reorderOpenTabs(order: string[]) {
+  if (order.length === 0) return;
   const { tabs } = useTableTabs.getState();
   const rank = new Map(order.map((key, index) => [key, index]));
   const sorted = [...tabs].sort(
     (a, b) => (rank.get(tabKey(a)) ?? order.length) - (rank.get(tabKey(b)) ?? order.length),
   );
   if (sorted.every((tab, index) => tab === tabs[index])) return;
-  useTableTabs.setState((state) => storeFor(sorted, state));
+  reorderingTabs = true;
+  try {
+    useTableTabs.setState((state) => storeFor(sorted, state));
+  } finally {
+    reorderingTabs = false;
+  }
 }
 
 export const useSplitView = create<SplitState>()(
@@ -803,7 +843,7 @@ export const useSplitView = create<SplitState>()(
 
         detach: (key, before) => {
           const state = get();
-          if (isBoundToSplit(state, key) || !openKeys().includes(key)) return;
+          if (isBoundToSplit(state, key) || !liveTabs().has(key)) return;
           if (state.panes.length > 1)
             change((ws) =>
               paneOf(ws, key) === -1
@@ -854,7 +894,7 @@ export const useSplitView = create<SplitState>()(
           if (!key || state.panes.length < 2) return;
           const away = !state.paneTabs.some((tabs) => tabs.includes(key)) && !keepKey(key);
           if (!away) change((ws) => revealTab(ws, key));
-          if (get().away !== away && (!away || openKeys().includes(key))) set({ away });
+          if (get().away !== away && (!away || liveTabs().has(key))) set({ away });
         },
 
         setPane: (index, key) =>
@@ -982,26 +1022,60 @@ export function isSplitShown(
   return !state.away || state.paneTabs.some((tabs) => tabs.includes(routeKey));
 }
 
+const groupMapCache = new WeakMap<SplitGroup[], Map<string, SplitGroup>>();
+const groupKeysCache = new WeakMap<SplitGroup, string[][]>();
+
+function groupsById(groups: SplitGroup[]): Map<string, SplitGroup> {
+  let map = groupMapCache.get(groups);
+  if (!map) {
+    map = new Map();
+    for (let i = 0; i < groups.length; i++) map.set(groups[i].id, groups[i]);
+    groupMapCache.set(groups, map);
+  }
+  return map;
+}
+
+function groupPaneKeyLists(group: SplitGroup): string[][] {
+  let lists = groupKeysCache.get(group);
+  if (!lists) {
+    const raw = groupPaneTabs(group);
+    lists = raw.map((tabs) => tabs.map(tabKey));
+    groupKeysCache.set(group, lists);
+  }
+  return lists;
+}
+
 export function parkedViews(
   state: Pick<SplitState, "groups" | "openGroups" | "activeGroup" | "panes">,
 ): SplitGroup[] {
   const scope = scopeKey();
+  const openIds = state.openGroups[scope];
+  if (!openIds || openIds.length === 0) return [];
+  const groups = state.groups[scope];
+  if (!groups || groups.length === 0) return [];
   const live = state.panes.length > 1 ? state.activeGroup : null;
-  const groups = state.groups[scope] ?? [];
-  return (state.openGroups[scope] ?? []).flatMap((id) => {
-    if (id === live) return [];
-    const group = groups.find((entry) => entry.id === id);
-    return group && !isTabSet(group) ? [group] : [];
-  });
+  const byId = groupsById(groups);
+  const result: SplitGroup[] = [];
+  for (let i = 0; i < openIds.length; i++) {
+    const id = openIds[i];
+    if (id === live) continue;
+    const group = byId.get(id);
+    if (group && !isTabSet(group)) result.push(group);
+  }
+  return result;
 }
 
 export function hiddenTabLists(
   state: Pick<SplitState, "groups" | "openGroups" | "activeGroup" | "panes" | "paneTabs">,
 ): string[][] {
-  const parked = parkedViews(state).flatMap((group) =>
-    groupPaneTabs(group).map((tabs) => tabs.map(tabKey)),
-  );
-  return parked.length > 0 ? [...state.paneTabs, ...parked] : state.paneTabs;
+  const parked = parkedViews(state);
+  if (parked.length === 0) return state.paneTabs;
+  const out: string[][] = state.paneTabs.slice();
+  for (let i = 0; i < parked.length; i++) {
+    const lists = groupPaneKeyLists(parked[i]);
+    for (let j = 0; j < lists.length; j++) out.push(lists[j]);
+  }
+  return out;
 }
 
 export function useSplitShown(routeKey: string | null): boolean {
@@ -1010,8 +1084,18 @@ export function useSplitShown(routeKey: string | null): boolean {
 
 export function standaloneTabs<T extends Tab>(tabs: T[], paneTabs: string[][]): T[] {
   if (paneTabs.length < 2) return tabs;
-  const inSplit = new Set(paneTabs.flat());
-  return tabs.filter((tab) => !inSplit.has(tabKey(tab)));
+  const inSplit = new Set<string>();
+  for (let i = 0; i < paneTabs.length; i++) {
+    const list = paneTabs[i];
+    for (let j = 0; j < list.length; j++) inSplit.add(list[j]);
+  }
+  if (inSplit.size === 0) return tabs;
+  const out: T[] = [];
+  for (let i = 0; i < tabs.length; i++) {
+    const tab = tabs[i];
+    if (!inSplit.has(tabKey(tab))) out.push(tab);
+  }
+  return out;
 }
 
 export function tabAfterClose(closing: Set<string>): string | null {
@@ -1168,10 +1252,37 @@ useConnectionsStore.subscribe((state, previous) => {
 
 useTableTabs.subscribe((state, previous) => {
   if (state.tabs === previous.tabs) return;
+  if (reorderingTabs) return;
   if (splitConnectionId !== useConnectionsStore.getState().activeId) return;
   if (sameKeys(previous.tabs, state.tabs)) return;
+  if (state.tabs.length > previous.tabs.length) {
+    let prefixMatch = true;
+    for (let i = 0; i < previous.tabs.length; i++) {
+      if (previous.tabs[i] !== state.tabs[i]) {
+        prefixMatch = false;
+        break;
+      }
+    }
+    if (prefixMatch) {
+      const splitState = useSplitView.getState();
+      const addedTabs = state.tabs.slice(previous.tabs.length);
+      if (splitState.panes.length > 1 && !splitState.away && !detaching) {
+        const open = openKeys();
+        splitState.syncTabs(open, addedTabs.map(tabKey));
+      }
+      let anyContent = false;
+      for (let i = 0; i < addedTabs.length; i++) {
+        if (keepsContent(addedTabs[i])) {
+          anyContent = true;
+          break;
+        }
+      }
+      if (anyContent) syncGroupCopies(previous.tabs, state.tabs);
+      return;
+    }
+  }
   const before = new Set(previous.tabs.map(tabKey));
-  const open = state.tabs.map(tabKey);
+  const open = openKeys();
   useSplitView.getState().syncTabs(
     open,
     open.filter((key) => !before.has(key)),
@@ -1180,12 +1291,13 @@ useTableTabs.subscribe((state, previous) => {
 });
 
 function sameKeys(previous: Tab[], current: Tab[]) {
-  return (
-    previous.length === current.length &&
-    current.every(
-      (tab, index) => tab === previous[index] || tabKey(tab) === tabKey(previous[index]),
-    )
-  );
+  if (previous.length !== current.length) return false;
+  for (let i = 0; i < current.length; i++) {
+    const tab = current[i];
+    const prev = previous[i];
+    if (tab !== prev && tabKey(tab) !== tabKey(prev)) return false;
+  }
+  return true;
 }
 
 function usedCopies(

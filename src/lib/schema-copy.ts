@@ -1,4 +1,4 @@
-import { listSchemas } from "@/lib/db";
+import { listSchemas } from "@/lib/db/catalog";
 import { prepareConnection } from "@/lib/prepare-connection";
 import { effectiveConnectionString } from "@/lib/ssh";
 

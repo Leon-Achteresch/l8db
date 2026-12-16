@@ -43,20 +43,29 @@ export function retainHistory(
   limit: number,
   budget = MAX_HISTORY_TOTAL_SQL_LENGTH,
 ): QueryHistoryEntry[] {
+  let sorted = true;
+  for (let i = 1; i < entries.length; i++) {
+    if (entries[i - 1].ranAt < entries[i].ranAt) {
+      sorted = false;
+      break;
+    }
+  }
+  const ordered = sorted ? entries : [...entries].sort((a, b) => b.ranAt - a.ranAt);
   const counts = new Map<string, number>();
   const seen = new Set<string>();
   let used = 0;
-  return [...entries]
-    .sort((a, b) => b.ranAt - a.ranAt)
-    .filter((entry) => {
-      if (seen.has(entry.id)) return false;
-      seen.add(entry.id);
-      const count = counts.get(entry.connectionId) ?? 0;
-      if (count >= limit || used + entry.sql.length > budget) return false;
-      counts.set(entry.connectionId, count + 1);
-      used += entry.sql.length;
-      return true;
-    });
+  const result: QueryHistoryEntry[] = [];
+  for (let i = 0; i < ordered.length; i++) {
+    const entry = ordered[i];
+    if (seen.has(entry.id)) continue;
+    seen.add(entry.id);
+    const count = counts.get(entry.connectionId) ?? 0;
+    if (count >= limit || used + entry.sql.length > budget) continue;
+    counts.set(entry.connectionId, count + 1);
+    used += entry.sql.length;
+    result.push(entry);
+  }
+  return result;
 }
 
 export const useQueryHistoryStore = create<QueryHistoryState>()(

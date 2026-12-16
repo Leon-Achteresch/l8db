@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
 import { Spinner } from "@/components/ui/spinner";
 import { useActiveConnection, useReadOnlyConnection } from "@/lib/connections";
-import { executeObjectDdl, type ObjectAdminType } from "@/lib/db";
+import { executeObjectDdl, type ObjectAdminType } from "@/lib/db/admin";
 import { useActiveDatabase } from "@/lib/db-selection";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { objectRenameIssue, renameObjectTab } from "@/lib/object-rename";

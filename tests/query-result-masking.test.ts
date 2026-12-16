@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import { maskQueryResult, resultJsonRows } from "../src/features/query/query-result-masking";
+import {
+  maskQueryResult,
+  resultJsonRows,
+  serializeResultJson,
+} from "../src/features/query/query-result-masking";
 import type { QueryResult } from "../src/lib/db";
 import type { ColumnMask } from "../src/lib/masking";
 
@@ -36,4 +40,30 @@ test("JSON export rows apply active masks and fill missing columns with null", (
   ]);
   expect(resultJsonRows(result, [])[0].email).toBe("alice@secret.example");
   expect(resultJsonRows(null, masks)).toEqual([]);
+});
+
+test("chunked JSON serialization matches JSON.stringify(resultJsonRows) byte for byte", () => {
+  const big = {
+    columns: ["id", "email", "meta", "note"],
+    rows: Array.from({ length: 1200 }, (_, i) => ({
+      __ctid__: `(0,${i})`,
+      id: i,
+      email: `user${i}@example.com`,
+      meta: i % 3 === 0 ? { nested: [i, "a\"b\\c\n"] } : null,
+      note: i % 5 === 0 ? undefined : `row ${i}`,
+    })),
+  } as unknown as QueryResult;
+  const activeMasks: ColumnMask[] = [
+    { column: "email", mode: "partial" },
+    { column: "note", mode: "shuffle" },
+  ];
+  for (const active of [[], activeMasks]) {
+    const expected = JSON.stringify(resultJsonRows(big, active), null, 2);
+    expect(serializeResultJson(big, active)).toBe(expected);
+  }
+  expect(serializeResultJson(null, [])).toBe("[]");
+  const emptyCols = { columns: [], rows: [{ a: 1 }, { a: 2 }] } as unknown as QueryResult;
+  expect(serializeResultJson(emptyCols, [])).toBe(
+    JSON.stringify(resultJsonRows(emptyCols, []), null, 2),
+  );
 });

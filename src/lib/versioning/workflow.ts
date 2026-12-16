@@ -17,21 +17,34 @@ export type VersioningArea =
 
 export function progressIndex(releases: DatabaseRelease[], status: RepositoryStatus | null) {
   const changes = changedFiles(status?.changes ?? "");
-  const available = new Map(
-    releases
-      .filter((release) => status?.head && !changes.has(releasePath(release.id)))
-      .map((release) => [release.id, release]),
-  );
+  const available = new Map<string, DatabaseRelease>();
+  for (const release of releases) {
+    if (status?.head && !changes.has(releasePath(release.id))) {
+      available.set(release.id, release);
+    }
+  }
   const children = new Map<string, DatabaseRelease[]>();
-  for (const release of available.values())
+  const byTrack = new Map<string, DatabaseRelease[]>();
+  for (const release of available.values()) {
+    const track = release.track?.trim() || "main";
+    let list = byTrack.get(track);
+    if (!list) {
+      list = [];
+      byTrack.set(track, list);
+    }
+    list.push(release);
     for (const parent of releaseParents(release)) {
       const siblings = children.get(parent);
       if (siblings) siblings.push(release);
       else children.set(parent, [release]);
     }
+  }
   return {
     available,
     children,
+    byTrack,
+    ancestry: new Map<string, Set<string>>(),
+    trackTips: new Map<string, { latest: DatabaseRelease | null; tips: DatabaseRelease[] }>(),
     pending: new Map<string, { pending: number; tip: string | null }>(),
   };
 }
@@ -66,7 +79,7 @@ export function targetProgress(
   const key = `${target.release.id}\0${track}\0${target.pinnedRelease ?? ""}`;
   let line = index.pending.get(key);
   if (line === undefined) {
-    const status = lineStatus(available, track, target.pinnedRelease, target.release.id);
+    const status = lineStatus(available, track, target.pinnedRelease, target.release.id, index);
     line = { pending: status.diverged ? -1 : status.pending, tip: status.tip?.id ?? null };
     index.pending.set(key, line);
   }
@@ -97,7 +110,12 @@ export function customerGroups(targets: DatabaseTarget[]) {
   const groups = new Map<string, DatabaseTarget[]>();
   for (const target of targets) {
     const customer = target.customer?.trim() || target.name;
-    groups.set(customer, [...(groups.get(customer) ?? []), target]);
+    let list = groups.get(customer);
+    if (!list) {
+      list = [];
+      groups.set(customer, list);
+    }
+    list.push(target);
   }
   return [...groups].map(([customer, targets]) => ({ customer, targets }));
 }

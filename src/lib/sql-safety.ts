@@ -20,106 +20,234 @@ function isWordPart(code: number): boolean {
   return isWordStart(code) || (code >= 48 && code <= 57) || code === 36;
 }
 
+function isIdentOrDigit(code: number): boolean {
+  return (
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    (code >= 48 && code <= 57) ||
+    code === 95 ||
+    code === 36
+  );
+}
+
+function readDollarTagEnd(sql: string, start: number): number {
+  const len = sql.length;
+  let j = start + 1;
+  if (j < len && sql.charCodeAt(j) === 36) return j + 1;
+  if (j >= len) return -1;
+  const first = sql.charCodeAt(j);
+  if (!isWordStart(first)) return -1;
+  j++;
+  while (j < len) {
+    const ch = sql.charCodeAt(j);
+    if (ch === 36) return j + 1;
+    if ((ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || (ch >= 48 && ch <= 57) || ch === 95) {
+      j++;
+    } else {
+      return -1;
+    }
+  }
+  return -1;
+}
+
 const DYNAMIC_SQL_WORDS = new Set(["EXEC", "EXECUTE", "SP_EXECUTESQL", "PREPARE"]);
+const FLAT_COMMENT_SET = new Set<string>(FLAT_COMMENT_DIALECTS);
+const BACKSLASH_SET = new Set<string>(BACKSLASH_DIALECTS);
+const DESTRUCTIVE_HINT_RE =
+  /\b(?:drop|truncate|delete|update|alter|do|exec|execute|sp_executesql|prepare)\b|\/\*M?!/i;
 
 export function sqlTokens(
   sql: string,
   dialect?: string,
   comments?: [number, number][],
   literals?: string[],
+  limit?: number,
 ): Token[] {
   const result: Token[] = [];
-  const nestedComments = !FLAT_COMMENT_DIALECTS.includes(dialect ?? "");
-  const backslashStrings = BACKSLASH_DIALECTS.includes(dialect ?? "");
+  const d = dialect ?? "";
+  const nestedComments = !FLAT_COMMENT_SET.has(d);
+  const backslashStrings = BACKSLASH_SET.has(d);
+  const isMysql = dialect === "mysql";
+  const isOracle = dialect === "oracle";
+  const isBigquery = dialect === "bigquery";
+  const len = sql.length;
   let depth = 0;
   let executable = false;
   let i = 0;
-  while (i < sql.length) {
+  while (i < len) {
     const tokenStart = i;
-    const c = sql[i];
     const code = sql.charCodeAt(i);
-    const opener = c === "/" ? executableCommentStart(sql, i, dialect) : 0;
-    if ((c === "-" && sql[i + 1] === "-") || (dialect === "mysql" && c === "#")) {
-      const end = sql.indexOf("\n", i);
-      i = end < 0 ? sql.length : end + 1;
-      comments?.push([tokenStart, i]);
-    } else if (opener || (executable && c === "*" && sql[i + 1] === "/")) {
-      executable = opener > 0;
-      i += opener || 2;
-      comments?.push([tokenStart, i]);
-    } else if (c === "/" && sql[i + 1] === "*") {
-      let nesting = 1;
-      i += 2;
-      while (i < sql.length && nesting) {
-        if (nestedComments && sql[i] === "/" && sql[i + 1] === "*") {
-          nesting++;
-          i += 2;
-        } else if (sql[i] === "*" && sql[i + 1] === "/") {
-          nesting--;
-          i += 2;
-        } else i++;
-      }
-      comments?.push([tokenStart, i]);
-    } else if (dialect === "oracle" && /^[nN]?[qQ]'/.test(sql.slice(i, i + 3))) {
-      const body = sql.indexOf("'", i) + 1;
-      const opening = sql[body];
-      const closing =
-        ({ "[": "]", "(": ")", "{": "}", "<": ">" } as Record<string, string>)[opening] ?? opening;
-      const end = sql.indexOf(`${closing}'`, body + 1);
-      literals?.push(sql.slice(body + 1, end < 0 ? sql.length : end));
-      i = end < 0 ? sql.length : end + 2;
-      result.push({ word: "identifier", depth, start: tokenStart });
-    } else if (dialect === "bigquery" && (c === "'" || c === '"') && sql.startsWith(c + c + c, i)) {
-      const end = sql.indexOf(c + c + c, i + 3);
-      literals?.push(sql.slice(i + 3, end < 0 ? sql.length : end));
-      i = end < 0 ? sql.length : end + 3;
-      result.push({ word: "identifier", depth, start: tokenStart });
-    } else if (c === "$" && /^\$(?:[A-Za-z_][\w]*)?\$/.test(sql.slice(i))) {
-      const tag = sql.slice(i).match(/^\$(?:[A-Za-z_][\w]*)?\$/)![0];
-      const end = sql.indexOf(tag, i + tag.length);
-      literals?.push(sql.slice(i + tag.length, end < 0 ? sql.length : end));
-      i = end < 0 ? sql.length : end + tag.length;
-    } else if (c === "'" || c === '"' || c === "`" || c === "[") {
-      const close = c === "[" ? "]" : c;
-      const backslashEscapes =
-        backslashStrings ||
-        (c === "'" && /[eE]/.test(sql[i - 1] ?? "") && !/[\w$]/.test(sql[i - 2] ?? ""));
+    if (code <= 32) {
       i++;
-      while (i < sql.length) {
-        if (sql[i] === close) {
-          if (sql[i + 1] === close) i += 2;
-          else {
-            i++;
+      continue;
+    }
+    if (isWordStart(code)) {
+      if (
+        isOracle &&
+        (((code === 113 || code === 81) && sql.charCodeAt(i + 1) === 39) ||
+          ((code === 110 || code === 78) &&
+            (sql.charCodeAt(i + 1) === 113 || sql.charCodeAt(i + 1) === 81) &&
+            sql.charCodeAt(i + 2) === 39))
+      ) {
+        const body = sql.indexOf("'", i) + 1;
+        const opening = sql[body];
+        const closing =
+          opening === "["
+            ? "]"
+            : opening === "("
+              ? ")"
+              : opening === "{"
+                ? "}"
+                : opening === "<"
+                  ? ">"
+                  : opening;
+        const end = sql.indexOf(`${closing}'`, body + 1);
+        literals?.push(sql.slice(body + 1, end < 0 ? len : end));
+        i = end < 0 ? len : end + 2;
+        result.push({ word: "identifier", depth, start: tokenStart });
+        if (limit !== undefined && result.length >= limit) break;
+        continue;
+      }
+      const start = i++;
+      while (i < len && isWordPart(sql.charCodeAt(i))) i++;
+      result.push({ word: sql.slice(start, i).toUpperCase(), depth, start });
+      if (limit !== undefined && result.length >= limit) break;
+      continue;
+    }
+    if ((code === 45 && sql.charCodeAt(i + 1) === 45) || (isMysql && code === 35)) {
+      const end = sql.indexOf("\n", i);
+      i = end < 0 ? len : end + 1;
+      comments?.push([tokenStart, i]);
+    } else if (code === 47) {
+      const opener = executableCommentStart(sql, i, dialect);
+      if (opener) {
+        executable = true;
+        i += opener;
+        comments?.push([tokenStart, i]);
+      } else if (sql.charCodeAt(i + 1) === 42) {
+        const close = sql.indexOf("*/", i + 2);
+        if (!nestedComments) {
+          i = close < 0 ? len : close + 2;
+        } else {
+          const inner = sql.indexOf("/*", i + 2);
+          if (inner < 0 || (close >= 0 && close < inner)) {
+            i = close < 0 ? len : close + 2;
+          } else {
+            let nesting = 1;
+            i += 2;
+            while (i < len && nesting) {
+              const ch = sql.charCodeAt(i);
+              if (ch === 47 && sql.charCodeAt(i + 1) === 42) {
+                nesting++;
+                i += 2;
+              } else if (ch === 42 && sql.charCodeAt(i + 1) === 47) {
+                nesting--;
+                i += 2;
+              } else i++;
+            }
+          }
+        }
+        comments?.push([tokenStart, i]);
+      } else {
+        i++;
+      }
+    } else if (executable && code === 42 && sql.charCodeAt(i + 1) === 47) {
+      executable = false;
+      i += 2;
+      comments?.push([tokenStart, i]);
+    } else if (
+      isBigquery &&
+      (code === 39 || code === 34) &&
+      sql.charCodeAt(i + 1) === code &&
+      sql.charCodeAt(i + 2) === code
+    ) {
+      const triple = code === 39 ? "'''" : '"""';
+      const end = sql.indexOf(triple, i + 3);
+      literals?.push(sql.slice(i + 3, end < 0 ? len : end));
+      i = end < 0 ? len : end + 3;
+      result.push({ word: "identifier", depth, start: tokenStart });
+      if (limit !== undefined && result.length >= limit) break;
+    } else if (code === 36) {
+      const tagEnd = readDollarTagEnd(sql, i);
+      if (tagEnd > 0) {
+        const tag = sql.slice(i, tagEnd);
+        const end = sql.indexOf(tag, tagEnd);
+        literals?.push(sql.slice(tagEnd, end < 0 ? len : end));
+        i = end < 0 ? len : end + tag.length;
+      } else {
+        i++;
+      }
+    } else if (code === 39 || code === 34 || code === 96 || code === 91) {
+      const closeCode = code === 91 ? 93 : code;
+      const closeChar = code === 91 ? "]" : code === 39 ? "'" : code === 34 ? '"' : "`";
+      let backslashEscapes = backslashStrings;
+      if (!backslashEscapes && code === 39 && i > 0) {
+        const prev = sql.charCodeAt(i - 1);
+        if (prev === 101 || prev === 69) {
+          backslashEscapes = i < 2 || !isIdentOrDigit(sql.charCodeAt(i - 2));
+        }
+      }
+      i++;
+      if (!backslashEscapes) {
+        while (i < len) {
+          const next = sql.indexOf(closeChar, i);
+          if (next < 0) {
+            i = len;
             break;
           }
-        } else if (sql[i] === "\\" && backslashEscapes) i += 2;
-        else i++;
+          if (sql.charCodeAt(next + 1) === closeCode) {
+            i = next + 2;
+          } else {
+            i = next + 1;
+            break;
+          }
+        }
+      } else {
+        while (i < len) {
+          const ch = sql.charCodeAt(i);
+          if (ch === closeCode) {
+            if (sql.charCodeAt(i + 1) === closeCode) i += 2;
+            else {
+              i++;
+              break;
+            }
+          } else if (ch === 92) i += 2;
+          else i++;
+        }
       }
-      if (
-        literals &&
-        (c === "'" || (c === '"' && (dialect === "mysql" || dialect === "bigquery")))
-      ) {
+      if (literals && (code === 39 || (code === 34 && (isMysql || isBigquery)))) {
         const body = sql.slice(tokenStart + 1, i - 1);
         literals.push(
           backslashEscapes
-            ? body.replace(c === "'" ? /\\([\s\S])|''/g : /\\([\s\S])|""/g, (_, char) => char ?? c)
-            : body.replaceAll(c + c, c),
+            ? body.replace(
+                code === 39 ? /\\([\s\S])|''/g : /\\([\s\S])|""/g,
+                (_, char) => char ?? closeChar,
+              )
+            : body.replaceAll(closeChar + closeChar, closeChar),
         );
       }
       result.push({ word: "identifier", depth, start: tokenStart });
-    } else if (c === "(") {
+      if (limit !== undefined && result.length >= limit) break;
+    } else if (code === 40) {
       depth++;
       i++;
-    } else if (c === ")") {
-      depth = Math.max(0, depth - 1);
+    } else if (code === 41) {
+      depth = depth > 0 ? depth - 1 : 0;
       result.push({ word: ")", depth, start: tokenStart });
       i++;
-    } else if (isWordStart(code)) {
-      const start = i++;
-      while (i < sql.length && isWordPart(sql.charCodeAt(i))) i++;
-      result.push({ word: sql.slice(start, i).toUpperCase(), depth, start });
+      if (limit !== undefined && result.length >= limit) break;
+    } else if (code >= 48 && code <= 57) {
+      i++;
+      while (i < len) {
+        const ch = sql.charCodeAt(i);
+        if (ch < 48 || ch > 57) break;
+        i++;
+      }
     } else {
-      if (c === ";") result.push({ word: ";", depth, start: tokenStart });
+      if (code === 59) {
+        result.push({ word: ";", depth, start: tokenStart });
+        if (limit !== undefined && result.length >= limit) break;
+      }
       i++;
     }
   }
@@ -163,7 +291,7 @@ const MSSQL_COMMANDS = new Set([
 const MSSQL_STATEMENT_END = new Set([...STATEMENT_END, ...MSSQL_COMMANDS]);
 
 function skippedCommentReading(sql: string, dialect?: string): string | null {
-  if (dialect !== "mysql") return null;
+  if (dialect !== "mysql" || !sql.includes("/*")) return null;
   const plain = sql.replace(/\/\*M?!/gi, (opener) => `/*${" ".repeat(opener.length - 2)}`);
   return plain === sql ? null : plain;
 }
@@ -580,51 +708,74 @@ function destructiveSql(
   dialect: string | undefined,
   options: SafetyOptions,
 ): DestructiveStatement[] {
-  const statements = splitSqlStatements(sql, dialect).statements.map((statement) => {
-    const words = sqlTokens(statement.text, dialect);
-    const skipped = ["GRANT", "REVOKE"].includes(words[0]?.word);
-    return { statement, words, skipped, routine: !skipped && definesRoutine(words) };
-  });
-  const dynamic = statements.some(
-    ({ words, skipped, routine }) =>
-      !skipped &&
-      !routine &&
-      (words[0]?.word === "DO" || words.some((token) => DYNAMIC_SQL_WORDS.has(token.word))),
-  );
-  return statements.flatMap(({ statement, words, skipped, routine }) => {
-    let reason: string | null = null;
-    if (skipped) return [];
-    if (dynamic && !routine) {
-      const literals: string[] = [];
-      sqlTokens(statement.text, dialect, undefined, literals);
-      for (const text of literals) reason = nestedReason(text, dialect, options) ?? reason;
-    }
-    for (let i = 0; i < words.length; i++) {
-      const token = words[i];
-      const dropped = token.word === "DROP" ? DROP_REASONS[words[i + 1]?.word] : undefined;
-      if (dropped) reason = dropped;
-      else if (
-        token.word === "DROP" &&
-        words[0]?.word === "ALTER" &&
-        !KEEPS_DATA_DROPS.has(words[i + 1]?.word)
-      )
-        reason = "Spalte oder Bestandteil löschen";
-      else if (options.strict && token.word === "DROP" && i === 0) reason = "Objekt löschen";
-      if (token.word === "TRUNCATE") reason = "Tabelle leeren";
-      if (
-        (token.word === "DELETE" || token.word === "UPDATE") &&
-        dmlCommand(words, i, routine) &&
-        withoutWhere(words, i, dialect)
-      )
-        reason = `${token.word} ohne WHERE`;
-      if (options.strict && token.word === "ALTER" && i === 0) reason = "Struktur ändern";
-      if (dialect === "clickhouse" && words[0]?.word === "ALTER" && token.depth === 0) {
-        if (token.word === "DELETE") reason = "Mutation: Zeilen löschen";
-        else if (options.strict && token.word === "UPDATE") reason = "Mutation: Zeilen ändern";
+  if (!DESTRUCTIVE_HINT_RE.test(sql)) return [];
+  const rawStatements = splitSqlStatements(sql, dialect).statements;
+  const candidates: { text: string; words: Token[]; routine: boolean }[] = [];
+  let dynamic = false;
+  for (let s = 0; s < rawStatements.length; s++) {
+    const text = rawStatements[s].text;
+    if (!DESTRUCTIVE_HINT_RE.test(text)) continue;
+    const words = sqlTokens(text, dialect);
+    const first = words[0]?.word;
+    if (first === "GRANT" || first === "REVOKE") continue;
+    const routine = definesRoutine(words);
+    if (!dynamic && !routine) {
+      if (first === "DO") {
+        dynamic = true;
+      } else {
+        for (let i = 0; i < words.length; i++) {
+          if (DYNAMIC_SQL_WORDS.has(words[i].word)) {
+            dynamic = true;
+            break;
+          }
+        }
       }
     }
-    return reason ? [{ sql: statement.text, reason }] : [];
-  });
+    candidates.push({ text, words, routine });
+  }
+  const out: DestructiveStatement[] = [];
+  const strict = Boolean(options.strict);
+  const isClickhouse = dialect === "clickhouse";
+  for (let c = 0; c < candidates.length; c++) {
+    const { text, words, routine } = candidates[c];
+    let reason: string | null = null;
+    if (dynamic && !routine) {
+      const literals: string[] = [];
+      sqlTokens(text, dialect, undefined, literals);
+      for (let l = 0; l < literals.length; l++)
+        reason = nestedReason(literals[l], dialect, options) ?? reason;
+    }
+    const first = words[0]?.word;
+    const isAlter = first === "ALTER";
+    for (let i = 0; i < words.length; i++) {
+      const token = words[i];
+      const word = token.word;
+      if (word === "DROP") {
+        const nextWord = words[i + 1]?.word;
+        const dropped = DROP_REASONS[nextWord];
+        if (dropped) reason = dropped;
+        else if (isAlter && !KEEPS_DATA_DROPS.has(nextWord))
+          reason = "Spalte oder Bestandteil löschen";
+        else if (strict && i === 0) reason = "Objekt löschen";
+      } else if (word === "TRUNCATE") {
+        reason = "Tabelle leeren";
+      } else if (
+        (word === "DELETE" || word === "UPDATE") &&
+        dmlCommand(words, i, routine) &&
+        withoutWhere(words, i, dialect)
+      ) {
+        reason = `${word} ohne WHERE`;
+      } else if (strict && word === "ALTER" && i === 0) {
+        reason = "Struktur ändern";
+      }
+      if (isClickhouse && isAlter && token.depth === 0) {
+        if (word === "DELETE") reason = "Mutation: Zeilen löschen";
+        else if (strict && word === "UPDATE") reason = "Mutation: Zeilen ändern";
+      }
+    }
+    if (reason) out.push({ sql: text, reason });
+  }
+  return out;
 }
 
 const NESTED_COMMANDS = new Set([
@@ -829,24 +980,36 @@ export function writesData(sql: string, dialect?: string): boolean {
       .some((word) => word && !REDIS_READ.has(word));
   const plain = skippedCommentReading(text, dialect);
   if (plain !== null && writesData(plain, dialect)) return true;
-  return splitSqlStatements(text, dialect).statements.some((statement) => {
-    const words = sqlTokens(statement.text, dialect);
-    const explained = explainedStatement(statement.text, dialect, words);
+  const checkSingle = (stmtText: string) => {
+    const words = sqlTokens(stmtText, dialect);
+    const explained = explainedStatement(stmtText, dialect, words);
     if (explained !== null) return !explained || writesData(explained, dialect);
     const first = words[0]?.word;
     if (!first) return false;
-    if (first === "WITH" || first === "SELECT")
-      return words.some(
-        (token) =>
-          MODIFYING_WORDS.has(token.word) ||
-          (dialect === "mssql" &&
-            token.depth === 0 &&
-            MSSQL_COMMANDS.has(token.word) &&
-            !READ_WORDS.has(token.word) &&
-            !/[@#]/.test(statement.text[token.start - 1] ?? "")),
-      );
+    if (first === "WITH" || first === "SELECT") {
+      const isMssql = dialect === "mssql";
+      for (let i = 0; i < words.length; i++) {
+        const token = words[i];
+        if (MODIFYING_WORDS.has(token.word)) return true;
+        if (
+          isMssql &&
+          token.depth === 0 &&
+          MSSQL_COMMANDS.has(token.word) &&
+          !READ_WORDS.has(token.word)
+        ) {
+          const prev = token.start > 0 ? stmtText.charCodeAt(token.start - 1) : 0;
+          if (prev !== 64 && prev !== 35) return true;
+        }
+      }
+      return false;
+    }
     return !READ_WORDS.has(first);
-  });
+  };
+  const stmts = splitSqlStatements(text, dialect).statements;
+  for (let i = 0; i < stmts.length; i++) {
+    if (checkSingle(stmts[i].text)) return true;
+  }
+  return false;
 }
 
 const EXPLAINABLE_WORDS = new Set([

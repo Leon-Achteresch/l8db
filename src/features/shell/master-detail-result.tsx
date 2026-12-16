@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { DataTable } from "@/features/table/data-table";
 import { useActiveConnection } from "@/lib/connections";
-import type { TableData } from "@/lib/db";
+import type { TableData } from "@/lib/db/types";
 import { useActiveDatabase } from "@/lib/db-selection";
 import { useMasterDetailQuery } from "@/lib/hooks/use-master-detail-query";
 import { stagesTableChanges } from "@/lib/managed-transactions";

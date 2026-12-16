@@ -96,17 +96,53 @@ export function splitKey(key: string): { collection: SyncCollection; id: string 
   return { collection: key.slice(0, index) as SyncCollection, id: key.slice(index + 1) };
 }
 
-function sortKeys(_key: string, value: unknown): unknown {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
-  const sorted: Record<string, unknown> = {};
-  for (const key of Object.keys(value).sort()) {
-    if (key !== "__proto__") sorted[key] = (value as Record<string, unknown>)[key];
+function writeCanonical(value: unknown): string {
+  if (value === null || value === undefined) return "null";
+  const t = typeof value;
+  if (t === "string") return JSON.stringify(value);
+  if (t === "number") return Number.isFinite(value) ? String(value) : "null";
+  if (t === "boolean") return value ? "true" : "false";
+  if (Array.isArray(value)) {
+    const len = value.length;
+    if (len === 0) return "[]";
+    let out = "[";
+    for (let i = 0; i < len; i++) {
+      if (i > 0) out += ",";
+      const item = value[i];
+      out += item === undefined || typeof item === "function" || typeof item === "symbol"
+        ? "null"
+        : writeCanonical(item);
+    }
+    return `${out}]`;
   }
-  return sorted;
+  if (t === "object") {
+    const record = value as Record<string, unknown>;
+    if (typeof (record as { toJSON?: unknown }).toJSON === "function") {
+      return writeCanonical((record as { toJSON: () => unknown }).toJSON());
+    }
+    const keys = Object.keys(record);
+    const len = keys.length;
+    if (len === 0) return "{}";
+    if (len > 1) keys.sort();
+    let out = "{";
+    let wrote = false;
+    for (let i = 0; i < len; i++) {
+      const key = keys[i];
+      if (key === "__proto__") continue;
+      const item = record[key];
+      if (item === undefined || typeof item === "function" || typeof item === "symbol") continue;
+      if (wrote) out += ",";
+      out += `${JSON.stringify(key)}:${writeCanonical(item)}`;
+      wrote = true;
+    }
+    return `${out}}`;
+  }
+  return "null";
 }
 
 export function canonicalJson(value: unknown): string {
-  return JSON.stringify(value, sortKeys) ?? "null";
+  if (value === undefined || typeof value === "function" || typeof value === "symbol") return "null";
+  return writeCanonical(value);
 }
 
 function finish(a: number, b: number): number {
@@ -132,13 +168,120 @@ export function hashText(text: string): string {
 
 const HASHES = new WeakMap<object, string>();
 
+let hA1 = 0;
+let hA2 = 0;
+let hB1 = 0;
+let hB2 = 0;
+
+function feedCode(code: number): void {
+  hA1 = Math.imul(hA1 ^ code, 2654435761);
+  hA2 = Math.imul(hA2 ^ code, 1597334677);
+  hB1 = Math.imul(hB1 ^ code, 2246822519);
+  hB2 = Math.imul(hB2 ^ code, 3266489917);
+}
+
+function feedText(text: string): void {
+  const len = text.length;
+  for (let i = 0; i < len; i++) {
+    const code = text.charCodeAt(i);
+    hA1 = Math.imul(hA1 ^ code, 2654435761);
+    hA2 = Math.imul(hA2 ^ code, 1597334677);
+    hB1 = Math.imul(hB1 ^ code, 2246822519);
+    hB2 = Math.imul(hB2 ^ code, 3266489917);
+  }
+}
+
+function feedJsonString(text: string): void {
+  const len = text.length;
+  for (let i = 0; i < len; i++) {
+    const c = text.charCodeAt(i);
+    if (c < 32 || c === 34 || c === 92 || (c >= 0xd800 && c <= 0xdfff)) {
+      feedText(JSON.stringify(text));
+      return;
+    }
+  }
+  feedCode(34);
+  feedText(text);
+  feedCode(34);
+}
+
+function feedCanonical(value: unknown): void {
+  if (value === null || value === undefined) {
+    feedText("null");
+    return;
+  }
+  const t = typeof value;
+  if (t === "string") {
+    feedJsonString(value as string);
+    return;
+  }
+  if (t === "number") {
+    feedText(Number.isFinite(value) ? String(value) : "null");
+    return;
+  }
+  if (t === "boolean") {
+    feedText(value ? "true" : "false");
+    return;
+  }
+  if (Array.isArray(value)) {
+    feedCode(91);
+    const len = value.length;
+    for (let i = 0; i < len; i++) {
+      if (i > 0) feedCode(44);
+      const item = value[i];
+      if (item === undefined || typeof item === "function" || typeof item === "symbol") {
+        feedText("null");
+      } else {
+        feedCanonical(item);
+      }
+    }
+    feedCode(93);
+    return;
+  }
+  if (t === "object") {
+    const record = value as Record<string, unknown>;
+    if (typeof (record as { toJSON?: unknown }).toJSON === "function") {
+      feedCanonical((record as { toJSON: () => unknown }).toJSON());
+      return;
+    }
+    feedCode(123);
+    const keys = Object.keys(record);
+    const len = keys.length;
+    if (len > 1) keys.sort();
+    let wrote = false;
+    for (let i = 0; i < len; i++) {
+      const key = keys[i];
+      if (key === "__proto__") continue;
+      const item = record[key];
+      if (item === undefined || typeof item === "function" || typeof item === "symbol") continue;
+      if (wrote) feedCode(44);
+      feedJsonString(key);
+      feedCode(58);
+      feedCanonical(item);
+      wrote = true;
+    }
+    feedCode(125);
+    return;
+  }
+  feedText("null");
+}
+
 export function hashData(data: unknown, source?: object): string {
   const key = source ?? (data !== null && typeof data === "object" ? data : null);
   if (key) {
     const cached = HASHES.get(key);
     if (cached !== undefined) return cached;
   }
-  const hash = hashText(canonicalJson(data));
+  hA1 = 0xdeadbeef ^ 1;
+  hA2 = 0x41c6ce57 ^ 1;
+  hB1 = 0xdeadbeef ^ 7;
+  hB2 = 0x41c6ce57 ^ 7;
+  if (data === undefined || typeof data === "function" || typeof data === "symbol") {
+    feedText("null");
+  } else {
+    feedCanonical(data);
+  }
+  const hash = `${finish(hA1, hA2).toString(36)}.${finish(hB1, hB2).toString(36)}`;
   if (key) HASHES.set(key, hash);
   return hash;
 }
@@ -211,10 +354,15 @@ export function contentSource(
   secretsFingerprint: string | null,
   extra?: SyncExtra,
 ): string {
-  const lines: string[] = [];
-  for (const [key, entry] of snapshot.items) lines.push(`${key}\t${entry.hash}`);
-  for (const key of snapshot.tombstones.keys()) lines.push(`${key}\t${DELETED}`);
-  if (extra) lines.push(...extraLines(extra));
+  const baseCount = snapshot.items.size + snapshot.tombstones.size;
+  const lines = new Array<string>(baseCount);
+  let i = 0;
+  for (const [key, entry] of snapshot.items) lines[i++] = `${key}\t${entry.hash}`;
+  for (const key of snapshot.tombstones.keys()) lines[i++] = `${key}\t${DELETED}`;
+  if (extra) {
+    const extras = extraLines(extra);
+    for (let j = 0; j < extras.length; j++) lines.push(extras[j]);
+  }
   lines.sort();
   lines.push(`secrets\t${secretsFingerprint ?? ""}`);
   return lines.join("\n");
@@ -311,7 +459,12 @@ export function serializeDocument(document: SyncDocument): string {
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 export function parseJsonSafely(source: string): unknown {
-  if (![...FORBIDDEN_KEYS].some((key) => source.includes(`"${key}"`))) return JSON.parse(source);
+  if (
+    source.indexOf('"__proto__"') < 0 &&
+    source.indexOf('"constructor"') < 0 &&
+    source.indexOf('"prototype"') < 0
+  )
+    return JSON.parse(source);
   return JSON.parse(source, (key, value) => {
     if (FORBIDDEN_KEYS.has(key)) throw new Error("Ungültiger Schlüssel in den Sync-Daten.");
     return value;
@@ -339,11 +492,27 @@ const ITEM_CHECKS: Record<SyncCollection, (data: Record<string, unknown>, id: st
     workspace: () => true,
   };
 
-const DEVICE_ONLY_FIELDS = ["tunnelPort", "temporary", "commandTunnel"];
 const HASH_PATTERN = /^[0-9a-z]{1,12}\.[0-9a-z]{1,12}$/;
 
+function isValidHash(text: string): boolean {
+  const len = text.length;
+  if (len < 3 || len > 25) return false;
+  const dot = text.indexOf(".");
+  if (dot < 1 || dot > 12 || len - dot - 1 < 1 || len - dot - 1 > 12) return false;
+  for (let i = 0; i < len; i++) {
+    if (i === dot) continue;
+    const c = text.charCodeAt(i);
+    if (!((c >= 48 && c <= 57) || (c >= 97 && c <= 122))) return false;
+  }
+  return true;
+}
+
 function sanitizeData(collection: SyncCollection, data: Record<string, unknown>) {
-  if (collection !== "connections" || !DEVICE_ONLY_FIELDS.some((key) => key in data)) return data;
+  if (
+    collection !== "connections" ||
+    !("tunnelPort" in data || "temporary" in data || "commandTunnel" in data)
+  )
+    return data;
   const { tunnelPort: _port, temporary: _temporary, commandTunnel: _command, ...rest } = data;
   return rest;
 }
@@ -391,24 +560,30 @@ function parseDocumentValue(value: Record<string, unknown>): SyncDocument {
     const bucket = value.items[collection];
     if (isRecord(bucket)) {
       const clean: Record<string, DocumentItem> = {};
-      for (const [id, entry] of Object.entries(bucket)) {
+      const check = ITEM_CHECKS[collection];
+      const isConnections = collection === "connections";
+      for (const id in bucket) {
+        if (!Object.hasOwn(bucket, id)) continue;
+        const entry = bucket[id];
         if (!isRecord(entry) || !num(entry.updatedAt) || !isRecord(entry.data)) continue;
-        if (!ITEM_CHECKS[collection](entry.data, id)) continue;
-        const data = sanitizeData(collection, entry.data);
-        clean[id] = {
-          updatedAt: entry.updatedAt as number,
-          data,
-          ...(data === entry.data && typeof entry.h === "string" && HASH_PATTERN.test(entry.h)
-            ? { h: entry.h }
-            : {}),
-        };
+        if (!check(entry.data, id)) continue;
+        const data = isConnections ? sanitizeData(collection, entry.data) : entry.data;
+        const rawH = entry.h;
+        clean[id] =
+          data === entry.data && typeof rawH === "string" && isValidHash(rawH)
+            ? { updatedAt: entry.updatedAt as number, data, h: rawH }
+            : { updatedAt: entry.updatedAt as number, data };
       }
       items[collection] = clean;
     }
     const deleted = value.tombstones[collection];
     if (isRecord(deleted)) {
       const clean: Record<string, number> = {};
-      for (const [id, at] of Object.entries(deleted)) if (num(at)) clean[id] = at as number;
+      for (const id in deleted) {
+        if (!Object.hasOwn(deleted, id)) continue;
+        const at = deleted[id];
+        if (num(at)) clean[id] = at as number;
+      }
       tombstones[collection] = clean;
     }
   }
@@ -437,15 +612,26 @@ function parseDocumentValue(value: Record<string, unknown>): SyncDocument {
 export function documentSnapshot(document: SyncDocument): SyncSnapshot {
   const snapshot = emptySnapshot();
   for (const collection of SYNC_COLLECTIONS) {
-    for (const [id, entry] of Object.entries(document.items[collection] ?? {}))
-      snapshot.items.set(itemKey(collection, id), {
-        hash: entry.h ?? hashData(entry.data),
-        updatedAt: entry.updatedAt,
-        data: entry.data,
-      });
-    for (const [id, deletedAt] of Object.entries(document.tombstones[collection] ?? {})) {
-      const key = itemKey(collection, id);
-      if (!snapshot.items.has(key)) snapshot.tombstones.set(key, deletedAt);
+    const prefix = `${collection}:`;
+    const bucket = document.items[collection];
+    if (bucket) {
+      for (const id in bucket) {
+        if (!Object.hasOwn(bucket, id)) continue;
+        const entry = bucket[id];
+        snapshot.items.set(`${prefix}${id}`, {
+          hash: entry.h ?? hashData(entry.data),
+          updatedAt: entry.updatedAt,
+          data: entry.data,
+        });
+      }
+    }
+    const deleted = document.tombstones[collection];
+    if (deleted) {
+      for (const id in deleted) {
+        if (!Object.hasOwn(deleted, id)) continue;
+        const key = `${prefix}${id}`;
+        if (!snapshot.items.has(key)) snapshot.tombstones.set(key, deleted[id]);
+      }
     }
   }
   return snapshot;
@@ -480,9 +666,8 @@ export function diffSnapshots(from: SyncSnapshot, to: SyncSnapshot): ChangeSumma
   const summary = emptySummary();
   for (const [key, entry] of to.items) {
     const before = from.items.get(key);
-    const { collection } = splitKey(key);
-    if (!before) summary[collection].added++;
-    else if (before.hash !== entry.hash) summary[collection].updated++;
+    if (!before) summary[splitKey(key).collection].added++;
+    else if (before.hash !== entry.hash) summary[splitKey(key).collection].updated++;
   }
   for (const key of from.items.keys()) {
     if (!to.items.has(key)) summary[splitKey(key).collection].removed++;

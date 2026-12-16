@@ -4,10 +4,109 @@ import { useConnectionsStore } from "@/lib/connections/store";
 export const SNAPSHOT_KEY = "l8db.snapshot";
 export const SNAPSHOT_MAX_BYTES = 4_000_000;
 
+const SNAPSHOT_ID_PREFIX = /^\{"connectionId":("(?:[^"\\]|\\.)*"),/;
+
+type ColumnarPack = {
+  __l8c: 1;
+  k: string[];
+  c: unknown[][];
+};
+
 function minimumRowChars(row: unknown) {
   return row && typeof row === "object"
-    ? Object.keys(row).reduce((chars, key) => chars + key.length + 4, 2)
+    ? Object.keys(row).reduce((chars, key) => chars + Math.min(key.length, 4) + 2, 2)
     : 3;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function packData(data: unknown): unknown {
+  if (!Array.isArray(data) || data.length < 16 || !isPlainRecord(data[0])) return data;
+  const keys = Object.keys(data[0]);
+  const keyCount = keys.length;
+  if (keyCount === 0 || keyCount > 16) return data;
+  const len = data.length;
+  const cols: unknown[][] = Array.from({ length: keyCount }, () => new Array(len));
+  for (let i = 0; i < len; i++) {
+    const row = data[i];
+    if (!isPlainRecord(row)) return data;
+    const rowKeys = Object.keys(row);
+    if (rowKeys.length !== keyCount) return data;
+    for (let k = 0; k < keyCount; k++) {
+      const key = keys[k];
+      if (!(key in row)) return data;
+      cols[k][i] = row[key];
+    }
+  }
+  return { __l8c: 1, k: keys, c: cols } satisfies ColumnarPack;
+}
+
+function isColumnarPack(value: unknown): value is ColumnarPack {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    (value as ColumnarPack).__l8c === 1 &&
+    Array.isArray((value as ColumnarPack).k) &&
+    Array.isArray((value as ColumnarPack).c)
+  );
+}
+
+function unpackData(data: unknown): unknown {
+  if (!isColumnarPack(data)) return data;
+  const { k, c } = data;
+  const keyCount = k.length;
+  if (keyCount === 0 || c.length !== keyCount) return [];
+  const len = c[0].length;
+  const out = new Array<Record<string, unknown>>(len);
+  if (keyCount === 2 && k[0] === "schema" && k[1] === "name") {
+    const c0 = c[0];
+    const c1 = c[1];
+    for (let i = 0; i < len; i++) out[i] = { schema: c0[i], name: c1[i] };
+  } else if (
+    keyCount === 4 &&
+    k[0] === "schema" &&
+    k[1] === "table" &&
+    k[2] === "name" &&
+    k[3] === "data_type"
+  ) {
+    const c0 = c[0];
+    const c1 = c[1];
+    const c2 = c[2];
+    const c3 = c[3];
+    for (let i = 0; i < len; i++)
+      out[i] = { schema: c0[i], table: c1[i], name: c2[i], data_type: c3[i] };
+  } else if (
+    keyCount === 6 &&
+    k[0] === "schema" &&
+    k[1] === "name" &&
+    k[2] === "identity_args" &&
+    k[3] === "return_type" &&
+    k[4] === "language" &&
+    k[5] === "oid"
+  ) {
+    const [c0, c1, c2, c3, c4, c5] = c;
+    for (let i = 0; i < len; i++)
+      out[i] = {
+        schema: c0[i],
+        name: c1[i],
+        identity_args: c2[i],
+        return_type: c3[i],
+        language: c4[i],
+        oid: c5[i],
+      };
+  } else {
+    for (let i = 0; i < len; i++) {
+      const obj: Record<string, unknown> = {};
+      for (let j = 0; j < keyCount; j++) obj[k[j]] = c[j][i];
+      out[i] = obj;
+    }
+  }
+  return out;
 }
 
 const ROOTS = new Set([
@@ -41,6 +140,23 @@ function activeConnectionId() {
 export function restoreConnectionSnapshot(client: QueryClient, storage: Storage = localStorage) {
   const raw = storage.getItem(SNAPSHOT_KEY);
   if (!raw) return 0;
+  const prefix = SNAPSHOT_ID_PREFIX.exec(raw);
+  if (prefix) {
+    let quickId: unknown;
+    try {
+      quickId = JSON.parse(prefix[1]);
+    } catch {
+      quickId = undefined;
+    }
+    if (typeof quickId === "string") {
+      const { connections } = useConnectionsStore.getState();
+      if (!connections.some((entry) => entry.id === quickId)) {
+        storage.removeItem(SNAPSHOT_KEY);
+        return 0;
+      }
+      if (quickId !== activeConnectionId()) return 0;
+    }
+  }
   let snapshot: Snapshot;
   try {
     snapshot = JSON.parse(raw);
@@ -54,6 +170,11 @@ export function restoreConnectionSnapshot(client: QueryClient, storage: Storage 
     return 0;
   }
   if (snapshot.connectionId !== activeConnectionId() || !Array.isArray(snapshot.queries)) return 0;
+  for (const query of snapshot.queries) {
+    if (query?.state && isColumnarPack(query.state.data)) {
+      query.state.data = unpackData(query.state.data);
+    }
+  }
   hydrate(client, { mutations: [], queries: snapshot.queries });
   return snapshot.queries.length;
 }
@@ -77,10 +198,12 @@ export function saveConnectionSnapshot(
   for (const query of queries) {
     const data = query.state.data;
     if (Array.isArray(data) && data.length * minimumRowChars(data[0]) > maxBytes) continue;
+    const packed = packData(data);
+    const state = packed === data ? query.state : { ...query.state, data: packed };
     const part = JSON.stringify({
       queryKey: query.queryKey,
       queryHash: query.queryHash,
-      state: query.state,
+      state,
     });
     if (bytes + part.length + 1 > maxBytes) continue;
     parts.push(part);

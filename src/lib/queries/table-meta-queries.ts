@@ -2,19 +2,15 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { buildColumnValueOptions } from "@/lib/column-value-options";
 import { useActiveConnection } from "@/lib/connections";
+import { describeTableColumns, listSequences, tableColumnList } from "@/lib/db/columns";
+import { getErSchema, listForeignKeys, listTriggers } from "@/lib/db/roles";
 import {
   columnValueOptions,
-  describeTableColumns,
-  getErSchema,
   listAvailableExtensions,
   listConstraints,
-  listForeignKeys,
   listIndexes,
-  listSequences,
-  listTriggers,
-  tableColumnList,
   tableComment,
-} from "@/lib/db";
+} from "@/lib/db/schema-objects";
 import { useActiveDatabase, useActiveSchema } from "@/lib/db-selection";
 import { supports } from "@/lib/providers";
 import { effectiveConnectionString } from "@/lib/ssh";

@@ -5,7 +5,7 @@ import { SidebarMeasuredWindow } from "@/features/sidebar/sidebar-measured-windo
 const OVERSCAN = 26;
 const EDGE_MARGIN = 2;
 const MIN_COUNT = 60;
-const ESTIMATED_PITCH = 36;
+const ESTIMATED_PITCH = 33;
 
 export function SidebarWindow({
   count,
@@ -85,7 +85,6 @@ export function SidebarWindow({
     scroller.addEventListener("scroll", schedule, { passive: true });
     const observer = new ResizeObserver(schedule);
     observer.observe(scroller);
-    if (listRef.current) observer.observe(listRef.current);
     return () => {
       cancelAnimationFrame(frameRef.current);
       frameRef.current = 0;

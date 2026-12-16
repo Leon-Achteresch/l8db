@@ -1,9 +1,22 @@
-function isWordStart(text: string, index: number) {
+function isAsciiAlnum(code: number): boolean {
+  return (code >= 97 && code <= 122) || (code >= 65 && code <= 90) || (code >= 48 && code <= 57);
+}
+
+function isWordStart(text: string, index: number): boolean {
   if (index === 0) return true;
+  const prevCode = text.charCodeAt(index - 1);
+  if (prevCode < 128) {
+    if (!isAsciiAlnum(prevCode)) return true;
+    const curCode = text.charCodeAt(index);
+    if (curCode < 128) {
+      return prevCode >= 97 && prevCode <= 122 && curCode >= 65 && curCode <= 90;
+    }
+  }
   const previous = text[index - 1];
+  const current = text[index];
   return (
     !/[a-z0-9]/i.test(previous) ||
-    (previous === previous.toLowerCase() && text[index] !== text[index].toLowerCase())
+    (previous === previous.toLowerCase() && current !== current.toLowerCase())
   );
 }
 
@@ -24,12 +37,9 @@ function lowerCandidate(item: { label: string; filterText?: string }): string {
 
 function matchesLower(candidate: string, text: string, pattern: string): boolean {
   if (!pattern) return true;
+  const first = pattern[0];
   let position = -1;
-  for (
-    let start = text.indexOf(pattern[0]);
-    start !== -1;
-    start = text.indexOf(pattern[0], start + 1)
-  ) {
+  for (let start = text.indexOf(first); start !== -1; start = text.indexOf(first, start + 1)) {
     if (isWordStart(candidate, start)) {
       position = start;
       break;

@@ -2,7 +2,7 @@ import { TabPaneContent } from "@/features/shell/tab-pane-content";
 import { useActiveConnection } from "@/lib/connections";
 import { useActiveSchema } from "@/lib/db-selection";
 import { supports } from "@/lib/providers";
-import { useSchemasQuery } from "@/lib/queries";
+import { useSchemasQuery } from "@/lib/queries/schema-queries";
 import type { TableTab } from "@/lib/table-tabs";
 
 export function ScopedTableContent({ tab }: { tab: TableTab }) {

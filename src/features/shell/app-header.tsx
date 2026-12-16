@@ -11,16 +11,13 @@ import {
   Sparkles,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { AttentionDot } from "@/components/attention-dot";
 import { Tooltip } from "@/components/motion/tooltip";
 import { NewBadge } from "@/components/new-badge";
-import { HolidayAccessory } from "@/components/seasonal/holiday-accessory";
-import { StringLights } from "@/components/seasonal/string-lights";
-import { AppHeaderNavigation } from "@/features/shell/app-header-navigation";
 import { AppHeaderSearch } from "@/features/shell/app-header-search";
 import { EnvironmentBadge } from "@/features/shell/environment-badge";
-import { ProxyUserSwitch } from "@/features/shell/proxy-user-switch";
 import { ReadOnlyBadge } from "@/features/shell/read-only-badge";
 import { TemporaryConnectionBadge } from "@/features/shell/temporary-connection-badge";
 import { WindowControls } from "@/features/shell/window-controls";
@@ -28,7 +25,6 @@ import { useAiEnabled } from "@/lib/ai/access";
 import { useAiStore } from "@/lib/ai/store";
 import { useCliNeedsAction } from "@/lib/cli-path";
 import { useActiveCapabilities } from "@/lib/db-selection";
-import { openSqlFileAsTab } from "@/lib/hooks/use-query-file";
 import { useRouterSelect } from "@/lib/hooks/use-router-select";
 import { useVisibleUpdate } from "@/lib/hooks/use-visible-update";
 import { useWindowTitle } from "@/lib/hooks/use-window-title";
@@ -38,8 +34,9 @@ import {
   useHasNewFeatures,
 } from "@/lib/new-features";
 import { IS_MAC, USE_CUSTOM_WINDOW_CONTROLS } from "@/lib/platform";
-import { useRefreshConnection } from "@/lib/queries";
+import { useRefreshConnection } from "@/lib/queries/schema-queries";
 import { useHoliday } from "@/lib/seasonal";
+import { hasStringLights } from "@/lib/seasonal-calendar";
 import { useSettingsStore } from "@/lib/settings";
 import { useTableTabs } from "@/lib/table-tabs";
 import { useTransactionStore } from "@/lib/transactions";
@@ -48,6 +45,26 @@ import { useVersioningPanel } from "@/lib/versioning/panel";
 import { version } from "../../../package.json";
 
 const HEADER_SECTIONS = ["/about", "/dev", "/drivers", "/mcp", "/settings"];
+const AppHeaderNavigation = lazy(() =>
+  import("@/features/shell/app-header-navigation").then(({ AppHeaderNavigation }) => ({
+    default: AppHeaderNavigation,
+  })),
+);
+const HolidayAccessory = lazy(() =>
+  import("@/components/seasonal/holiday-accessory").then(({ HolidayAccessory }) => ({
+    default: HolidayAccessory,
+  })),
+);
+const ProxyUserSwitch = lazy(() =>
+  import("@/features/shell/proxy-user-switch").then(({ ProxyUserSwitch }) => ({
+    default: ProxyUserSwitch,
+  })),
+);
+const StringLights = lazy(() =>
+  import("@/components/seasonal/string-lights").then(({ StringLights }) => ({
+    default: StringLights,
+  })),
+);
 
 function headerSection(pathname: string) {
   return HEADER_SECTIONS.find((section) =>
@@ -70,7 +87,15 @@ export function AppHeader() {
   const caps = useActiveCapabilities();
   const easyMode = useSettingsStore((state) => state.easyMode);
   const navInHeader = useSettingsStore((state) => state.navInHeader);
-  const versioning = useVersioningPanel();
+  const versioning = useVersioningPanel(
+    useShallow((state) => ({
+      open: state.open,
+      mode: state.mode,
+      pending: state.pending,
+      hasError: state.hasError,
+      setOpen: state.setOpen,
+    })),
+  );
   const section = useRouterSelect((s) => headerSection(s.location.pathname));
   const txCount = useTransactionStore((s) => s.transactions.length);
   const panelOpen = useTransactionStore((s) => s.panelOpen);
@@ -144,18 +169,26 @@ export function AppHeader() {
     >
       <div ref={leadingRef} className="flex shrink-0 items-center gap-2">
         {navInHeader ? (
-          <AppHeaderNavigation />
+          <Suspense fallback={null}>
+            <AppHeaderNavigation />
+          </Suspense>
         ) : (
           <Link
             to="/"
             className="relative ml-3 inline-flex h-7 shrink-0 items-center px-1 text-sm font-semibold tracking-tight"
           >
-            <StringLights />
+            {hasStringLights(holiday) ? (
+              <Suspense fallback={null}>
+                <StringLights />
+              </Suspense>
+            ) : null}
             {holiday ? (
-              <HolidayAccessory
-                holiday={holiday}
-                className="-left-0.5 -top-0.5 w-3.5 -rotate-[14deg]"
-              />
+              <Suspense fallback={null}>
+                <HolidayAccessory
+                  holiday={holiday}
+                  className="-left-0.5 -top-0.5 w-3.5 -rotate-[14deg]"
+                />
+              </Suspense>
             ) : null}
             l8db
             <span className="ml-1.5 rounded bg-muted/50 px-1.5 py-0.5 font-mono text-[10px] font-normal text-muted-foreground tabular-nums">
@@ -185,15 +218,21 @@ export function AppHeader() {
           <EnvironmentBadge />
           <TemporaryConnectionBadge />
           <ReadOnlyBadge />
-          <ProxyUserSwitch />
+          {caps.proxy_user ? (
+            <Suspense fallback={null}>
+              <ProxyUserSwitch />
+            </Suspense>
+          ) : null}
           <Tooltip content="SQL-Datei öffnen" side="bottom">
             <button
               type="button"
               aria-label="SQL-Datei öffnen"
               onClick={() =>
-                void openSqlFileAsTab().then((id) => {
-                  if (id) void navigate({ to: "/query/$id", params: { id } });
-                })
+                void import("@/lib/hooks/use-query-file")
+                  .then(({ openSqlFileAsTab }) => openSqlFileAsTab())
+                  .then((id) => {
+                    if (id) void navigate({ to: "/query/$id", params: { id } });
+                  })
               }
               className="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >

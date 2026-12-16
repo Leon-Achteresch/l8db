@@ -11,6 +11,8 @@ const moduleId = (file: string) => normalizePath(path.resolve(root, file));
 const SHELL_ROUTES = new Set(["/_app", "/_app/_workspace", "/_app/_workspace/"]);
 const ICON_BARREL =
   /(?:lucide-react[\\/]dist[\\/]esm[\\/]lucide-react|lucide[\\/]dist[\\/]esm[\\/]lucide)\.mjs$/;
+const RADIX_BARREL = /radix-ui[\\/]dist[\\/]index\.mjs$/;
+const RADIX_PKG = /@radix-ui[\\/+]react-([a-z0-9-]+)(?:@|[\\/])/;
 const REACT_CORE =
   /node_modules[\\/](?:\.bun[\\/][^\\/]+[\\/]node_modules[\\/])?(?:react|react-dom|scheduler|@tanstack[\\/][^\\/]+|zustand|use-sync-external-store)[\\/]/;
 const startupModules = new Set<string>();
@@ -63,12 +65,38 @@ export default defineConfig(async () => ({
       apply: "build",
       buildEnd(error) {
         if (error) return;
+        const radixNames = (code: string | null | undefined) => {
+          const names = new Set<string>();
+          if (!code) return names;
+          for (const match of code.matchAll(/import\s*\{([^}]+)\}\s*from\s*["']radix-ui["']/g)) {
+            for (const part of match[1].split(",")) {
+              const raw = part
+                .trim()
+                .split(/\s+as\s+/)[0]
+                ?.trim();
+              if (!raw) continue;
+              names.add(raw.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase());
+            }
+          }
+          return names;
+        };
         const collect = (id: string, into: Set<string>) => {
           if (into.has(id)) return;
           into.add(id);
-          if (ICON_BARREL.test(id)) return;
-          for (const dependency of this.getModuleInfo(id)?.importedIds ?? [])
-            collect(dependency, into);
+          if (ICON_BARREL.test(id) || RADIX_BARREL.test(id)) return;
+          const info = this.getModuleInfo(id);
+          for (const dependency of info?.importedIds ?? []) {
+            if (RADIX_BARREL.test(dependency)) {
+              into.add(dependency);
+              const used = radixNames(info?.code);
+              for (const sub of this.getModuleInfo(dependency)?.importedIds ?? []) {
+                const pkg = sub.match(RADIX_PKG)?.[1];
+                if (pkg && used.has(pkg)) collect(sub, into);
+              }
+            } else {
+              collect(dependency, into);
+            }
+          }
         };
         const early = new Set<string>();
         collect(moduleId("src/main.tsx"), early);

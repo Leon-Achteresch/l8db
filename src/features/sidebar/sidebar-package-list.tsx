@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { BracesIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { NewBadge } from "@/components/new-badge";
 import { SidebarSearchInput } from "@/components/sidebar-search-input";
@@ -18,16 +19,24 @@ import { Spinner } from "@/components/ui/spinner";
 import { Toggle } from "@/components/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCompileObject } from "@/features/functions/use-compile-object";
-import { CopyToSchemaDialog } from "@/features/schema-copy/copy-to-schema-dialog";
+
+const CopyToSchemaDialog = lazy(() =>
+  import("@/features/schema-copy/copy-to-schema-dialog").then((m) => ({
+    default: m.CopyToSchemaDialog,
+  })),
+);
+
 import { SidebarQueryError } from "@/features/sidebar/sidebar-query-error";
 import { SidebarWindow } from "@/features/sidebar/sidebar-window";
 import { useActiveConnection } from "@/lib/connections";
-import { executeQuery, type SchemaCopyObjectType } from "@/lib/db";
+import type { SchemaCopyObjectType } from "@/lib/db/admin";
+import { executeQuery } from "@/lib/db/rows";
 import { useActiveCapabilities, useActiveDatabase } from "@/lib/db-selection";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { buildInvalidSet, isPackageInvalid } from "@/lib/invalid-objects";
+import { usePaneTabTarget } from "@/lib/pane-tab-target";
 import { type PackagePart, packageOid } from "@/lib/plsql";
-import { useInvalidObjectsQuery } from "@/lib/queries";
+import { useInvalidObjectsQuery } from "@/lib/queries/routine-queries";
 import { effectiveConnectionString } from "@/lib/ssh";
 import { useTableTabs } from "@/lib/table-tabs";
 
@@ -66,6 +75,8 @@ export function SidebarPackageList({ items, isLoading, isError, error }: Sidebar
   const connection = useActiveConnection();
   const database = useActiveDatabase();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const target = usePaneTabTarget();
   const closeTab = useTableTabs((state) => state.closeTab);
   const { compile } = useCompileObject();
   const { data: invalidObjects } = useInvalidObjectsQuery();
@@ -78,12 +89,52 @@ export function SidebarPackageList({ items, isLoading, isError, error }: Sidebar
     objectType: SchemaCopyObjectType;
   } | null>(null);
 
-  const handleCompile = (schema: string, name: string, part: PackagePart) =>
-    void compile(
-      packageOid(schema, name, part),
-      part === "spec" ? "package_spec" : "package_body",
-      `${schema}.${name}`,
-    );
+  const handleOpen = useCallback(
+    (schema: string, name: string, part?: PackagePart) => {
+      if (target) {
+        target.open({ kind: "package", schema, name });
+        return;
+      }
+      useTableTabs.getState().openPackageTab({ schema, name });
+      void navigate({
+        to: "/packages/$schema/$name",
+        params: { schema, name },
+        search: { part },
+      });
+    },
+    [navigate, target],
+  );
+
+  const handleOpenBackground = useCallback((schema: string, name: string) => {
+    useTableTabs.getState().openPackageTab({ schema, name });
+  }, []);
+
+  const handleOpenInEditor = useCallback(
+    (schema: string, name: string) => {
+      const label = `${schema}.${name}`;
+      const id = useTableTabs.getState().openQueryTabWithSql(`BEGIN\n  ${label}.;\nEND;`, label);
+      void navigate({ to: "/query/$id", params: { id } });
+    },
+    [navigate],
+  );
+
+  const handleCopy = useCallback((schema: string, name: string) => {
+    setCopyTarget({ schema, name, objectType: "package" });
+  }, []);
+
+  const handleCompile = useCallback(
+    (schema: string, name: string, part: PackagePart) =>
+      void compile(
+        packageOid(schema, name, part),
+        part === "spec" ? "package_spec" : "package_body",
+        `${schema}.${name}`,
+      ),
+    [compile],
+  );
+
+  const handleRequestDrop = useCallback((schema: string, name: string, kind: DropKind) => {
+    setDropTarget({ schema, name, kind });
+  }, []);
 
   const handleDrop = async () => {
     if (!dropTarget || !connection) return;
@@ -185,40 +236,48 @@ export function SidebarPackageList({ items, isLoading, isError, error }: Sidebar
                 invalid={isPackageInvalid(invalidSet, item.schema, item.name)}
                 canCopy={Boolean(capabilities.schema_object_copy)}
                 canCompile={Boolean(capabilities.compile_objects)}
-                onCopy={() =>
-                  setCopyTarget({ schema: item.schema, name: item.name, objectType: "package" })
-                }
-                onCompile={(part) => handleCompile(item.schema, item.name, part)}
-                onDrop={(kind) => setDropTarget({ schema: item.schema, name: item.name, kind })}
+                hasTarget={Boolean(target)}
+                onOpen={handleOpen}
+                onOpenBackground={handleOpenBackground}
+                onOpenInEditor={handleOpenInEditor}
+                onCopy={handleCopy}
+                onCompile={handleCompile}
+                onDrop={handleRequestDrop}
               />
             );
           }}
         </SidebarWindow>
       )}
-      <CopyToSchemaDialog target={copyTarget} onClose={() => setCopyTarget(null)} />
-      <AlertDialog open={dropTarget !== null} onOpenChange={(open) => !open && setDropTarget(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {dropTarget?.kind === "body"
-                ? `Body von "${dropTarget.name}" löschen?`
-                : `Package "${dropTarget?.name ?? ""}" löschen?`}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {dropTarget?.kind === "body"
-                ? "Der Package Body wird unwiderruflich gelöscht (DROP PACKAGE BODY). Die Spec bleibt erhalten."
-                : "Spec und Body werden unwiderruflich gelöscht (DROP PACKAGE). Abhängige Objekte werden INVALID."}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={dropping}>Abbrechen</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDrop} disabled={dropping}>
-              {dropping ? <Spinner className="size-4" /> : null}
-              {dropTarget?.kind === "body" ? "Drop Body" : "Drop Package"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {copyTarget && (
+        <Suspense fallback={null}>
+          <CopyToSchemaDialog target={copyTarget} onClose={() => setCopyTarget(null)} />
+        </Suspense>
+      )}
+      {dropTarget && (
+        <AlertDialog open onOpenChange={(open) => !open && setDropTarget(null)}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {dropTarget.kind === "body"
+                  ? `Body von "${dropTarget.name}" löschen?`
+                  : `Package "${dropTarget.name}" löschen?`}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {dropTarget.kind === "body"
+                  ? "Der Package Body wird unwiderruflich gelöscht (DROP PACKAGE BODY). Die Spec bleibt erhalten."
+                  : "Spec und Body werden unwiderruflich gelöscht (DROP PACKAGE). Abhängige Objekte werden INVALID."}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={dropping}>Abbrechen</AlertDialogCancel>
+              <AlertDialogAction onClick={handleDrop} disabled={dropping}>
+                {dropping ? <Spinner className="size-4" /> : null}
+                {dropTarget.kind === "body" ? "Drop Body" : "Drop Package"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
     </div>
   );
 }

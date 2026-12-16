@@ -26,14 +26,40 @@ const OPTION_LABELS: Record<CompareFlag, string> = {
   ignoreTablespace: "Tablespaces",
 };
 
+const BIDI_ESCAPE = /[\u2028-\u202e\u2066-\u2069]/g;
+const ATTRIBUTE_LABEL_ENTRIES = Object.entries(ATTRIBUTE_LABELS);
+
+function hasBidiChars(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c >= 0x2028 && ((c <= 0x202e) || (c >= 0x2066 && c <= 0x2069))) return true;
+  }
+  return false;
+}
+
 function literal(value: string): string {
   if (value.length > 16_384) throw new Error("Ein Berichtstext ist zu lang. Vergleich eingrenzen.");
-  const text = JSON.stringify(value).replace(
-    /[\u2028-\u202e\u2066-\u2069]/g,
-    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
-  );
-  let longest = 0;
-  for (const run of text.matchAll(/`+/g)) longest = Math.max(longest, run[0].length);
+  let text = JSON.stringify(value);
+  if (hasBidiChars(text)) {
+    text = text.replace(
+      BIDI_ESCAPE,
+      (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+    );
+  }
+  const firstTick = text.indexOf("`");
+  if (firstTick < 0) return `\` ${text} \``;
+  let longest = 1;
+  let i = firstTick;
+  while (i < text.length) {
+    if (text.charCodeAt(i) === 96) {
+      let run = 1;
+      while (i + run < text.length && text.charCodeAt(i + run) === 96) run++;
+      if (run > longest) longest = run;
+      i += run;
+    } else {
+      i++;
+    }
+  }
   const fence = "`".repeat(longest + 1);
   return `${fence} ${text} ${fence}`;
 }
@@ -156,7 +182,8 @@ export function buildSchemaChangeReport(result: CompareResult, script: SyncScrip
       add(
         `  Geänderte Merkmale: ${item.differsBy.map(literal).join(", ") || "nicht näher aufgeschlüsselt"}.`,
       );
-      for (const [key, label] of Object.entries(ATTRIBUTE_LABELS)) {
+      for (let i = 0; i < ATTRIBUTE_LABEL_ENTRIES.length; i++) {
+        const [key, label] = ATTRIBUTE_LABEL_ENTRIES[i];
         if (!item.differsBy.includes(label)) continue;
         const before = item.target?.attributes[key];
         const after = item.source?.attributes[key];

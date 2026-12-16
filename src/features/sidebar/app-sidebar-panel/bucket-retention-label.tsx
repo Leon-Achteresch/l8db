@@ -1,5 +1,5 @@
 import { NewBadge } from "@/components/new-badge";
-import type { BucketRetention } from "@/lib/db";
+import type { BucketRetention } from "@/lib/db/catalog";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 
 const units = [

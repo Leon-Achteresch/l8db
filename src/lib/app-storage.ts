@@ -12,6 +12,7 @@ const INTERNAL_KEYS = new Set([STORAGE_CHANGED_KEY, STORAGE_MIGRATED_KEY]);
 export type StorageMode = "indexeddb" | "localstorage" | "failed";
 
 const cache = new Map<string, string>();
+let keysCache: string[] | null = null;
 const pending = new Map<string, string | null>();
 const versions = new Map<string, number>();
 const missed = new Set<string>();
@@ -84,8 +85,11 @@ export function planMigration(
 function mirror(key: string, value: string | null) {
   if (!native || !MIRRORED_KEYS.has(key)) return;
   try {
-    if (value === null) native.removeItem(key);
-    else native.setItem(key, value);
+    if (value === null) {
+      if (native.getItem(key) !== null) native.removeItem(key);
+    } else if (native.getItem(key) !== value) {
+      native.setItem(key, value);
+    }
   } catch {
     native.removeItem(key);
   }
@@ -179,8 +183,11 @@ function write(key: string, value: string | null) {
   if (frozen) return;
   if (value === null) {
     if (!cache.delete(key)) return;
+    keysCache = null;
   } else {
-    if (cache.get(key) === value) return;
+    const existing = cache.get(key);
+    if (existing === value) return;
+    if (existing === undefined) keysCache = null;
     cache.set(key, value);
   }
   versions.set(key, (versions.get(key) ?? 0) + 1);
@@ -194,7 +201,10 @@ export const appStorage: Storage = {
   get length() {
     return cache.size;
   },
-  key: (index) => [...cache.keys()][index] ?? null,
+  key: (index) => {
+    if (keysCache === null) keysCache = [...cache.keys()];
+    return keysCache[index] ?? null;
+  },
   getItem: (key) => cache.get(key) ?? null,
   setItem: (key, value) => write(key, String(value)),
   removeItem: (key) => write(key, null),
@@ -206,8 +216,13 @@ export const appStorage: Storage = {
 function adopt(key: string, next: string | null) {
   const previous = cache.get(key) ?? null;
   if (next === previous) return;
-  if (next === null) cache.delete(key);
-  else cache.set(key, next);
+  if (next === null) {
+    cache.delete(key);
+    keysCache = null;
+  } else {
+    if (previous === null) keysCache = null;
+    cache.set(key, next);
+  }
   host?.dispatchEvent(
     new StorageEvent("storage", {
       key,
@@ -290,6 +305,7 @@ export async function initAppStorage(
     keys.forEach((key, index) => {
       if (typeof values[index] === "string") cache.set(String(key), values[index]);
     });
+    keysCache = null;
     const legacy: [string, string][] = [];
     for (let index = 0; index < native.length; index++) {
       const key = native.key(index);
@@ -302,10 +318,11 @@ export async function initAppStorage(
       for (const [key, value] of puts) migration.objectStore(STORE).put(value, key);
       await done(migration);
       for (const [key, value] of puts) cache.set(key, value);
+      keysCache = null;
     }
     for (const key of removes) native.removeItem(key);
     for (const key of MIRRORED_KEYS) mirror(key, cache.get(key) ?? null);
-    native.setItem(STORAGE_MIGRATED_KEY, "1");
+    if (!migrated) native.setItem(STORAGE_MIGRATED_KEY, "1");
     connect(opened);
     target.addEventListener("pagehide", flush);
     Object.defineProperty(target, "localStorage", { configurable: true, value: appStorage });
@@ -316,6 +333,7 @@ export async function initAppStorage(
   } catch (error) {
     console.warn("IndexedDB-Speicher nicht verfügbar.", error);
     cache.clear();
+    keysCache = null;
     target.removeEventListener("storage", onStorage);
     return migrated ? "failed" : "localstorage";
   }

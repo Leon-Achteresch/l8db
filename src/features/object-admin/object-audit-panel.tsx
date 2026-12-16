@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Spinner } from "@/components/ui/spinner";
 import { useActiveConnection } from "@/lib/connections";
-import { type ObjectAdminType, objectAuditInfo } from "@/lib/db";
+import { type ObjectAdminType, objectAuditInfo } from "@/lib/db/admin";
 import { useActiveDatabase } from "@/lib/db-selection";
 import { presence } from "@/lib/motion-presets";
 import { effectiveConnectionString } from "@/lib/ssh";

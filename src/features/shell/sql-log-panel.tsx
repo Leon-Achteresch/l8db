@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { copyText } from "@/lib/clipboard";
-import { clearSqlLog, configureSqlLog, readSqlLog, type SqlLogEntry } from "@/lib/db";
+import { clearSqlLog, configureSqlLog, readSqlLog, type SqlLogEntry } from "@/lib/db/sql-log";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 
 const KEEP = 5000;

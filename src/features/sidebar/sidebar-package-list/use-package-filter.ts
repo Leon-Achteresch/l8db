@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo } from "react";
-import { usePackageMembersQuery } from "@/lib/queries";
+import { usePackageMembersQuery } from "@/lib/queries/routine-queries";
 import { compileSearchPatterns } from "@/lib/regex-search";
 import { useRegexEnabled, useRegexSearchPrefs } from "@/lib/regex-search-prefs";
 import { useSettingsStore } from "@/lib/settings";

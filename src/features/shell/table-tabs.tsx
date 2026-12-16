@@ -4,20 +4,34 @@ import { PlusIcon, SquareIcon, SquareSplitHorizontalIcon } from "lucide-react";
 import { MorphIcon } from "morphicons/react";
 import { AnimatePresence, motion } from "motion/react";
 import type * as React from "react";
-import { Fragment, useCallback, useEffect, useRef } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { useShallow } from "zustand/shallow";
 import { Tooltip } from "@/components/motion/tooltip";
 import { NewBadge } from "@/components/new-badge";
-import { CloseConfirmDialog } from "@/features/shell/table-tabs/close-confirm-dialog";
 import { iconButton } from "@/features/shell/table-tabs/constants";
 import { HiddenTabsMenu } from "@/features/shell/table-tabs/hidden-tabs-menu";
-import { SharedTabDialog } from "@/features/shell/table-tabs/shared-tab-dialog";
 import { SharedTabLinkHotkey } from "@/features/shell/table-tabs/shared-tab-link-hotkey";
 import { SplitGroupTab } from "@/features/shell/table-tabs/split-group-tab";
 import { SplitGroupsMenu } from "@/features/shell/table-tabs/split-groups-menu";
-import { TransactionCloseDialog } from "@/features/shell/table-tabs/transaction-close-dialog";
 import { useTabClose } from "@/features/shell/table-tabs/use-tab-close";
+
+const SharedTabDialog = lazy(() =>
+  import("@/features/shell/table-tabs/shared-tab-dialog").then((m) => ({
+    default: m.SharedTabDialog,
+  })),
+);
+const CloseConfirmDialog = lazy(() =>
+  import("@/features/shell/table-tabs/close-confirm-dialog").then((m) => ({
+    default: m.CloseConfirmDialog,
+  })),
+);
+const TransactionCloseDialog = lazy(() =>
+  import("@/features/shell/table-tabs/transaction-close-dialog").then((m) => ({
+    default: m.TransactionCloseDialog,
+  })),
+);
+
 import {
   type TableTabActions,
   TableTabsSortableTab,
@@ -26,14 +40,14 @@ import { InvestigationsButton } from "@/features/workbench/investigations-button
 import { warmQueryEditor } from "@/lib/app-router";
 import { useActiveConnection } from "@/lib/connections";
 import { isEasyModeTabVisible } from "@/lib/easy-mode";
-import { useConnectionEnvironment } from "@/lib/environments";
+import { useConnectionEnvironment } from "@/lib/environments-core";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { useTabOverflow } from "@/lib/hooks/use-tab-overflow";
 import { onHotkeyAction } from "@/lib/hotkeys";
 import { tabListKeyDown } from "@/lib/keyboard-nav";
-import { hasNewFeatures, useSeenNewFeatures } from "@/lib/new-features";
+import { useHasNewFeatures } from "@/lib/new-features";
 import { useSettingsStore } from "@/lib/settings";
-import { openableGroup } from "@/lib/shared-tab-open";
+import { useSharedTabRequest } from "@/lib/shared-tab-request";
 import type { SplitEdge } from "@/lib/split-layout";
 import {
   groupPaneTabs,
@@ -59,6 +73,7 @@ import { cn } from "@/lib/utils";
 
 export function TableTabs() {
   const easyMode = useSettingsStore((state) => state.easyMode);
+  const hasSharedTabPending = useSharedTabRequest((state) => state.pending !== null);
   const shownTabs = useRef<Tab[]>([]);
   const allTabs = useTableTabs((state) => {
     if (!sameTabBarTabs(shownTabs.current, state.tabs)) shownTabs.current = state.tabs;
@@ -83,10 +98,9 @@ export function TableTabs() {
   const sharedFeature = useNewFeatureVisibility<HTMLDivElement>("split.saved-views.shared");
   const setGroupShared = useSplitView((state) => state.setGroupShared);
   const masterFeature = useNewFeatureVisibility<HTMLButtonElement>("split.master-tabs");
-  const seenFeatures = useSeenNewFeatures();
-  const splitTabsNew =
-    hasNewFeatures("split.pane-tabs", seenFeatures) ||
-    hasNewFeatures("split.master-tabs", seenFeatures);
+  const splitPaneTabsNew = useHasNewFeatures("split.pane-tabs");
+  const splitMasterTabsNew = useHasNewFeatures("split.master-tabs");
+  const splitTabsNew = splitPaneTabsNew || splitMasterTabsNew;
   const activeTab = useActiveWorkspaceTab();
   const pendingTab = useActiveWorkspaceTab(true);
   const activeConnection = useActiveConnection();
@@ -213,6 +227,7 @@ export function TableTabs() {
       handleShowSplit();
       return;
     }
+    const { openableGroup } = await import("@/lib/shared-tab-open");
     const id = await openableGroup(group, connectionId);
     const state = useSplitView.getState();
     if (!id) {
@@ -471,19 +486,31 @@ export function TableTabs() {
           style={{ left: caret }}
         />
       )}
-      <SharedTabDialog />
-      <TransactionCloseDialog
-        pending={pendingTransactions}
-        setPending={setPendingTransactions}
-        finish={finishTransactions}
-      />
-      <CloseConfirmDialog
-        pendingClose={pendingClose}
-        setPendingClose={setPendingClose}
-        savingClose={savingClose}
-        saveAndClose={saveAndClose}
-        executeClose={executeClose}
-      />
+      {hasSharedTabPending && (
+        <Suspense fallback={null}>
+          <SharedTabDialog />
+        </Suspense>
+      )}
+      {pendingTransactions && (
+        <Suspense fallback={null}>
+          <TransactionCloseDialog
+            pending={pendingTransactions}
+            setPending={setPendingTransactions}
+            finish={finishTransactions}
+          />
+        </Suspense>
+      )}
+      {pendingClose && (
+        <Suspense fallback={null}>
+          <CloseConfirmDialog
+            pendingClose={pendingClose}
+            setPendingClose={setPendingClose}
+            savingClose={savingClose}
+            saveAndClose={saveAndClose}
+            executeClose={executeClose}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

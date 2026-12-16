@@ -1,18 +1,64 @@
-import { SidebarPackageList } from "@/features/sidebar/sidebar-package-list";
-import { SidebarProcedureList } from "@/features/sidebar/sidebar-procedure-list";
-import { SidebarSynonymList } from "@/features/sidebar/sidebar-synonym-list";
-import { SidebarBucketList } from "@/features/storage/sidebar-bucket-list";
+import { lazy, Suspense } from "react";
 import { useActiveCapabilities } from "@/lib/db-selection";
-import { SavedQueriesList } from "./saved-queries-list";
 import { SidebarEntityList } from "./sidebar-entity-list";
-import { SidebarExtensionList } from "./sidebar-extension-list";
-import { SidebarFunctionList } from "./sidebar-function-list";
-import { SidebarMatviewList } from "./sidebar-matview-list";
-import { SidebarPrincipalList } from "./sidebar-principal-list";
-import { SidebarRoleList } from "./sidebar-role-list";
-import { SidebarSequenceList } from "./sidebar-sequence-list";
 import type { SidebarTabValue } from "./sidebar-tab";
 import type { SidebarObjectQueries } from "./use-sidebar-object-queries";
+
+const SidebarBucketList = lazy(() =>
+  import("@/features/storage/sidebar-bucket-list").then(({ SidebarBucketList }) => ({
+    default: SidebarBucketList,
+  })),
+);
+const SidebarPackageList = lazy(() =>
+  import("@/features/sidebar/sidebar-package-list").then(({ SidebarPackageList }) => ({
+    default: SidebarPackageList,
+  })),
+);
+const SidebarProcedureList = lazy(() =>
+  import("@/features/sidebar/sidebar-procedure-list").then(({ SidebarProcedureList }) => ({
+    default: SidebarProcedureList,
+  })),
+);
+const SidebarSynonymList = lazy(() =>
+  import("@/features/sidebar/sidebar-synonym-list").then(({ SidebarSynonymList }) => ({
+    default: SidebarSynonymList,
+  })),
+);
+const SavedQueriesList = lazy(() =>
+  import("./saved-queries-list").then(({ SavedQueriesList }) => ({
+    default: SavedQueriesList,
+  })),
+);
+const SidebarExtensionList = lazy(() =>
+  import("./sidebar-extension-list").then(({ SidebarExtensionList }) => ({
+    default: SidebarExtensionList,
+  })),
+);
+const SidebarFunctionList = lazy(() =>
+  import("./sidebar-function-list").then(({ SidebarFunctionList }) => ({
+    default: SidebarFunctionList,
+  })),
+);
+const SidebarMatviewList = lazy(() =>
+  import("./sidebar-matview-list").then(({ SidebarMatviewList }) => ({
+    default: SidebarMatviewList,
+  })),
+);
+const SidebarPrincipalList = lazy(() =>
+  import("./sidebar-principal-list").then(({ SidebarPrincipalList }) => ({
+    default: SidebarPrincipalList,
+  })),
+);
+const SidebarRoleList = lazy(() =>
+  import("./sidebar-role-list").then(({ SidebarRoleList }) => ({
+    default: SidebarRoleList,
+  })),
+);
+const SidebarSequenceList = lazy(() =>
+  import("./sidebar-sequence-list").then(({ SidebarSequenceList }) => ({
+    default: SidebarSequenceList,
+  })),
+);
 
 interface SidebarTabContentProps {
   hasConnection: boolean;
@@ -37,7 +83,9 @@ export function SidebarTabContent({
       {!hasConnection ? (
         <p className="py-1 text-sm text-muted-foreground">Keine Verbindung aktiv.</p>
       ) : sidebarTab === "tables" && objectStorage ? (
-        <SidebarBucketList />
+        <Suspense fallback={null}>
+          <SidebarBucketList />
+        </Suspense>
       ) : sidebarTab === "tables" ? (
         <SidebarEntityList
           items={q.tables}
@@ -57,61 +105,69 @@ export function SidebarTabContent({
             emptyMessage="Keine Views gefunden."
             type="view"
           />
-          {materialized_views && <SidebarMatviewList items={q.matviews} />}
+          {materialized_views && (
+            <Suspense fallback={null}>
+              <SidebarMatviewList items={q.matviews} />
+            </Suspense>
+          )}
         </>
-      ) : sidebarTab === "functions" ? (
-        <SidebarFunctionList
-          items={plainFunctions}
-          isLoading={q.functionsLoading}
-          isError={q.functionsError}
-          error={q.functionsErrorValue}
-        />
-      ) : sidebarTab === "procedures" ? (
-        <SidebarProcedureList
-          items={q.procedures}
-          isLoading={q.proceduresLoading}
-          isError={q.proceduresError}
-          error={q.proceduresErrorValue}
-        />
-      ) : sidebarTab === "packages" ? (
-        <SidebarPackageList
-          items={packages}
-          isLoading={q.functionsLoading}
-          isError={q.functionsError}
-          error={q.functionsErrorValue}
-        />
-      ) : sidebarTab === "synonyms" ? (
-        <SidebarSynonymList
-          items={q.synonyms}
-          isLoading={q.synonymsLoading}
-          isError={q.synonymsError}
-          error={q.synonymsErrorValue}
-        />
-      ) : sidebarTab === "extensions" ? (
-        <SidebarExtensionList
-          items={q.extensions}
-          isLoading={q.extensionsLoading}
-          isError={q.extensionsError}
-          error={q.extensionsErrorValue}
-        />
-      ) : sidebarTab === "roles" && principals ? (
-        <SidebarPrincipalList />
-      ) : sidebarTab === "roles" ? (
-        <SidebarRoleList
-          items={q.roles}
-          isLoading={q.rolesLoading}
-          isError={q.rolesError}
-          error={q.rolesErrorValue}
-        />
-      ) : sidebarTab === "sequences" ? (
-        <SidebarSequenceList
-          items={q.sequences}
-          isLoading={q.sequencesLoading}
-          isError={q.sequencesError}
-          error={q.sequencesErrorValue}
-        />
       ) : (
-        <SavedQueriesList />
+        <Suspense fallback={null}>
+          {sidebarTab === "functions" ? (
+            <SidebarFunctionList
+              items={plainFunctions}
+              isLoading={q.functionsLoading}
+              isError={q.functionsError}
+              error={q.functionsErrorValue}
+            />
+          ) : sidebarTab === "procedures" ? (
+            <SidebarProcedureList
+              items={q.procedures}
+              isLoading={q.proceduresLoading}
+              isError={q.proceduresError}
+              error={q.proceduresErrorValue}
+            />
+          ) : sidebarTab === "packages" ? (
+            <SidebarPackageList
+              items={packages}
+              isLoading={q.functionsLoading}
+              isError={q.functionsError}
+              error={q.functionsErrorValue}
+            />
+          ) : sidebarTab === "synonyms" ? (
+            <SidebarSynonymList
+              items={q.synonyms}
+              isLoading={q.synonymsLoading}
+              isError={q.synonymsError}
+              error={q.synonymsErrorValue}
+            />
+          ) : sidebarTab === "extensions" ? (
+            <SidebarExtensionList
+              items={q.extensions}
+              isLoading={q.extensionsLoading}
+              isError={q.extensionsError}
+              error={q.extensionsErrorValue}
+            />
+          ) : sidebarTab === "roles" && principals ? (
+            <SidebarPrincipalList />
+          ) : sidebarTab === "roles" ? (
+            <SidebarRoleList
+              items={q.roles}
+              isLoading={q.rolesLoading}
+              isError={q.rolesError}
+              error={q.rolesErrorValue}
+            />
+          ) : sidebarTab === "sequences" ? (
+            <SidebarSequenceList
+              items={q.sequences}
+              isLoading={q.sequencesLoading}
+              isError={q.sequencesError}
+              error={q.sequencesErrorValue}
+            />
+          ) : (
+            <SavedQueriesList />
+          )}
+        </Suspense>
       )}
     </>
   );

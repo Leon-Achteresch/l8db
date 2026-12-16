@@ -392,6 +392,8 @@ export const QueryResultTable = memo(function QueryResultTable({
                   columnWindow={dataColumnWindow}
                   gridLayout={grid}
                   columns={columns}
+                  timestamps={timestamps}
+                  numbers={numbers}
                   onInspect={onInspect}
                   measureElement={
                     virtualRow.index === virtualRows[0]?.index

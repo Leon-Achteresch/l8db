@@ -1,5 +1,5 @@
 import type { DatabaseKind } from "@/lib/db";
-import { quoteSqlString } from "@/lib/export";
+import { quoteSqlString } from "@/lib/sql-quote-core";
 import { detectBindParams, scanBindParams } from "./scan";
 import type { BindParamRef, BindParamType, BindParamValue, ParameterizedQuery } from "./types";
 

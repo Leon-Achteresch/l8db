@@ -5,7 +5,7 @@ export {
   openCommandTunnel,
   openProxyTunnel,
   openSshTunnel,
-} from "@/lib/db";
+} from "@/lib/db/admin";
 export {
   activateConnection,
   activateConnectionWithToast,

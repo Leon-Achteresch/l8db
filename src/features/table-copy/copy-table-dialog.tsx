@@ -23,7 +23,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { ConnectionPicker } from "@/features/connections/connection-picker";
 import { providerFor } from "@/lib/connection-url";
-import type { TableCopyMode } from "@/lib/db";
+import type { TableCopyMode } from "@/lib/db/transfer";
 import { appear, presence } from "@/lib/motion-presets";
 import { type TableCopySource, useTableCopy } from "./copy-table-dialog/use-table-copy";
 
