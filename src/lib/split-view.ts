@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useMemo, useState } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { createChangedOnlyJsonStorage } from "@/lib/buffered-storage";
@@ -1121,23 +1121,31 @@ function resolveTab(
   return connections.some((entry) => entry.id === remote.connectionId) ? remote : undefined;
 }
 
+export function tabBarTabsSelector() {
+  let shown: Tab[] = [];
+  return (state: { tabs: Tab[] }) => {
+    if (!sameTabBarTabs(shown, state.tabs)) shown = state.tabs;
+    return shown;
+  };
+}
+
 export function usePaneTabs(): (Tab | undefined)[] {
   const panes = useSplitView((state) => state.panes);
-  const tabs = useTableTabs((state) => state.tabs);
+  const [selectTabs] = useState(tabBarTabsSelector);
+  const tabs = useTableTabs(selectTabs);
   const connections = useConnectionsStore((state) => state.connections);
-  const byKey = useMemo(() => new Map(tabs.map((tab) => [tabKey(tab), tab])), [tabs]);
-  return panes.map((key) => resolveTab(key, byKey, connections));
+  return useMemo(() => {
+    const byKey = new Map(tabs.map((tab) => [tabKey(tab), tab]));
+    return panes.map((key) => resolveTab(key, byKey, connections));
+  }, [panes, tabs, connections]);
 }
 
 const NO_KEYS: string[] = [];
 
 export function usePaneTabList(index: number): Tab[] {
   const keys = useSplitView((state) => state.paneTabs[index] ?? NO_KEYS);
-  const shown = useRef<Tab[]>([]);
-  const tabs = useTableTabs((state) => {
-    if (!sameTabBarTabs(shown.current, state.tabs)) shown.current = state.tabs;
-    return shown.current;
-  });
+  const [selectTabs] = useState(tabBarTabsSelector);
+  const tabs = useTableTabs(selectTabs);
   const connections = useConnectionsStore((state) => state.connections);
   return useMemo(() => {
     const byKey = new Map(tabs.map((tab) => [tabKey(tab), tab]));

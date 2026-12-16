@@ -67,12 +67,15 @@ export async function deleteFile(repo: string, path: string, expected: string): 
   await versioningRepository({ action: "delete", repo, path, expected });
 }
 
-export async function loadRepository(repo: string) {
-  const status = await versioningRepository<RepositoryStatus>({ action: "status", repo });
+export async function loadRepository(repo: string, known?: RepositoryStatus) {
+  const status =
+    known ?? (await versioningRepository<RepositoryStatus>({ action: "status", repo }));
   const text = await readFile(status.repo, PROJECT_PATH);
   const project = text ? parseProject(text) : null;
   return { status, project, projectText: text };
 }
+
+const RELEASE_READ_CHUNK = 8;
 
 const committedReleases = new Map<string, Promise<DatabaseRelease[]>>();
 
@@ -80,8 +83,10 @@ export async function loadReleases(
   repo: string,
   project: VersioningProject,
   commit?: string,
+  files?: string[],
 ): Promise<DatabaseRelease[]> {
-  if (!commit || !/^[a-f0-9]{40,64}$/.test(commit)) return readReleases(repo, project, commit);
+  if (!commit || !/^[a-f0-9]{40,64}$/.test(commit))
+    return readReleases(repo, project, commit, commit ? undefined : files);
   const key = JSON.stringify([repo, commit, project]);
   let loaded = committedReleases.get(key);
   if (!loaded) {
@@ -98,18 +103,27 @@ async function readReleases(
   repo: string,
   project: VersioningProject,
   commit?: string,
+  known?: string[],
 ): Promise<DatabaseRelease[]> {
-  const files = commit
-    ? await versioningRepository<string[]>({ action: "files", repo, revision: commit })
-    : (await versioningRepository<RepositoryStatus>({ action: "status", repo })).files;
+  const files =
+    known ??
+    (commit
+      ? await versioningRepository<string[]>({ action: "files", repo, revision: commit })
+      : (await versioningRepository<RepositoryStatus>({ action: "status", repo })).files);
+  const paths = files.filter((file) => /^database\/releases\/[^/]+\.json$/.test(file));
   const releases: DatabaseRelease[] = [];
-  for (const path of files.filter((file) => /^database\/releases\/[^/]+\.json$/.test(file))) {
-    const text = await readFile(repo, path, commit);
-    if (text === null) throw new Error(`Release-Datei ${path} fehlt.`);
-    const release = await parseRelease(text, project);
-    if (releasePath(release.id) !== path)
-      throw new Error("Release-ID und Dateiname unterscheiden sich.");
-    releases.push(release);
+  for (let start = 0; start < paths.length; start += RELEASE_READ_CHUNK) {
+    const chunk = await Promise.all(
+      paths.slice(start, start + RELEASE_READ_CHUNK).map(async (path) => {
+        const text = await readFile(repo, path, commit);
+        if (text === null) throw new Error(`Release-Datei ${path} fehlt.`);
+        const release = await parseRelease(text, project);
+        if (releasePath(release.id) !== path)
+          throw new Error("Release-ID und Dateiname unterscheiden sich.");
+        return release;
+      }),
+    );
+    releases.push(...chunk);
   }
   validateReleaseGraph(releases);
   return releases.sort((a, b) => a.createdAt.localeCompare(b.createdAt));

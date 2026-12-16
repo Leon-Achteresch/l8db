@@ -6,7 +6,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { TABLE_PRIV_SHORT, TABLE_PRIVS } from "@/features/users/users-view/constants";
 import { PrivBar } from "@/features/users/users-view/priv-bar";
 import { applicablePrivs, privKey } from "@/features/users/users-view/priv-key";
-import { TablePrivRow } from "@/features/users/users-view/table-priv-row";
+import { TablePrivRows } from "@/features/users/users-view/table-priv-rows";
 import type { PrivilegeChange, TablePrivileges } from "@/lib/db";
 import { SPRING_LAYOUT } from "@/lib/ease";
 import { useTabState } from "@/lib/tab-state";
@@ -41,7 +41,12 @@ export function SchemaTableGroup({
   const totalCount = tables.reduce((sum, tp) => sum + applicablePrivs(tp.object_type).length, 0);
 
   return (
-    <motion.div layout transition={{ layout: SPRING_LAYOUT }} className="rounded-lg border">
+    <motion.div
+      layout
+      layoutDependency={collapsed}
+      transition={{ layout: SPRING_LAYOUT }}
+      className="rounded-lg border"
+    >
       <button
         type="button"
         onClick={() => setCollapsed(!collapsed)}
@@ -82,17 +87,12 @@ export function SchemaTableGroup({
                 <th className="w-12 px-1 py-1.5 text-center font-medium text-xs">ALL</th>
               </tr>
             </thead>
-            <tbody>
-              {tables.map((tp) => (
-                <TablePrivRow
-                  key={`${tp.schema}.${tp.table}`}
-                  tp={tp}
-                  roleName={roleName}
-                  pendingChanges={pendingChanges}
-                  onToggle={onToggle}
-                />
-              ))}
-            </tbody>
+            <TablePrivRows
+              tables={tables}
+              roleName={roleName}
+              pendingChanges={pendingChanges}
+              onToggle={onToggle}
+            />
           </table>
         </div>
       )}

@@ -24,16 +24,37 @@ function collectCtes(sql: string): Set<string> {
   return names;
 }
 
-export function lintUnknownTables(sql: string, tables: TableInfo[], oracle = false): SqlLint[] {
-  if (tables.length === 0) return [];
+interface CatalogIndex {
+  known: Map<string, Set<string>>;
+  knownSchemas: Set<string>;
+}
+
+const catalogIndexes = new WeakMap<TableInfo[], CatalogIndex>();
+
+function catalogIndex(tables: TableInfo[]): CatalogIndex {
+  const cached = catalogIndexes.get(tables);
+  if (cached) return cached;
   const known = new Map<string, Set<string>>();
   const knownSchemas = new Set<string>();
   for (const table of tables) {
     const key = table.name.toLowerCase();
-    if (!known.has(key)) known.set(key, new Set());
-    known.get(key)?.add(table.schema.toLowerCase());
-    knownSchemas.add(table.schema.toLowerCase());
+    const schema = table.schema.toLowerCase();
+    let schemas = known.get(key);
+    if (!schemas) {
+      schemas = new Set();
+      known.set(key, schemas);
+    }
+    schemas.add(schema);
+    knownSchemas.add(schema);
   }
+  const index = { known, knownSchemas };
+  catalogIndexes.set(tables, index);
+  return index;
+}
+
+export function lintUnknownTables(sql: string, tables: TableInfo[], oracle = false): SqlLint[] {
+  if (!tables || tables.length === 0) return [];
+  const { known, knownSchemas } = catalogIndex(tables);
   const ctes = collectCtes(sql);
   const findings: SqlLint[] = [];
   REF_PATTERN.lastIndex = 0;

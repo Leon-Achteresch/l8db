@@ -1,6 +1,6 @@
 import { CheckCheckIcon, CopyIcon, PencilIcon, SaveIcon, XIcon } from "lucide-react";
 import { motion } from "motion/react";
-import type { Ref } from "react";
+import { memo, type Ref } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,11 +15,11 @@ import { capabilitiesFor, DEFAULT_TERMS } from "@/lib/providers";
 import { getTypeConfig } from "./column-type-config";
 import { type ColumnUpdateFeature, ColumnUpdateRule } from "./column-update-rule";
 
-export function ColumnListItem({
+export const ColumnListItem = memo(function ColumnListItem({
   column,
   updateFeature,
   textLimitFeature,
-  copiedColumn,
+  copied,
   setCopiedColumn,
   editable,
   editing,
@@ -34,17 +34,17 @@ export function ColumnListItem({
   column: DetailedColumnInfo;
   updateFeature?: ColumnUpdateFeature;
   textLimitFeature?: { ref: Ref<HTMLSpanElement>; isNew: boolean };
-  copiedColumn: string | null;
+  copied: boolean;
   setCopiedColumn: (name: string | null) => void;
   editable: boolean;
   editing: boolean;
-  editForm: AlterColumnRequest;
+  editForm: AlterColumnRequest | null;
   setEditForm: (
     form: AlterColumnRequest | ((form: AlterColumnRequest) => AlterColumnRequest),
   ) => void;
   kind?: DatabaseKind;
   saving: boolean;
-  onStartEdit: () => void;
+  onStartEdit: (column: DetailedColumnInfo) => void;
   onCancelEdit: () => void;
   onSaveEdit: () => void;
 }) {
@@ -61,12 +61,13 @@ export function ColumnListItem({
   return (
     <motion.div
       layout
+      layoutDependency={editing}
       variants={{ hidden: { opacity: 0, y: 6 }, visible: { opacity: 1, y: 0 } }}
       className={`group grid min-h-9 min-w-[720px] grid-cols-[minmax(190px,1.5fr)_minmax(145px,1fr)_90px_minmax(180px,1.3fr)_4rem] items-center gap-3 rounded-lg px-3 py-1 transition-colors ${
         editing ? "bg-primary/10 py-1.5" : "hover:bg-muted/40"
       }`}
     >
-      {editing && kind ? (
+      {editing && kind && editForm ? (
         <>
           <div className="flex items-center gap-2">
             <span className="w-5 text-right text-xs font-semibold text-muted-foreground tabular-nums">
@@ -194,7 +195,12 @@ export function ColumnListItem({
           )}
           <div className="flex items-center justify-end opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
             {editable && (
-              <Button size="icon" variant="ghost" className="size-7" onClick={onStartEdit}>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="size-7"
+                onClick={() => onStartEdit(column)}
+              >
                 <PencilIcon className="size-3.5" />
                 <span className="sr-only">{column.name} bearbeiten</span>
               </Button>
@@ -209,7 +215,7 @@ export function ColumnListItem({
                 setTimeout(() => setCopiedColumn(null), 1500);
               }}
             >
-              {copiedColumn === column.name ? (
+              {copied ? (
                 <CheckCheckIcon className="size-3.5 text-emerald-500" />
               ) : (
                 <CopyIcon className="size-3.5" />
@@ -221,4 +227,4 @@ export function ColumnListItem({
       )}
     </motion.div>
   );
-}
+});

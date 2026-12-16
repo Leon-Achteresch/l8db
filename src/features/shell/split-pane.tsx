@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { warn as splitDebug } from "@tauri-apps/plugin-log";
 import { XIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useMemo } from "react";
 import { toast } from "sonner";
 import { PanelErrorBoundary } from "@/components/error-boundary/panel-error-boundary";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
@@ -78,6 +78,7 @@ export function SplitPane({ index, focused }: { index: number; focused: boolean 
   const paneConnection = override ?? activeConnection;
   const environment = useConnectionEnvironment(paneConnection);
   const productionColor = environment?.value === "production" ? environment.color : null;
+  const paneContext = useMemo(() => ({ index, focused }), [index, focused]);
   const { ref: dragRef } = useDraggable({
     id: `pane-drag:${index}`,
     type: "pane",
@@ -129,7 +130,7 @@ export function SplitPane({ index, focused }: { index: number; focused: boolean 
   };
 
   return (
-    <WorkspacePaneContext.Provider value={{ index, focused }}>
+    <WorkspacePaneContext.Provider value={paneContext}>
       <section
         data-split-pane={index}
         aria-label={`Bereich ${index + 1}`}

@@ -1,13 +1,18 @@
 import { useNavigate } from "@tanstack/react-router";
 import { FileCodeIcon, TrashIcon } from "lucide-react";
 import { useMemo } from "react";
+import { useShallow } from "zustand/shallow";
 import { FeatureEmptyState } from "@/components/feature-empty-state/feature-empty-state";
-import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
+import { SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 import { SavedQueryOriginLabel } from "@/features/query/saved-query-origin-label";
+import { SidebarWindow } from "@/features/sidebar/sidebar-window";
 import { useConnectionsStore } from "@/lib/connections";
 import { useSavedQueriesStore } from "@/lib/saved-queries";
 import { savedQueryConnectionNames, savedQueryOriginInfo } from "@/lib/saved-query-origin";
-import { useTableTabs } from "@/lib/table-tabs";
+import { type Tab, useTableTabs } from "@/lib/table-tabs";
+
+export const openQueryIds = (state: { tabs: Tab[] }) =>
+  state.tabs.flatMap((tab) => (tab.kind === "query" ? [tab.id] : []));
 
 export function SavedQueriesList() {
   const queries = useSavedQueriesStore((state) => state.queries);
@@ -15,7 +20,8 @@ export function SavedQueriesList() {
   const originNames = useMemo(() => savedQueryConnectionNames(connections), [connections]);
   const deleteQuery = useSavedQueriesStore((state) => state.deleteQuery);
   const navigate = useNavigate();
-  const tabs = useTableTabs((state) => state.tabs);
+  const openIds = useTableTabs(useShallow(openQueryIds));
+  const open = useMemo(() => new Set(openIds), [openIds]);
   const openSavedQueryTab = useTableTabs((state) => state.openSavedQueryTab);
 
   if (queries.length === 0) {
@@ -31,13 +37,14 @@ export function SavedQueriesList() {
   }
 
   return (
-    <SidebarMenu>
-      {queries.map((query) => {
-        const existingTab = tabs.find((t) => t.kind === "query" && t.id === query.id);
+    <SidebarWindow count={queries.length}>
+      {(index) => {
+        const query = queries[index];
+        const existingTab = open.has(query.id);
         return (
           <SidebarMenuItem key={query.id}>
             <SidebarMenuButton
-              isActive={Boolean(existingTab)}
+              isActive={existingTab}
               onClick={() => {
                 if (!existingTab) {
                   openSavedQueryTab({ id: query.id, title: query.name, sql: query.sql });
@@ -61,7 +68,7 @@ export function SavedQueriesList() {
             </button>
           </SidebarMenuItem>
         );
-      })}
-    </SidebarMenu>
+      }}
+    </SidebarWindow>
   );
 }

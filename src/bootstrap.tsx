@@ -1,5 +1,5 @@
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import React from "react";
 import ReactDOM from "react-dom/client";
@@ -12,6 +12,8 @@ import {
   initActiveConnectionSecret,
   initConnectionSecrets,
   isMainWindow,
+  useConnectionsStore,
+  usesTunnel,
   windowConnectionId,
 } from "@/lib/connections";
 import { initCrashReporting } from "@/lib/crash-reporting";
@@ -113,8 +115,8 @@ Promise.all([
 ])
   .then(async () => {
     await initTeam(isMainWindow);
-    await restoreSshTunnel();
     startupReady = true;
+    restoreTunnelInBackground();
   })
   .catch(() => undefined)
   .finally(async () => {
@@ -137,7 +139,6 @@ Promise.all([
     }).observe(container, { childList: true });
     render();
     recordStartup(performance.now(), startupReady);
-    void initConnectionSecrets().catch(() => undefined);
     if (isMainWindow) {
       const disposeSnapshots = persistConnectionSnapshots(queryClient);
       if (import.meta.hot) import.meta.hot.dispose(disposeSnapshots);
@@ -149,21 +150,34 @@ Promise.all([
     const disposeWindowSwitch = initWindowSwitch();
     if (import.meta.hot) import.meta.hot.dispose(disposeWindowSwitch);
     if (startupReady && windowConnectionId) void activateConnectionWithToast(windowConnectionId);
-    if (startupReady)
-      afterFirstPaint(() =>
-        whenIdle(() => {
-          void import("@/lib/background-services")
-            .then(({ startBackgroundServices }) => startBackgroundServices(isMainWindow))
-            .catch(() => undefined);
-        }),
-      );
-    if (startupReady) {
-      void extensionHost
-        .start()
-        .catch((error) => extensionHost.manager.log("host", "error", String(error)));
-      if (!import.meta.env.DEV && isMainWindow) scheduleAutoUpdater();
-    }
+    afterFirstPaint(() =>
+      whenIdle(() => {
+        void initConnectionSecrets().catch(() => undefined);
+        if (!startupReady) return;
+        void import("@/lib/background-services")
+          .then(({ startBackgroundServices }) => startBackgroundServices(isMainWindow))
+          .catch(() => undefined);
+        void extensionHost
+          .start()
+          .catch((error) => extensionHost.manager.log("host", "error", String(error)));
+      }),
+    );
+    if (startupReady && !import.meta.env.DEV && isMainWindow) scheduleAutoUpdater();
   });
+
+function restoreTunnelInBackground() {
+  const { connections, activeId } = useConnectionsStore.getState();
+  const active = connections.find((entry) => entry.id === activeId);
+  if (!usesTunnel(active) || active?.tunnelPort) return;
+  onlineManager.setOnline(false);
+  const release = window.setTimeout(() => onlineManager.setOnline(true), 15_000);
+  void restoreSshTunnel()
+    .catch(() => undefined)
+    .finally(() => {
+      window.clearTimeout(release);
+      onlineManager.setOnline(true);
+    });
+}
 
 function whenIdle(run: () => void) {
   if (typeof window.requestIdleCallback === "function")

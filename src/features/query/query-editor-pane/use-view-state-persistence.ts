@@ -15,9 +15,16 @@ export function useViewStatePersistence(
     let timer: ReturnType<typeof setTimeout> | null = null;
     let latest: monaco.editor.ICodeEditorViewState | null = null;
     const track = () => {
-      latest = editor.saveViewState();
       if (timer) clearTimeout(timer);
-      timer = setTimeout(() => writeViewState(stateKey, latest), 300);
+      timer = setTimeout(() => {
+        timer = null;
+        const current = editorRef.current;
+        if (!current) return;
+        const state = current.saveViewState();
+        if (!state) return;
+        latest = state;
+        writeViewState(stateKey, state);
+      }, 300);
     };
     const subs = [editor.onDidScrollChange(track), editor.onDidChangeCursorPosition(track)];
     return () => {

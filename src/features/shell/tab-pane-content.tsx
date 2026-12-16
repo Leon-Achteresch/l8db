@@ -1,4 +1,4 @@
-import { lazy } from "react";
+import { lazy, memo } from "react";
 import { PoppedOutTabView } from "@/features/shell/popped-out-tab-view";
 import { WorkbenchView } from "@/features/shell/workbench-view";
 import { useTabPoppedOut } from "@/lib/tab-windows";
@@ -62,7 +62,7 @@ const ViewEditorView = lazy(() =>
   })),
 );
 
-export function TabPaneContent({ tab }: { tab: Tab }) {
+export const TabPaneContent = memo(function TabPaneContent({ tab }: { tab: Tab }) {
   const poppedOut = useTabPoppedOut(tabKey(tab));
   if (poppedOut) return <PoppedOutTabView tab={tab} />;
   switch (tab.kind) {
@@ -104,4 +104,4 @@ export function TabPaneContent({ tab }: { tab: Tab }) {
     default:
       return <ExtensionView name={tab.name} />;
   }
-}
+});

@@ -3,7 +3,12 @@ import { create } from "zustand";
 import { appRouter } from "@/lib/app-router";
 import { withTimeout } from "@/lib/async";
 import { connectionError, isAuthFailure, isProfileConnection } from "@/lib/connection-url";
-import { activeCloudAuth, useConnectionsStore, usesTunnel } from "@/lib/connections";
+import {
+  activeCloudAuth,
+  initActiveConnectionSecret,
+  useConnectionsStore,
+  usesTunnel,
+} from "@/lib/connections";
 import { closeSshTunnel } from "@/lib/db/admin";
 import { testConnectionString } from "@/lib/db/providers";
 import {
@@ -154,6 +159,7 @@ export async function activateConnectionWithToast(
     ? useConnectionsStore.getState().connections.find((entry) => entry.id === id)
     : null;
   const label = target?.name ?? "Verbindung";
+  if (id) await initActiveConnectionSecret(id).catch(() => undefined);
   if (id && !(await ensurePassword(id))) {
     if (useConnectionsStore.getState().activeId === id) await activateConnection(null);
     return false;
@@ -197,15 +203,19 @@ export async function activateConnectionWithToast(
   }
 }
 
-export async function restoreSshTunnel(): Promise<void> {
-  const store = useConnectionsStore.getState();
-  const active = store.connections.find((entry) => entry.id === store.activeId);
-  if (!usesTunnel(active)) return;
-  const outcome = await ensureSshTunnel(active);
-  if (!outcome.ok) {
-    toast.error(
-      `${active?.commandTunnel?.command ? "Befehls-Tunnel" : active?.ssh?.host ? "SSH-Tunnel" : "Proxy-Tunnel"} fehlgeschlagen: ${outcome.error ?? "Unbekannter Fehler"}`,
-    );
-    await activateConnection(null);
-  }
+export function restoreSshTunnel(): Promise<void> {
+  const result = activationQueue.then(async () => {
+    const store = useConnectionsStore.getState();
+    const active = store.connections.find((entry) => entry.id === store.activeId);
+    if (!usesTunnel(active)) return;
+    const outcome = await ensureSshTunnel(active);
+    if (!outcome.ok) {
+      toast.error(
+        `${active?.commandTunnel?.command ? "Befehls-Tunnel" : active?.ssh?.host ? "SSH-Tunnel" : "Proxy-Tunnel"} fehlgeschlagen: ${outcome.error ?? "Unbekannter Fehler"}`,
+      );
+      await performActivation(null);
+    }
+  });
+  activationQueue = result.catch(() => undefined);
+  return result;
 }

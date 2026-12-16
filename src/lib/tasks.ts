@@ -1,6 +1,10 @@
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
-import { createQuotaSafeStorage } from "@/lib/buffered-storage";
+import { persist, type StorageValue } from "zustand/middleware";
+import {
+  createBufferedJsonStorage,
+  createQuotaSafeStorage,
+  reportStorageFailure,
+} from "@/lib/buffered-storage";
 import { isMainWindow } from "@/lib/window-role";
 import { syncAcrossWindows } from "@/lib/window-sync";
 
@@ -58,6 +62,7 @@ export function isOwnTask(task: Pick<AppTask, "owner">) {
 }
 
 let hydrated = false;
+let incoming: Partial<TasksState> | undefined;
 
 export function mergeTasks(saved: AppTask[], current: AppTask[], initial: boolean, main: boolean) {
   const own = current.filter(isOwnTask);
@@ -77,24 +82,50 @@ export function mergeTasks(saved: AppTask[], current: AppTask[], initial: boolea
   return [...own, ...others].sort((a, b) => b.startedAt - a.startedAt);
 }
 
-export const useTasksStore = create<TasksState>()(
-  persist((): TasksState => ({ tasks: [], open: false }), {
-    name: "l8db.tasks",
-    storage: createJSONStorage(() => createQuotaSafeStorage("tasks")),
-    partialize: (state) => ({
-      tasks: state.tasks.map(({ result: _result, ...task }) => ({
+export const TASKS_WRITE_DELAY_MS = 500;
+
+type PersistedTasks = Pick<TasksState, "tasks">;
+
+const quotaSafeTasks = createQuotaSafeStorage("tasks") as Pick<
+  Storage,
+  "getItem" | "setItem" | "removeItem"
+>;
+
+const tasksStorage = createBufferedJsonStorage<PersistedTasks>(
+  () => quotaSafeTasks,
+  TASKS_WRITE_DELAY_MS,
+  (value): StorageValue<PersistedTasks> => ({
+    ...value,
+    state: {
+      tasks: useTasksStore.getState().tasks.map(({ result: _result, ...task }) => ({
         ...task,
         detail: clip(task.detail),
         error: clip(task.error),
       })),
-    }),
+    },
+  }),
+);
+
+export function flushTasks() {
+  try {
+    tasksStorage.flush();
+  } catch (error) {
+    reportStorageFailure("l8db.tasks", error);
+  }
+}
+
+export const useTasksStore = create<TasksState>()(
+  persist((): TasksState => ({ tasks: [], open: false }), {
+    name: "l8db.tasks",
+    storage: tasksStorage,
+    partialize: (state): PersistedTasks => ({ tasks: state.tasks }),
     merge: (saved, current) => {
       const initial = !hydrated;
       hydrated = true;
       return {
         ...current,
         tasks: mergeTasks(
-          (saved as Partial<TasksState>)?.tasks ?? [],
+          (incoming ?? (saved as Partial<TasksState> | undefined))?.tasks ?? [],
           current.tasks,
           initial,
           isMainWindow,
@@ -104,7 +135,18 @@ export const useTasksStore = create<TasksState>()(
   }),
 );
 
-syncAcrossWindows("l8db.tasks", () => void useTasksStore.persist.rehydrate());
+syncAcrossWindows("l8db.tasks", (value) => {
+  try {
+    incoming = (JSON.parse(value ?? "null") as { state?: Partial<TasksState> } | null)?.state ?? {};
+  } catch {
+    return;
+  }
+  try {
+    void useTasksStore.persist.rehydrate();
+  } finally {
+    incoming = undefined;
+  }
+});
 
 const cancellations = new Map<string, () => Promise<boolean | void>>();
 
@@ -134,6 +176,7 @@ export function startTask(
       ...state.tasks.filter((task) => task.id !== id && !isTaskActive(task)).slice(0, 99),
     ],
   }));
+  flushTasks();
   return id;
 }
 
@@ -170,6 +213,7 @@ export function finishTask(id: string, result?: unknown, error?: unknown) {
     error: message,
     result: preview,
   });
+  flushTasks();
 }
 
 export async function cancelTask(id: string) {
@@ -180,18 +224,24 @@ export async function cancelTask(id: string) {
     status: "cancelling",
     detail: "Abbruch angefordert; Serverabschluss wird abgewartet.",
   });
+  flushTasks();
   try {
     const accepted = await cancel();
     const task = useTasksStore.getState().tasks.find((entry) => entry.id === id);
-    if (accepted === false && task && isTaskActive(task))
+    if (accepted === false && task && isTaskActive(task)) {
       updateTask(id, {
         status: "running",
         detail:
           "Aufgabe ist noch nicht gestartet oder bereits abgeschlossen. Bei Bedarf erneut abbrechen.",
       });
+      flushTasks();
+    }
   } catch (error) {
     const task = useTasksStore.getState().tasks.find((entry) => entry.id === id);
-    if (task && isTaskActive(task)) updateTask(id, { status: "running", detail: String(error) });
+    if (task && isTaskActive(task)) {
+      updateTask(id, { status: "running", detail: String(error) });
+      flushTasks();
+    }
     throw error;
   }
 }

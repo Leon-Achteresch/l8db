@@ -1,5 +1,5 @@
 import { motion } from "motion/react";
-import type { MouseEvent } from "react";
+import { type MouseEvent, memo, useCallback, useMemo, useRef, useState } from "react";
 
 import { PlanWarningBadges } from "@/features/explain/plan-warning-badges";
 import type { ExplainNode } from "@/lib/db";
@@ -22,7 +22,7 @@ interface ExplainNodeCardProps {
   onSelect?: (id: string) => void;
 }
 
-export function ExplainNodeCard({
+export const ExplainNodeCard = memo(function ExplainNodeCardItem({
   node,
   depth,
   id = ROOT_ID,
@@ -37,6 +37,11 @@ export function ExplainNodeCard({
       : null;
   const op = analysis?.byId.get(id);
   const selected = selectedId === id;
+  const [open, setOpen] = useState(depth < 2);
+  const layoutKey = useMemo(() => ({ node, open }), [node, open]);
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
+  const selectChild = useCallback((target: string) => onSelectRef.current?.(target), []);
   const handleClick = (event: MouseEvent) => {
     if (!onSelect || selected) return;
     event.preventDefault();
@@ -45,10 +50,15 @@ export function ExplainNodeCard({
   return (
     <motion.div
       layout
+      layoutDependency={layoutKey}
       transition={{ layout: SPRING_LAYOUT }}
       className={depth === 0 ? "" : "ml-4 border-l border-border/60 pl-3"}
     >
-      <details open={depth < 2} className="group py-1">
+      <details
+        open={open}
+        onToggle={(event) => setOpen(event.currentTarget.open)}
+        className="group py-1"
+      >
         <summary
           className={`cursor-pointer list-none rounded px-1 ${selected ? "bg-primary/10 ring-1 ring-primary/50" : ""}`}
           onClick={handleClick}
@@ -97,18 +107,23 @@ export function ExplainNodeCard({
             </div>
           )}
         </summary>
-        {children.map((child, index) => (
-          <ExplainNodeCard
-            key={`${child["Node Type"]}-${child["Relation Name"] ?? ""}-${index}`}
-            node={child}
-            depth={depth + 1}
-            id={childId(id, index)}
-            analysis={analysis}
-            selectedId={selectedId}
-            onSelect={onSelect}
-          />
-        ))}
+        {children.map((child, index) => {
+          const nodeId = childId(id, index);
+          return (
+            <ExplainNodeCard
+              key={`${child["Node Type"]}-${child["Relation Name"] ?? ""}-${index}`}
+              node={child}
+              depth={depth + 1}
+              id={nodeId}
+              analysis={analysis}
+              selectedId={
+                selectedId === nodeId || selectedId?.startsWith(`${nodeId}.`) ? selectedId : null
+              }
+              onSelect={onSelect ? selectChild : undefined}
+            />
+          );
+        })}
       </details>
     </motion.div>
   );
-}
+});

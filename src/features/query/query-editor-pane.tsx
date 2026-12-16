@@ -27,6 +27,7 @@ import {
   STATIC_EDITOR_OPTIONS,
   themeFor,
 } from "./query-editor-pane/editor-utils";
+import { lazyRead } from "./query-editor-pane/lazy-read";
 import { type QueryEditorPaneProps, REVIEW_SQL_FORMAT_ACTION } from "./query-editor-pane/types";
 
 const SqlFormatReviewDialog = lazy(() =>
@@ -58,6 +59,8 @@ export function QueryEditorPane({
   onCheck,
   onPreview,
   onSelectionChange,
+  onLazyChange,
+  onLazySelectionChange,
   onCursorChange,
   onPositionChange,
   highlight,
@@ -88,6 +91,9 @@ export function QueryEditorPane({
   const onCheckRef = useRef(onCheck);
   const onPreviewRef = useRef(onPreview);
   const onSelectionChangeRef = useRef(onSelectionChange);
+  const onLazyChangeRef = useRef(onLazyChange);
+  const onLazySelectionChangeRef = useRef(onLazySelectionChange);
+  const pendingReadsRef = useRef<{ content?: () => string; selection?: () => string }>({});
   const onCursorChangeRef = useRef(onCursorChange);
   const onPositionChangeRef = useRef(onPositionChange);
   const registryRef = useRef(registry);
@@ -104,6 +110,8 @@ export function QueryEditorPane({
   onCheckRef.current = onCheck;
   onPreviewRef.current = onPreview;
   onSelectionChangeRef.current = onSelectionChange;
+  onLazyChangeRef.current = onLazyChange;
+  onLazySelectionChangeRef.current = onLazySelectionChange;
   onCursorChangeRef.current = onCursorChange;
   onPositionChangeRef.current = onPositionChange;
   onSearchTabsRef.current = onSearchTabs;
@@ -166,9 +174,16 @@ export function QueryEditorPane({
     const selectionSub = editor.onDidChangeCursorSelection((event) => {
       const model = editor.getModel();
       if (!model) return;
-      onSelectionChangeRef.current?.(
-        event.selection.isEmpty() ? "" : model.getValueInRange(event.selection),
-      );
+      const { selection } = event;
+      const readSelection = () => (selection.isEmpty() ? "" : model.getValueInRange(selection));
+      const lazySelection = onLazySelectionChangeRef.current;
+      if (lazySelection) {
+        const read = lazyRead(readSelection);
+        pendingReadsRef.current.selection = read;
+        lazySelection(read);
+      } else {
+        onSelectionChangeRef.current?.(readSelection());
+      }
       const position = event.selection.getPosition();
       const offset = model.getOffsetAt(position);
       onCursorChangeRef.current?.(offset);
@@ -182,9 +197,21 @@ export function QueryEditorPane({
     let lintTimer: ReturnType<typeof setTimeout> | null = null;
     const changeSub = editor.onDidChangeModelContent(() => {
       if (!suppressPublishRef.current) {
-        const nextValue = editor.getValue();
-        lastEmittedValueRef.current = nextValue;
-        onChangeRef.current(nextValue);
+        const lazyChange = onLazyChangeRef.current;
+        if (lazyChange) {
+          const read = lazyRead(
+            () => editor.getValue(),
+            (text) => {
+              lastEmittedValueRef.current = text;
+            },
+          );
+          pendingReadsRef.current.content = read;
+          lazyChange(read);
+        } else {
+          const nextValue = editor.getValue();
+          lastEmittedValueRef.current = nextValue;
+          onChangeRef.current?.(nextValue);
+        }
       }
       if (Object.keys(slotsRef.current).length > 0) publishSlots();
       if (bookmarksRef.current.length > 0) publishBookmarks();
@@ -254,6 +281,9 @@ export function QueryEditorPane({
       decorationsRef.current = null;
       bookmarkDecorationsRef.current = null;
       slotDecorationsRef.current = [];
+      pendingReadsRef.current.content?.();
+      pendingReadsRef.current.selection?.();
+      pendingReadsRef.current = {};
       const model = editor.getModel();
       editor.dispose();
       model?.dispose();
@@ -318,7 +348,10 @@ export function QueryEditorPane({
 
   useEffect(() => {
     const editor = editorRef.current;
-    if (!editor || value === lastEmittedValueRef.current) return;
+    if (!editor) return;
+    pendingReadsRef.current.content?.();
+    pendingReadsRef.current.selection?.();
+    if (value === lastEmittedValueRef.current) return;
     if (editor.getValue() !== value) {
       suppressPublishRef.current = true;
       editor.setValue(value);

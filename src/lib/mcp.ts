@@ -185,17 +185,23 @@ export async function syncMcpConfig(): Promise<McpConfig> {
   return next;
 }
 
+export const MCP_SYNC_DEBOUNCE_MS = 500;
+
 let syncing = false;
 
 export function initMcpSync(): void {
   if (syncing) return;
   syncing = true;
-  const run = () => void syncMcpConfig().catch(() => undefined);
-  run();
+  void syncMcpConfig().catch(() => undefined);
+  let timer: ReturnType<typeof setTimeout> | null = null;
   let last = useConnectionsStore.getState().connections;
   useConnectionsStore.subscribe((state) => {
     if (state.connections === last) return;
     last = state.connections;
-    run();
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      void syncMcpConfig().catch(() => undefined);
+    }, MCP_SYNC_DEBOUNCE_MS);
   });
 }

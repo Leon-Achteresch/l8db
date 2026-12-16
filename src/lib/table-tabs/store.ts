@@ -23,6 +23,8 @@ let flushed: Record<string, Tab[]> = {};
 let flushedClosed: ClosedTab[] = [];
 let shared: { key: string; tabs: Tab[] } | undefined;
 let sharedClosed: ClosedTab[] | undefined;
+let remoteTabs: string | null | undefined;
+let remoteTimer: ReturnType<typeof setTimeout> | undefined;
 
 const persistable = (tabs: Tab[]) =>
   tabs.filter((tab) => !(tab.kind === "tool" && tab.tool === "workbench")).map(withoutRepeatedSql);
@@ -42,7 +44,21 @@ function mergeClosed(theirs: ClosedTab[], before: ClosedTab[], mine: ClosedTab[]
   ].slice(0, MAX_RECENTLY_CLOSED);
 }
 
-function withSharedTabs(value: StorageValue<PersistedTabs>): StorageValue<PersistedTabs> {
+function persistedTabs(state: TabsState): PersistedTabs {
+  return {
+    tabsByConnection: Object.fromEntries(
+      Object.entries(state.tabsByConnection).map(([key, tabs]) => [key, persistable(tabs)]),
+    ),
+    recentlyClosed: state.recentlyClosed.map(withoutRepeatedSql),
+  };
+}
+
+function withSharedTabs(latest: StorageValue<PersistedTabs>): StorageValue<PersistedTabs> {
+  let value = latest;
+  if (remoteTabs !== undefined) {
+    applyRemoteTabs();
+    value = { ...value, state: persistedTabs(useTableTabs.getState()) };
+  }
   const current = useTableTabs.getState();
   const before = flushed;
   const beforeClosed = flushedClosed;
@@ -134,12 +150,7 @@ export const useTableTabs = create<TabsState>()(
         }
         return persistedState as PersistedTabs;
       },
-      partialize: (state): PersistedTabs => ({
-        tabsByConnection: Object.fromEntries(
-          Object.entries(state.tabsByConnection).map(([key, tabs]) => [key, persistable(tabs)]),
-        ),
-        recentlyClosed: state.recentlyClosed.map(withoutRepeatedSql),
-      }),
+      partialize: persistedTabs,
       merge: (persistedState, currentState) => {
         const stored = persistedState as Partial<TabsState> | undefined;
         const tabsByConnection = Object.fromEntries(
@@ -310,7 +321,49 @@ export function mergeWindowTabs(
   return current[key] ? { ...stored, [key]: current[key] } : stored;
 }
 
-syncAcrossWindows("l8db.table-tabs", (value) => {
+const serializedTabs = new WeakMap<Tab[], string>();
+
+function serializeTabs(tabs: Tab[]): string {
+  let json = serializedTabs.get(tabs);
+  if (json === undefined) {
+    json = JSON.stringify(tabs);
+    serializedTabs.set(tabs, json);
+  }
+  return json;
+}
+
+export function reuseUnchangedTabs(
+  next: Record<string, Tab[]>,
+  current: Record<string, Tab[]>,
+): boolean {
+  let changed = Object.keys(current).some((key) => !(key in next));
+  for (const key of Object.keys(next)) {
+    const mine = current[key];
+    const theirs = next[key];
+    if (theirs === mine) continue;
+    const json = JSON.stringify(theirs);
+    if (mine !== undefined && json === serializeTabs(mine)) next[key] = mine;
+    else {
+      serializedTabs.set(theirs, json);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+export const REMOTE_TABS_COALESCE_MS = 1000;
+
+function applyRemoteTabs() {
+  clearTimeout(remoteTimer);
+  remoteTimer = undefined;
+  window.removeEventListener("focus", applyRemoteTabs);
+  if (remoteTabs === undefined) return;
+  const value = remoteTabs;
+  remoteTabs = undefined;
+  adoptRemoteTabs(value);
+}
+
+function adoptRemoteTabs(value: string | null) {
   let state: Partial<PersistedTabs> | undefined;
   try {
     state = (JSON.parse(value ?? "null") as { state?: Partial<PersistedTabs> } | null)?.state;
@@ -327,7 +380,7 @@ syncAcrossWindows("l8db.table-tabs", (value) => {
   else if (popoutTabKey !== null && stored[key])
     next[key] = popoutWindowTabs(stored[key], current[key], popoutTabKey);
   if (Array.isArray(state?.recentlyClosed)) sharedClosed = state.recentlyClosed;
-  if (JSON.stringify(next) !== JSON.stringify(current)) {
+  if (reuseUnchangedTabs(next, current)) {
     syncing = true;
     try {
       useTableTabs.setState(
@@ -340,4 +393,17 @@ syncAcrossWindows("l8db.table-tabs", (value) => {
     }
   }
   if (popoutTabKey === null) adoptReturningTabs();
+}
+
+syncAcrossWindows("l8db.table-tabs", (value) => {
+  if (popoutTabKey !== null || typeof document === "undefined" || document.hasFocus()) {
+    remoteTabs = undefined;
+    applyRemoteTabs();
+    adoptRemoteTabs(value);
+    return;
+  }
+  remoteTabs = value;
+  if (remoteTimer !== undefined) return;
+  remoteTimer = setTimeout(applyRemoteTabs, REMOTE_TABS_COALESCE_MS);
+  window.addEventListener("focus", applyRemoteTabs);
 });

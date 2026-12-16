@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 import { type MdInline, parseMarkdown, safeHref } from "@/lib/markdown";
 import { cn } from "@/lib/utils";
 
@@ -76,7 +76,7 @@ export function Markdown({
   className?: string;
   marks?: MarkdownMark[];
 }) {
-  const blocks = parseMarkdown(source);
+  const blocks = useMemo(() => parseMarkdown(source), [source]);
   return (
     <div className={cn("text-sm leading-relaxed text-muted-foreground", className)}>
       {blocks.map((block, index) => {

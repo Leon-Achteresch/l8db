@@ -1,7 +1,7 @@
 import { useDraggable } from "@dnd-kit/react";
 import { flexRender, type Header, type OnChangeFn, type SortingState } from "@tanstack/react-table";
 import { FilterIcon, GripVerticalIcon, PlayIcon, RotateCcwIcon } from "lucide-react";
-import { type RefObject, useCallback, useRef } from "react";
+import { memo, type RefObject, useCallback, useRef } from "react";
 import { CopyAsMenu } from "@/components/copy-as-menu";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,55 +16,61 @@ import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
 import { FilterOperatorSelect } from "@/features/filters/filter-operator-select";
 import { FilterValueInput } from "@/features/filters/filter-value-input";
 import { ColumnAutosizeItem } from "@/features/table/data-table/column-autosize-item";
+import type { getColumnTypeInfo } from "@/features/table/data-table/column-type-info";
 import { headerDragPlugins } from "@/features/table/data-table/constants";
 import { useSettingsStore } from "@/lib/settings";
 import { operatorNeedsValue } from "@/lib/sql-filter";
 import { cn } from "@/lib/utils";
 
+type ActiveColumnFilter = {
+  operator: string;
+  value: string;
+  compiled: string;
+  apply: () => void;
+};
+
 type DataTableHeaderCellProps = {
   gridColumn?: number;
   header: Header<Record<string, unknown>, unknown>;
+  size: number;
+  resizing: boolean;
+  pinnedOffset: number | null;
+  typeInfo: ReturnType<typeof getColumnTypeInfo> | undefined;
   isFetching: boolean;
   sorting: SortingState;
   onSortingChange: OnChangeFn<SortingState>;
-  filterOpen: boolean;
-  onFilterOpenChange: (open: boolean) => void;
-  filterOperator: string;
+  filter: ActiveColumnFilter | null;
+  onFilterOpenChange: (columnId: string, open: boolean) => void;
   onFilterOperatorChange: (value: string) => void;
-  filterValue: string;
   onFilterValueChange: (value: string) => void;
-  compiledFilter: string;
   filterOperators?: { key: string; label: string }[];
-  dateFilter?: boolean;
   filterPrefix?: string;
   onApplyFilter?: (where: string, isRaw: boolean) => void;
-  onApplyColumnFilter: () => void;
-  onHideColumn: () => void;
+  onHideColumn: (columnId: string) => void;
   canHide: boolean;
   isPinned: boolean;
-  onTogglePin: () => void;
-  onCopyColumn: () => void;
-  onAutosize: () => void;
+  onTogglePin: (columnId: string) => void;
+  onCopyColumn: (columnId: string) => void;
+  onAutosize: (columnId: string) => void;
 };
 
-export function DataTableHeaderCell({
+export const DataTableHeaderCell = memo(function DataTableHeaderCell({
   gridColumn,
   header,
+  size,
+  resizing,
+  pinnedOffset,
+  typeInfo,
   isFetching,
   sorting,
   onSortingChange,
-  filterOpen,
+  filter,
   onFilterOpenChange,
-  filterOperator,
   onFilterOperatorChange,
-  filterValue,
   onFilterValueChange,
-  compiledFilter,
   filterOperators,
-  dateFilter,
   filterPrefix = "WHERE",
   onApplyFilter,
-  onApplyColumnFilter,
   onHideColumn,
   canHide,
   isPinned,
@@ -73,8 +79,7 @@ export function DataTableHeaderCell({
   onAutosize,
 }: DataTableHeaderCellProps) {
   const { ref, handleRef } = useDraggable({ id: header.id, plugins: headerDragPlugins });
-  const pinnedOffset =
-    header.column.getIsPinned() === "left" ? header.column.getStart("left") : null;
+  const columnId = header.id;
   const openFilterOnClose = useRef(false);
   const cellRef = useRef<HTMLTableCellElement | null>(null);
   const setCellRef = useCallback(
@@ -84,8 +89,16 @@ export function DataTableHeaderCell({
     },
     [ref],
   );
-  const filterShown = useRef(false);
-  if (filterOpen) filterShown.current = true;
+  const lastFilter = useRef(filter);
+  if (filter) lastFilter.current = filter;
+  const shownFilter = filter ?? lastFilter.current;
+  const filterOpen = filter !== null;
+  const dateFilter = typeInfo?.kind === "date";
+  const autosize = useCallback(() => onAutosize(columnId), [onAutosize, columnId]);
+  const setFilterOpen = useCallback(
+    (open: boolean) => onFilterOpenChange(columnId, open),
+    [onFilterOpenChange, columnId],
+  );
   const tableStyle = useSettingsStore((state) => state.tableStyle);
   const classic = tableStyle === "classic";
 
@@ -103,7 +116,7 @@ export function DataTableHeaderCell({
             tableStyle === "profile" ? "align-top" : "align-middle",
             pinnedOffset !== null && "z-30 shadow-[1px_0_0_0_var(--border)]",
           )}
-          style={{ width: header.getSize(), left: pinnedOffset ?? undefined, gridColumn }}
+          style={{ width: size, left: pinnedOffset ?? undefined, gridColumn }}
         >
           <div className="flex min-w-0 items-center gap-1">
             <button
@@ -127,7 +140,7 @@ export function DataTableHeaderCell({
           </div>
           {header.column.getCanResize() && (
             <div
-              onDoubleClick={onAutosize}
+              onDoubleClick={autosize}
               title="Doppelklick: An Inhalt anpassen"
               onMouseDown={(event) => {
                 event.stopPropagation();
@@ -139,14 +152,14 @@ export function DataTableHeaderCell({
               }}
               className={cn(
                 "absolute -right-px top-0 z-40 h-full w-2 cursor-col-resize select-none touch-none",
-                header.column.getIsResizing() ? "bg-primary" : "bg-transparent hover:bg-primary/30",
+                resizing ? "bg-primary" : "bg-transparent hover:bg-primary/30",
               )}
             />
           )}
         </th>
       </ContextMenuTrigger>
-      {onApplyFilter && filterShown.current && (
-        <Popover open={filterOpen} onOpenChange={onFilterOpenChange}>
+      {onApplyFilter && shownFilter && (
+        <Popover open={filterOpen} onOpenChange={setFilterOpen}>
           <PopoverAnchor virtualRef={cellRef as RefObject<HTMLTableCellElement>} />
           <PopoverContent
             align="start"
@@ -164,8 +177,8 @@ export function DataTableHeaderCell({
               <div className="flex flex-wrap items-center gap-2">
                 <span className="w-6 shrink-0 text-xs text-muted-foreground">Wo</span>
                 <FilterOperatorSelect
-                  operator={filterOperator}
-                  value={filterValue}
+                  operator={shownFilter.operator}
+                  value={shownFilter.value}
                   onChange={(operator, value) => {
                     onFilterOperatorChange(operator);
                     onFilterValueChange(value);
@@ -175,18 +188,18 @@ export function DataTableHeaderCell({
                   operators={filterOperators}
                   date={dateFilter}
                 />
-                {operatorNeedsValue(filterOperator) ? (
+                {operatorNeedsValue(shownFilter.operator) ? (
                   <FilterValueInput
-                    key={filterOperator}
-                    operator={filterOperator}
-                    value={filterValue}
+                    key={shownFilter.operator}
+                    operator={shownFilter.operator}
+                    value={shownFilter.value}
                     date={dateFilter}
                     onValueChange={onFilterValueChange}
                     placeholder="Wert"
                     autoFocus
                     className="h-8 w-full min-w-0"
                     onKeyDown={(event) => {
-                      if (event.key === "Enter") onApplyColumnFilter();
+                      if (event.key === "Enter") shownFilter.apply();
                     }}
                   />
                 ) : (
@@ -194,24 +207,19 @@ export function DataTableHeaderCell({
                 )}
               </div>
               <p className="font-mono text-xs text-muted-foreground">
-                {compiledFilter !== "" ? `${filterPrefix} ${compiledFilter}` : ""}
+                {shownFilter.compiled !== "" ? `${filterPrefix} ${shownFilter.compiled}` : ""}
               </p>
             </div>
             <div className="flex shrink-0 flex-col-reverse gap-2 border-t bg-muted/30 px-3 py-2 sm:flex-row sm:items-center sm:justify-end">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => onFilterOpenChange(false)}
-              >
+              <Button type="button" variant="ghost" size="sm" onClick={() => setFilterOpen(false)}>
                 <RotateCcwIcon />
                 Abbrechen
               </Button>
               <Button
                 type="button"
                 size="sm"
-                onClick={onApplyColumnFilter}
-                disabled={compiledFilter === ""}
+                onClick={shownFilter.apply}
+                disabled={shownFilter.compiled === ""}
               >
                 <PlayIcon />
                 Filter anwenden
@@ -225,7 +233,7 @@ export function DataTableHeaderCell({
           if (!openFilterOnClose.current) return;
           openFilterOnClose.current = false;
           event.preventDefault();
-          onFilterOpenChange(true);
+          setFilterOpen(true);
           onFilterOperatorChange("eq");
           onFilterValueChange("");
         }}
@@ -260,20 +268,20 @@ export function DataTableHeaderCell({
         )}
         <ContextMenuSeparator />
         <CopyAsMenu name={header.id}>
-          <ContextMenuItem onSelect={onCopyColumn}>Werte</ContextMenuItem>
+          <ContextMenuItem onSelect={() => onCopyColumn(columnId)}>Werte</ContextMenuItem>
         </CopyAsMenu>
         <ContextMenuSeparator />
-        <ColumnAutosizeItem onSelect={onAutosize} />
+        <ColumnAutosizeItem onSelect={autosize} />
         <ContextMenuItem onSelect={() => header.column.resetSize()}>
           Breite zurücksetzen
         </ContextMenuItem>
-        <ContextMenuItem onSelect={onTogglePin}>
+        <ContextMenuItem onSelect={() => onTogglePin(columnId)}>
           {isPinned ? "Fixierung aufheben" : "Spalte links fixieren"}
         </ContextMenuItem>
-        <ContextMenuItem disabled={!canHide} onSelect={onHideColumn}>
+        <ContextMenuItem disabled={!canHide} onSelect={() => onHideColumn(columnId)}>
           Spalte ausblenden
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
   );
-}
+});

@@ -1,17 +1,17 @@
 import { Columns2Icon, SearchIcon, XIcon } from "lucide-react";
-import { motion } from "motion/react";
-import { useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
 import { FeatureEmptyState } from "@/components/feature-empty-state/feature-empty-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { useAlterTable } from "@/features/alter-table/alter-table-view/use-alter-table";
+import type { DetailedColumnInfo } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { mysqlColumnOnUpdate } from "@/lib/mysql-column-update";
 import { oracleColumnTextLimit } from "@/lib/oracle-column-text-limit";
 import { capabilitiesFor, supports } from "@/lib/providers";
 import { cn } from "@/lib/utils";
-import { ColumnListItem } from "./table-columns-list/column-list-item";
+import { ColumnRows } from "./table-columns-list/column-rows";
 import { columnFilterCounts, matchesColumnFilter } from "./table-columns-list/column-type-config";
 import { TableCommentBar } from "./table-comment-bar";
 
@@ -55,6 +55,22 @@ export function TableColumnsList({ schema, table, editable = false }: TableColum
     [columns, constraints, terms.primary_key],
   );
   const canEdit = editable && !!connection && supports(connection, "alter_columns");
+  const deferredSearch = useDeferredValue(search);
+  const filteredColumns = useMemo(
+    () =>
+      columns?.filter((column) => matchesColumnFilter(column, deferredSearch, selectedFilter)) ??
+      [],
+    [columns, deferredSearch, selectedFilter],
+  );
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const handlers = useRef({ handleStartEdit, handleCancelEdit, handleSaveEdit });
+  handlers.current = { handleStartEdit, handleCancelEdit, handleSaveEdit };
+  const startEdit = useCallback(
+    (column: DetailedColumnInfo) => handlers.current.handleStartEdit(column),
+    [],
+  );
+  const cancelEdit = useCallback(() => handlers.current.handleCancelEdit(), []);
+  const saveEdit = useCallback(() => handlers.current.handleSaveEdit(), []);
 
   if (isLoading) {
     return (
@@ -85,8 +101,6 @@ export function TableColumnsList({ schema, table, editable = false }: TableColum
     );
   }
 
-  const filteredColumns =
-    columns?.filter((column) => matchesColumnFilter(column, search, selectedFilter)) ?? [];
   const updateFeatureColumn = updateFeature.isNew
     ? filteredColumns.find(
         (column) => editingColumn !== column.name && mysqlColumnOnUpdate(column, connection?.kind),
@@ -144,7 +158,7 @@ export function TableColumnsList({ schema, table, editable = false }: TableColum
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto px-2 pb-4">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto px-2 pb-4">
         {filteredColumns.length === 0 ? (
           <FeatureEmptyState
             icon={Columns2Icon}
@@ -166,37 +180,25 @@ export function TableColumnsList({ schema, table, editable = false }: TableColum
               <span>{constraints ? "Standardwert" : ""}</span>
               <span />
             </div>
-            <motion.div
-              variants={{
-                hidden: { opacity: 0 },
-                visible: { opacity: 1, transition: { staggerChildren: 0.02 } },
-              }}
-              initial="hidden"
-              animate="visible"
-              className="flex flex-col"
-            >
-              {filteredColumns.map((column) => (
-                <ColumnListItem
-                  key={column.name}
-                  column={column}
-                  updateFeature={updateFeatureColumn === column.name ? updateFeature : undefined}
-                  textLimitFeature={
-                    textLimitFeatureColumn === column.name ? textLimitFeature : undefined
-                  }
-                  copiedColumn={copiedColumn}
-                  setCopiedColumn={setCopiedColumn}
-                  editable={canEdit}
-                  editing={editingColumn === column.name}
-                  editForm={editForm}
-                  setEditForm={setEditForm}
-                  kind={connection?.kind}
-                  saving={saving}
-                  onStartEdit={() => handleStartEdit(column)}
-                  onCancelEdit={handleCancelEdit}
-                  onSaveEdit={handleSaveEdit}
-                />
-              ))}
-            </motion.div>
+            <ColumnRows
+              columns={filteredColumns}
+              scrollRef={scrollRef}
+              updateFeature={updateFeature}
+              updateFeatureColumn={updateFeatureColumn}
+              textLimitFeature={textLimitFeature}
+              textLimitFeatureColumn={textLimitFeatureColumn}
+              copiedColumn={copiedColumn}
+              setCopiedColumn={setCopiedColumn}
+              editable={canEdit}
+              editingColumn={editingColumn}
+              editForm={editForm}
+              setEditForm={setEditForm}
+              kind={connection?.kind}
+              saving={saving}
+              onStartEdit={startEdit}
+              onCancelEdit={cancelEdit}
+              onSaveEdit={saveEdit}
+            />
           </div>
         )}
       </div>

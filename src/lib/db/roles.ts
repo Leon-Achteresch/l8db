@@ -106,12 +106,14 @@ export async function getErSchema(
   connectionString: string,
   database?: string,
   schema?: string,
+  options?: QueryExecutionOptions,
 ): Promise<ERSchema> {
   return invoke("get_er_schema", {
     kind,
     connectionString,
     database,
     schema,
+    options,
   });
 }
 

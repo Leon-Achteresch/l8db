@@ -1,6 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { PanelErrorBoundary } from "@/components/error-boundary/panel-error-boundary";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useActiveConnection } from "@/lib/connections";
 import { presence } from "@/lib/motion-presets";
@@ -13,14 +12,13 @@ import {
 } from "@/lib/notebook";
 import { saveNotebook } from "@/lib/notebook/actions";
 import { scrollBehavior } from "@/lib/scroll-behavior";
-import { MarkdownCell } from "./markdown-cell";
+import { notebookCellProps, notebookCounters } from "./cell-props";
 import { NotebookAddCell } from "./notebook-add-cell";
 import { NotebookBook } from "./notebook-book";
-import { NotebookCellFrame } from "./notebook-cell-frame";
+import { NotebookCellView } from "./notebook-cell";
 import { NotebookToolbar } from "./notebook-toolbar";
-import { SqlCell } from "./sql-cell";
+import { flushPendingEdits } from "./pending-edits";
 import { useNotebookRunner } from "./use-notebook-runner";
-import { VariablesCell } from "./variables-cell";
 
 const PAGE_KEYS: Record<string, 1 | -1> = {
   ArrowDown: 1,
@@ -39,18 +37,17 @@ export function NotebookView() {
   const restored = useNotebookStore((s) => s.restored);
   const store = useNotebookStore.getState;
   const runner = useNotebookRunner();
+  const runnerRef = useRef(runner);
+  useLayoutEffect(() => {
+    runnerRef.current = runner;
+  });
   const busy = Object.keys(running).length > 0;
   const scrollRef = useRef<HTMLDivElement>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const book = useNotebookLayout((s) => s.layout) === "book";
   const [target, setTarget] = useState<{ index: number } | null>(null);
 
-  const counters = useMemo(() => {
-    const order = Object.entries(outputs)
-      .sort(([, a], [, b]) => a.ranAt - b.ranAt)
-      .map(([id]) => id);
-    return new Map(order.map((id, index) => [id, index + 1]));
-  }, [outputs]);
+  const counters = useMemo(() => notebookCounters(outputs), [outputs]);
 
   useEffect(() => {
     if (!focusId) return;
@@ -66,13 +63,6 @@ export function NotebookView() {
 
   const add = (type: NotebookCellType, index: number, pageBreak?: boolean) =>
     setFocusId(store().addCell(type, index, pageBreak));
-  const update = (id: string, next: (cell: NotebookCell) => NotebookCell) =>
-    store().updateCell(id, next);
-  const duplicate = (cell: NotebookCell, index: number) => {
-    const id = store().addCell(cell.type, index + 1);
-    update(id, () => ({ ...structuredClone(cell), id, pageBreak: undefined }));
-    setFocusId(id);
-  };
   const jumpPage = (direction: 1 | -1) => {
     const root = scrollRef.current;
     if (!root) return;
@@ -91,81 +81,17 @@ export function NotebookView() {
     if (next !== undefined) root.scrollTo({ top: next, behavior: scrollBehavior() });
   };
 
-  const renderCell = (cell: NotebookCell) => {
-    const index = cells.indexOf(cell);
-    return (
-      <NotebookCellFrame
-        key={cell.id}
-        id={cell.id}
-        type={cell.type}
-        counter={
-          cell.type === "sql"
-            ? running[cell.id]
-              ? "[*]"
-              : counters.has(cell.id)
-                ? `[${counters.get(cell.id)}]`
-                : "[ ]"
-            : null
-        }
-        first={index === 0}
-        last={index === cells.length - 1}
-        pageBreak={Boolean(cell.pageBreak)}
-        divider={!book}
-        run={
-          cell.type === "sql"
-            ? {
-                running: Boolean(running[cell.id]),
-                onRun: () => void runner.runCell(cell.id),
-                onRunFrom: () => void runner.runFrom(cell.id),
-                onCancel: runner.cancel,
-              }
-            : undefined
-        }
-        onTogglePageBreak={() => update(cell.id, (c) => ({ ...c, pageBreak: !c.pageBreak }))}
-        onMove={(delta) => {
-          store().moveCell(cell.id, delta);
-          setFocusId(cell.id);
-        }}
-        onDuplicate={() => duplicate(cell, index)}
-        onRemove={() => store().removeCell(cell.id)}
-        onAdd={(type) => add(type, index + 1)}
-      >
-        <PanelErrorBoundary
-          label="Die Zelle"
-          source="notebook-cell"
-          resetKeys={[cell, outputs[cell.id]]}
-        >
-          {cell.type === "markdown" ? (
-            <MarkdownCell
-              source={cell.source}
-              onChange={(source) =>
-                update(cell.id, (c) => (c.type === "markdown" ? { ...c, source } : c))
-              }
-            />
-          ) : cell.type === "variables" ? (
-            <VariablesCell
-              variables={cell.variables}
-              onChange={(variables) =>
-                update(cell.id, (c) => (c.type === "variables" ? { ...c, variables } : c))
-              }
-            />
-          ) : (
-            <SqlCell
-              cell={cell}
-              connectionId={defaultConnection}
-              output={outputs[cell.id]}
-              running={Boolean(running[cell.id])}
-              onRun={() => void runner.runCell(cell.id)}
-              onRunAll={() => {
-                if (!busy) void runner.runAll();
-              }}
-              onCancel={runner.cancel}
-            />
-          )}
-        </PanelErrorBoundary>
-      </NotebookCellFrame>
-    );
-  };
+  const renderCell = (cell: NotebookCell, index: number) => (
+    <NotebookCellView
+      key={cell.id}
+      {...notebookCellProps(cell, index, cells.length, outputs, running, counters)}
+      connectionId={defaultConnection}
+      divider={!book}
+      runner={runnerRef}
+      onFocusCell={setFocusId}
+    />
+  );
+  let pageOffset = 0;
 
   return (
     <div
@@ -174,6 +100,7 @@ export function NotebookView() {
         const mod = event.metaKey || event.ctrlKey;
         if (mod && event.key.toLowerCase() === "s") {
           event.preventDefault();
+          flushPendingEdits();
           void saveNotebook(event.shiftKey);
         } else if (mod && event.shiftKey && event.key === "Enter") {
           event.preventDefault();
@@ -214,11 +141,15 @@ export function NotebookView() {
           <NotebookBook
             target={target}
             pages={[
-              ...notebookPages(cells).map((page) => (
-                <div key={page[0].id} className="flex flex-col gap-2">
-                  {page.map(renderCell)}
-                </div>
-              )),
+              ...notebookPages(cells).map((page) => {
+                const start = pageOffset;
+                pageOffset += page.length;
+                return (
+                  <div key={page[0].id} className="flex flex-col gap-2">
+                    {page.map((cell, position) => renderCell(cell, start + position))}
+                  </div>
+                );
+              }),
               <div key="new" className="flex h-full flex-col items-center justify-center gap-2">
                 <p className="text-sm text-muted-foreground">
                   {cells.length === 0 ? "Das Notebook ist leer." : "Neue Seite"}

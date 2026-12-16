@@ -1,13 +1,23 @@
 import { useQueryClient } from "@tanstack/react-query";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Spinner } from "@/components/ui/spinner";
 import { SCHEMA_PRIVS } from "@/features/users/users-view/constants";
+import {
+  applyPrivilegeChange,
+  createDebouncedTask,
+  restorePrivilegeEntry,
+} from "@/features/users/users-view/privilege-updates";
 import { SchemaPrivRow } from "@/features/users/users-view/schema-priv-row";
 import { SchemaTableGroup } from "@/features/users/users-view/schema-table-group";
 import { useActiveConnection } from "@/lib/connections";
-import { modifyPrivilege, type PrivilegeChange, type TablePrivileges } from "@/lib/db";
+import {
+  modifyPrivilege,
+  type PrivilegeChange,
+  type RolePrivileges,
+  type TablePrivileges,
+} from "@/lib/db";
 import { useActiveDatabase } from "@/lib/db-selection";
 import { useRolePrivilegesQuery } from "@/lib/queries";
 import { effectiveConnectionString } from "@/lib/ssh";
@@ -39,11 +49,23 @@ export function PrivilegesPanel({ roleName }: { roleName: string }) {
     }));
   }, [privileges]);
 
+  const [refresh] = useState(() =>
+    createDebouncedTask(
+      () => void queryClient.invalidateQueries({ queryKey: ["role-privileges"] }),
+      500,
+    ),
+  );
+  useEffect(() => () => refresh.flush(), [refresh]);
+
   const handleToggle = useCallback(
     async (change: PrivilegeChange) => {
       if (!connection) return;
       const changeKey = `${change.object_type}:${change.schema}:${change.table}:${change.privilege}`;
+      const queryKey = ["role-privileges", connection.id, database, roleName];
       setPendingChanges((prev) => new Set(prev).add(changeKey));
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData<RolePrivileges>(queryKey);
+      if (previous) queryClient.setQueryData(queryKey, applyPrivilegeChange(previous, change));
       try {
         await modifyPrivilege(
           connection.kind,
@@ -51,12 +73,15 @@ export function PrivilegesPanel({ roleName }: { roleName: string }) {
           change,
           database ?? undefined,
         );
-        await queryClient.invalidateQueries({
-          queryKey: ["role-privileges"],
-        });
       } catch (e) {
+        if (previous) {
+          queryClient.setQueryData<RolePrivileges>(queryKey, (current) =>
+            current ? restorePrivilegeEntry(current, previous, change) : current,
+          );
+        }
         toast.error(String(e));
       } finally {
+        refresh.schedule();
         setPendingChanges((prev) => {
           const next = new Set(prev);
           next.delete(changeKey);
@@ -64,7 +89,7 @@ export function PrivilegesPanel({ roleName }: { roleName: string }) {
         });
       }
     },
-    [connection, database, queryClient, setPendingChanges],
+    [connection, database, roleName, queryClient, setPendingChanges, refresh],
   );
 
   if (isLoading) {

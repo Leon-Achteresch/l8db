@@ -1,3 +1,4 @@
+import { useShallow } from "zustand/shallow";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -10,8 +11,10 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { tabLabel } from "@/lib/tab-navigation";
-import { queryNeedsCloseConfirmation, tabKey, useTableTabs } from "@/lib/table-tabs";
+import { queryNeedsCloseConfirmation, type Tab, tabKey, useTableTabs } from "@/lib/table-tabs";
 import type { PendingClose } from "./use-tab-close";
+
+const NO_TABS: Tab[] = [];
 
 interface CloseConfirmDialogProps {
   pendingClose: PendingClose;
@@ -28,15 +31,18 @@ export function CloseConfirmDialog({
   saveAndClose,
   executeClose,
 }: CloseConfirmDialogProps) {
-  const tabs = useTableTabs((state) => state.tabs);
-  const dirty = pendingClose
-    ? tabs.filter(
-        (tab) =>
-          pendingClose.keys.includes(tabKey(tab)) &&
-          tab.kind === "query" &&
-          queryNeedsCloseConfirmation(tab),
-      )
-    : [];
+  const dirty = useTableTabs(
+    useShallow((state) =>
+      pendingClose?.keys.length
+        ? state.tabs.filter(
+            (tab) =>
+              tab.kind === "query" &&
+              pendingClose.keys.includes(tabKey(tab)) &&
+              queryNeedsCloseConfirmation(tab),
+          )
+        : NO_TABS,
+    ),
+  );
   return (
     <AlertDialog
       open={pendingClose !== null}

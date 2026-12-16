@@ -3,6 +3,7 @@ import {
   type SetStateAction,
   useCallback,
   useContext,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -10,19 +11,24 @@ import {
 } from "react";
 import { copyText } from "@/lib/clipboard";
 import {
-  cellKey,
-  cellsByRow,
   cellsToTsv,
   type GridCellRef,
-  mergeSelectionCells,
-  selectionCellCount,
   selectionRange,
   selectionToTsv,
-  summarizeCells,
   summarizeSelection,
 } from "@/lib/grid-selection";
 import { MasterSelectionContext, useMasterDetail } from "@/lib/master-detail";
 import type { TableRow } from "../data-table-types";
+import {
+  type CellSelection,
+  listSelectedCells,
+  NO_EXTRA_CELLS,
+  selectedColumnsByRow,
+  selectedRowIndexes,
+  selectionSize,
+  summarizeCellSelection,
+  toggleCellSelection,
+} from "./cell-selection";
 import { INDEX_COLUMN } from "./constants";
 
 export interface SelectedByRow {
@@ -43,7 +49,7 @@ export function useGridSelection(
   totalCount?: number | null,
 ) {
   const [selectionAnchor, setSelectionAnchor] = useState<GridCellRef | null>(null);
-  const [extraCells, setExtraCells] = useState<GridCellRef[]>([]);
+  const [extraCells, setExtraCells] = useState<CellSelection>(NO_EXTRA_CELLS);
 
   const selection = useMemo(
     () =>
@@ -59,14 +65,11 @@ export function useGridSelection(
     () => selectionRange(selection, visibleColumnIds),
     [selection, visibleColumnIds],
   );
-  const selectedCells = useMemo(
-    () => (extraCells.length === 0 ? null : mergeSelectionCells(selectedRange, extraCells)),
-    [selectedRange, extraCells],
-  );
-  const selectedCount = selectedCells ? selectedCells.length : selectionCellCount(selectedRange);
+  const hasExtra = extraCells.size > 0;
+  const selectedCount = selectionSize(extraCells, selectedRange);
   const selectedByRow = useMemo<SelectedByRow>(() => {
     if (selectedCount <= 1) return NO_CELLS;
-    if (selectedCells) return cellsByRow(selectedCells);
+    if (extraCells.size > 0) return selectedColumnsByRow(extraCells, selectedRange);
     if (!selectedRange) return NO_CELLS;
     const columns = new Set(selectedRange.columnIds);
     const start = selectedRange.rowStart;
@@ -76,31 +79,31 @@ export function useGridSelection(
       size,
       get: (row: number) => (row >= start && row <= end ? columns : undefined),
     };
-  }, [selectedCount, selectedCells, selectedRange]);
-  const selectionStats = useMemo(() => {
-    if (selectedCount <= 1) return null;
-    return selectedCells
-      ? summarizeCells(data, selectedCells)
-      : summarizeSelection(data, selectedRange);
-  }, [selectedCount, data, selectedCells, selectedRange]);
+  }, [selectedCount, extraCells, selectedRange]);
+  const statsRange = useDeferredValue(selectedRange);
+  const statsCells = useDeferredValue(extraCells);
+  const deferredStats = useMemo(() => {
+    if (selectionSize(statsCells, statsRange) <= 1) return null;
+    return statsCells.size > 0
+      ? summarizeCellSelection(data, statsCells, statsRange)
+      : summarizeSelection(data, statsRange);
+  }, [data, statsCells, statsRange]);
+  const selectionStats = selectedCount > 1 ? deferredStats : null;
 
   const selectionKey = useContext(MasterSelectionContext);
   const masterRows = useMemo(() => {
     if (!selectionKey || selectedByRow.size < 2) return undefined;
-    if (selectedCells) {
-      const rowSet = new Set<number>();
-      for (let i = 0; i < selectedCells.length; i++) rowSet.add(selectedCells[i].rowIndex);
-      if (rowSet.size < 2) return undefined;
-      return [...rowSet]
-        .sort((a, b) => a - b)
-        .flatMap((index) => (data[index] ? [data[index]] : []));
+    if (extraCells.size > 0) {
+      const rowIndexes = selectedRowIndexes(extraCells, selectedRange);
+      if (rowIndexes.length < 2) return undefined;
+      return rowIndexes.flatMap((index) => (data[index] ? [data[index]] : []));
     }
     if (!selectedRange) return undefined;
     const start = Math.max(0, selectedRange.rowStart);
     const end = Math.min(data.length - 1, selectedRange.rowEnd);
     if (end < start) return undefined;
     return start === 0 && end === data.length - 1 ? data : data.slice(start, end + 1);
-  }, [selectionKey, selectedByRow, selectedCells, selectedRange, data]);
+  }, [selectionKey, selectedByRow, extraCells, selectedRange, data]);
   useEffect(() => {
     if (!selectionKey) return;
     const row = activeCell ? data[activeCell.rowIndex] : undefined;
@@ -124,21 +127,13 @@ export function useGridSelection(
     (cell: GridCellRef | null, extend = false, additive = false) => {
       if (additive && cell && cell.columnId !== INDEX_COLUMN) {
         const { selectedRange, extraCells } = committedRef.current;
-        const key = cellKey(cell.rowIndex, cell.columnId);
-        const committed = mergeSelectionCells(selectedRange, extraCells);
-        const wasSelected = committed.some(
-          (entry) => cellKey(entry.rowIndex, entry.columnId) === key,
-        );
-        const next = wasSelected
-          ? committed.filter((entry) => cellKey(entry.rowIndex, entry.columnId) !== key)
-          : [...committed, cell];
-        setExtraCells(next);
-        const nextActive = wasSelected ? (next[0] ?? null) : cell;
-        setActiveCell(nextActive);
-        setSelectionAnchor(nextActive);
+        const next = toggleCellSelection(extraCells, selectedRange, cell);
+        setExtraCells(next.cells);
+        setActiveCell(next.active);
+        setSelectionAnchor(next.active);
         return;
       }
-      setExtraCells([]);
+      setExtraCells(NO_EXTRA_CELLS);
       setActiveCell(cell);
       if (!extend) setSelectionAnchor(cell);
     },
@@ -147,12 +142,12 @@ export function useGridSelection(
 
   const copySelection = useCallback(() => {
     if (selectedCount <= 1) return false;
-    const tsv = selectedCells
-      ? cellsToTsv(data, selectedCells, visibleColumnIds)
+    const tsv = hasExtra
+      ? cellsToTsv(data, listSelectedCells(extraCells, selectedRange), visibleColumnIds)
       : selectionToTsv(data, selectedRange);
     if (tsv === "") return false;
-    const rows = selectedCells
-      ? new Set(selectedCells.map((cell) => cell.rowIndex)).size
+    const rows = hasExtra
+      ? selectedRowIndexes(extraCells, selectedRange).length
       : selectedRange
         ? selectedRange.rowEnd - selectedRange.rowStart + 1
         : 0;
@@ -162,7 +157,7 @@ export function useGridSelection(
         : "";
     void copyText(tsv, `${selectedCount} Zellen als TSV kopiert${loaded}.`);
     return true;
-  }, [selectedCells, selectedRange, selectedCount, data, visibleColumnIds, totalCount]);
+  }, [hasExtra, extraCells, selectedRange, selectedCount, data, visibleColumnIds, totalCount]);
 
   return {
     setSelectionAnchor,
