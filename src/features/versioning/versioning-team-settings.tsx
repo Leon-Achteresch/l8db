@@ -1,9 +1,12 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useConnectionsStore } from "@/lib/connections";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { readTargets, saveTargets } from "@/lib/versioning/repository";
 import { changedFiles } from "@/lib/versioning/status";
 import { bindTeamConnection } from "@/lib/versioning/targets";
@@ -29,20 +32,24 @@ export function VersioningTeamSettings({ workspace }: { workspace: VersioningWor
         database/team.json geteilt. Zugangsdaten bleiben im Schlüsselbund. Jedes Teammitglied ordnet
         die gemeinsamen Verbindungen seinen lokalen Profilen zu.
       </p>
-      {!targets.teamConfigured && (
-        <Button
-          size="sm"
-          onClick={() =>
-            void workspace.run(async () => {
-              const current = await readTargets(workspace.repo, project.id);
-              await saveTargets(workspace.repo, current.store, current.text);
-              await workspace.refresh();
-            }, "Teamkonfiguration in Git übernommen. Änderungen prüfen und committen.")
-          }
-        >
-          Bestehende Zuordnungen in Git übernehmen
-        </Button>
-      )}
+      <AnimatePresence initial={false}>
+        {!targets.teamConfigured && (
+          <PresenceButton
+            key="presence"
+            exit={false}
+            size="sm"
+            onClick={() =>
+              void workspace.run(async () => {
+                const current = await readTargets(workspace.repo, project.id);
+                await saveTargets(workspace.repo, current.store, current.text);
+                await workspace.refresh();
+              }, "Teamkonfiguration in Git übernommen. Änderungen prüfen und committen.")
+            }
+          >
+            Bestehende Zuordnungen in Git übernehmen
+          </PresenceButton>
+        )}
+      </AnimatePresence>
       {(targets.connections ?? []).map((connection) => {
         const localId =
           selection[connection.id] ?? targets.connectionBindings?.[connection.id] ?? "";
@@ -87,28 +94,34 @@ export function VersioningTeamSettings({ workspace }: { workspace: VersioningWor
           </div>
         );
       })}
-      {pending && (
-        <div className="space-y-2 border-t border-border pt-3">
-          <p className="text-xs font-medium">Teamkonfiguration enthält offene Git-Änderungen</p>
-          <Input
-            aria-label="Teamkonfiguration Commit-Nachricht"
-            value={message}
-            onChange={(event) => setMessage(event.target.value)}
-          />
-          <Button
-            size="sm"
-            disabled={!message.trim()}
-            onClick={() =>
-              void workspace.run(
-                () => workspace.git("commit", message.trim(), [TEAM_PATH]),
-                "Teamkonfiguration committet",
-              )
-            }
+      <AnimatePresence initial={false}>
+        {pending && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="space-y-2 border-t border-border pt-3"
           >
-            Teamkonfiguration committen
-          </Button>
-        </div>
-      )}
+            <p className="text-xs font-medium">Teamkonfiguration enthält offene Git-Änderungen</p>
+            <Input
+              aria-label="Teamkonfiguration Commit-Nachricht"
+              value={message}
+              onChange={(event) => setMessage(event.target.value)}
+            />
+            <Button
+              size="sm"
+              disabled={!message.trim()}
+              onClick={() =>
+                void workspace.run(
+                  () => workspace.git("commit", message.trim(), [TEAM_PATH]),
+                  "Teamkonfiguration committet",
+                )
+              }
+            >
+              Teamkonfiguration committen
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

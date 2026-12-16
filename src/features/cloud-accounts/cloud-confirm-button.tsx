@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useId, useState } from "react";
 import {
   AlertDialog,
@@ -11,6 +12,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { presence } from "@/lib/motion-presets";
 
 export function CloudConfirmButton({
   label,
@@ -64,18 +66,24 @@ export function CloudConfirmButton({
               <div className="flex flex-col gap-2 text-sm text-muted-foreground">{description}</div>
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {acknowledgement && (
-            <div className="flex items-start gap-2 text-sm">
-              <Checkbox
-                id={checkboxId}
-                checked={acknowledged}
-                onCheckedChange={(value) => setAcknowledged(value === true)}
-              />
-              <label htmlFor={checkboxId} className="leading-tight">
-                {acknowledgement}
-              </label>
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {acknowledgement && (
+              <motion.div
+                key="presence"
+                {...presence("rise")}
+                className="flex items-start gap-2 text-sm"
+              >
+                <Checkbox
+                  id={checkboxId}
+                  checked={acknowledged}
+                  onCheckedChange={(value) => setAcknowledged(value === true)}
+                />
+                <label htmlFor={checkboxId} className="leading-tight">
+                  {acknowledgement}
+                </label>
+              </motion.div>
+            )}
+          </AnimatePresence>
           <AlertDialogFooter>
             <AlertDialogCancel>Abbrechen</AlertDialogCancel>
             <AlertDialogAction

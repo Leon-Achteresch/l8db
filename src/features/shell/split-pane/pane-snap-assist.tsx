@@ -1,7 +1,9 @@
 import { useNavigate } from "@tanstack/react-router";
 import { PlusIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { tabVisual } from "@/features/shell/table-tabs-sortable-tab";
 import { useConnectionsStore } from "@/lib/connections";
+import { presence } from "@/lib/motion-presets";
 import { recentTabKeys } from "@/lib/recent-tabs";
 import { standaloneTabs, usePaneTabs, useSplitView } from "@/lib/split-view";
 import { navigateToTab, tabLabel } from "@/lib/tab-navigation";
@@ -60,43 +62,50 @@ export function PaneSnapAssist({ index, override }: { index: number; override: s
               : "Tab auswählen, hierher ziehen oder in der Sidebar öffnen."}
           </p>
         </div>
-        {candidates.length > 0 && (
-          <ul aria-label="Geöffnete Tabs" className="flex flex-col gap-1">
-            {candidates.map(({ key, tab, pane }) => {
-              const { Icon, iconColor } = tabVisual(tab);
-              const remote = remoteTab(key)?.connectionId;
-              const color = remote
-                ? (connections.find((entry) => entry.id === remote)?.color ?? "#64748b")
-                : null;
-              return (
-                <li key={key}>
-                  <button
-                    type="button"
-                    onClick={() => take(key, tab)}
-                    className={cn(
-                      "flex h-9 w-full items-center gap-2 rounded-lg border border-border/70 bg-card px-2.5 text-left text-xs transition-colors hover:border-primary/40 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      pane !== null &&
-                        visible[pane] &&
-                        tabKey(visible[pane]) === key &&
-                        "font-medium",
-                    )}
-                  >
-                    <Icon className={cn("size-3.5 shrink-0", iconColor)} />
-                    <span className="min-w-0 flex-1 truncate">{tabLabel(tab)}</span>
-                    {color && (
-                      <span
-                        aria-hidden="true"
-                        className="size-1.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: color }}
-                      />
-                    )}
-                    {pane !== null && <PaneNumber index={pane} />}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+        <AnimatePresence initial={false}>
+          {candidates.length > 0 && (
+            <motion.ul
+              key="presence"
+              {...presence("rise")}
+              aria-label="Geöffnete Tabs"
+              className="flex flex-col gap-1"
+            >
+              {candidates.map(({ key, tab, pane }) => {
+                const { Icon, iconColor } = tabVisual(tab);
+                const remote = remoteTab(key)?.connectionId;
+                const color = remote
+                  ? (connections.find((entry) => entry.id === remote)?.color ?? "#64748b")
+                  : null;
+                return (
+                  <li key={key}>
+                    <button
+                      type="button"
+                      onClick={() => take(key, tab)}
+                      className={cn(
+                        "flex h-9 w-full items-center gap-2 rounded-lg border border-border/70 bg-card px-2.5 text-left text-xs transition-colors hover:border-primary/40 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        pane !== null &&
+                          visible[pane] &&
+                          tabKey(visible[pane]) === key &&
+                          "font-medium",
+                      )}
+                    >
+                      <Icon className={cn("size-3.5 shrink-0", iconColor)} />
+                      <span className="min-w-0 flex-1 truncate">{tabLabel(tab)}</span>
+                      {color && (
+                        <span
+                          aria-hidden="true"
+                          className="size-1.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: color }}
+                        />
+                      )}
+                      {pane !== null && <PaneNumber index={pane} />}
+                    </button>
+                  </li>
+                );
+              })}
+            </motion.ul>
+          )}
+        </AnimatePresence>
         <button
           type="button"
           onClick={newQuery}

@@ -6,8 +6,10 @@ import {
   useConnectionsStore,
   usesTunnel,
 } from "@/lib/connections";
-import { type DatabaseKind, registerReadOnlyResolver, releaseConnectionPools } from "@/lib/db";
-import { isProductionLocked } from "@/lib/environments";
+import { releaseConnectionPools } from "@/lib/db/admin";
+import { registerReadOnlyResolver } from "@/lib/db/core";
+import type { DatabaseKind } from "@/lib/db/providers";
+import { isProductionLocked } from "@/lib/environments-core";
 import { capabilitiesFor } from "@/lib/providers";
 import { extractUrlPassword, injectUrlPassword, peekSecret } from "@/lib/secrets";
 

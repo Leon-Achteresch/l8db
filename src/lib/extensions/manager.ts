@@ -10,9 +10,6 @@ import type {
 } from "./contracts";
 import { ExtensionError } from "./contracts";
 import { ExtensionManagerBase } from "./manager/extension-manager-base";
-import { isWriteQuery } from "./manager/is-write-query";
-
-export { isWriteQuery };
 
 function widenedGrants(previous: ExtensionManifest, next: ExtensionManifest): Permission[] {
   const added = (before: string[] = [], after: string[] = []) =>

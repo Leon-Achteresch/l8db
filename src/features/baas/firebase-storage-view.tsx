@@ -1,6 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, ChevronLeft, ChevronRight, File, Folder, RefreshCw, Upload } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,6 +15,7 @@ import {
   firebaseUploadObject,
 } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { BaasFilePreview } from "./baas-file-preview";
 
 function formatBytes(value: string | null): string {
@@ -138,16 +142,19 @@ export function FirebaseStorageView({ projectId }: { projectId: string }) {
           </Button>
         </div>
       </div>
-      {uploadError && (
-        <p role="alert" className="mt-3 text-xs text-destructive">
-          {uploadError}
-        </p>
-      )}
-      {uploaded && (
-        <p role="status" className="mt-3 text-xs text-muted-foreground">
-          {uploaded}
-        </p>
-      )}
+      <InlineError className="mt-3 text-xs text-destructive">{uploadError}</InlineError>
+      <AnimatePresence initial={false}>
+        {uploaded && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            role="status"
+            className="mt-3 text-xs text-muted-foreground"
+          >
+            {uploaded}
+          </motion.p>
+        )}
+      </AnimatePresence>
       {buckets.isPending ? (
         <p className="mt-5 text-xs text-muted-foreground">Buckets werden geladen…</p>
       ) : buckets.isError ? (
@@ -156,9 +163,17 @@ export function FirebaseStorageView({ projectId }: { projectId: string }) {
         </p>
       ) : (
         <>
-          {buckets.data.items.length === 0 && (
-            <p className="mt-5 text-xs text-muted-foreground">Keine Buckets auf dieser Seite.</p>
-          )}
+          <AnimatePresence initial={false}>
+            {buckets.data.items.length === 0 && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="mt-5 text-xs text-muted-foreground"
+              >
+                Keine Buckets auf dieser Seite.
+              </motion.p>
+            )}
+          </AnimatePresence>
           <div className="mt-4 flex flex-wrap gap-2">
             {buckets.data.items.map((bucket) => (
               <button
@@ -172,26 +187,32 @@ export function FirebaseStorageView({ projectId }: { projectId: string }) {
               </button>
             ))}
           </div>
-          {(bucketPages.length > 1 || buckets.data.nextPageToken) && (
-            <div className="mt-3 flex justify-end gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={bucketPages.length === 1}
-                onClick={() => changeBucketPage(null)}
+          <AnimatePresence initial={false}>
+            {(bucketPages.length > 1 || buckets.data.nextPageToken) && (
+              <motion.div
+                key="presence"
+                {...appear("rise")}
+                className="mt-3 flex justify-end gap-2"
               >
-                <ChevronLeft className="size-3.5" /> Vorherige Buckets
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!buckets.data.nextPageToken}
-                onClick={() => changeBucketPage(buckets.data.nextPageToken)}
-              >
-                Weitere Buckets <ChevronRight className="size-3.5" />
-              </Button>
-            </div>
-          )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={bucketPages.length === 1}
+                  onClick={() => changeBucketPage(null)}
+                >
+                  <ChevronLeft className="size-3.5" /> Vorherige Buckets
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!buckets.data.nextPageToken}
+                  onClick={() => changeBucketPage(buckets.data.nextPageToken)}
+                >
+                  Weitere Buckets <ChevronRight className="size-3.5" />
+                </Button>
+              </motion.div>
+            )}
+          </AnimatePresence>
           {selected && (
             <>
               <div className="mt-4 rounded-xl border bg-background/50 p-3">
@@ -213,19 +234,22 @@ export function FirebaseStorageView({ projectId }: { projectId: string }) {
               </div>
               <div className="mt-5 border-t pt-4">
                 <div className="flex min-w-0 items-center gap-2">
-                  {prefix && (
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="Übergeordneten Ordner öffnen"
-                      onClick={() => {
-                        const parent = prefix.split("/").filter(Boolean).slice(0, -1).join("/");
-                        openFolder(parent ? `${parent}/` : "");
-                      }}
-                    >
-                      <ChevronLeft className="size-4" />
-                    </Button>
-                  )}
+                  <AnimatePresence initial={false}>
+                    {prefix && (
+                      <PresenceButton
+                        key="presence"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="Übergeordneten Ordner öffnen"
+                        onClick={() => {
+                          const parent = prefix.split("/").filter(Boolean).slice(0, -1).join("/");
+                          openFolder(parent ? `${parent}/` : "");
+                        }}
+                      >
+                        <ChevronLeft className="size-4" />
+                      </PresenceButton>
+                    )}
+                  </AnimatePresence>
                   <p className="truncate font-mono text-xs text-muted-foreground">
                     /{selected.name}/{prefix}
                   </p>
@@ -280,35 +304,41 @@ export function FirebaseStorageView({ projectId }: { projectId: string }) {
                     ))}
                   </div>
                 )}
-                {objects.data && (objectPages.length > 1 || objects.data.nextPageToken) && (
-                  <div className="mt-3 flex justify-end gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={objectPages.length === 1}
-                      onClick={() => {
-                        setObjectPages((current) => current.slice(0, -1));
-                        setPreview(null);
-                      }}
+                <AnimatePresence initial={false}>
+                  {objects.data && (objectPages.length > 1 || objects.data.nextPageToken) && (
+                    <motion.div
+                      key="presence"
+                      {...appear("rise")}
+                      className="mt-3 flex justify-end gap-2"
                     >
-                      <ChevronLeft className="size-3.5" /> Zurück
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={!objects.data.nextPageToken}
-                      onClick={() => {
-                        const nextPageToken = objects.data.nextPageToken;
-                        if (nextPageToken) {
-                          setObjectPages((current) => [...current, nextPageToken]);
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={objectPages.length === 1}
+                        onClick={() => {
+                          setObjectPages((current) => current.slice(0, -1));
                           setPreview(null);
-                        }
-                      }}
-                    >
-                      Weiter <ChevronRight className="size-3.5" />
-                    </Button>
-                  </div>
-                )}
+                        }}
+                      >
+                        <ChevronLeft className="size-3.5" /> Zurück
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={!objects.data.nextPageToken}
+                        onClick={() => {
+                          const nextPageToken = objects.data.nextPageToken;
+                          if (nextPageToken) {
+                            setObjectPages((current) => [...current, nextPageToken]);
+                            setPreview(null);
+                          }
+                        }}
+                      >
+                        Weiter <ChevronRight className="size-3.5" />
+                      </Button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
                 {preview && objects.data?.items.some((item) => item.name === preview.name) && (
                   <>
                     <dl className="mt-4 grid gap-3 rounded-xl border bg-background/50 p-3 text-xs sm:grid-cols-2">

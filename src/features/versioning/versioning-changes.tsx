@@ -1,7 +1,9 @@
 import { LoaderCircleIcon, RefreshCwIcon, ScanSearchIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { NewBadge } from "@/components/new-badge";
 import { relativeTime } from "@/lib/branching/model";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear, presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { changeSummary } from "@/lib/versioning/changes";
 import type { DatabaseDrift } from "./use-database-drift";
@@ -53,22 +55,26 @@ export function VersioningChanges({
           {total ? `${total} ${total === 1 ? "Änderung" : "Änderungen"}` : "Keine Änderungen"}
           {feature.isNew && <NewBadge />}
         </span>
-        {drift.scanning && (
-          <span
-            role="status"
-            aria-label={
-              drift.progress
-                ? `Prüfung läuft: ${drift.progress.reused} unverändert übernommen, ${drift.progress.captured} neu gelesen${drift.progress.ignored ? `, ${drift.progress.ignored} ausgeschlossen` : ""}`
-                : "Datenbank wird geprüft"
-            }
-            className="flex shrink-0 items-center gap-1 font-mono text-[10px] text-muted-foreground tabular-nums"
-          >
-            <LoaderCircleIcon aria-hidden className="size-3.5 animate-spin" />
-            {drift.progress && drift.progress.total > 0
-              ? `${drift.progress.done.toLocaleString("de-DE")}/${drift.progress.total.toLocaleString("de-DE")}`
-              : null}
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {drift.scanning && (
+            <motion.span
+              key="presence"
+              {...presence("rise")}
+              role="status"
+              aria-label={
+                drift.progress
+                  ? `Prüfung läuft: ${drift.progress.reused} unverändert übernommen, ${drift.progress.captured} neu gelesen${drift.progress.ignored ? `, ${drift.progress.ignored} ausgeschlossen` : ""}`
+                  : "Datenbank wird geprüft"
+              }
+              className="flex shrink-0 items-center gap-1 font-mono text-[10px] text-muted-foreground tabular-nums"
+            >
+              <LoaderCircleIcon aria-hidden className="size-3.5 animate-spin" />
+              {drift.progress && drift.progress.total > 0
+                ? `${drift.progress.done.toLocaleString("de-DE")}/${drift.progress.total.toLocaleString("de-DE")}`
+                : null}
+            </motion.span>
+          )}
+        </AnimatePresence>
         <button
           type="button"
           aria-pressed={development.showAll}
@@ -105,15 +111,29 @@ export function VersioningChanges({
         <VersioningIgnoreSettings workspace={workspace} onSaved={drift.scan} />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-2">
-        {!drift.ready && (
-          <p className="px-2 py-2 text-[11px] leading-relaxed text-muted-foreground">
-            Oben eine Entwicklungsdatenbank als Arbeitskopie wählen, damit ihre Änderungen hier
-            erscheinen.
-          </p>
-        )}
-        {drift.error && (
-          <p className="px-2 py-2 text-[11px] leading-relaxed text-destructive">{drift.error}</p>
-        )}
+        <AnimatePresence initial={false}>
+          {!drift.ready && (
+            <motion.p
+              key="presence"
+              {...appear("rise")}
+              className="px-2 py-2 text-[11px] leading-relaxed text-muted-foreground"
+            >
+              Oben eine Entwicklungsdatenbank als Arbeitskopie wählen, damit ihre Änderungen hier
+              erscheinen.
+            </motion.p>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {drift.error && (
+            <motion.p
+              key="presence"
+              {...appear("drop")}
+              className="px-2 py-2 text-[11px] leading-relaxed text-destructive"
+            >
+              {drift.error}
+            </motion.p>
+          )}
+        </AnimatePresence>
         <VersioningDriftList drift={drift} onOpen={openDrift} />
         {(development.showAll || summary.files > 0 || !summary.database) && (
           <VersioningChangeList

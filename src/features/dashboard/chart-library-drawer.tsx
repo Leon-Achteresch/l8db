@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ResizableDrawer } from "@/components/resizable-drawer";
@@ -11,9 +12,11 @@ import {
   pickAndReadChart,
   pickAndWriteChart,
 } from "@/lib/chart-file";
+import { copyWithToast } from "@/lib/clipboard";
 import { useDashboardWorkspaceStore } from "@/lib/dashboard-workspace";
 import { CHARTS, type Dashboard, useDashboardsStore } from "@/lib/dashboards";
 import { useListAnimation } from "@/lib/hooks/use-list-animation";
+import { appear } from "@/lib/motion-presets";
 
 export function ChartLibraryDrawer({
   open,
@@ -138,6 +141,22 @@ export function ChartLibraryDrawer({
                   </Button>
                   <Button
                     size="xs"
+                    variant="outline"
+                    onClick={() =>
+                      void copyWithToast(
+                        JSON.stringify(
+                          makeChartFile(chart.widget, chart.dataset, chart.name),
+                          null,
+                          2,
+                        ),
+                        "Chart-Datei",
+                      )
+                    }
+                  >
+                    Kopieren
+                  </Button>
+                  <Button
+                    size="xs"
                     variant="ghost"
                     onClick={() => {
                       if (
@@ -153,14 +172,20 @@ export function ChartLibraryDrawer({
                 </div>
               </article>
             ))}
-          {!library.savedCharts.some((chart) =>
-            chart.name.toLowerCase().includes(search.toLowerCase()),
-          ) && (
-            <p className="text-sm leading-relaxed text-muted-foreground">
-              Noch keine passenden Charts. Speichere einen Chart im Chart-Dialog oder lade eine
-              Chart-Datei.
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {!library.savedCharts.some((chart) =>
+              chart.name.toLowerCase().includes(search.toLowerCase()),
+            ) && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="text-sm leading-relaxed text-muted-foreground"
+              >
+                Noch keine passenden Charts. Speichere einen Chart im Chart-Dialog oder lade eine
+                Chart-Datei.
+              </motion.p>
+            )}
+          </AnimatePresence>
         </div>
       </div>
     </ResizableDrawer>

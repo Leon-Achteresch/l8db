@@ -1035,6 +1035,60 @@ impl DatabaseAdapter for ClickhouseAdapter {
         })
     }
 
+    async fn fetch_rows_json(
+        &self,
+        schema: &str,
+        table: &str,
+        filter: Option<&str>,
+        limit: i64,
+        offset: i64,
+        order_by: Option<&str>,
+        order_desc: bool,
+        _is_view: bool,
+        allow_raw_filter: bool,
+    ) -> Result<String, String> {
+        let where_sql = where_clause(filter, allow_raw_filter)?;
+        let detailed = self.list_table_columns_detailed(schema, table).await?;
+        let columns: Vec<String> = detailed.iter().map(|c| c.name.clone()).collect();
+        let order_sql = match order_by {
+            Some(col) if columns.iter().any(|c| c == col) => format!(
+                " ORDER BY {} {}",
+                quote(col),
+                if order_desc { "DESC" } else { "ASC" }
+            ),
+            _ => String::new(),
+        };
+        let select = if columns.is_empty() {
+            "*".to_string()
+        } else {
+            detailed
+                .iter()
+                .map(|c| {
+                    if c.data_type.starts_with("AggregateFunction(") {
+                        format!("finalizeAggregation({0}) AS {0}", quote(&c.name))
+                    } else {
+                        quote(&c.name)
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let sql = format!(
+            "SELECT {select} FROM {}.{}{}{} LIMIT {} OFFSET {}",
+            quote(schema),
+            quote(table),
+            where_sql,
+            order_sql,
+            limit.max(0),
+            offset.max(0)
+        );
+        let (cols, rows, _) = self.query(&sql).await?;
+        let display = if columns.is_empty() { &cols } else { &columns };
+        Ok(super::json_stream::serialize_grid_table_json(
+            display, &cols, &rows,
+        ))
+    }
+
     async fn count_rows(
         &self,
         schema: &str,
@@ -1075,6 +1129,32 @@ impl DatabaseAdapter for ClickhouseAdapter {
             execution_time_ms: start.elapsed().as_millis() as u64,
             truncated: false,
         })
+    }
+
+    async fn execute_query_json(
+        &self,
+        sql: &str,
+        cap: Option<usize>,
+    ) -> Result<super::RawQueryResult, String> {
+        let start = std::time::Instant::now();
+        let (mut columns, mut rows, written) = self.query(sql).await?;
+        let rows_affected = if columns.is_empty() && first_word(sql) == "INSERT" {
+            written
+        } else {
+            None
+        };
+        if columns.is_empty() && is_mutation(sql) {
+            columns = vec!["status".to_string()];
+            rows = vec![vec![MUTATION_STARTED.into()]];
+        }
+        Ok(super::json_stream::serialize_grid_query_json(
+            &columns,
+            &rows,
+            rows_affected,
+            start.elapsed().as_millis() as u64,
+            cap,
+            false,
+        ))
     }
 
     async fn list_views(&self, schema: Option<&str>) -> Result<Vec<TableInfo>, String> {

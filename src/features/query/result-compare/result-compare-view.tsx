@@ -8,10 +8,13 @@ import {
   TriangleAlertIcon,
 } from "lucide-react";
 import { MorphIcon } from "morphicons/react";
+import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, type SetStateAction, useMemo, useState } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import type { QueryResult } from "@/lib/db";
 import { useActiveMasks } from "@/lib/masking-display";
+import { appear, presence } from "@/lib/motion-presets";
 import {
   compareResults,
   detectKeyColumns,
@@ -140,16 +143,19 @@ export function ResultCompareView({
     body = (
       <ResultCompareNotice icon={<TriangleAlertIcon />} title="Zeilen lassen sich nicht zuordnen">
         <p>{comparison.error}</p>
-        {keyColumns.length > 0 && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="mt-3 h-7 text-xs"
-            onClick={() => setChosenKey([])}
-          >
-            Ganze Zeilen vergleichen
-          </Button>
-        )}
+        <AnimatePresence initial={false}>
+          {keyColumns.length > 0 && (
+            <PresenceButton
+              key="presence"
+              size="sm"
+              variant="outline"
+              className="mt-3 h-7 text-xs"
+              onClick={() => setChosenKey([])}
+            >
+              Ganze Zeilen vergleichen
+            </PresenceButton>
+          )}
+        </AnimatePresence>
       </ResultCompareNotice>
     );
   } else if (comparison.changes.length === 0) {
@@ -172,7 +178,13 @@ export function ResultCompareView({
           ? ` (zugeordnet über ${comparison.keyColumns.join(", ")})`
           : ""}
         .
-        {columnNote.length > 0 && <span className="block">Außerdem: {columnNote.join("; ")}.</span>}
+        <AnimatePresence initial={false}>
+          {columnNote.length > 0 && (
+            <motion.span key="presence" {...appear("rise")} className="block">
+              Außerdem: {columnNote.join("; ")}.
+            </motion.span>
+          )}
+        </AnimatePresence>
       </ResultCompareNotice>
     );
   } else {
@@ -245,23 +257,27 @@ export function ResultCompareView({
               onChange={setChosenKey}
             />
           )}
-          {pair && (
-            <Button
-              size="sm"
-              variant={runs.pinned ? "secondary" : "ghost"}
-              className="h-7 gap-1.5 px-2 text-xs"
-              aria-pressed={runs.pinned}
-              title={
-                runs.pinned
-                  ? "Die Basis bleibt bei weiteren Läufen bestehen. Klicken, um immer mit dem vorherigen Lauf zu vergleichen."
-                  : "Diese Basis für weitere Läufe festhalten"
-              }
-              onClick={() => onRunsChange((current) => ({ ...current, pinned: !current.pinned }))}
-            >
-              <PinIcon className={cn("size-3", runs.pinned && "fill-current")} />
-              <span className="hidden @min-[44rem]/compare:inline">Basis halten</span>
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {pair && (
+              <PresenceButton
+                key="presence"
+                exit={false}
+                size="sm"
+                variant={runs.pinned ? "secondary" : "ghost"}
+                className="h-7 gap-1.5 px-2 text-xs"
+                aria-pressed={runs.pinned}
+                title={
+                  runs.pinned
+                    ? "Die Basis bleibt bei weiteren Läufen bestehen. Klicken, um immer mit dem vorherigen Lauf zu vergleichen."
+                    : "Diese Basis für weitere Läufe festhalten"
+                }
+                onClick={() => onRunsChange((current) => ({ ...current, pinned: !current.pinned }))}
+              >
+                <PinIcon className={cn("size-3", runs.pinned && "fill-current")} />
+                <span className="hidden @min-[44rem]/compare:inline">Basis halten</span>
+              </PresenceButton>
+            )}
+          </AnimatePresence>
           {actions}
           <Button
             size="icon-sm"
@@ -276,72 +292,90 @@ export function ResultCompareView({
         </div>
       </div>
 
-      {pair && comparison && counts && (
-        <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b px-2 py-1.5 text-[11px] text-muted-foreground">
-          <fieldset aria-label="Unterschiede filtern" className="flex items-center gap-0.5">
-            {total > 0 &&
-              filters.map((option) => {
-                const pressed = activeFilter === option.value;
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    aria-pressed={pressed}
-                    onClick={() => {
-                      setFilter(pressed ? "all" : option.value);
-                      setSelectedId(null);
-                    }}
-                    className={cn(
-                      "flex h-6 items-center gap-1.5 rounded-md px-2 tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
-                      pressed
-                        ? "bg-accent text-foreground ring-1 ring-border"
-                        : "hover:bg-muted hover:text-foreground",
-                    )}
+      <AnimatePresence initial={false}>
+        {pair && comparison && counts && (
+          <motion.div
+            key="presence"
+            {...presence("rise")}
+            className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b px-2 py-1.5 text-[11px] text-muted-foreground"
+          >
+            <fieldset aria-label="Unterschiede filtern" className="flex items-center gap-0.5">
+              {total > 0 &&
+                filters.map((option) => {
+                  const pressed = activeFilter === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={pressed}
+                      onClick={() => {
+                        setFilter(pressed ? "all" : option.value);
+                        setSelectedId(null);
+                      }}
+                      className={cn(
+                        "flex h-6 items-center gap-1.5 rounded-md px-2 tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
+                        pressed
+                          ? "bg-accent text-foreground ring-1 ring-border"
+                          : "hover:bg-muted hover:text-foreground",
+                      )}
+                    >
+                      {option.value !== "all" && (
+                        <span
+                          aria-hidden="true"
+                          className={cn("size-1.5 rounded-full", CHANGE_TONE[option.value].dot)}
+                        />
+                      )}
+                      {option.value === "all" && option.label}
+                      <span className="font-medium text-foreground/90">{option.count}</span>
+                      {option.value !== "all" && option.label}
+                    </button>
+                  );
+                })}
+              <span className="px-2 tabular-nums">{counts.equal} gleich</span>
+            </fieldset>
+            <div className="ml-auto flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-1">
+              <span>
+                Basis{" "}
+                <time className="font-mono text-foreground/80">{clock(pair.baseline.at)}</time> ·{" "}
+                {rowsLabel(pair.baseline.result.rows.length)}
+              </span>
+              <ArrowRightIcon aria-label="verglichen mit" className="size-3" />
+              <span>
+                Jetzt <time className="font-mono text-foreground/80">{clock(pair.latest.at)}</time>{" "}
+                · {rowsLabel(pair.latest.result.rows.length)}
+              </span>
+              <AnimatePresence initial={false}>
+                {!sameSql(pair.baseline.sql, pair.latest.sql) && (
+                  <motion.span
+                    key="presence"
+                    {...appear("fade")}
+                    className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary"
+                    title={`SQL der Basis:\n${pair.baseline.sql}`}
                   >
-                    {option.value !== "all" && (
-                      <span
-                        aria-hidden="true"
-                        className={cn("size-1.5 rounded-full", CHANGE_TONE[option.value].dot)}
-                      />
-                    )}
-                    {option.value === "all" && option.label}
-                    <span className="font-medium text-foreground/90">{option.count}</span>
-                    {option.value !== "all" && option.label}
-                  </button>
-                );
-              })}
-            <span className="px-2 tabular-nums">{counts.equal} gleich</span>
-          </fieldset>
-          <div className="ml-auto flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-1">
-            <span>
-              Basis <time className="font-mono text-foreground/80">{clock(pair.baseline.at)}</time>{" "}
-              · {rowsLabel(pair.baseline.result.rows.length)}
-            </span>
-            <ArrowRightIcon aria-label="verglichen mit" className="size-3" />
-            <span>
-              Jetzt <time className="font-mono text-foreground/80">{clock(pair.latest.at)}</time> ·{" "}
-              {rowsLabel(pair.latest.result.rows.length)}
-            </span>
-            {!sameSql(pair.baseline.sql, pair.latest.sql) && (
-              <span
-                className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary"
-                title={`SQL der Basis:\n${pair.baseline.sql}`}
-              >
-                Andere SQL
-              </span>
-            )}
-            {comparison.columns.added.length + comparison.columns.removed.length > 0 && (
-              <span className="truncate" title="Nur gemeinsame Spalten werden verglichen">
-                Spalten{" "}
-                {[
-                  ...comparison.columns.added.map((column) => `+${column}`),
-                  ...comparison.columns.removed.map((column) => `−${column}`),
-                ].join(" ")}
-              </span>
-            )}
-          </div>
-        </div>
-      )}
+                    Andere SQL
+                  </motion.span>
+                )}
+              </AnimatePresence>
+              <AnimatePresence initial={false}>
+                {comparison.columns.added.length + comparison.columns.removed.length > 0 && (
+                  <motion.span
+                    key="presence"
+                    {...appear("fade")}
+                    className="truncate"
+                    title="Nur gemeinsame Spalten werden verglichen"
+                  >
+                    Spalten{" "}
+                    {[
+                      ...comparison.columns.added.map((column) => `+${column}`),
+                      ...comparison.columns.removed.map((column) => `−${column}`),
+                    ].join(" ")}
+                  </motion.span>
+                )}
+              </AnimatePresence>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <div className="flex min-h-0 flex-1 flex-col">{body}</div>
     </section>

@@ -11,10 +11,10 @@ import { ColorSchemePreview } from "@/features/settings/color-scheme-preview";
 import { ThemeVariantFields } from "@/features/settings/theme-variant-fields";
 import { isAbort } from "@/lib/ai/editor/client";
 import type { AppTheme, ThemeMode } from "@/lib/app-themes";
-import { copyText } from "@/lib/clipboard";
+import { copyText, copyWithToast } from "@/lib/clipboard";
 import { useSettingsStore } from "@/lib/settings";
 import { runThemeAi, THEME_AI_MAX_PROMPT, themeAiAvailable } from "@/lib/theme-ai";
-import { pickAndWriteTheme, themeAiPrompt } from "@/lib/theme-file";
+import { pickAndWriteTheme, serializeThemeFile, themeAiPrompt } from "@/lib/theme-file";
 
 type Props = {
   themeId: string | null;
@@ -175,6 +175,13 @@ export function ThemeEditorDialog({ themeId, onClose }: Props) {
                 Löschen
               </Button>
               <div className="flex gap-2">
+                <Button
+                  variant="ghost"
+                  onClick={() => void copyWithToast(serializeThemeFile(draft), "Theme")}
+                >
+                  <CopyIcon />
+                  Kopieren
+                </Button>
                 <Button variant="ghost" onClick={() => void exportTheme()}>
                   <DownloadIcon />
                   Exportieren

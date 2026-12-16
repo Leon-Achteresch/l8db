@@ -2,7 +2,7 @@ import {
   storeSecret as persistSecret,
   loadSecret as readSecret,
   deleteSecret as removeSecret,
-} from "@/lib/db";
+} from "@/lib/db/admin";
 import { isTrackedSecret, recordSecretEdit } from "@/lib/secret-edits";
 import { reportSecretStorage } from "@/lib/secret-storage-status";
 

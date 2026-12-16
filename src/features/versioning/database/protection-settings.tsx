@@ -1,6 +1,8 @@
 import { EyeOffIcon, LockIcon, LockOpenIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { branchingUpdate, type ProtectionLevel } from "@/lib/db";
+import { appear } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { NameConfirmDialog } from "./name-confirm-dialog";
 import type { BranchingWorkspace } from "./use-branching";
@@ -82,11 +84,17 @@ export function ProtectionSettings({ workspace }: { workspace: BranchingWorkspac
           );
         })}
       </div>
-      {!owner && (
-        <p className="text-[11px] text-muted-foreground">
-          Nur der Eigentümer ({root.owner}) oder ein Superuser kann die Schutzstufe ändern.
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {!owner && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            className="text-[11px] text-muted-foreground"
+          >
+            Nur der Eigentümer ({root.owner}) oder ein Superuser kann die Schutzstufe ändern.
+          </motion.p>
+        )}
+      </AnimatePresence>
       <p className="text-[11px] leading-relaxed text-muted-foreground">
         Die Schutzstufe ist eine Leitplanke für l8db, kein Ersatz für Datenbankrechte: Wer
         Eigentümer ist, kann sie auch per SQL ändern. Jede Änderung wird protokolliert.

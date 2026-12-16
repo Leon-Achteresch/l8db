@@ -9,26 +9,26 @@ import { eq, findTable, isPackage } from "./resolve";
 import { findRef, type QueryScope, scopeAt } from "./scope";
 import type { SnippetLike, SqlObjectRegistry, Suggestion } from "./types";
 
+const TRAILING_WORD_RE = /[\w$#]+$/;
+const DOT_QUALIFIER_RE = /"?([\w$#]+)"?\s*\.\s*[\w$#]*$/;
+const TABLE_PATTERNS = [
+  /\bFROM\b\s*(?:[\w".]+\s*,\s*)*$/,
+  /\bJOIN\b\s*$/,
+  /\bINTO\b\s*$/,
+  /\bUPDATE\b\s*$/,
+  /\bTABLE\b\s*$/,
+  /\bTRUNCATE\b\s*$/,
+];
+const COLUMN_PATTERNS = [
+  /\b(?:SELECT|SET|RETURNING|BY)\b\s*(?:[\s\S]*,\s*)?$/,
+  /\b(?:WHERE|HAVING)\b\s*(?:[\s\S]*\b(?:AND|OR)\b\s*)?$/,
+  /\b(?:ON|AND|OR)\b\s*$/,
+];
+
 function analyzeContext(textBeforeCursor: string): "table" | "column" | "general" {
-  const upper = textBeforeCursor
-    .slice(-2000)
-    .replace(/[\w$#]+$/, "")
-    .toUpperCase();
-  const tablePatterns = [
-    /\bFROM\b\s*(?:[\w".]+\s*,\s*)*$/,
-    /\bJOIN\b\s*$/,
-    /\bINTO\b\s*$/,
-    /\bUPDATE\b\s*$/,
-    /\bTABLE\b\s*$/,
-    /\bTRUNCATE\b\s*$/,
-  ];
-  const columnPatterns = [
-    /\b(?:SELECT|SET|RETURNING|BY)\b\s*(?:[\s\S]*,\s*)?$/,
-    /\b(?:WHERE|HAVING)\b\s*(?:[\s\S]*\b(?:AND|OR)\b\s*)?$/,
-    /\b(?:ON|AND|OR)\b\s*$/,
-  ];
-  if (tablePatterns.some((p) => p.test(upper))) return "table";
-  if (columnPatterns.some((p) => p.test(upper))) return "column";
+  const upper = textBeforeCursor.slice(-2000).replace(TRAILING_WORD_RE, "").toUpperCase();
+  if (TABLE_PATTERNS.some((p) => p.test(upper))) return "table";
+  if (COLUMN_PATTERNS.some((p) => p.test(upper))) return "column";
   return "general";
 }
 
@@ -185,8 +185,18 @@ interface RegistryIndex {
 
 const registryIndexes = new WeakMap<SqlObjectRegistry, RegistryIndex>();
 
-type Build = Generator<void, RegistryIndex>;
-const pending = new WeakMap<SqlObjectRegistry, Build>();
+type ColumnGroupAccum = {
+  columns: ColumnInfo[];
+  firstType: string;
+  lastType: string;
+  types?: Set<string>;
+};
+
+interface PendingBuild {
+  step: (deadline: number) => RegistryIndex | null;
+}
+
+const pending = new WeakMap<SqlObjectRegistry, PendingBuild>();
 const indexedColumns = new WeakMap<
   ColumnInfo[],
   Pick<RegistryIndex, "columnGroups" | "columnsByTable" | "dialect">
@@ -196,53 +206,36 @@ const relationLists = new WeakMap<
   { dialect?: DatabaseKind; kind: string; table: Suggestion[]; general: Suggestion[] }
 >();
 
-function* buildRegistryIndex(registry: SqlObjectRegistry): Build {
+function createRegistryBuilder(registry: SqlObjectRegistry): PendingBuild {
   const dialect = registry.dialect;
+  let phase = 0;
   let columns = indexedColumns.get(registry.columns);
-  if (!columns || columns.dialect !== dialect) {
-    const existing = columnIndexes.get(registry.columns);
-    const byTable = existing ?? new Map<string, ColumnInfo[]>();
-    const groups = new Map<string, { columns: ColumnInfo[]; types?: Set<string> }>();
-    let lastTable: string | undefined;
-    let bucket: ColumnInfo[] = [];
-    let n = 0;
-    for (const column of registry.columns) {
-      if (!existing) {
-        if (lastTable !== column.table) {
-          lastTable = column.table;
-          const folded = lastTable.toLowerCase();
-          bucket = byTable.get(folded) ?? [];
-          byTable.set(folded, bucket);
-        }
-        bucket.push(column);
-      }
-      const group = groups.get(column.name);
-      if (group) {
-        group.columns.push(column);
-        if (column.data_type !== group.columns[0].data_type) {
-          group.types ??= new Set([group.columns[0].data_type]);
-          group.types.add(column.data_type);
-        }
-      } else groups.set(column.name, { columns: [column] });
-      if (++n % 512 === 0) yield;
-    }
-    const columnGroups: RegistryIndex["columnGroups"] = [];
-    for (const [name, group] of groups) {
-      columnGroups.push({
-        name,
-        columns: group.columns,
-        suggestion: sharedColumnSuggestion(
-          group.columns,
-          dialect,
-          group.types ? [...group.types].join(" | ") : group.columns[0].data_type,
-        ),
-      });
-      if (++n % 128 === 0) yield;
-    }
-    columns = { dialect, columnsByTable: byTable, columnGroups };
-    if (!existing) columnIndexes.set(registry.columns, byTable);
-    indexedColumns.set(registry.columns, columns);
-  }
+  const needColumns = !columns || columns.dialect !== dialect;
+  const existingByTable = needColumns ? columnIndexes.get(registry.columns) : undefined;
+  const byTable = existingByTable ?? new Map<string, ColumnInfo[]>();
+  const groups = new Map<string, ColumnGroupAccum>();
+  let groupEntries: Array<[string, ColumnGroupAccum]> | null = null;
+  const columnGroups: RegistryIndex["columnGroups"] = [];
+  let lastTable: string | undefined;
+  let bucket: ColumnInfo[] = [];
+  let colIdx = 0;
+  let grpIdx = 0;
+  let relKindIdx = 0;
+  let relIdx = 0;
+  let relOwner: string | undefined;
+  let relQuotedOwner = "";
+  let currentRelList: {
+    dialect?: DatabaseKind;
+    kind: string;
+    table: Suggestion[];
+    general: Suggestion[];
+  } | null = null;
+  let copyIdx = 0;
+  let routineKindIdx = 0;
+  let routineIdx = 0;
+  const tableContext: Suggestion[] = [];
+  const generalRelations: Suggestion[] = [];
+  const schemas = registry.schemas;
   const schemaSuggestion = (schema: string, sortPrefix: string): Suggestion => ({
     label: schema,
     kind: "schema",
@@ -250,67 +243,230 @@ function* buildRegistryIndex(registry: SqlObjectRegistry): Build {
     insertText: quoteIdent(schema, dialect),
     sortText: `${sortPrefix}_${schema}`,
   });
-  const tableContext: Suggestion[] = [];
-  const generalRelations: Suggestion[] = [];
-  let n = 0;
-  for (const schema of registry.schemas) {
-    tableContext.push(schemaSuggestion(schema, "0"));
-    if (++n % 128 === 0) yield;
-  }
-  for (const kind of ["table", "view"] as const) {
-    const rows = kind === "table" ? registry.tables : registry.views;
-    let list = relationLists.get(rows);
-    if (!list || list.kind !== kind || list.dialect !== dialect) {
-      list = { dialect, kind, table: [], general: [] };
-      let owner: string | undefined;
-      let quotedOwner = "";
-      for (const row of rows) {
-        const quoted = quoteIdent(row.name, dialect);
-        if (owner !== row.schema) {
-          owner = row.schema;
-          quotedOwner = quoteIdent(owner, dialect);
+
+  const finish = (): RegistryIndex => {
+    const index: RegistryIndex = {
+      ...(columns as Pick<RegistryIndex, "columnGroups" | "columnsByTable" | "dialect">),
+      tableContext,
+      generalRelations,
+    };
+    registryIndexes.set(registry, index);
+    pending.delete(registry);
+    return index;
+  };
+
+  return {
+    step(deadline: number): RegistryIndex | null {
+      const checkBudget = deadline > 0;
+      const cols = registry.columns;
+      const colsLen = cols.length;
+      if (phase === 0) {
+        if (!needColumns) {
+          phase = 2;
+        } else {
+          while (colIdx < colsLen) {
+            const end = Math.min(colsLen, colIdx + 1024);
+            if (!existingByTable) {
+              for (let i = colIdx; i < end; i++) {
+                const column = cols[i];
+                const tbl = column.table;
+                if (lastTable !== tbl) {
+                  lastTable = tbl;
+                  const folded = tbl.toLowerCase();
+                  let nextBucket = byTable.get(folded);
+                  if (!nextBucket) {
+                    nextBucket = [];
+                    byTable.set(folded, nextBucket);
+                  }
+                  bucket = nextBucket;
+                }
+                bucket.push(column);
+                const colName = column.name;
+                const group = groups.get(colName);
+                if (group) {
+                  group.columns.push(column);
+                  const dt = column.data_type;
+                  if (dt !== group.firstType && dt !== group.lastType) {
+                    group.lastType = dt;
+                    if (!group.types) group.types = new Set([group.firstType]);
+                    group.types.add(dt);
+                  }
+                } else {
+                  const dt = column.data_type;
+                  groups.set(colName, { columns: [column], firstType: dt, lastType: dt });
+                }
+              }
+            } else {
+              for (let i = colIdx; i < end; i++) {
+                const column = cols[i];
+                const colName = column.name;
+                const group = groups.get(colName);
+                if (group) {
+                  group.columns.push(column);
+                  const dt = column.data_type;
+                  if (dt !== group.firstType && dt !== group.lastType) {
+                    group.lastType = dt;
+                    if (!group.types) group.types = new Set([group.firstType]);
+                    group.types.add(dt);
+                  }
+                } else {
+                  const dt = column.data_type;
+                  groups.set(colName, { columns: [column], firstType: dt, lastType: dt });
+                }
+              }
+            }
+            colIdx = end;
+            if (checkBudget && performance.now() >= deadline) return null;
+          }
+          groupEntries = [...groups.entries()];
+          phase = 1;
         }
-        list.table.push(relationItem(row, kind, quoted, 2, false), {
-          label: `${row.schema}.${row.name}`,
-          kind,
-          detail: kind,
-          insertText: `${quotedOwner}.${quoted}`,
-          sortText: `1_${row.schema}_${row.name}`,
-        });
-        list.general.push(relationItem(row, kind, quoted, 1, false));
-        if (++n % 128 === 0) yield;
       }
-      relationLists.set(rows, list);
-    }
-    for (const item of list.table) {
-      tableContext.push(item);
-      if (++n % 1024 === 0) yield;
-    }
-    for (const item of list.general) {
-      generalRelations.push(item);
-      if (++n % 1024 === 0) yield;
-    }
-  }
-  for (const kind of ["function", "procedure"] as const) {
-    for (const fn of kind === "function" ? registry.functions : registry.procedures) {
-      generalRelations.push(routineItem(fn, kind, dialect, false));
-      if (++n % 128 === 0) yield;
-    }
-  }
-  for (const schema of registry.schemas) {
-    generalRelations.push(schemaSuggestion(schema, "2"));
-    if (++n % 128 === 0) yield;
-  }
-  const index = { ...columns, tableContext, generalRelations };
-  registryIndexes.set(registry, index);
-  pending.delete(registry);
-  return index;
+      if (phase === 1) {
+        const entries = groupEntries ?? [];
+        const len = entries.length;
+        while (grpIdx < len) {
+          const end = Math.min(len, grpIdx + 128);
+          for (let i = grpIdx; i < end; i++) {
+            const [name, group] = entries[i];
+            columnGroups.push({
+              name,
+              columns: group.columns,
+              suggestion: sharedColumnSuggestion(
+                group.columns,
+                dialect,
+                group.types ? [...group.types].join(" | ") : group.firstType,
+              ),
+            });
+          }
+          grpIdx = end;
+          if (checkBudget && performance.now() >= deadline) return null;
+        }
+        columns = { dialect, columnsByTable: byTable, columnGroups };
+        if (!existingByTable) columnIndexes.set(registry.columns, byTable);
+        indexedColumns.set(registry.columns, columns);
+        phase = 2;
+      }
+      if (phase === 2) {
+        for (let i = 0; i < schemas.length; i++) {
+          tableContext.push(schemaSuggestion(schemas[i], "0"));
+        }
+        phase = 3;
+        if (checkBudget && performance.now() >= deadline) return null;
+      }
+      if (phase === 3) {
+        while (relKindIdx < 2) {
+          const kind = relKindIdx === 0 ? "table" : "view";
+          const rows = relKindIdx === 0 ? registry.tables : registry.views;
+          if (!currentRelList) {
+            const cached = relationLists.get(rows);
+            if (cached && cached.kind === kind && cached.dialect === dialect) {
+              currentRelList = cached;
+              relIdx = rows.length;
+            } else {
+              currentRelList = { dialect, kind, table: [], general: [] };
+              relIdx = 0;
+              relOwner = undefined;
+              relQuotedOwner = "";
+            }
+          }
+          const rowsLen = rows.length;
+          while (relIdx < rowsLen) {
+            const end = Math.min(rowsLen, relIdx + 256);
+            const tblOut = currentRelList.table;
+            const genOut = currentRelList.general;
+            for (let i = relIdx; i < end; i++) {
+              const row = rows[i];
+              const quoted = quoteIdent(row.name, dialect);
+              if (relOwner !== row.schema) {
+                relOwner = row.schema;
+                relQuotedOwner = quoteIdent(relOwner, dialect);
+              }
+              const detail = `${kind} · ${row.schema}`;
+              tblOut.push(
+                {
+                  label: row.name,
+                  kind,
+                  detail,
+                  insertText: quoted,
+                  sortText: `2_${row.name}`,
+                  afterDot: false,
+                },
+                {
+                  label: `${row.schema}.${row.name}`,
+                  kind,
+                  detail: kind,
+                  insertText: `${relQuotedOwner}.${quoted}`,
+                  sortText: `1_${row.schema}_${row.name}`,
+                },
+              );
+              genOut.push({
+                label: row.name,
+                kind,
+                detail,
+                insertText: quoted,
+                sortText: `1_${row.name}`,
+                afterDot: false,
+              });
+            }
+            relIdx = end;
+            if (checkBudget && performance.now() >= deadline) return null;
+          }
+          if (relationLists.get(rows) !== currentRelList) {
+            relationLists.set(rows, currentRelList);
+          }
+          const srcTbl = currentRelList.table;
+          const srcGen = currentRelList.general;
+          while (copyIdx < srcTbl.length) {
+            const end = Math.min(srcTbl.length, copyIdx + 4096);
+            for (let i = copyIdx; i < end; i++) tableContext.push(srcTbl[i]);
+            copyIdx = end;
+            if (checkBudget && performance.now() >= deadline) return null;
+          }
+          let genCopyIdx = copyIdx - srcTbl.length;
+          while (genCopyIdx < srcGen.length) {
+            const end = Math.min(srcGen.length, genCopyIdx + 4096);
+            for (let i = genCopyIdx; i < end; i++) generalRelations.push(srcGen[i]);
+            genCopyIdx = end;
+            copyIdx = srcTbl.length + genCopyIdx;
+            if (checkBudget && performance.now() >= deadline) return null;
+          }
+          currentRelList = null;
+          copyIdx = 0;
+          relKindIdx++;
+        }
+        phase = 4;
+      }
+      if (phase === 4) {
+        while (routineKindIdx < 2) {
+          const kind = routineKindIdx === 0 ? "function" : "procedure";
+          const list = routineKindIdx === 0 ? registry.functions : registry.procedures;
+          const len = list.length;
+          while (routineIdx < len) {
+            const end = Math.min(len, routineIdx + 256);
+            for (let i = routineIdx; i < end; i++) {
+              generalRelations.push(routineItem(list[i], kind, dialect, false));
+            }
+            routineIdx = end;
+            if (checkBudget && performance.now() >= deadline) return null;
+          }
+          routineIdx = 0;
+          routineKindIdx++;
+        }
+        for (let i = 0; i < schemas.length; i++) {
+          generalRelations.push(schemaSuggestion(schemas[i], "2"));
+        }
+        phase = 5;
+      }
+      return finish();
+    },
+  };
 }
 
-function builder(registry: SqlObjectRegistry) {
+function builder(registry: SqlObjectRegistry): PendingBuild {
   let build = pending.get(registry);
   if (!build) {
-    build = buildRegistryIndex(registry);
+    build = createRegistryBuilder(registry);
     pending.set(registry, build);
   }
   return build;
@@ -320,9 +476,7 @@ function registryIndex(registry: SqlObjectRegistry): RegistryIndex {
   const cached = registryIndexes.get(registry);
   if (cached) return cached;
   const build = builder(registry);
-  let result = build.next();
-  while (!result.done) result = build.next();
-  return result.value;
+  return build.step(0) as RegistryIndex;
 }
 
 export function cancelCompletionPreparation(registry: SqlObjectRegistry): void {
@@ -332,14 +486,12 @@ export function cancelCompletionPreparation(registry: SqlObjectRegistry): void {
 export function prepareCompletionSlice(registry: SqlObjectRegistry): boolean {
   if (registryIndexes.has(registry)) return true;
   const build = builder(registry);
-  const end = performance.now() + 2;
-  do {
-    if (build.next().done) return true;
-  } while (performance.now() < end);
-  return false;
+  return build.step(performance.now() + 2) !== null;
 }
 
 const generalColumns = new WeakMap<RegistryIndex, { key: string; items: Suggestion[] }>();
+const generalCompleteCache = new WeakMap<RegistryIndex, { key: string; items: Suggestion[] }>();
+const tableCompleteCache = new WeakMap<RegistryIndex, Suggestion[]>();
 
 export function prepareCompletions(registry: SqlObjectRegistry): void {
   registryIndex(registry);
@@ -405,7 +557,7 @@ export function suggestCompletions(
 ): Suggestion[] {
   const index = registryIndex(registry);
   const dialect = registry.dialect;
-  const dotMatch = /"?([\w$#]+)"?\s*\.\s*[\w$#]*$/.exec(lineBeforeCursor);
+  const dotMatch = DOT_QUALIFIER_RE.exec(lineBeforeCursor);
   if (dotMatch) {
     const qualifier = dotMatch[1];
     const ref = findRef(scope, qualifier);
@@ -427,8 +579,18 @@ export function suggestCompletions(
     return columnSuggestions(columns, (c) => `0_${c.name}`, true, dialect);
   }
 
+  const statics = dialect === "clickhouse" ? CLICKHOUSE_SUGGESTIONS : STATIC_SUGGESTIONS;
+  const hasSnippets = snippets.length > 0;
   let suggestions: Suggestion[];
   if (analyzeContext(textBeforeCursor) === "table") {
+    if (!hasSnippets && scope.ctes.length === 0) {
+      let cached = tableCompleteCache.get(index);
+      if (!cached) {
+        cached = index.tableContext.concat(statics);
+        tableCompleteCache.set(index, cached);
+      }
+      return cached;
+    }
     suggestions = scope.ctes.map<Suggestion>((cte) => ({
       label: cte.name,
       kind: "table",
@@ -440,11 +602,26 @@ export function suggestCompletions(
     suggestions = suggestions.concat(index.tableContext);
   } else {
     const referenced = new Set<string>();
+    let hasDerived = false;
     suggestions = [];
     for (const ref of scope.tables) {
-      if (ref.columns)
+      if (ref.columns) {
+        hasDerived = true;
         suggestions.push(...derivedColumnSuggestions(ref.columns, ref.name, false, dialect));
-      else referenced.add(ref.name.toLowerCase());
+      } else {
+        referenced.add(ref.name.toLowerCase());
+      }
+    }
+    if (!hasSnippets && !hasDerived) {
+      const key = `${dialect ?? ""}\x01${[...referenced].join("\0")}`;
+      const cached = generalCompleteCache.get(index);
+      if (cached?.key === key) return cached.items;
+      const built = generalColumnSuggestions(index, referenced).concat(
+        index.generalRelations,
+        statics,
+      );
+      generalCompleteCache.set(index, { key, items: built });
+      return built;
     }
     suggestions = suggestions.concat(
       generalColumnSuggestions(index, referenced),
@@ -466,8 +643,7 @@ export function suggestCompletions(
     });
   }
 
-  for (const item of dialect === "clickhouse" ? CLICKHOUSE_SUGGESTIONS : STATIC_SUGGESTIONS)
-    suggestions.push(item);
+  for (const item of statics) suggestions.push(item);
 
   return suggestions;
 }

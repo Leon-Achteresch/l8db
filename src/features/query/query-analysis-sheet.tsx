@@ -1,5 +1,7 @@
 import { AlertTriangleIcon, GaugeIcon, LoaderIcon, TimerIcon, XIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import {
   Accordion,
   AccordionContent,
@@ -10,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { presence } from "@/lib/motion-presets";
 
 export interface QueryAnalysisProps {
   section: "plan" | "perf";
@@ -55,34 +58,42 @@ export function QueryAnalysisSheet({
           aria-label="Analyse ausführen"
           className="shrink-0 px-4 pt-4 [&>button]:flex-1 [&>button]:text-xs"
         >
-          {explainSupported && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!explainEnabled || planLoading}
-              onClick={() => onExplain(false)}
-              title="Ausführungsplan anzeigen, führt nichts aus"
-            >
-              {planLoading ? (
-                <LoaderIcon className="size-3.5 animate-spin" />
-              ) : (
+          <AnimatePresence initial={false}>
+            {explainSupported && (
+              <PresenceButton
+                key="presence"
+                exit={false}
+                size="sm"
+                variant="outline"
+                disabled={!explainEnabled || planLoading}
+                onClick={() => onExplain(false)}
+                title="Ausführungsplan anzeigen, führt nichts aus"
+              >
+                {planLoading ? (
+                  <LoaderIcon className="size-3.5 animate-spin" />
+                ) : (
+                  <GaugeIcon className="size-3.5" />
+                )}
+                Plan
+              </PresenceButton>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {explainSupported && analyzeSupported && (
+              <PresenceButton
+                key="presence"
+                exit={false}
+                size="sm"
+                variant="outline"
+                disabled={!explainEnabled || planLoading}
+                onClick={() => onExplain(true)}
+                title="Achtung: führt die Query wirklich aus und misst sie"
+              >
                 <GaugeIcon className="size-3.5" />
-              )}
-              Plan
-            </Button>
-          )}
-          {explainSupported && analyzeSupported && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!explainEnabled || planLoading}
-              onClick={() => onExplain(true)}
-              title="Achtung: führt die Query wirklich aus und misst sie"
-            >
-              <GaugeIcon className="size-3.5" />
-              Plan + Messung
-            </Button>
-          )}
+                Plan + Messung
+              </PresenceButton>
+            )}
+          </AnimatePresence>
           <Button
             size="sm"
             variant="outline"
@@ -95,20 +106,26 @@ export function QueryAnalysisSheet({
           </Button>
         </ButtonGroup>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-          {planError && (
-            <div className="mt-3 flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2">
-              <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-destructive" />
-              <p className="min-w-0 flex-1 text-xs break-words text-destructive">{planError}</p>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-5 shrink-0 px-1.5 text-[10px]"
-                onClick={onPlanErrorDismiss}
+          <AnimatePresence initial={false}>
+            {planError && (
+              <motion.div
+                key="presence"
+                {...presence("drop")}
+                className="mt-3 flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2"
               >
-                <XIcon className="size-3" />
-              </Button>
-            </div>
-          )}
+                <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-destructive" />
+                <p className="min-w-0 flex-1 text-xs break-words text-destructive">{planError}</p>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-5 shrink-0 px-1.5 text-[10px]"
+                  onClick={onPlanErrorDismiss}
+                >
+                  <XIcon className="size-3" />
+                </Button>
+              </motion.div>
+            )}
+          </AnimatePresence>
           <Accordion
             type="single"
             collapsible
@@ -138,13 +155,19 @@ export function QueryAnalysisSheet({
               </AccordionContent>
             </AccordionItem>
           </Accordion>
-          {explainSupported && !plan && section === "plan" && (
-            <p className="px-1 py-3 text-xs text-muted-foreground">
-              {analyzeSupported
-                ? "„Plan“ führt nichts aus. „Plan + Messung“ führt die Abfrage aus."
-                : "„Plan“ führt nichts aus."}
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {explainSupported && !plan && section === "plan" && (
+              <motion.p
+                key="presence"
+                {...presence("rise")}
+                className="px-1 py-3 text-xs text-muted-foreground"
+              >
+                {analyzeSupported
+                  ? "„Plan“ führt nichts aus. „Plan + Messung“ führt die Abfrage aus."
+                  : "„Plan“ führt nichts aus."}
+              </motion.p>
+            )}
+          </AnimatePresence>
         </div>
       </SheetContent>
     </Sheet>

@@ -6,13 +6,13 @@ import { AppHotkeyBindings } from "@/features/shell/app-hotkey-bindings";
 import { aiEnabled } from "@/lib/ai/access";
 import { useAiStore } from "@/lib/ai/store";
 import { useActiveConnection } from "@/lib/connections";
-import { openAppWindow } from "@/lib/db";
+import { openAppWindow } from "@/lib/db/windows";
 import { isEasyModeTabVisible } from "@/lib/easy-mode";
 import { openSqlFileAsTab } from "@/lib/hooks/use-query-file";
 import { useRouterSelect } from "@/lib/hooks/use-router-select";
 import { emitHotkeyAction, HOTKEY_ACTION_EVENT, useHotkeysStore } from "@/lib/hotkeys";
 import { cycleFocusRegion, focusRegionByName, installFocusRescue } from "@/lib/keyboard-nav";
-import { useRefreshConnection } from "@/lib/queries";
+import { useRefreshConnection } from "@/lib/queries/schema-queries";
 import { UI_SCALE_STEP, useSettingsStore } from "@/lib/settings";
 import {
   hiddenTabLists,

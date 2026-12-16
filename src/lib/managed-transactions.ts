@@ -1,11 +1,11 @@
 import type { SavedConnection } from "@/lib/connections";
 import { useConnectionsStore } from "@/lib/connections/store";
-import { beginTransaction, commitTransaction, rollbackTransaction } from "@/lib/db";
-import { isProduction, productionConfirmTexts } from "@/lib/environments";
+import { beginTransaction, commitTransaction, rollbackTransaction } from "@/lib/db/transactions";
+import { isProduction, productionConfirmTexts } from "@/lib/environments-core";
 import { supports } from "@/lib/providers";
 import { useSettingsStore } from "@/lib/settings";
 import { requestSqlConfirmation } from "@/lib/sql-confirmation";
-import { type DestructiveStatement, destructiveStatements } from "@/lib/sql-safety";
+import type { DestructiveStatement } from "@/lib/sql-safety";
 import { effectiveConnectionString } from "@/lib/ssh";
 import { withTableServerOutput } from "@/lib/table-server-output";
 import {
@@ -118,15 +118,19 @@ export async function confirmProductionCommit(
     .getState()
     .connections.find((entry) => entry.id === connectionId);
   if (!connection || !isProduction(connection)) return;
+  const queryChanges = changes.filter((change) => change.type === "query" && change.sql);
+  const queryRisky: DestructiveStatement[] = queryChanges.length
+    ? await import("@/lib/sql-safety").then(({ destructiveStatements }) =>
+        queryChanges.flatMap((change) =>
+          change.sql ? destructiveStatements(change.sql, connection.kind, { strict: true }) : [],
+        ),
+      )
+    : [];
   const risky: DestructiveStatement[] = [
     ...changes
       .filter((change) => change.type === "delete")
       .map((change) => ({ sql: changeLabel(change), reason: "Zeile löschen" })),
-    ...changes.flatMap((change) =>
-      change.type === "query" && change.sql
-        ? destructiveStatements(change.sql, connection.kind, { strict: true })
-        : [],
-    ),
+    ...queryRisky,
   ];
   if (!risky.length && !useSettingsStore.getState().productionConfirmCommit) return;
   const accepted = await requestSqlConfirmation({

@@ -1,5 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -12,6 +14,7 @@ import {
   paymentsDisconnect,
   paymentsKey,
 } from "@/lib/db/payments";
+import { presence } from "@/lib/motion-presets";
 import { SupabaseFunctionConfirmDialog } from "../functions/supabase-function-confirm-dialog";
 
 const DISCONNECTED: PaymentStatus = {
@@ -89,31 +92,43 @@ export function PaymentsConnectCard({
             Subscriptions, Checkout Sessions, Customer Portal und Webhook Endpoints.
           </p>
         </div>
-        {live && (
-          <div className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3">
-            <p className="text-xs font-medium text-destructive">Live-Schlüssel erkannt</p>
-            <p className="text-[11px] text-muted-foreground">
-              Änderungen betreffen echte Kunden und Zahlungen. Teste zuerst mit einem
-              sk_test-Schlüssel.
-            </p>
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id="payments-live"
-                checked={allowLive}
-                onCheckedChange={(checked) => setAllowLive(checked === true)}
-              />
-              <Label htmlFor="payments-live" className="text-xs">
-                Ich bestätige den Live-Modus mit echten Zahlungen.
-              </Label>
-            </div>
-          </div>
-        )}
-        {status?.connected && (
-          <p className="text-[11px] text-muted-foreground">
-            Ein anderes Stripe-Konto oder ein Wechsel zwischen Test und Live verwirft den
-            gespeicherten Webhook. Danach die Einrichtung erneut ausführen.
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {live && (
+            <motion.div
+              key="presence"
+              {...presence("drop")}
+              className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3"
+            >
+              <p className="text-xs font-medium text-destructive">Live-Schlüssel erkannt</p>
+              <p className="text-[11px] text-muted-foreground">
+                Änderungen betreffen echte Kunden und Zahlungen. Teste zuerst mit einem
+                sk_test-Schlüssel.
+              </p>
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="payments-live"
+                  checked={allowLive}
+                  onCheckedChange={(checked) => setAllowLive(checked === true)}
+                />
+                <Label htmlFor="payments-live" className="text-xs">
+                  Ich bestätige den Live-Modus mit echten Zahlungen.
+                </Label>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {status?.connected && (
+            <motion.p
+              key="presence"
+              {...presence("rise")}
+              className="text-[11px] text-muted-foreground"
+            >
+              Ein anderes Stripe-Konto oder ein Wechsel zwischen Test und Live verwirft den
+              gespeicherten Webhook. Danach die Einrichtung erneut ausführen.
+            </motion.p>
+          )}
+        </AnimatePresence>
         <div className="flex gap-2">
           <Button size="sm" type="submit" disabled={!valid || connect.isPending}>
             {connect.isPending
@@ -122,22 +137,32 @@ export function PaymentsConnectCard({
                 ? "Schlüssel ersetzen"
                 : "Verbinden"}
           </Button>
-          {status?.connected && (
-            <Button
-              size="sm"
-              type="button"
-              variant="outline"
-              onClick={() => setConfirmDisconnect(true)}
-            >
-              Trennen
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {status?.connected && (
+              <PresenceButton
+                key="presence"
+                size="sm"
+                type="button"
+                variant="outline"
+                onClick={() => setConfirmDisconnect(true)}
+              >
+                Trennen
+              </PresenceButton>
+            )}
+          </AnimatePresence>
         </div>
-        {connect.isError && (
-          <p role="alert" className="text-xs text-destructive">
-            {String(connect.error)}
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {connect.isError && (
+            <motion.p
+              key="presence"
+              {...presence("drop")}
+              role="alert"
+              className="text-xs text-destructive"
+            >
+              {String(connect.error)}
+            </motion.p>
+          )}
+        </AnimatePresence>
       </form>
       <SupabaseFunctionConfirmDialog
         open={confirmDisconnect}

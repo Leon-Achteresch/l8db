@@ -1,4 +1,5 @@
 import { CheckIcon, SearchIcon, StarIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { ConnectionStatusIndicator } from "@/components/connection-status-indicator";
 import { ProviderLogo } from "@/components/provider-logo";
@@ -16,6 +17,7 @@ import { connectionUser, groupByServer, sortServerGroups } from "@/lib/connectio
 import { providerFor } from "@/lib/connection-url";
 import { sortConnectionsByName, useConnectionsStore } from "@/lib/connections";
 import type { DatabaseKind } from "@/lib/db";
+import { presence } from "@/lib/motion-presets";
 import { compileSearchPatterns, searchMatcher } from "@/lib/regex-search";
 import { useRegexEnabled } from "@/lib/regex-search-prefs";
 
@@ -109,25 +111,27 @@ export function ConnectionPicker({
         }
       >
         <DropdownMenuLabel>{label}</DropdownMenuLabel>
-        {connections.length > 0 && (
-          <div className="relative px-1 pb-1.5">
-            <SearchIcon className="pointer-events-none absolute top-2.5 left-3 size-3.5 text-muted-foreground" />
-            <Input
-              ref={focusConnectionSearch}
-              value={connectionSearch}
-              onChange={(event) => setConnectionSearch(event.target.value)}
-              onKeyDown={(event) => {
-                if (!["ArrowDown", "ArrowUp", "Enter", "Escape", "Tab"].includes(event.key))
-                  event.stopPropagation();
-              }}
-              placeholder="Verbindungen suchen…"
-              aria-label="Verbindungen suchen"
-              autoComplete="off"
-              spellCheck={false}
-              className="h-8 pl-8 text-xs"
-            />
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {connections.length > 0 && (
+            <motion.div key="presence" {...presence("rise")} className="relative px-1 pb-1.5">
+              <SearchIcon className="pointer-events-none absolute top-2.5 left-3 size-3.5 text-muted-foreground" />
+              <Input
+                ref={focusConnectionSearch}
+                value={connectionSearch}
+                onChange={(event) => setConnectionSearch(event.target.value)}
+                onKeyDown={(event) => {
+                  if (!["ArrowDown", "ArrowUp", "Enter", "Escape", "Tab"].includes(event.key))
+                    event.stopPropagation();
+                }}
+                placeholder="Verbindungen suchen…"
+                aria-label="Verbindungen suchen"
+                autoComplete="off"
+                spellCheck={false}
+                className="h-8 pl-8 text-xs"
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
         <div
           role="group"
           className="min-h-0 flex-1 overflow-y-auto"

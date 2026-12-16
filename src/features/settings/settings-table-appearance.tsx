@@ -12,9 +12,11 @@ export function SettingsTableAppearance() {
     tableStyle,
     filterBarStyle,
     filterBarSorting,
+    filterBarOrderBy,
     setTableStyle,
     setFilterBarStyle,
     setFilterBarSorting,
+    setFilterBarOrderBy,
     tableFilterMode,
     setTableFilterMode,
     setFitColumnsToHeader,
@@ -33,6 +35,13 @@ export function SettingsTableAppearance() {
           aria-label="Sortierung in der Filterleiste"
           checked={filterBarSorting}
           onCheckedChange={setFilterBarSorting}
+        />
+      </SettingsRow>
+      <SettingsRow settingId="filter-bar-order-by" featureId="settings.appearance.filter-order-by">
+        <Switch
+          aria-label="ORDER BY neben dem Filter"
+          checked={filterBarOrderBy}
+          onCheckedChange={setFilterBarOrderBy}
         />
       </SettingsRow>
       <SettingsRow settingId="table-filter-mode" featureId="settings.appearance.filter-mode">

@@ -1,4 +1,5 @@
 import { CopyPlusIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -9,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { presence } from "@/lib/motion-presets";
 
 interface CreateTableTemplatePopoverProps {
   tables: string[];
@@ -48,13 +50,19 @@ export function CreateTableTemplatePopover({
             ))}
           </SelectContent>
         </Select>
-        {notes.length > 0 && (
-          <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-muted-foreground">
-            {notes.map((note) => (
-              <li key={note}>{note}</li>
-            ))}
-          </ul>
-        )}
+        <AnimatePresence initial={false}>
+          {notes.length > 0 && (
+            <motion.ul
+              key="presence"
+              {...presence("rise")}
+              className="list-disc space-y-0.5 pl-4 text-[11px] text-muted-foreground"
+            >
+              {notes.map((note) => (
+                <li key={note}>{note}</li>
+              ))}
+            </motion.ul>
+          )}
+        </AnimatePresence>
       </PopoverContent>
     </Popover>
   );

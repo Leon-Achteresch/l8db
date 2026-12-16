@@ -1,11 +1,14 @@
 import { CalendarClockIcon, ChevronDownIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { newSchedule } from "@/lib/automation/defaults";
 import { describeSchedule } from "@/lib/automation/schedule-text";
 import { toast } from "@/lib/automation/toast";
 import type { Schedule, Task, TaskSummary, ValidationIssue } from "@/lib/db/automation";
+import { appear } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { ScheduleEditor } from "./schedule-editor";
 
@@ -39,19 +42,27 @@ export function ScheduleTab({ task, tasks, issues, onChange }: Props) {
             zusätzlich am Monatsende.
           </p>
         </div>
-        {task.schedules.length > 0 && (
-          <Button type="button" variant="outline" size="sm" onClick={add}>
-            <PlusIcon />
-            Zeitplan
-          </Button>
-        )}
+        <AnimatePresence initial={false}>
+          {task.schedules.length > 0 && (
+            <PresenceButton key="presence" type="button" variant="outline" size="sm" onClick={add}>
+              <PlusIcon />
+              Zeitplan
+            </PresenceButton>
+          )}
+        </AnimatePresence>
       </header>
 
-      {!task.enabled && task.schedules.some((schedule) => schedule.enabled) && (
-        <p className="rounded-lg bg-muted px-3 py-2 text-xs text-pretty text-muted-foreground">
-          Der Task ist pausiert. Zeitpläne greifen erst, wenn er oben aktiviert ist.
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {!task.enabled && task.schedules.some((schedule) => schedule.enabled) && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            className="rounded-lg bg-muted px-3 py-2 text-xs text-pretty text-muted-foreground"
+          >
+            Der Task ist pausiert. Zeitpläne greifen erst, wenn er oben aktiviert ist.
+          </motion.p>
+        )}
+      </AnimatePresence>
 
       {task.schedules.length === 0 ? (
         <div className="flex flex-col items-start gap-3 rounded-xl border border-dashed p-6">

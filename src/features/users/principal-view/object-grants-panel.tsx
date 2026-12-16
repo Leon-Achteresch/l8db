@@ -1,4 +1,5 @@
 import { SearchIcon, UndoIcon, XIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -7,6 +8,7 @@ import { ObjectGrantForm } from "@/features/users/principal-view/object-grant-fo
 import { MAX_GRANT_ROWS } from "@/features/users/principal-view/object-privileges";
 import { objectGrantKey } from "@/features/users/principal-view/principal-draft";
 import type { ObjectGrant } from "@/lib/db";
+import { appear, presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 
 interface ObjectGrantsPanelProps {
@@ -78,7 +80,13 @@ export function ObjectGrantsPanel({
           <span className="flex-1">Objekt</span>
           <span className="w-24">Typ</span>
           <span className="w-28">Recht</span>
-          {allowGrantOption && <span className="w-14 text-center">Grant</span>}
+          <AnimatePresence initial={false}>
+            {allowGrantOption && (
+              <motion.span key="presence" {...presence("fade")} className="w-14 text-center">
+                Grant
+              </motion.span>
+            )}
+          </AnimatePresence>
           <span className="w-28">Grantor</span>
           <span className="w-6" />
         </div>
@@ -138,15 +146,29 @@ export function ObjectGrantsPanel({
             </div>
           );
         })}
-        {visible.length === 0 && (
-          <p className="px-2 py-3 text-[13px] text-muted-foreground">Keine Objektrechte.</p>
-        )}
-        {(visible.length > MAX_GRANT_ROWS || truncated) && (
-          <p className="px-2 py-2 text-xs text-muted-foreground tabular-nums">
-            {Math.min(visible.length, MAX_GRANT_ROWS)} von {truncated ? "über " : ""}
-            {visible.length}
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {visible.length === 0 && (
+            <motion.p
+              key="presence"
+              {...appear("rise")}
+              className="px-2 py-3 text-[13px] text-muted-foreground"
+            >
+              Keine Objektrechte.
+            </motion.p>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {(visible.length > MAX_GRANT_ROWS || truncated) && (
+            <motion.p
+              key="presence"
+              {...appear("rise")}
+              className="px-2 py-2 text-xs text-muted-foreground tabular-nums"
+            >
+              {Math.min(visible.length, MAX_GRANT_ROWS)} von {truncated ? "über " : ""}
+              {visible.length}
+            </motion.p>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

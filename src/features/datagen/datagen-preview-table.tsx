@@ -1,4 +1,6 @@
+import { AnimatePresence, motion } from "motion/react";
 import type { DatagenPreview } from "@/lib/db";
+import { presence } from "@/lib/motion-presets";
 
 function cellText(value: unknown): string {
   if (value === null || value === undefined) return "NULL";
@@ -36,11 +38,17 @@ export function DatagenPreviewTable({ preview }: { preview: DatagenPreview }) {
           </tbody>
         </table>
       </div>
-      {preview.statement && (
-        <pre className="max-h-24 overflow-auto rounded-md bg-muted/50 p-2 font-mono text-[10px] whitespace-pre-wrap break-all">
-          {preview.statement}
-        </pre>
-      )}
+      <AnimatePresence initial={false}>
+        {preview.statement && (
+          <motion.pre
+            key="presence"
+            {...presence("rise")}
+            className="max-h-24 overflow-auto rounded-md bg-muted/50 p-2 font-mono text-[10px] whitespace-pre-wrap break-all"
+          >
+            {preview.statement}
+          </motion.pre>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

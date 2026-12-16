@@ -1,4 +1,5 @@
 import { Columns2Icon, DatabaseIcon, RegexIcon, SearchIcon, TableIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   Dialog,
   DialogContent,
@@ -14,6 +15,7 @@ import { EntityFilterPanel } from "@/features/sidebar/table-search-modal/entity-
 import { EntityResultList } from "@/features/sidebar/table-search-modal/entity-result-list";
 import type { SearchMode } from "@/features/sidebar/table-search-modal/types";
 import { useTableSearch } from "@/features/sidebar/table-search-modal/use-table-search";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 
 interface TableSearchModalProps {
@@ -114,11 +116,17 @@ export function TableSearchModal({ open, onOpenChange }: TableSearchModalProps) 
               </Toggle>
             </div>
 
-            {regexError && (
-              <p className="border-b px-3 py-1 text-xs text-destructive">
-                Ungultiger Regex: {regexError}
-              </p>
-            )}
+            <AnimatePresence initial={false}>
+              {regexError && (
+                <motion.p
+                  key="presence"
+                  {...presence("drop")}
+                  className="border-b px-3 py-1 text-xs text-destructive"
+                >
+                  Ungultiger Regex: {regexError}
+                </motion.p>
+              )}
+            </AnimatePresence>
 
             <div className="flex min-h-0 flex-1">
               <EntityResultList
@@ -139,7 +147,17 @@ export function TableSearchModal({ open, onOpenChange }: TableSearchModalProps) 
                 mehrere Muster
               </span>
               <span>Doppelklick = direkt offnen</span>
-              {useRegex && <span className="ml-auto font-mono text-blue-400/70">regex</span>}
+              <AnimatePresence initial={false}>
+                {useRegex && (
+                  <motion.span
+                    key="presence"
+                    {...presence("fade")}
+                    className="ml-auto font-mono text-blue-400/70"
+                  >
+                    regex
+                  </motion.span>
+                )}
+              </AnimatePresence>
             </div>
           </>
         )}

@@ -1,12 +1,15 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Cloud, ExternalLink, KeyRound, Plus, RefreshCw } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { pocketbaseConnect, pocketbaseDisconnect, pocketbaseProfiles } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear, presence } from "@/lib/motion-presets";
 import { BaasDisconnectButton } from "./baas-disconnect-button";
 import { disconnectDescription } from "./disconnect-baas";
 import { PocketBaseCollectionsView } from "./pocketbase-collections-view";
@@ -69,25 +72,27 @@ export function PocketBaseView({ initialId }: { initialId?: string }) {
             Collections, Auth-Datensätze und gespeicherte Dateien.
           </p>
         </div>
-        {selected && (
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              title="Abgelaufenen Superuser-Token für diese Instanz ersetzen"
-              onClick={() => {
-                setEndpoint(selected.endpoint);
-                setToken("");
-                setAdding(true);
-              }}
-            >
-              <KeyRound className="size-3.5" /> Token erneuern
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => setAdding((value) => !value)}>
-              <Plus className="size-3.5" /> Instanz hinzufügen
-            </Button>
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {selected && (
+            <motion.div key="presence" {...presence("rise")} className="flex gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                title="Abgelaufenen Superuser-Token für diese Instanz ersetzen"
+                onClick={() => {
+                  setEndpoint(selected.endpoint);
+                  setToken("");
+                  setAdding(true);
+                }}
+              >
+                <KeyRound className="size-3.5" /> Token erneuern
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => setAdding((value) => !value)}>
+                <Plus className="size-3.5" /> Instanz hinzufügen
+              </Button>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </header>
 
       {profiles.isPending ? (
@@ -98,56 +103,68 @@ export function PocketBaseView({ initialId }: { initialId?: string }) {
         </p>
       ) : (
         <>
-          {(!selected || adding) && (
-            <section className="mb-6 max-w-xl rounded-2xl border bg-card p-6">
-              <div className="mb-5 flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                <Cloud className="size-5" />
-              </div>
-              <h2 className="text-lg font-semibold">PocketBase verbinden</h2>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                Gib die Instanz-URL und einen Superuser-Impersonation-Token ein. Dieser Token hat
-                vollständigen Zugriff auf die Instanz. l8db prüft ihn und speichert ihn im
-                OS-Schlüsselbund. Über diese Ansicht kannst du Datensätze und Dateien verwalten.
-              </p>
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void connect();
-                }}
-                className="mt-5 flex flex-col gap-3"
+          <AnimatePresence initial={false}>
+            {(!selected || adding) && (
+              <motion.section
+                key="presence"
+                {...appear("rise")}
+                className="mb-6 max-w-xl rounded-2xl border bg-card p-6"
               >
-                <Input
-                  type="url"
-                  value={endpoint}
-                  onChange={(event) => setEndpoint(event.target.value)}
-                  placeholder="https://pocketbase.example.com"
-                  aria-label="PocketBase Instanz-URL"
-                  autoComplete="url"
-                  required
-                />
-                <Input
-                  type="password"
-                  value={token}
-                  onChange={(event) => setToken(event.target.value)}
-                  placeholder="Superuser-Token"
-                  aria-label="PocketBase Superuser-Token"
-                  autoComplete="off"
-                  spellCheck={false}
-                  required
-                />
-                <Button type="submit" disabled={busy || !endpoint || !token} className="self-start">
-                  {busy ? "Verbinde…" : "Instanz verbinden"}
-                </Button>
-              </form>
-              <button
-                type="button"
-                onClick={() => void openUrl("https://pocketbase.io/docs/authentication/#api-keys")}
-                className="mt-4 inline-flex items-center gap-1 text-xs text-primary underline"
-              >
-                PocketBase-Tokens verstehen <ExternalLink className="size-3" />
-              </button>
-            </section>
-          )}
+                <div className="mb-5 flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                  <Cloud className="size-5" />
+                </div>
+                <h2 className="text-lg font-semibold">PocketBase verbinden</h2>
+                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                  Gib die Instanz-URL und einen Superuser-Impersonation-Token ein. Dieser Token hat
+                  vollständigen Zugriff auf die Instanz. l8db prüft ihn und speichert ihn im
+                  OS-Schlüsselbund. Über diese Ansicht kannst du Datensätze und Dateien verwalten.
+                </p>
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void connect();
+                  }}
+                  className="mt-5 flex flex-col gap-3"
+                >
+                  <Input
+                    type="url"
+                    value={endpoint}
+                    onChange={(event) => setEndpoint(event.target.value)}
+                    placeholder="https://pocketbase.example.com"
+                    aria-label="PocketBase Instanz-URL"
+                    autoComplete="url"
+                    required
+                  />
+                  <Input
+                    type="password"
+                    value={token}
+                    onChange={(event) => setToken(event.target.value)}
+                    placeholder="Superuser-Token"
+                    aria-label="PocketBase Superuser-Token"
+                    autoComplete="off"
+                    spellCheck={false}
+                    required
+                  />
+                  <Button
+                    type="submit"
+                    disabled={busy || !endpoint || !token}
+                    className="self-start"
+                  >
+                    {busy ? "Verbinde…" : "Instanz verbinden"}
+                  </Button>
+                </form>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void openUrl("https://pocketbase.io/docs/authentication/#api-keys")
+                  }
+                  className="mt-4 inline-flex items-center gap-1 text-xs text-primary underline"
+                >
+                  PocketBase-Tokens verstehen <ExternalLink className="size-3" />
+                </button>
+              </motion.section>
+            )}
+          </AnimatePresence>
           {selected && (
             <>
               <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
@@ -210,11 +227,7 @@ export function PocketBaseView({ initialId }: { initialId?: string }) {
               </div>
             </>
           )}
-          {error && (
-            <p role="alert" className="mt-4 text-sm text-destructive">
-              {error}
-            </p>
-          )}
+          <InlineError className="mt-4 text-sm text-destructive">{error}</InlineError>
         </>
       )}
     </div>

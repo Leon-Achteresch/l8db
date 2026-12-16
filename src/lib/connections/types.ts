@@ -1,4 +1,4 @@
-import type { DatabaseKind, SslMode } from "@/lib/db";
+import type { DatabaseKind, SslMode } from "@/lib/db/providers";
 import type { MaskRule } from "@/lib/masking";
 import type { CloudAuth } from "./cloud-auth";
 

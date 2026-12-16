@@ -1,8 +1,9 @@
 import { Maximize2, Minimize2 } from "lucide";
 import { PanelLeftIcon } from "lucide-react";
 import { MorphIcon } from "morphicons/react";
+import { AnimatePresence } from "motion/react";
 import type { ReactNode } from "react";
-
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { QueryEditorSettingsPopover } from "@/features/query/query-editor-settings-popover";
 import { afterPaint } from "@/lib/after-paint";
@@ -24,23 +25,26 @@ export function ToolbarViewControls({
   const navigatorVisible = useQueryWorkspace((state) => state.navigatorVisible);
   return (
     <div className="flex shrink-0 items-center gap-1">
-      {isSql && (
-        <Button
-          size="icon-sm"
-          variant={navigatorVisible ? "secondary" : "ghost"}
-          aria-label="Schema-Navigator umschalten"
-          title="Schema und Statement-Navigator"
-          aria-pressed={navigatorVisible}
-          onClick={() =>
-            afterPaint(() => {
-              const workspace = useQueryWorkspace.getState();
-              workspace.update({ navigatorVisible: !workspace.navigatorVisible });
-            })
-          }
-        >
-          <PanelLeftIcon className="size-3.5" />
-        </Button>
-      )}
+      <AnimatePresence initial={false}>
+        {isSql && (
+          <PresenceButton
+            key="presence"
+            size="icon-sm"
+            variant={navigatorVisible ? "secondary" : "ghost"}
+            aria-label="Schema-Navigator umschalten"
+            title="Schema und Statement-Navigator"
+            aria-pressed={navigatorVisible}
+            onClick={() =>
+              afterPaint(() => {
+                const workspace = useQueryWorkspace.getState();
+                workspace.update({ navigatorVisible: !workspace.navigatorVisible });
+              })
+            }
+          >
+            <PanelLeftIcon className="size-3.5" />
+          </PresenceButton>
+        )}
+      </AnimatePresence>
       <Button
         size="icon-sm"
         variant={editorFocus ? "secondary" : "ghost"}

@@ -18,88 +18,140 @@ export interface ErClusterFrame {
 }
 
 export function buildClusterFrames(clusters: ErCluster[]): ErClusterFrame[] {
-  const frames = clusters.map((cluster) => {
-    const columnCapacity = Math.ceil(Math.sqrt(cluster.tables.length));
+  const frameCount = clusters.length;
+  if (frameCount === 0) return [];
+  const frames = new Array<ErClusterFrame>(frameCount);
+  for (let c = 0; c < frameCount; c++) {
+    const cluster = clusters[c];
+    const tables = cluster.tables;
+    const tableCount = tables.length;
+    const columnCapacity = Math.ceil(Math.sqrt(tableCount));
     const positions = new Map<string, { x: number; y: number }>();
-    const neighbors = new Map(
-      cluster.tables.map((table) => [erTableKeyOf(table), new Set<string>()]),
-    );
-    for (const fk of cluster.foreignKeys) {
-      const from = erTableKey(fk.from_schema, fk.from_table);
-      const to = erTableKey(fk.to_schema, fk.to_table);
-      neighbors.get(from)?.add(to);
-      neighbors.get(to)?.add(from);
+    const tableKeys = new Array<string>(tableCount);
+    const tableHeights = new Array<number>(tableCount);
+    for (let i = 0; i < tableCount; i++) {
+      tableKeys[i] = erTableKeyOf(tables[i]);
+      tableHeights[i] = estimateNodeHeight(tables[i]);
     }
-    const anchor = erTableKeyOf(cluster.tables[0]);
-    const distances = new Map([[anchor, 0]]);
-    const queue = [anchor];
-    for (let index = 0; index < queue.length; index++) {
-      for (const neighbor of neighbors.get(queue[index]) ?? []) {
-        if (distances.has(neighbor)) continue;
-        distances.set(neighbor, (distances.get(queue[index]) ?? 0) + 1);
-        queue.push(neighbor);
+
+    const columns: number[][] = [];
+    if (cluster.isolated || cluster.foreignKeys.length === 0) {
+      for (let start = 0; start < tableCount; start += columnCapacity) {
+        const end = Math.min(start + columnCapacity, tableCount);
+        const col = new Array<number>(end - start);
+        for (let i = start; i < end; i++) col[i - start] = i;
+        columns.push(col);
+      }
+    } else {
+      const idxByKey = new Map<string, number>();
+      const adj = new Array<number[] | undefined>(tableCount);
+      for (let i = 0; i < tableCount; i++) idxByKey.set(tableKeys[i], i);
+      for (let i = 0; i < cluster.foreignKeys.length; i++) {
+        const fk = cluster.foreignKeys[i];
+        const fromIdx = idxByKey.get(erTableKey(fk.from_schema, fk.from_table));
+        const toIdx = idxByKey.get(erTableKey(fk.to_schema, fk.to_table));
+        if (fromIdx === undefined || toIdx === undefined) continue;
+        let fromList = adj[fromIdx];
+        if (!fromList) {
+          fromList = [];
+          adj[fromIdx] = fromList;
+        }
+        fromList.push(toIdx);
+        let toList = adj[toIdx];
+        if (!toList) {
+          toList = [];
+          adj[toIdx] = toList;
+        }
+        toList.push(fromIdx);
+      }
+      const distances = new Int32Array(tableCount).fill(-1);
+      const queue = new Int32Array(tableCount);
+      distances[0] = 0;
+      let tail = 1;
+      let maxDistance = 0;
+      for (let head = 0; head < tail; head++) {
+        const curr = queue[head];
+        const nextDist = distances[curr] + 1;
+        const list = adj[curr];
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          const nb = list[i];
+          if (distances[nb] !== -1) continue;
+          distances[nb] = nextDist;
+          if (nextDist > maxDistance) maxDistance = nextDist;
+          queue[tail++] = nb;
+        }
+      }
+      const layerBuckets = new Array<number[] | undefined>(maxDistance + 1);
+      for (let i = 0; i < tableCount; i++) {
+        const dist = distances[i] === -1 ? 0 : distances[i];
+        const layer = maxDistance - dist;
+        let bucket = layerBuckets[layer];
+        if (!bucket) {
+          bucket = [];
+          layerBuckets[layer] = bucket;
+        }
+        bucket.push(i);
+      }
+      for (let l = 0; l <= maxDistance; l++) {
+        const bucket = layerBuckets[l];
+        if (!bucket) continue;
+        for (let start = 0; start < bucket.length; start += columnCapacity) {
+          columns.push(bucket.slice(start, start + columnCapacity));
+        }
       }
     }
-    const maxDistance = Math.max(...distances.values());
-    const layers = new Map<number, typeof cluster.tables>();
-    for (const table of cluster.tables) {
-      const layer = cluster.isolated ? 0 : maxDistance - (distances.get(erTableKeyOf(table)) ?? 0);
-      const members = layers.get(layer);
-      if (members) members.push(table);
-      else layers.set(layer, [table]);
+
+    const colCount = columns.length;
+    const columnHeights = new Array<number>(colCount);
+    let contentHeight = 0;
+    for (let i = 0; i < colCount; i++) {
+      const col = columns[i];
+      let h = (col.length - 1) * CLUSTER_NODE_GAP;
+      for (let j = 0; j < col.length; j++) h += tableHeights[col[j]];
+      columnHeights[i] = h;
+      if (h > contentHeight) contentHeight = h;
     }
-    const columns = [...layers.entries()]
-      .sort(([a], [b]) => a - b)
-      .flatMap(([, tables]) => {
-        const groups: (typeof tables)[] = [];
-        for (let start = 0; start < tables.length; start += columnCapacity)
-          groups.push(tables.slice(start, start + columnCapacity));
-        return groups;
-      });
-    const columnHeights = columns.map(
-      (column) =>
-        column.reduce((sum, table) => sum + estimateNodeHeight(table), 0) +
-        (column.length - 1) * CLUSTER_NODE_GAP,
-    );
-    const contentHeight = Math.max(...columnHeights);
-    for (const [index, column] of columns.entries()) {
-      let y = CLUSTER_HEADER_HEIGHT + CLUSTER_PADDING + (contentHeight - columnHeights[index]) / 2;
-      for (const table of column) {
-        positions.set(erTableKeyOf(table), {
-          x: CLUSTER_PADDING + index * (NODE_WIDTH + CLUSTER_NODE_GAP),
-          y,
-        });
-        y += estimateNodeHeight(table) + CLUSTER_NODE_GAP;
+    for (let i = 0; i < colCount; i++) {
+      const col = columns[i];
+      const x = CLUSTER_PADDING + i * (NODE_WIDTH + CLUSTER_NODE_GAP);
+      let y = CLUSTER_HEADER_HEIGHT + CLUSTER_PADDING + (contentHeight - columnHeights[i]) / 2;
+      for (let j = 0; j < col.length; j++) {
+        const tIdx = col[j];
+        positions.set(tableKeys[tIdx], { x, y });
+        y += tableHeights[tIdx] + CLUSTER_NODE_GAP;
       }
     }
-    return {
+    frames[c] = {
       cluster,
       position: { x: 0, y: 0 },
       width: Math.max(
         480,
-        columns.length * (NODE_WIDTH + CLUSTER_NODE_GAP) - CLUSTER_NODE_GAP + CLUSTER_PADDING * 2,
+        colCount * (NODE_WIDTH + CLUSTER_NODE_GAP) - CLUSTER_NODE_GAP + CLUSTER_PADDING * 2,
       ),
       height: Math.max(360, contentHeight + CLUSTER_HEADER_HEIGHT + CLUSTER_PADDING * 2),
       positions,
     };
-  });
-  const columns = Math.ceil(Math.sqrt(frames.length));
-  const columnWidths = Array.from({ length: columns }, (_, index) =>
-    Math.max(
-      ...frames
-        .filter((_, frameIndex) => frameIndex % columns === index)
-        .map((frame) => frame.width),
-    ),
-  );
+  }
+
+  const gridColumns = Math.ceil(Math.sqrt(frameCount));
+  const columnWidths = new Float64Array(gridColumns);
+  for (let i = 0; i < frameCount; i++) {
+    const col = i % gridColumns;
+    if (frames[i].width > columnWidths[col]) columnWidths[col] = frames[i].width;
+  }
   let y = 0;
-  for (let start = 0; start < frames.length; start += columns) {
-    const row = frames.slice(start, start + columns);
+  for (let start = 0; start < frameCount; start += gridColumns) {
+    const end = Math.min(start + gridColumns, frameCount);
     let x = 0;
-    for (const [index, frame] of row.entries()) {
+    let rowHeight = 0;
+    for (let i = start; i < end; i++) {
+      const frame = frames[i];
       frame.position = { x, y };
-      x += columnWidths[index] + CLUSTER_GAP;
+      x += columnWidths[i - start] + CLUSTER_GAP;
+      if (frame.height > rowHeight) rowHeight = frame.height;
     }
-    y += Math.max(...row.map((frame) => frame.height)) + CLUSTER_GAP;
+    y += rowHeight + CLUSTER_GAP;
   }
   return frames;
 }

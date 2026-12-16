@@ -1,7 +1,7 @@
 import { useReducedMotion } from "motion/react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useActiveConnectionId, useConnectionsStore } from "@/lib/connections";
-import { isProduction } from "@/lib/environments";
+import { isProduction } from "@/lib/environments-core";
 import { claimSleigh, SLEIGH_DELAY_MS, sleighDue, useSeasonalStore } from "@/lib/seasonal";
 import { useSettingsStore } from "@/lib/settings";
 

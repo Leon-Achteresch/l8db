@@ -99,85 +99,126 @@ export function getTypeConfig(dataType: string, isPrimaryKey: boolean) {
   };
 }
 
+const FILTER_NUMERIC = 1;
+const FILTER_TEXT = 2;
+const FILTER_DATE = 4;
+const FILTER_BOOLEAN = 8;
+const FILTER_JSON = 16;
+
+function classifyColumnTypeFlags(dataType: string): number {
+  const lower = unwrapDataType(dataType);
+  if (isJsonLike(lower)) return FILTER_JSON;
+  if (COMPOSITE.test(lower)) return 0;
+  let flags = 0;
+  if (
+    lower === "long" ||
+    lower.includes("int") ||
+    lower.includes("numeric") ||
+    lower.includes("double") ||
+    lower.includes("real") ||
+    lower.includes("decimal") ||
+    lower.includes("serial") ||
+    lower.includes("float")
+  )
+    flags |= FILTER_NUMERIC;
+  if (
+    lower === "string" ||
+    lower.includes("char") ||
+    lower.includes("text") ||
+    lower.includes("varchar") ||
+    lower.includes("uuid") ||
+    lower.includes("xml")
+  )
+    flags |= FILTER_TEXT;
+  if (
+    !lower.startsWith("enum") &&
+    (lower.includes("time") || lower.includes("date") || lower.includes("interval"))
+  )
+    flags |= FILTER_DATE;
+  if (lower.includes("bool")) flags |= FILTER_BOOLEAN;
+  return flags;
+}
+
 export function matchesColumnFilter(
   column: DetailedColumnInfo,
   search: string,
   selectedFilter: string,
 ): boolean {
-  const matchesSearch =
-    column.name.toLowerCase().includes(search.toLowerCase()) ||
-    column.data_type.toLowerCase().includes(search.toLowerCase()) ||
-    !!column.comment?.toLowerCase().includes(search.toLowerCase());
-
-  if (!matchesSearch) return false;
+  if (search.length > 0) {
+    const needle = search.toLowerCase();
+    const matchesSearch =
+      column.name.toLowerCase().includes(needle) ||
+      column.data_type.toLowerCase().includes(needle) ||
+      Boolean(column.comment?.toLowerCase().includes(needle));
+    if (!matchesSearch) return false;
+  }
 
   if (selectedFilter === "all") return true;
   if (selectedFilter === "pk") return column.is_primary_key;
   if (selectedFilter === "not-null") return !column.is_nullable;
   if (selectedFilter === "has-default") return column.column_default !== null;
 
-  const lower = unwrapDataType(column.data_type);
-  if (selectedFilter === "json") return isJsonLike(lower);
-  if (COMPOSITE.test(lower)) return false;
-  if (selectedFilter === "numeric") {
-    return (
-      lower === "long" ||
-      lower.includes("int") ||
-      lower.includes("numeric") ||
-      lower.includes("double") ||
-      lower.includes("real") ||
-      lower.includes("decimal") ||
-      lower.includes("serial") ||
-      lower.includes("float")
-    );
-  }
-  if (selectedFilter === "text") {
-    return (
-      lower === "string" ||
-      lower.includes("char") ||
-      lower.includes("text") ||
-      lower.includes("varchar") ||
-      lower.includes("uuid") ||
-      lower.includes("xml")
-    );
-  }
-  if (selectedFilter === "date") {
-    return (
-      !lower.startsWith("enum") &&
-      (lower.includes("time") || lower.includes("date") || lower.includes("interval"))
-    );
-  }
-  if (selectedFilter === "boolean") {
-    return lower.includes("bool");
-  }
+  const flags = classifyColumnTypeFlags(column.data_type);
+  if (selectedFilter === "json") return (flags & FILTER_JSON) !== 0;
+  if (selectedFilter === "numeric") return (flags & FILTER_NUMERIC) !== 0;
+  if (selectedFilter === "text") return (flags & FILTER_TEXT) !== 0;
+  if (selectedFilter === "date") return (flags & FILTER_DATE) !== 0;
+  if (selectedFilter === "boolean") return (flags & FILTER_BOOLEAN) !== 0;
 
   return true;
 }
-
-const CONSTRAINT_FILTERS = new Set(["pk", "not-null", "has-default"]);
-
-const COLUMN_FILTERS = [
-  { id: "all", label: "Alle", always: true },
-  { id: "pk", label: "Primärschlüssel", always: true },
-  { id: "not-null", label: "Nicht null", always: true },
-  { id: "has-default", label: "Standardwert", always: true },
-  { id: "numeric", label: "Numerisch", always: false },
-  { id: "text", label: "Text", always: false },
-  { id: "date", label: "Datum/Zeit", always: false },
-  { id: "boolean", label: "Boolean", always: false },
-  { id: "json", label: "JSON", always: false },
-];
 
 export function columnFilterCounts(
   columns: DetailedColumnInfo[],
   constraints = true,
   primaryKey = "Primärschlüssel",
 ) {
-  return COLUMN_FILTERS.filter((filter) => constraints || !CONSTRAINT_FILTERS.has(filter.id))
-    .map((filter) => ({
-      ...filter,
-      label: filter.id === "pk" ? primaryKey : filter.label,
-      count: columns.filter((column) => matchesColumnFilter(column, "", filter.id)).length,
-    }))
-    .filter((filter) => filter.always || filter.count > 0);
+  let pk = 0;
+  let notNull = 0;
+  let hasDefault = 0;
+  let numeric = 0;
+  let text = 0;
+  let date = 0;
+  let boolean = 0;
+  let json = 0;
+  const flagCache = new Map<string, number>();
+  const len = columns.length;
+  for (let i = 0; i < len; i++) {
+    const column = columns[i];
+    if (constraints) {
+      if (column.is_primary_key) pk++;
+      if (!column.is_nullable) notNull++;
+      if (column.column_default !== null) hasDefault++;
+    }
+    const dt = column.data_type;
+    let flags = flagCache.get(dt);
+    if (flags === undefined) {
+      flags = classifyColumnTypeFlags(dt);
+      flagCache.set(dt, flags);
+    }
+    if ((flags & FILTER_JSON) !== 0) {
+      json++;
+    } else {
+      if ((flags & FILTER_NUMERIC) !== 0) numeric++;
+      if ((flags & FILTER_TEXT) !== 0) text++;
+      if ((flags & FILTER_DATE) !== 0) date++;
+      if ((flags & FILTER_BOOLEAN) !== 0) boolean++;
+    }
+  }
+  const out: { id: string; label: string; always: boolean; count: number }[] = [
+    { id: "all", label: "Alle", always: true, count: len },
+  ];
+  if (constraints) {
+    out.push(
+      { id: "pk", label: primaryKey, always: true, count: pk },
+      { id: "not-null", label: "Nicht null", always: true, count: notNull },
+      { id: "has-default", label: "Standardwert", always: true, count: hasDefault },
+    );
+  }
+  if (numeric > 0) out.push({ id: "numeric", label: "Numerisch", always: false, count: numeric });
+  if (text > 0) out.push({ id: "text", label: "Text", always: false, count: text });
+  if (date > 0) out.push({ id: "date", label: "Datum/Zeit", always: false, count: date });
+  if (boolean > 0) out.push({ id: "boolean", label: "Boolean", always: false, count: boolean });
+  if (json > 0) out.push({ id: "json", label: "JSON", always: false, count: json });
+  return out;
 }

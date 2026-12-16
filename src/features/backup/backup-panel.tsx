@@ -1,8 +1,11 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { stat } from "@tauri-apps/plugin-fs";
 import { ArchiveIcon, FileIcon, FolderIcon, TerminalIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { createPortal } from "react-dom";
+import { InlineError } from "@/components/motion/inline-error";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { ProviderLogo } from "@/components/provider-logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +18,7 @@ import { providerFor } from "@/lib/connection-url";
 import type { SavedConnection } from "@/lib/connections";
 import type { BackupOptions, BackupToolInfo } from "@/lib/db";
 import { useConnectionEnvironment } from "@/lib/environments";
+import { appear, presence } from "@/lib/motion-presets";
 import { isTaskActive, useTasksStore } from "@/lib/tasks";
 import { BackupAdvancedOptions } from "./backup-advanced-options";
 import { BackupField } from "./backup-field";
@@ -140,11 +144,17 @@ export function BackupPanel({
               {environment.label}
             </span>
           )}
-          {serverVersion && (
-            <span className="text-xs text-muted-foreground tabular-nums">
-              Server {serverVersion}
-            </span>
-          )}
+          <AnimatePresence initial={false}>
+            {serverVersion && (
+              <motion.span
+                key="presence"
+                {...presence("fade")}
+                className="text-xs text-muted-foreground tabular-nums"
+              >
+                Server {serverVersion}
+              </motion.span>
+            )}
+          </AnimatePresence>
         </BackupField>
       </BackupSection>
 
@@ -167,11 +177,17 @@ export function BackupPanel({
           ) : (
             <span className="text-sm">{format?.label}</span>
           )}
-          {formats.length > 1 && format?.label.includes(" (") && (
-            <span className="text-xs text-muted-foreground">
-              {format.label.slice(format.label.indexOf(" (") + 2, -1)}
-            </span>
-          )}
+          <AnimatePresence initial={false}>
+            {formats.length > 1 && format?.label.includes(" (") && (
+              <motion.span
+                key="presence"
+                {...appear("fade")}
+                className="text-xs text-muted-foreground"
+              >
+                {format.label.slice(format.label.indexOf(" (") + 2, -1)}
+              </motion.span>
+            )}
+          </AnimatePresence>
         </BackupField>
         <BackupOptionsFields
           kind={kind}
@@ -264,41 +280,56 @@ export function BackupPanel({
       />
 
       <div className="grid gap-3">
-        {missingTool && (
-          <p role="alert" className="flex items-center gap-2 text-xs text-destructive">
-            {missingTool} wurde nicht gefunden.
-            <Button variant="link" size="xs" className="h-auto px-0" onClick={onOpenTools}>
-              Pfad hinterlegen
-            </Button>
-          </p>
-        )}
-        {overwrite === path && (
-          <p role="alert" className="text-xs text-amber-600 dark:text-amber-400">
-            {fileName} existiert bereits und wird erst nach erfolgreicher Sicherung ersetzt. Zum
-            Fortfahren auf „Überschreiben“ klicken.
-          </p>
-        )}
-        {error && (
-          <p role="alert" className="whitespace-pre-wrap break-words text-xs text-destructive">
-            {error}
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {missingTool && (
+            <motion.p
+              key="presence"
+              {...presence("drop")}
+              role="alert"
+              className="flex items-center gap-2 text-xs text-destructive"
+            >
+              {missingTool} wurde nicht gefunden.
+              <Button variant="link" size="xs" className="h-auto px-0" onClick={onOpenTools}>
+                Pfad hinterlegen
+              </Button>
+            </motion.p>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {overwrite === path && (
+            <motion.p
+              key="presence"
+              {...presence("drop")}
+              role="alert"
+              className="text-xs text-amber-600 dark:text-amber-400"
+            >
+              {fileName} existiert bereits und wird erst nach erfolgreicher Sicherung ersetzt. Zum
+              Fortfahren auf „Überschreiben“ klicken.
+            </motion.p>
+          )}
+        </AnimatePresence>
+        <InlineError className="whitespace-pre-wrap break-words text-xs text-destructive">
+          {error}
+        </InlineError>
         {jobId && <BackupJobLog jobId={jobId} />}
       </div>
 
       {actions &&
         createPortal(
           <>
-            {command && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => void copyWithToast(command, "Befehl")}
-              >
-                <TerminalIcon />
-                Befehl kopieren
-              </Button>
-            )}
+            <AnimatePresence initial={false}>
+              {command && (
+                <PresenceButton
+                  key="presence"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void copyWithToast(command, "Befehl")}
+                >
+                  <TerminalIcon />
+                  Befehl kopieren
+                </PresenceButton>
+              )}
+            </AnimatePresence>
             <Button
               size="sm"
               disabled={running || !ready || Boolean(missingTool)}

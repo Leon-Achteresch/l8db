@@ -12,6 +12,7 @@ import {
   UploadIcon,
   XIcon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { IconButton } from "@/components/icon-button";
 import {
@@ -23,6 +24,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { formatMenuShortcut, MENU_KEYS } from "@/lib/hotkeys";
+import { presence } from "@/lib/motion-presets";
 import { breadcrumbs } from "@/lib/storage/s3";
 import { cn } from "@/lib/utils";
 
@@ -151,51 +153,53 @@ export function ObjectToolbar({
           <RefreshCwIcon className={cn(fetching && "animate-spin")} />
         </IconButton>
         <div className="ml-auto flex items-center gap-1">
-          {selectedCount > 0 && (
-            <>
-              <span className="mr-1 text-xs text-muted-foreground tabular-nums">
-                {selectedCount} ausgewählt
-              </span>
-              <IconButton
-                size="icon-sm"
-                variant="ghost"
-                aria-label="Herunterladen"
-                onClick={onDownload}
-              >
-                <DownloadIcon />
-              </IconButton>
-              {!readOnly && (
-                <>
-                  <IconButton
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label="Kopieren nach…"
-                    onClick={onCopy}
-                  >
-                    <CopyIcon />
-                  </IconButton>
-                  <IconButton
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label="Verschieben nach…"
-                    onClick={onMove}
-                  >
-                    <FolderInputIcon />
-                  </IconButton>
-                  <IconButton
-                    size="icon-sm"
-                    variant="ghost"
-                    className="text-destructive hover:text-destructive"
-                    aria-label={`Löschen (${formatMenuShortcut(MENU_KEYS.drop)})`}
-                    onClick={onDelete}
-                  >
-                    <TrashIcon />
-                  </IconButton>
-                </>
-              )}
-              {!readOnly && <Separator orientation="vertical" className="mx-1 h-5" />}
-            </>
-          )}
+          <AnimatePresence initial={false}>
+            {selectedCount > 0 && (
+              <motion.div key="selection" className="flex items-center gap-1" {...presence("rise")}>
+                <span className="mr-1 text-xs text-muted-foreground tabular-nums">
+                  {selectedCount} ausgewählt
+                </span>
+                <IconButton
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="Herunterladen"
+                  onClick={onDownload}
+                >
+                  <DownloadIcon />
+                </IconButton>
+                {!readOnly && (
+                  <>
+                    <IconButton
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label="Kopieren nach…"
+                      onClick={onCopy}
+                    >
+                      <CopyIcon />
+                    </IconButton>
+                    <IconButton
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label="Verschieben nach…"
+                      onClick={onMove}
+                    >
+                      <FolderInputIcon />
+                    </IconButton>
+                    <IconButton
+                      size="icon-sm"
+                      variant="ghost"
+                      className="text-destructive hover:text-destructive"
+                      aria-label={`Löschen (${formatMenuShortcut(MENU_KEYS.drop)})`}
+                      onClick={onDelete}
+                    >
+                      <TrashIcon />
+                    </IconButton>
+                  </>
+                )}
+                {!readOnly && <Separator orientation="vertical" className="mx-1 h-5" />}
+              </motion.div>
+            )}
+          </AnimatePresence>
           {!readOnly && (
             <>
               <IconButton

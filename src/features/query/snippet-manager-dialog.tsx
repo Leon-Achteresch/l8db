@@ -1,4 +1,5 @@
 import { PlusIcon, Trash2Icon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/features/shell/workbench-dialog";
+import { appear, presence } from "@/lib/motion-presets";
 import {
   findShortcutConflict,
   SNIPPET_PLACEHOLDER_HINT,
@@ -141,11 +143,17 @@ function SnippetManagerDialogContent({
             />
             <ScrollArea className="h-64 rounded-md border">
               <div className="flex flex-col p-1">
-                {filtered.length === 0 && (
-                  <p className="px-2 py-3 text-xs text-muted-foreground">
-                    Keine Snippets gefunden.
-                  </p>
-                )}
+                <AnimatePresence initial={false}>
+                  {filtered.length === 0 && (
+                    <motion.p
+                      key="presence"
+                      {...appear("rise")}
+                      className="px-2 py-3 text-xs text-muted-foreground"
+                    >
+                      Keine Snippets gefunden.
+                    </motion.p>
+                  )}
+                </AnimatePresence>
                 {filtered.map((snippet) => (
                   <button
                     key={snippet.id}
@@ -233,7 +241,13 @@ function SnippetManagerDialogContent({
                   : "Keine Platzhalter erkannt."}
               </p>
             </div>
-            {error && <p className="text-xs text-destructive">{error}</p>}
+            <AnimatePresence initial={false}>
+              {error && (
+                <motion.p key="presence" {...presence("drop")} className="text-xs text-destructive">
+                  {error}
+                </motion.p>
+              )}
+            </AnimatePresence>
           </div>
         </div>
 

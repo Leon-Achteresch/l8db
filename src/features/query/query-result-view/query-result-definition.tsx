@@ -1,4 +1,6 @@
 import { CopyIcon, EyeIcon } from "lucide-react";
+import { AnimatePresence } from "motion/react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { SqlEditor } from "@/features/table/sql-editor";
 import { copyText } from "@/lib/clipboard";
@@ -27,17 +29,20 @@ export function QueryResultDefinition({
             <CopyIcon className="size-3.5" />
             Kopieren
           </Button>
-          {onCreateView && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7 gap-1.5 text-xs"
-              onClick={onCreateView}
-            >
-              <EyeIcon className="size-3.5" />
-              Als View speichern…
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {onCreateView && (
+              <PresenceButton
+                key="presence"
+                size="sm"
+                variant="outline"
+                className="h-7 gap-1.5 text-xs"
+                onClick={onCreateView}
+              >
+                <EyeIcon className="size-3.5" />
+                Als View speichern…
+              </PresenceButton>
+            )}
+          </AnimatePresence>
         </div>
       </div>
       <SqlEditor value={text} readOnly className="min-h-0 flex-1" />

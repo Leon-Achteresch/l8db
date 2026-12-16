@@ -5,6 +5,7 @@ import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { aiSetKey } from "@/lib/db/ai";
+import { presence } from "@/lib/motion-presets";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 const ICON_SWAP = { type: "spring", duration: 0.3, bounce: 0 } as const;
@@ -103,7 +104,17 @@ export function AiSettingsKeyField({
           <motion.div key="form" {...SWAP} className="space-y-1">
             <label htmlFor={`${id}-key`} className="flex items-baseline justify-between gap-2">
               <span>API-Schlüssel</span>
-              {optional && <span className="text-[11px] text-muted-foreground">optional</span>}
+              <AnimatePresence initial={false}>
+                {optional && (
+                  <motion.span
+                    key="presence"
+                    {...presence("fade")}
+                    className="text-[11px] text-muted-foreground"
+                  >
+                    optional
+                  </motion.span>
+                )}
+              </AnimatePresence>
             </label>
             <div className="flex gap-1.5">
               <div className="relative min-w-0 flex-1">

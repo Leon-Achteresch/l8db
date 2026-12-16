@@ -196,6 +196,10 @@ fn read_word(bytes: &[u8], from: usize) -> usize {
     end
 }
 
+fn matches_any_ascii_ci(word: &str, list: &[&str]) -> bool {
+    list.iter().any(|item| word.eq_ignore_ascii_case(item))
+}
+
 struct Splitter<'a> {
     sql: &'a str,
     out: Vec<String>,
@@ -204,7 +208,8 @@ struct Splitter<'a> {
     code: bool,
     batch: bool,
     depth: usize,
-    words: Vec<String>,
+    words: [&'a str; 8],
+    word_count: usize,
 }
 
 impl Splitter<'_> {
@@ -222,7 +227,7 @@ impl Splitter<'_> {
         self.code = false;
         self.batch = false;
         self.depth = 0;
-        self.words.clear();
+        self.word_count = 0;
     }
 }
 
@@ -242,7 +247,8 @@ fn split_inner(sql: &str, dialect: Dialect, go_only: bool) -> (Vec<String>, Vec<
         code: false,
         batch: false,
         depth: 0,
-        words: Vec::new(),
+        words: [""; 8],
+        word_count: 0,
     };
     let mut delimiter = String::from(";");
     let mut go_from = 0;
@@ -301,8 +307,11 @@ fn split_inner(sql: &str, dialect: Dialect, go_only: bool) -> (Vec<String>, Vec<
         if (c.is_ascii_alphabetic() || c == b'_') && (i == 0 || !word_char(bytes.get(i - 1))) {
             let start = i;
             i = read_word(bytes, start);
-            let word = sql[start..i].to_ascii_uppercase();
-            if dialect == Dialect::Mssql && word == "GO" && blank_before(sql, start) {
+            let word = &sql[start..i];
+            if dialect == Dialect::Mssql
+                && word.eq_ignore_ascii_case("GO")
+                && blank_before(sql, start)
+            {
                 let end = line_end(sql, i);
                 let rest = sql[i..end].trim();
                 let digits =
@@ -325,7 +334,8 @@ fn split_inner(sql: &str, dialect: Dialect, go_only: bool) -> (Vec<String>, Vec<
                     continue;
                 }
             }
-            if delimiters && word == "DELIMITER" && !s.code && s.words.is_empty() {
+            if delimiters && word.eq_ignore_ascii_case("DELIMITER") && !s.code && s.word_count == 0
+            {
                 let end = line_end(sql, i);
                 if let Some(next) = sql[i..end].split_whitespace().next() {
                     if bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
@@ -337,40 +347,45 @@ fn split_inner(sql: &str, dialect: Dialect, go_only: bool) -> (Vec<String>, Vec<
                 }
             }
             s.code = true;
-            if s.words.len() < 8 {
-                s.words.push(word.clone());
+            if s.word_count < 8 {
+                s.words[s.word_count] = word;
+                s.word_count += 1;
             }
-            let first = s.words[0].as_str();
+            let first = s.words[0];
             if dialect == Dialect::Mssql {
-                let object = s.words[1..].iter().find(|w| *w != "OR" && *w != "ALTER");
-                s.batch |= matches!(first, "CREATE" | "ALTER")
-                    && object.is_some_and(|w| MSSQL_BATCH_OBJECTS.contains(&w.as_str()));
+                let object = s.words[1..s.word_count]
+                    .iter()
+                    .copied()
+                    .find(|w| !w.eq_ignore_ascii_case("OR") && !w.eq_ignore_ascii_case("ALTER"));
+                s.batch |= (first.eq_ignore_ascii_case("CREATE")
+                    || first.eq_ignore_ascii_case("ALTER"))
+                    && object.is_some_and(|w| matches_any_ascii_ci(w, MSSQL_BATCH_OBJECTS));
                 continue;
             }
             let prev = if start > 0 { bytes[start - 1] } else { b' ' };
-            if first != "CREATE"
+            if !first.eq_ignore_ascii_case("CREATE")
                 || prev == b'.'
                 || prev == b'@'
-                || !s.words[1..]
+                || !s.words[1..s.word_count]
                     .iter()
-                    .any(|w| ROUTINE_OBJECTS.contains(&w.as_str()))
+                    .any(|w| matches_any_ascii_ci(w, ROUTINE_OBJECTS))
             {
                 continue;
             }
-            if word == "BEGIN" || word == "CASE" {
+            if word.eq_ignore_ascii_case("BEGIN") || word.eq_ignore_ascii_case("CASE") {
                 s.depth += 1;
-            } else if word == "END" {
+            } else if word.eq_ignore_ascii_case("END") {
                 let mut next = i;
                 while bytes.get(next).is_some_and(u8::is_ascii_whitespace) {
                     next += 1;
                 }
                 let next_end = read_word(bytes, next);
-                let suffix = sql[next..next_end].to_ascii_uppercase();
-                if END_SUFFIXES.contains(&suffix.as_str()) {
+                let suffix = &sql[next..next_end];
+                if matches_any_ascii_ci(suffix, END_SUFFIXES) {
                     i = next_end;
                     continue;
                 }
-                if suffix == "CASE" {
+                if suffix.eq_ignore_ascii_case("CASE") {
                     i = next_end;
                 }
                 s.depth = s.depth.saturating_sub(1);
@@ -444,8 +459,11 @@ fn split_inner(sql: &str, dialect: Dialect, go_only: bool) -> (Vec<String>, Vec<
         if c == b';' {
             i += 1;
             if dialect == Dialect::Postgres
-                && s.words.first().is_some_and(|w| w == "COPY")
-                && s.words.iter().any(|w| w == "STDIN")
+                && s.word_count > 0
+                && s.words[0].eq_ignore_ascii_case("COPY")
+                && s.words[..s.word_count]
+                    .iter()
+                    .any(|w| w.eq_ignore_ascii_case("STDIN"))
             {
                 let mut end = line_end(sql, i);
                 while end < bytes.len() {

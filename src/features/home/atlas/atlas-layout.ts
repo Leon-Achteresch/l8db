@@ -1,5 +1,7 @@
 import { squarify } from "@/features/dashboard/charts/svg-geometry";
-import type { DatabaseOverview, SchemaMap, SchemaMapLink, TableInfo } from "@/lib/db";
+import type { DatabaseOverview } from "@/lib/db/replication";
+import type { SchemaMap, SchemaMapLink } from "@/lib/db/schema-map";
+import type { TableInfo } from "@/lib/db/types";
 
 export const ATLAS_TILE_LIMIT = 24;
 
@@ -48,17 +50,33 @@ export function splitAtlasKey(key: string): [string, string] {
 }
 
 export function joinAtlas(tables: TableInfo[], map: SchemaMap | undefined): AtlasTable[] {
-  const stats = new Map(map?.tables?.map((table) => [table.name, table]));
+  const tableCount = tables.length;
+  const stats = new Map<string, NonNullable<SchemaMap["tables"]>[number]>();
+  const mapTables = map?.tables;
+  if (mapTables) {
+    for (let i = 0; i < mapTables.length; i++) {
+      const entry = mapTables[i];
+      stats.set(entry.name, entry);
+    }
+  }
   const schema = tables[0]?.schema;
   const degree = new Map<string, number>();
-  for (const { from, to } of map?.links ?? []) {
-    if (from[0] === to[0] && from[1] === to[1]) continue;
-    if (from[0] === schema) degree.set(from[1], (degree.get(from[1]) ?? 0) + 1);
-    if (to[0] === schema) degree.set(to[1], (degree.get(to[1]) ?? 0) + 1);
+  const links = map?.links;
+  if (links && schema !== undefined) {
+    for (let i = 0; i < links.length; i++) {
+      const link = links[i];
+      const from = link.from;
+      const to = link.to;
+      if (from[0] === to[0] && from[1] === to[1]) continue;
+      if (from[0] === schema) degree.set(from[1], (degree.get(from[1]) ?? 0) + 1);
+      if (to[0] === schema) degree.set(to[1], (degree.get(to[1]) ?? 0) + 1);
+    }
   }
-  return tables.map((table) => {
+  const out = new Array<AtlasTable>(tableCount);
+  for (let i = 0; i < tableCount; i++) {
+    const table = tables[i];
     const stat = stats.get(table.name);
-    return {
+    out[i] = {
       schema: table.schema,
       name: table.name,
       rows: stat?.rows ?? null,
@@ -66,13 +84,21 @@ export function joinAtlas(tables: TableInfo[], map: SchemaMap | undefined): Atla
       comment: stat?.comment ?? null,
       links: table.schema === schema ? (degree.get(table.name) ?? 0) : 0,
     };
-  });
+  }
+  return out;
 }
 
 export function atlasMetric(tables: AtlasTable[]): AtlasMetric {
-  if (tables.some((table) => (table.bytes ?? 0) > 0)) return "bytes";
-  if (tables.some((table) => (table.rows ?? 0) > 0)) return "rows";
-  if (tables.some((table) => table.links > 0)) return "links";
+  let hasRows = false;
+  let hasLinks = false;
+  for (let i = 0; i < tables.length; i++) {
+    const table = tables[i];
+    if ((table.bytes ?? 0) > 0) return "bytes";
+    if (!hasRows && (table.rows ?? 0) > 0) hasRows = true;
+    if (!hasLinks && table.links > 0) hasLinks = true;
+  }
+  if (hasRows) return "rows";
+  if (hasLinks) return "links";
   return null;
 }
 
@@ -100,11 +126,6 @@ export function rankSchemas(
   return entries.map((entry) => ({ ...entry, share: Math.max(0, measure(entry)) / largest }));
 }
 
-function sizeOf(table: AtlasTable, metric: AtlasMetric): number {
-  if (metric === "links") return table.links;
-  return (metric === "bytes" ? table.bytes : metric === "rows" ? table.rows : 0) ?? 0;
-}
-
 export function layoutAtlas(
   tables: AtlasTable[],
   width: number,
@@ -114,25 +135,48 @@ export function layoutAtlas(
 ): AtlasLayout {
   const metric = atlasMetric(tables);
   const needle = query.trim().toLowerCase();
+  const hasNeedle = needle.length > 0;
   const unit = metric === "bytes" ? 8192 : 1;
   let largest = 0;
   let matching = 0;
   const shown: { table: AtlasTable; size: number; value: number }[] = [];
-  const before = (a: (typeof shown)[number], b: (typeof shown)[number]) =>
-    b.value - a.value || (a.table.name < b.table.name ? -1 : a.table.name > b.table.name ? 1 : 0);
-  for (const table of tables) {
-    const size = sizeOf(table, metric);
+  const metricCode = metric === "bytes" ? 1 : metric === "rows" ? 2 : metric === "links" ? 3 : 0;
+  let cutoffSize = -1;
+  let cutoffName = "";
+  const len = tables.length;
+  for (let i = 0; i < len; i++) {
+    const table = tables[i];
+    const size =
+      metricCode === 1
+        ? (table.bytes ?? 0)
+        : metricCode === 2
+          ? (table.rows ?? 0)
+          : metricCode === 3
+            ? table.links
+            : 0;
     if (size > largest) largest = size;
-    if (needle && !table.name.toLowerCase().includes(needle)) continue;
+    if (hasNeedle && !table.name.toLowerCase().includes(needle)) continue;
     matching++;
+    if (limit <= 0) continue;
+    if (shown.length >= limit) {
+      if (size < cutoffSize || (size === cutoffSize && table.name >= cutoffName)) continue;
+    }
     const entry = { table, size, value: 1 + Math.log1p(size / unit) };
-    if (shown.length >= limit && (limit <= 0 || before(entry, shown[limit - 1]) >= 0)) continue;
     let at = shown.length === limit ? limit - 1 : shown.length;
-    while (at > 0 && before(entry, shown[at - 1]) < 0) {
+    while (
+      at > 0 &&
+      (size > shown[at - 1].size ||
+        (size === shown[at - 1].size && table.name < shown[at - 1].table.name))
+    ) {
       shown[at] = shown[at - 1];
       at--;
     }
     shown[at] = entry;
+    if (shown.length === limit) {
+      const tail = shown[limit - 1];
+      cutoffSize = tail.size;
+      cutoffName = tail.table.name;
+    }
   }
   return {
     tiles: squarify(shown, 0, 0, width, height).map(({ item, x, y, width: w, height: h }) => ({
@@ -154,12 +198,14 @@ export function atlasNeighbors(links: SchemaMapLink[], key: string): AtlasNeighb
   const [schema, name] = splitAtlasKey(key);
   const outgoing = new Set<string>();
   const incoming = new Set<string>();
-  for (const link of links) {
-    if (link.from[1] === name && link.from[0] === schema) {
-      const to = atlasKey(link.to[0], link.to[1]);
-      if (to !== key) outgoing.add(to);
-    } else if (link.to[1] === name && link.to[0] === schema) {
-      incoming.add(atlasKey(link.from[0], link.from[1]));
+  for (let i = 0; i < links.length; i++) {
+    const link = links[i];
+    const from = link.from;
+    const to = link.to;
+    if (from[1] === name && from[0] === schema) {
+      if (to[1] !== name || to[0] !== schema) outgoing.add(atlasKey(to[0], to[1]));
+    } else if (to[1] === name && to[0] === schema) {
+      incoming.add(atlasKey(from[0], from[1]));
     }
   }
   return { outgoing: [...outgoing], incoming: [...incoming] };

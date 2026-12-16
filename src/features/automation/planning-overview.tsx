@@ -1,11 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRightIcon, CalendarOffIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatClock, formatDateTime, formatRelative } from "@/lib/automation/format";
 import { useAutomationStore } from "@/lib/automation/store";
 import { useNow } from "@/lib/automation/use-now";
 import { automationNextRuns, listAutomationRuns } from "@/lib/db/automation";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { StatusIcon } from "./status-icon";
 
@@ -184,11 +186,17 @@ export function PlanningOverview() {
                   );
                 })}
               </div>
-              {lanes.length > MAX_LANES && (
-                <p className="pt-1 text-[11px] text-muted-foreground">
-                  + {lanes.length - MAX_LANES} weitere Tasks mit Terminen
-                </p>
-              )}
+              <AnimatePresence initial={false}>
+                {lanes.length > MAX_LANES && (
+                  <motion.p
+                    key="presence"
+                    {...presence("rise")}
+                    className="pt-1 text-[11px] text-muted-foreground"
+                  >
+                    + {lanes.length - MAX_LANES} weitere Tasks mit Terminen
+                  </motion.p>
+                )}
+              </AnimatePresence>
             </div>
           )}
         </section>

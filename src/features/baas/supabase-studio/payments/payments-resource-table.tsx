@@ -1,5 +1,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,6 +18,7 @@ import {
   paymentsList,
   subscriptionPeriodEnd,
 } from "@/lib/db/payments";
+import { appear } from "@/lib/motion-presets";
 
 type Column = { label: string; cell: (row: PaymentRecord) => ReactNode };
 
@@ -111,12 +114,25 @@ export function PaymentsResourceTable({
 
   return (
     <div className="space-y-2">
-      {list.isError && (
-        <p role="alert" className="text-xs text-destructive">
-          {String(list.error)}
-        </p>
-      )}
-      {list.isLoading && <p className="text-xs text-muted-foreground">Wird aus Stripe geladen…</p>}
+      <AnimatePresence initial={false}>
+        {list.isError && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="text-xs text-destructive"
+          >
+            {String(list.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {list.isLoading && (
+          <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+            Wird aus Stripe geladen…
+          </motion.p>
+        )}
+      </AnimatePresence>
       {list.data && (
         <table className="w-full text-xs">
           <thead className="text-left text-muted-foreground">
@@ -176,16 +192,19 @@ export function PaymentsResourceTable({
           >
             Neu laden
           </Button>
-          {list.hasNextPage && (
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={list.isFetchingNextPage}
-              onClick={() => list.fetchNextPage({ cancelRefetch: false })}
-            >
-              {list.isFetchingNextPage ? "Lädt…" : "Weitere laden"}
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {list.hasNextPage && (
+              <PresenceButton
+                key="presence"
+                size="xs"
+                variant="outline"
+                disabled={list.isFetchingNextPage}
+                onClick={() => list.fetchNextPage({ cancelRefetch: false })}
+              >
+                {list.isFetchingNextPage ? "Lädt…" : "Weitere laden"}
+              </PresenceButton>
+            )}
+          </AnimatePresence>
         </span>
       </div>
     </div>

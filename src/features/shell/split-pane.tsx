@@ -2,6 +2,7 @@ import { useDraggable } from "@dnd-kit/react";
 import { useNavigate } from "@tanstack/react-router";
 import { warn as splitDebug } from "@tauri-apps/plugin-log";
 import { XIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense } from "react";
 import { toast } from "sonner";
 import { PanelErrorBoundary } from "@/components/error-boundary/panel-error-boundary";
@@ -15,13 +16,14 @@ import {
   useConnectionsStore,
   usesTunnel,
 } from "@/lib/connections";
-import { useConnectionEnvironment } from "@/lib/environments";
+import { useConnectionEnvironment } from "@/lib/environments-core";
 import {
   MasterSelectionContext,
   masterDetailKey,
   useMasterDetail,
   usePaneSourceKey,
 } from "@/lib/master-detail";
+import { appear } from "@/lib/motion-presets";
 import { ensurePassword } from "@/lib/password-prompt";
 import { sameTable } from "@/lib/split-links";
 import { usePaneConnectionId, usePaneTabs, useSplitView } from "@/lib/split-view";
@@ -164,11 +166,17 @@ export function SplitPane({ index, focused }: { index: number; focused: boolean 
           >
             <PaneNumber index={index} />
           </span>
-          {!tab && detailSql && (
-            <span className="shrink-0 px-1 text-xs font-medium text-muted-foreground">
-              SQL-Abfrage
-            </span>
-          )}
+          <AnimatePresence initial={false}>
+            {!tab && detailSql && (
+              <motion.span
+                key="presence"
+                {...appear("fade")}
+                className="shrink-0 px-1 text-xs font-medium text-muted-foreground"
+              >
+                SQL-Abfrage
+              </motion.span>
+            )}
+          </AnimatePresence>
           <PaneTabStrip index={index} focused={focused} />
           <MasterSelect index={index} />
           <Select value={overrideId ?? ACTIVE_VALUE} onValueChange={selectConnection}>

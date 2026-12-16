@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -184,11 +185,7 @@ export function SupabaseTableRowDialog({
             );
           })}
         </form>
-        {error && (
-          <p role="alert" className="text-xs text-destructive">
-            {error}
-          </p>
-        )}
+        <InlineError className="text-xs text-destructive">{error}</InlineError>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
             Abbrechen

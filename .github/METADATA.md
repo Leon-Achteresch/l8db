@@ -16,18 +16,32 @@ than relying on an old event snapshot.
 | Conventional Commit title | `fix` → `bug`, `feat` → `enhancement`, `docs` → `documentation`, `perf` → `performance`, `refactor` → `refactor`, `test` → `testing` |
 | Other Conventional Commit types | `build`, `ci`, `chore`, `style`, `revert` → `maintenance` |
 | Breaking title, e.g. `feat(api)!: change response` | `breaking-change` |
-| Changed files, including old paths of renamed files | Matching `area:*` labels, `rust`, `javascript`, `github_actions`, `dependencies` |
 | Dependabot author | `dependencies` |
-| Added + deleted lines, excluding `bun.lock`, `Cargo.lock`, and `routeTree.gen.ts` | `size:XS` (<10), `size:S` (<100), `size:M` (<500), `size:L` (<1000), `size:XL` (≥1000) |
-| Open PR draft state | `status:draft` or `status:ready-for-review`; both are removed when closed |
+| Risk analysis | exactly one of `risk:low`, `risk:medium`, `risk:high`, `risk:critical` |
 
-All matching areas are applied, so a PR can touch both frontend and backend.
-The filename rules live in [`scripts/metadata.mjs`](scripts/metadata.mjs).
-If GitHub returns an incomplete list of files for an exceptionally large PR,
-classification is skipped with a warning instead of assigning inaccurate labels.
+## Risk tiers
 
-`area:*`, `size:*`, `status:draft`, and `status:ready-for-review` are managed by the
-automation and reconciled on updates. Type, language, dependency, and breaking
+Every changed file (including the old path of a rename) is matched against path
+rules, and its added lines against content rules. The highest match wins.
+
+| Tier | Paths | Added content |
+| --- | --- | --- |
+| `critical` | secrets, SSH, group policy, team sign-in, updater, `tauri.conf.json`, capabilities, packaging, release workflows and scripts, MCP | `unsafe` Rust, private keys or access tokens |
+| `high` | database adapters, transfer, schema compare, persisted storage, dependency and build files, CI workflows | destructive SQL, process spawning, `dangerouslySetInnerHTML`/`eval`, `unwrap`/`expect`/`panic!` in Rust |
+| `medium` | other Rust and TypeScript, packages, scripts, services, other `.github` files | new Tauri commands or `invoke` calls |
+| `low` | docs, Markdown, tests, CSS, generated routes | ignored |
+
+More than 1,000 changed lines (excluding `bun.lock`, `Cargo.lock`, and
+`routeTree.gen.ts`) raise the tier by one step; a breaking title raises it to at
+least `high`. Open PRs get one bot comment, marked `<!-- l8db-risk -->`, listing the
+tier and its reasons with up to three files each; it is updated in place. The rules
+live in [`scripts/metadata.mjs`](scripts/metadata.mjs). If GitHub returns an
+incomplete list of files for an exceptionally large PR, classification is skipped
+with a warning instead of assigning inaccurate labels.
+
+`risk:*` is managed by the automation. Older `area:*`, `size:*`, `status:draft`,
+`status:ready-for-review`, `rust`, `javascript`, and `github_actions` labels are
+removed from a PR the next time it is updated. Type, dependency, and breaking
 change labels are only added; maintainers can adjust them without the automation
 removing unrelated labels such as `help wanted` or `good first issue`.
 

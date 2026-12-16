@@ -2,7 +2,7 @@ import { NewBadge } from "@/components/new-badge";
 import { ContextMenuSeparator } from "@/components/ui/context-menu";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { objectTimesRows } from "@/lib/object-times";
-import { useObjectTimesQuery } from "@/lib/queries";
+import { useObjectTimesQuery } from "@/lib/queries/routine-queries";
 
 interface ObjectTimesMenuFooterProps {
   schema: string;

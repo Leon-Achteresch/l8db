@@ -12,6 +12,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useActiveConnection } from "@/lib/connections";
 import { EASE_OUT, SPRING_PANEL } from "@/lib/ease";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear, presence } from "@/lib/motion-presets";
 import { useCapabilities } from "@/lib/providers";
 import { useSettingsStore } from "@/lib/settings";
 import { dockIntent } from "@/lib/transaction-dock";
@@ -203,11 +204,17 @@ export function TransactionPanel() {
           >
             <span className="text-xs font-semibold text-foreground">Transaktionen</span>
             {dockBadge.isNew && <NewBadge className="px-1 text-[8px]" />}
-            {transactions.length > 0 && (
-              <span className="inline-flex size-4 items-center justify-center rounded-full bg-amber-500/15 text-[10px] font-bold text-amber-600 dark:text-amber-400">
-                {transactions.length}
-              </span>
-            )}
+            <AnimatePresence initial={false}>
+              {transactions.length > 0 && (
+                <motion.span
+                  key="presence"
+                  {...presence("pop")}
+                  className="inline-flex size-4 items-center justify-center rounded-full bg-amber-500/15 text-[10px] font-bold text-amber-600 dark:text-amber-400"
+                >
+                  {transactions.length}
+                </motion.span>
+              )}
+            </AnimatePresence>
             <button
               ref={fullscreen.ref}
               type="button"
@@ -245,20 +252,26 @@ export function TransactionPanel() {
                     ? "Vorgemerkt, noch nicht in der Datenbank. Commit übernimmt alle Tabellen gemeinsam."
                     : "Vorgemerkt, noch nicht in der Datenbank. Commit übernimmt Tabellen und SQL gemeinsam."}
               </p>
-              {transactions.length === 0 && (
-                <div className="flex flex-col items-center gap-2 py-12 text-center">
-                  <div className="rounded-full border border-border/60 bg-muted/30 p-3">
-                    <CheckIcon className="size-5 text-muted-foreground" />
-                  </div>
-                  <p className="text-xs font-medium text-muted-foreground">
-                    Keine offenen Transaktionen
-                  </p>
-                  <p className="max-w-[220px] text-[10px] leading-relaxed text-muted-foreground">
-                    Schreiboperationen (UPDATE, INSERT, DELETE) werden automatisch in einer
-                    Transaktion ausgeführt.
-                  </p>
-                </div>
-              )}
+              <AnimatePresence initial={false}>
+                {transactions.length === 0 && (
+                  <motion.div
+                    key="presence"
+                    {...appear("rise")}
+                    className="flex flex-col items-center gap-2 py-12 text-center"
+                  >
+                    <div className="rounded-full border border-border/60 bg-muted/30 p-3">
+                      <CheckIcon className="size-5 text-muted-foreground" />
+                    </div>
+                    <p className="text-xs font-medium text-muted-foreground">
+                      Keine offenen Transaktionen
+                    </p>
+                    <p className="max-w-[220px] text-[10px] leading-relaxed text-muted-foreground">
+                      Schreiboperationen (UPDATE, INSERT, DELETE) werden automatisch in einer
+                      Transaktion ausgeführt.
+                    </p>
+                  </motion.div>
+                )}
+              </AnimatePresence>
               {transactions.map((tx) => (
                 <TransactionCard key={tx.txId} tx={tx} />
               ))}

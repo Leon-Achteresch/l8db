@@ -6,7 +6,7 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 import { takeAiDrop } from "@/lib/ai/drop-target";
 import { isMainWindow } from "@/lib/connections";
-import { OPEN_FILES_EVENT, resolveOpenFiles, takePendingOpenFiles } from "@/lib/db";
+import { OPEN_FILES_EVENT, resolveOpenFiles, takePendingOpenFiles } from "@/lib/db/file-open";
 import { type OpenFileTarget, runOpenFileActions } from "@/lib/file-open";
 import { isSqlDropName } from "@/lib/sql-file";
 import { takeBucketDrop } from "@/lib/storage/drop-target";

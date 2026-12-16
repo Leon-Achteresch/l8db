@@ -1,6 +1,7 @@
 import { Check, Loader2 } from "lucide";
 import { CopyPlusIcon } from "lucide-react";
 import { MorphIcon } from "morphicons/react";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -33,11 +34,9 @@ export function DataTableDraftControls({ isInserting, insertError, onDiscard, on
           Speichern
         </Button>
       </div>
-      {insertError && (
-        <p role="alert" className="mt-2 whitespace-pre-wrap text-xs text-destructive">
-          {insertError}
-        </p>
-      )}
+      <InlineError className="mt-2 whitespace-pre-wrap text-xs text-destructive">
+        {insertError}
+      </InlineError>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import {
   Select,
   SelectContent,
@@ -7,6 +8,7 @@ import {
 } from "@/components/ui/select";
 import { QueryBuilderSection } from "@/features/query-builder/query-builder-section";
 import type { ForeignKeyInfo } from "@/lib/db";
+import { presence } from "@/lib/motion-presets";
 import {
   BASE_ALIAS,
   type BuilderJoin,
@@ -101,12 +103,18 @@ export function QueryBuilderJoin({
               </SelectContent>
             </Select>
           </div>
-          {join && (
-            <p className="truncate pl-1 font-mono text-xs text-muted-foreground">
-              <span className="text-primary">on</span> {JOIN_ALIAS}.{join.toColumn} = {BASE_ALIAS}.
-              {join.fromColumn}
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {join && (
+              <motion.p
+                key="presence"
+                {...presence("rise")}
+                className="truncate pl-1 font-mono text-xs text-muted-foreground"
+              >
+                <span className="text-primary">on</span> {JOIN_ALIAS}.{join.toColumn} = {BASE_ALIAS}
+                .{join.fromColumn}
+              </motion.p>
+            )}
+          </AnimatePresence>
         </div>
       )}
     </QueryBuilderSection>

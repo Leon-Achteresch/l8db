@@ -1,4 +1,4 @@
-import { listTransactions } from "@/lib/db";
+import { listTransactions } from "@/lib/db/transactions";
 import { useStagedEdits } from "@/lib/staged-edits";
 import { isQueryTabDirty, useTableTabs } from "@/lib/table-tabs";
 import { isTaskActive, useTasksStore } from "@/lib/tasks";

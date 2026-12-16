@@ -7,9 +7,9 @@ import {
   Trash2Icon,
   UploadIcon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-
 import { FeatureEmptyState } from "@/components/feature-empty-state/feature-empty-state";
 import { SegmentedControl } from "@/components/motion/segmented-control";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,7 @@ import { SavedQueriesExportDialog } from "@/features/query/saved-queries-export-
 import { SavedQueriesImportDialog } from "@/features/query/saved-queries-import-dialog";
 import { useConnectionsStore } from "@/lib/connections";
 import { createFreshElementScroll } from "@/lib/fresh-element-scroll";
+import { appear } from "@/lib/motion-presets";
 import { observeVirtualScrollRect } from "@/lib/observe-virtual-scroll-rect";
 import { useQueryHistoryStore } from "@/lib/query-history";
 import { useSavedQueriesStore } from "@/lib/saved-queries";
@@ -152,56 +153,74 @@ export function QueryHistoryPanel({ connectionId, onLoad, searchRef }: QueryHist
         </div>
       </div>
 
-      {tab === "history" && (
-        <p className="border-b px-3 py-2 text-[10px] text-muted-foreground">
-          Bis zu {limit} Einträge je Verbindung. Sehr lange SQL-Texte werden gekennzeichnet gekürzt.
-          Aufbewahrung in den Einstellungen ändern.
-        </p>
-      )}
-      {tab === "history" && connectionId && history.length > 0 && (
-        <div className="flex shrink-0 justify-end border-b p-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-7 gap-1.5 px-2 text-xs text-muted-foreground"
-            onClick={() => {
-              const removed = entries.filter((entry) => entry.connectionId === connectionId);
-              clearForConnection(connectionId);
-              toast("Verlauf entfernt", {
-                action: { label: "Rückgängig", onClick: () => restore(removed) },
-              });
-            }}
+      <AnimatePresence initial={false}>
+        {tab === "history" && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            className="border-b px-3 py-2 text-[10px] text-muted-foreground"
           >
-            <Trash2Icon className="size-3" />
-            Verlauf dieser Verbindung löschen
-          </Button>
-        </div>
-      )}
-      {tab === "saved" && (
-        <div className="flex shrink-0 justify-end gap-1 border-b p-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-7 gap-1.5 px-2 text-xs text-muted-foreground"
-            onClick={() => setImportOpen(true)}
-            ref={importTriggerRef}
+            Bis zu {limit} Einträge je Verbindung. Sehr lange SQL-Texte werden gekennzeichnet
+            gekürzt. Aufbewahrung in den Einstellungen ändern.
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {tab === "history" && connectionId && history.length > 0 && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="flex shrink-0 justify-end border-b p-2"
           >
-            <UploadIcon className="size-3" />
-            Importieren
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-7 gap-1.5 px-2 text-xs text-muted-foreground"
-            onClick={() => setExportOpen(true)}
-            ref={exportTriggerRef}
-            disabled={savedQueries.length === 0}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 gap-1.5 px-2 text-xs text-muted-foreground"
+              onClick={() => {
+                const removed = entries.filter((entry) => entry.connectionId === connectionId);
+                clearForConnection(connectionId);
+                toast("Verlauf entfernt", {
+                  action: { label: "Rückgängig", onClick: () => restore(removed) },
+                });
+              }}
+            >
+              <Trash2Icon className="size-3" />
+              Verlauf dieser Verbindung löschen
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {tab === "saved" && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="flex shrink-0 justify-end gap-1 border-b p-2"
           >
-            <DownloadIcon className="size-3" />
-            Exportieren
-          </Button>
-        </div>
-      )}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 gap-1.5 px-2 text-xs text-muted-foreground"
+              onClick={() => setImportOpen(true)}
+              ref={importTriggerRef}
+            >
+              <UploadIcon className="size-3" />
+              Importieren
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 gap-1.5 px-2 text-xs text-muted-foreground"
+              onClick={() => setExportOpen(true)}
+              ref={exportTriggerRef}
+              disabled={savedQueries.length === 0}
+            >
+              <DownloadIcon className="size-3" />
+              Exportieren
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <div
         ref={scrollRef}
         className="min-h-0 flex-1 overflow-y-auto"

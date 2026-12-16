@@ -1,5 +1,7 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useId } from "react";
 import { Input } from "@/components/ui/input";
+import { appear } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -46,11 +48,17 @@ export function AiSchemaField({ name, schema, value, onChange, required, disable
         {label}
         {required ? " *" : ""}
       </label>
-      {Boolean(schema.description) && (
-        <p className="text-[11px] leading-relaxed text-muted-foreground">
-          {String(schema.description)}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {Boolean(schema.description) && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            className="text-[11px] leading-relaxed text-muted-foreground"
+          >
+            {String(schema.description)}
+          </motion.p>
+        )}
+      </AnimatePresence>
       {Array.isArray(schema.enum) ? (
         <fieldset className="flex flex-wrap gap-1.5" aria-label={label}>
           {schema.enum.map((choice, index) => (

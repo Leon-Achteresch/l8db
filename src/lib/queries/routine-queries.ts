@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useActiveConnection } from "@/lib/connections";
+import { listRolePrivileges, listRoles } from "@/lib/db/roles";
 import {
   compileInvalidObjects,
   getFunctionDefinition,
@@ -10,9 +11,7 @@ import {
   listInvalidObjects,
   listPackageMembers,
   listProcedures,
-  listRolePrivileges,
-  listRoles,
-} from "@/lib/db";
+} from "@/lib/db/transactions";
 import { useActiveDatabase, useActiveSchema } from "@/lib/db-selection";
 import { supports } from "@/lib/providers";
 import { effectiveConnectionString } from "@/lib/ssh";

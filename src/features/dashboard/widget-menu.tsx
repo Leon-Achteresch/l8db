@@ -1,4 +1,4 @@
-import { DownloadIcon, EllipsisIcon, FilterXIcon, TableIcon } from "lucide-react";
+import { CopyIcon, DownloadIcon, EllipsisIcon, FilterXIcon, TableIcon } from "lucide-react";
 import { IconButton } from "@/components/icon-button";
 import {
   DropdownMenu,
@@ -10,10 +10,12 @@ import {
 export function WidgetMenu({
   onDetails,
   onExport,
+  onCopy,
   onClearFilter,
 }: {
   onDetails?: () => void;
   onExport?: () => void;
+  onCopy?: () => void;
   onClearFilter?: () => void;
 }) {
   if (!onDetails && !onExport && !onClearFilter) return null;
@@ -33,6 +35,11 @@ export function WidgetMenu({
         {onExport && (
           <DropdownMenuItem onSelect={onExport}>
             <DownloadIcon /> Daten als CSV exportieren
+          </DropdownMenuItem>
+        )}
+        {onCopy && (
+          <DropdownMenuItem onSelect={onCopy}>
+            <CopyIcon /> Daten als CSV kopieren
           </DropdownMenuItem>
         )}
         {onClearFilter && (

@@ -21,14 +21,6 @@ function isWordCode(code: number): boolean {
   return isWordStartCode(code) || (code >= 48 && code <= 57);
 }
 
-function isWordStart(ch: string | undefined): boolean {
-  return ch !== undefined && isWordStartCode(ch.charCodeAt(0));
-}
-
-function isWordChar(ch: string | undefined): boolean {
-  return ch !== undefined && isWordCode(ch.charCodeAt(0));
-}
-
 const ROUTINE_OBJECTS = ["TRIGGER", "PROCEDURE", "FUNCTION", "EVENT"];
 const MSSQL_BATCH_OBJECTS = ["PROCEDURE", "PROC", "FUNCTION", "TRIGGER"];
 const END_SUFFIXES = ["IF", "LOOP", "WHILE", "REPEAT"];
@@ -114,8 +106,178 @@ export function executableCommentStart(sql: string, index: number, dialect?: str
   return /^\/\*M?!\d*/i.exec(sql.slice(index, index + 16))?.[0].length ?? 0;
 }
 
+function isSpaceCode(code: number): boolean {
+  return code === 32 || (code >= 9 && code <= 13);
+}
+
+function isOracleWordCode(code: number): boolean {
+  return isWordCode(code) || code === 36 || code === 35;
+}
+
+function equalsAsciiUpper(sql: string, start: number, end: number, upper: string): boolean {
+  const len = upper.length;
+  if (end - start !== len) return false;
+  for (let i = 0; i < len; i++) {
+    let c = sql.charCodeAt(start + i);
+    if (c >= 97 && c <= 122) c -= 32;
+    if (c !== upper.charCodeAt(i)) return false;
+  }
+  return true;
+}
+
+function slashLineEnd(sql: string, index: number, length: number): number {
+  for (let i = index - 1; i >= 0; i--) {
+    const c = sql.charCodeAt(i);
+    if (c === 10) break;
+    if (!isSpaceCode(c)) return -1;
+  }
+  for (let i = index + 1; i < length; i++) {
+    const c = sql.charCodeAt(i);
+    if (c === 10) return i;
+    if (!isSpaceCode(c)) return -1;
+  }
+  return length;
+}
+
+function isBlankBefore(sql: string, at: number): boolean {
+  for (let i = at - 1; i >= 0; i--) {
+    const c = sql.charCodeAt(i);
+    if (c === 10) return true;
+    if (!isSpaceCode(c)) return false;
+  }
+  return true;
+}
+
+function blankLineStart(sql: string, newlineIndex: number): number {
+  for (let i = newlineIndex - 1; i >= 0; i--) {
+    const c = sql.charCodeAt(i);
+    if (c === 10) return i + 1;
+    if (!isSpaceCode(c)) return -1;
+  }
+  return 0;
+}
+
+function skipSingleQuoted(sql: string, from: number, length: number, backslash: boolean): number {
+  let index = from;
+  if (!backslash) {
+    while (index < length) {
+      const next = sql.indexOf("'", index);
+      if (next < 0) return -1;
+      if (sql.charCodeAt(next + 1) === 39) {
+        index = next + 2;
+        continue;
+      }
+      return next + 1;
+    }
+    return -1;
+  }
+  while (index < length) {
+    const cur = sql.charCodeAt(index);
+    if (cur === 92) {
+      index += 2;
+      continue;
+    }
+    if (cur === 39) {
+      if (sql.charCodeAt(index + 1) === 39) {
+        index += 2;
+        continue;
+      }
+      return index + 1;
+    }
+    index += 1;
+  }
+  return -1;
+}
+
+function skipDelimitedIdent(
+  sql: string,
+  from: number,
+  length: number,
+  closeCode: number,
+  closeChar: string,
+  backslash: boolean,
+): number {
+  let index = from;
+  if (!backslash) {
+    while (index < length) {
+      const next = sql.indexOf(closeChar, index);
+      if (next < 0) return -1;
+      if (sql.charCodeAt(next + 1) === closeCode) {
+        index = next + 2;
+        continue;
+      }
+      return next + 1;
+    }
+    return -1;
+  }
+  while (index < length) {
+    const cur = sql.charCodeAt(index);
+    if (cur === 92) {
+      index += 2;
+      continue;
+    }
+    if (cur === closeCode) {
+      if (sql.charCodeAt(index + 1) === closeCode) {
+        index += 2;
+        continue;
+      }
+      return index + 1;
+    }
+    index += 1;
+  }
+  return -1;
+}
+
+function skipBlockComment(sql: string, from: number, length: number, nested: boolean): number {
+  if (!nested) {
+    const closeAt = sql.indexOf("*/", from);
+    return closeAt < 0 ? -1 : closeAt + 2;
+  }
+  let index = from;
+  let depth = 1;
+  while (index < length && depth > 0) {
+    const c0 = sql.charCodeAt(index);
+    if (c0 === 47 && sql.charCodeAt(index + 1) === 42) {
+      depth += 1;
+      index += 2;
+    } else if (c0 === 42 && sql.charCodeAt(index + 1) === 47) {
+      depth -= 1;
+      index += 2;
+    } else {
+      index += 1;
+    }
+  }
+  return depth === 0 ? index : -1;
+}
+
+function readWordFrom(sql: string, from: number, length: number): number {
+  let end = from;
+  while (end < length && isWordCode(sql.charCodeAt(end))) end += 1;
+  return end;
+}
+
+function classifyPlsqlWord(sql: string, start: number, end: number): number {
+  const len = end - start;
+  if (len === 2) {
+    if (equalsAsciiUpper(sql, start, end, "IS") || equalsAsciiUpper(sql, start, end, "AS"))
+      return 1;
+    return 0;
+  }
+  if (len === 3) return equalsAsciiUpper(sql, start, end, "END") ? 2 : 0;
+  if (len === 4) return equalsAsciiUpper(sql, start, end, "CASE") ? 3 : 0;
+  if (len === 5) return equalsAsciiUpper(sql, start, end, "BEGIN") ? 4 : 0;
+  if (len === 7) return equalsAsciiUpper(sql, start, end, "WRAPPED") ? 5 : 0;
+  if (len === 8) {
+    if (equalsAsciiUpper(sql, start, end, "FUNCTION")) return 6;
+    if (equalsAsciiUpper(sql, start, end, "COMPOUND")) return 7;
+    return 0;
+  }
+  if (len === 9) return equalsAsciiUpper(sql, start, end, "PROCEDURE") ? 6 : 0;
+  return 0;
+}
+
 function isSpace(ch: string): boolean {
-  return ch === " " || ch === "\t" || ch === "\r" || ch === "\n" || ch === "\f" || ch === "\v";
+  return ch.length === 1 && isSpaceCode(ch.charCodeAt(0));
 }
 
 const CONSOLE_METHODS = new Set(["GET", "POST", "PUT", "DELETE", "HEAD", "PATCH"]);
@@ -159,6 +321,15 @@ export function splitSqlStatements(
   dialect?: string,
   options: SqlSplitOptions = {},
 ): SqlSplitResult {
+  return splitSqlInternal(sql, dialect, options, -1);
+}
+
+function splitSqlInternal(
+  sql: string,
+  dialect: string | undefined,
+  options: SqlSplitOptions,
+  stopAfter: number,
+): SqlSplitResult {
   const blankLines = options.blankLines === true;
   if (dialect === "redis") {
     let offset = 0;
@@ -186,6 +357,7 @@ export function splitSqlStatements(
       unterminated: false,
     };
   }
+  const canStopEarly = stopAfter >= 0 && dialect !== "mssql";
   const statements: SqlStatement[] = [];
   const commands: SqlStatement[] = [];
   const length = sql.length;
@@ -209,17 +381,20 @@ export function splitSqlStatements(
   const batches: { from: number; to: number; times: number }[] = [];
   const leadingWords: string[] = [];
   let routine = false;
+  let skipWords = false;
 
-  const flush = (endExclusive: number) => {
+  const flush = (endExclusive: number): boolean => {
     if (segmentStart < 0 || !hasCode) {
       segmentStart = -1;
       hasCode = false;
-      return;
+      return false;
     }
     let end = endExclusive;
-    while (end > segmentStart && isSpace(sql[end - 1])) end -= 1;
+    while (end > segmentStart && isSpaceCode(sql.charCodeAt(end - 1))) end -= 1;
+    let done = false;
     if (end > segmentStart) {
       statements.push({ text: sql.slice(segmentStart, end), start: segmentStart, end });
+      if (canStopEarly && end >= stopAfter) done = true;
     }
     segmentStart = -1;
     hasCode = false;
@@ -234,6 +409,8 @@ export function splitSqlStatements(
     blockDepth = 0;
     leadingWords.length = 0;
     routine = false;
+    skipWords = false;
+    return done;
   };
 
   const lineEndFrom = (from: number) => {
@@ -241,273 +418,364 @@ export function splitSqlStatements(
     return newline < 0 ? length : newline;
   };
 
-  const readWord = (from: number) => {
-    let end = from;
-    while (end < length && isWordCode(sql.charCodeAt(end))) end += 1;
-    return end;
+  const hasSqlPlusContinuation = (from: number, end: number): boolean => {
+    let cursor = end - 1;
+    while (cursor >= from) {
+      const c = sql.charCodeAt(cursor);
+      if (c === 32 || c === 9 || c === 13) cursor -= 1;
+      else break;
+    }
+    if (cursor <= from || sql.charCodeAt(cursor) !== 45) return false;
+    const prev = sql.charCodeAt(cursor - 1);
+    return prev === 32 || prev === 9;
   };
 
-  const blankBefore = (at: number) => !sql.slice(sql.lastIndexOf("\n", at - 1) + 1, at).trim();
-
-  const pushCommand = (from: number) => {
+  const pushCommand = (from: number): number => {
     let next = lineEndFrom(from);
-    while (next < length && /[ \t]-[ \t\r]*$/.test(sql.slice(from, next)))
-      next = lineEndFrom(next + 1);
+    while (next < length && hasSqlPlusContinuation(from, next)) next = lineEndFrom(next + 1);
     let end = next;
-    while (end > from && isSpace(sql[end - 1])) end -= 1;
+    while (end > from && isSpaceCode(sql.charCodeAt(end - 1))) end -= 1;
     commands.push({ text: sql.slice(from, end), start: from, end });
     segmentStart = -1;
-    index = next;
+    return canStopEarly && end >= stopAfter ? -1 : next;
   };
 
-  const skipToSlash = () => {
-    SLASH_LINE.lastIndex = index;
+  const skipToSlash = (from: number): number => {
+    SLASH_LINE.lastIndex = from;
     const match = SLASH_LINE.exec(sql);
-    if (!match) {
-      index = length;
-      return;
-    }
-    flush(match.index + match[0].indexOf("/"));
-    index = lineEndFrom(match.index);
+    if (!match) return length;
+    if (flush(match.index + match[0].indexOf("/"))) return -1;
+    return lineEndFrom(match.index);
   };
 
+  const isOracle = dialect === "oracle";
+  const isMysql = dialect === "mysql";
+  const isMssql = dialect === "mssql";
   const backslashStrings = BACKSLASH_DIALECTS.includes(dialect ?? "");
   const nestedComments = !FLAT_COMMENT_DIALECTS.includes(dialect ?? "");
   let executable = false;
+  let stoppedEarly = false;
   while (index < length) {
-    const ch = sql[index];
+    const code = sql.charCodeAt(index);
 
     if (segmentStart < 0) {
-      if (isSpace(ch)) {
+      if (isSpaceCode(code)) {
         index += 1;
         continue;
+      }
+      if (canStopEarly && index > stopAfter) {
+        stoppedEarly = true;
+        break;
       }
       segmentStart = index;
     }
 
     if (delimiter !== ";" && sql.startsWith(delimiter, index)) {
-      flush(index);
+      if (flush(index)) {
+        stoppedEarly = true;
+        break;
+      }
       index += delimiter.length;
       continue;
     }
 
-    if ((ch === "-" && sql[index + 1] === "-") || (dialect === "mysql" && ch === "#")) {
+    if ((code === 45 && sql.charCodeAt(index + 1) === 45) || (isMysql && code === 35)) {
       const newline = sql.indexOf("\n", index);
       index = newline < 0 ? length : newline + 1;
       continue;
     }
 
-    if (executable && ch === "*" && sql[index + 1] === "/") {
+    if (executable && code === 42 && sql.charCodeAt(index + 1) === 47) {
       executable = false;
       index += 2;
       continue;
     }
 
-    const opener = ch === "/" ? executableCommentStart(sql, index, dialect) : 0;
-    if (opener) {
-      executable = true;
-      index += opener;
-      continue;
-    }
-
-    if (ch === "/" && sql[index + 1] === "*") {
-      index += 2;
-      let depth = 1;
-      while (index < length && depth > 0) {
-        if (nestedComments && sql[index] === "/" && sql[index + 1] === "*") {
-          depth += 1;
-          index += 2;
-        } else if (sql[index] === "*" && sql[index + 1] === "/") {
-          depth -= 1;
-          index += 2;
-        } else {
-          index += 1;
+    if (code === 47) {
+      if (isMysql) {
+        const opener = executableCommentStart(sql, index, dialect);
+        if (opener) {
+          executable = true;
+          index += opener;
+          continue;
         }
       }
-      if (depth > 0) {
-        unterminated = true;
-        break;
+      if (sql.charCodeAt(index + 1) === 42) {
+        const next = skipBlockComment(sql, index + 2, length, nestedComments);
+        if (next < 0) {
+          unterminated = true;
+          break;
+        }
+        index = next;
+        continue;
       }
-      continue;
-    }
-
-    if (dialect === "oracle") {
-      if (ch === "/") {
-        const lineStart = sql.lastIndexOf("\n", index - 1) + 1;
-        const lineEnd = sql.indexOf("\n", index);
-        const end = lineEnd < 0 ? length : lineEnd;
-        if (!sql.slice(lineStart, index).trim() && !sql.slice(index + 1, end).trim()) {
-          if (options.slashRuns && !hasCode && !awaitingSlash)
+      if (isOracle) {
+        const end = slashLineEnd(sql, index, length);
+        if (end >= 0) {
+          if (options.slashRuns && !hasCode && !awaitingSlash) {
             commands.push({ text: "/", start: index, end: index + 1 });
+            if (canStopEarly && index + 1 >= stopAfter) {
+              stoppedEarly = true;
+              break;
+            }
+          }
           awaitingSlash = false;
-          flush(index);
+          if (flush(index)) {
+            stoppedEarly = true;
+            break;
+          }
           index = end;
           continue;
         }
       }
-      if (ch === "@" && !hasCode && blankBefore(index)) {
-        pushCommand(index);
+    }
+
+    if (isOracle) {
+      if (code === 64 && !hasCode && isBlankBefore(sql, index)) {
+        const next = pushCommand(index);
+        if (next < 0) {
+          stoppedEarly = true;
+          break;
+        }
+        index = next;
         continue;
       }
-      const quoteStart = ch === "n" || ch === "N" ? index + 1 : index;
-      if (
-        (sql[quoteStart] === "q" || sql[quoteStart] === "Q") &&
-        sql[quoteStart + 1] === "'" &&
-        !isWordChar(sql[index - 1])
-      ) {
-        const opening = sql[quoteStart + 2];
-        if (opening && !isSpace(opening)) {
-          const closing =
-            ({ "[": "]", "{": "}", "(": ")", "<": ">" } as Record<string, string>)[opening] ??
-            opening;
-          const end = sql.indexOf(`${closing}'`, quoteStart + 3);
-          hasCode = true;
-          if (end < 0) {
-            unterminated = true;
-            break;
+      if (code === 113 || code === 81 || code === 110 || code === 78) {
+        const quoteStart = code === 110 || code === 78 ? index + 1 : index;
+        const qc = sql.charCodeAt(quoteStart);
+        if (
+          (qc === 113 || qc === 81) &&
+          sql.charCodeAt(quoteStart + 1) === 39 &&
+          (index === 0 || !isWordCode(sql.charCodeAt(index - 1)))
+        ) {
+          const openingCode = sql.charCodeAt(quoteStart + 2);
+          if (quoteStart + 2 < length && !isSpaceCode(openingCode)) {
+            const closing =
+              openingCode === 91
+                ? "]"
+                : openingCode === 123
+                  ? "}"
+                  : openingCode === 40
+                    ? ")"
+                    : openingCode === 60
+                      ? ">"
+                      : sql[quoteStart + 2];
+            const end = sql.indexOf(`${closing}'`, quoteStart + 3);
+            hasCode = true;
+            if (end < 0) {
+              unterminated = true;
+              break;
+            }
+            index = end + 2;
+            continue;
           }
-          index = end + 2;
-          continue;
         }
       }
-      if (isWordStart(ch)) {
+      if (isWordStartCode(code)) {
         const start = index;
-        while (
-          index < length &&
-          (isWordChar(sql[index]) || sql[index] === "$" || sql[index] === "#")
-        )
-          index += 1;
-        if (sql[start - 1] === "$") {
+        index += 1;
+        while (index < length && isOracleWordCode(sql.charCodeAt(index))) index += 1;
+        if (start > 0 && sql.charCodeAt(start - 1) === 36) {
           hasCode = true;
           continue;
+        }
+        if (hasCode) {
+          if (!plsql) {
+            if (skipWords || leadingWords.length >= 8) continue;
+          } else {
+            const kind = classifyPlsqlWord(sql, start, index);
+            if (kind === 1) {
+              if (plsqlHeader) {
+                plsqlHeader = false;
+                plsqlPending += 1;
+              }
+            } else if (kind === 2) {
+              let next = index;
+              while (next < length && isSpaceCode(sql.charCodeAt(next))) next += 1;
+              const nextEnd = readWordFrom(sql, next, length);
+              const sufLen = nextEnd - next;
+              if (
+                (sufLen === 2 && equalsAsciiUpper(sql, next, nextEnd, "IF")) ||
+                (sufLen === 4 && equalsAsciiUpper(sql, next, nextEnd, "LOOP"))
+              ) {
+                index = nextEnd;
+                continue;
+              }
+              if (sufLen === 4 && equalsAsciiUpper(sql, next, nextEnd, "CASE")) index = nextEnd;
+              plsqlDepth = Math.max(0, plsqlDepth - 1);
+              if (plsqlDepth === 0) plsqlClosed = true;
+            } else if (kind === 3) {
+              plsqlDepth += 1;
+            } else if (kind === 4) {
+              if (plsqlDepth > 1) plsqlDepth += 1;
+              else if (plsqlPending > 0) {
+                plsqlDepth += 1;
+                plsqlPending -= 1;
+              } else if (plsqlBody) plsqlDepth += 1;
+              else plsqlBody = true;
+            } else if (kind === 5) {
+              if (
+                plsqlDepth === 1 &&
+                !plsqlBody &&
+                !plsqlHeader &&
+                plsqlPending === 0 &&
+                WRAPPED_HEADER.test(sql.slice(plsqlHead, start))
+              ) {
+                const next = skipToSlash(index);
+                if (next < 0) {
+                  stoppedEarly = true;
+                  break;
+                }
+                index = next;
+              }
+            } else if (kind === 6) {
+              if (plsqlDepth === 1) plsqlHeader = true;
+            } else if (kind === 7) {
+              if (/^\s+TRIGGER\b/i.test(sql.slice(index, index + 20))) plsqlBody = true;
+            }
+            continue;
+          }
+        }
+        if (!hasCode) {
+          const wordLen = index - start;
+          if (
+            wordLen === 6 &&
+            (equalsAsciiUpper(sql, start, index, "SELECT") ||
+              equalsAsciiUpper(sql, start, index, "INSERT") ||
+              equalsAsciiUpper(sql, start, index, "UPDATE") ||
+              equalsAsciiUpper(sql, start, index, "DELETE"))
+          ) {
+            hasCode = true;
+            skipWords = true;
+            continue;
+          }
         }
         const word = sql.slice(start, index).toUpperCase();
         if (!hasCode && isSqlPlusCommand(word)) {
           let next = index;
-          while (next < length && isSpace(sql[next])) next += 1;
-          const target = sql.slice(next, readWord(next)).toUpperCase();
-          if (blankBefore(start) && !(word === "SET" && SQL_SET_TARGETS.includes(target))) {
-            pushCommand(start);
+          while (next < length && isSpaceCode(sql.charCodeAt(next))) next += 1;
+          const target = sql.slice(next, readWordFrom(sql, next, length)).toUpperCase();
+          if (isBlankBefore(sql, start) && !(word === "SET" && SQL_SET_TARGETS.includes(target))) {
+            const cmdNext = pushCommand(start);
+            if (cmdNext < 0) {
+              stoppedEarly = true;
+              break;
+            }
+            index = cmdNext;
             continue;
           }
         }
-        if (!hasCode && (word === "EXEC" || word === "EXECUTE") && blankBefore(start)) {
+        if (!hasCode && (word === "EXEC" || word === "EXECUTE") && isBlankBefore(sql, start)) {
           let end = lineEndFrom(index);
           while (end < length && sql.slice(start, end).trimEnd().endsWith("-"))
             end = lineEndFrom(end + 1);
           hasCode = true;
-          flush(end);
+          if (flush(end)) {
+            stoppedEarly = true;
+            break;
+          }
           index = end;
           continue;
         }
         hasCode = true;
-        if (!plsql) {
-          if (leadingWords.length >= 8) continue;
-          leadingWords.push(word);
-          const first = leadingWords[0];
-          const objectIndex =
-            first === "CREATE"
-              ? leadingWords.findIndex((w, i) => i > 0 && !ORACLE_CREATE_MODIFIERS.includes(w))
-              : -1;
-          const object = objectIndex > 0 ? leadingWords[objectIndex] : undefined;
-          const inline =
-            first === "WITH" && (leadingWords[1] === "FUNCTION" || leadingWords[1] === "PROCEDURE");
-          slashEnded = object === "TYPE" || object === "LIBRARY";
-          plsql =
-            first === "BEGIN" ||
-            first === "DECLARE" ||
-            inline ||
-            (first === "CREATE" &&
-              object !== undefined &&
-              (ORACLE_PLSQL_OBJECTS.includes(object) ||
-                object === "JAVA" ||
-                (object === "TYPE" && leadingWords[objectIndex + 1] === "BODY")));
-          if (plsql) {
-            plsqlDepth = 1;
-            plsqlBody = first === "BEGIN";
-            plsqlHeader = inline;
-            plsqlHead = index;
-            if (object === "JAVA") skipToSlash();
-          }
+        if (leadingWords.length >= 8) continue;
+        leadingWords.push(word);
+        const first = leadingWords[0];
+        if (first !== "CREATE" && first !== "WITH" && first !== "BEGIN" && first !== "DECLARE") {
+          skipWords = true;
           continue;
         }
-        if (
-          word === "WRAPPED" &&
-          plsqlDepth === 1 &&
-          !plsqlBody &&
-          !plsqlHeader &&
-          plsqlPending === 0 &&
-          WRAPPED_HEADER.test(sql.slice(plsqlHead, start))
-        ) {
-          skipToSlash();
-          continue;
-        }
-        if (word === "COMPOUND" && /^\s+TRIGGER\b/i.test(sql.slice(index, index + 20)))
-          plsqlBody = true;
-        else if ((word === "PROCEDURE" || word === "FUNCTION") && plsqlDepth === 1)
-          plsqlHeader = true;
-        else if ((word === "IS" || word === "AS") && plsqlHeader) {
-          plsqlHeader = false;
-          plsqlPending += 1;
-        } else if (word === "BEGIN") {
-          if (plsqlDepth > 1) plsqlDepth += 1;
-          else if (plsqlPending > 0) {
-            plsqlDepth += 1;
-            plsqlPending -= 1;
-          } else if (plsqlBody) plsqlDepth += 1;
-          else plsqlBody = true;
-        } else if (word === "CASE") plsqlDepth += 1;
-        else if (word === "END") {
-          let next = index;
-          while (next < length && isSpace(sql[next])) next += 1;
-          const nextEnd = readWord(next);
-          const suffix = sql.slice(next, nextEnd).toUpperCase();
-          if (suffix === "IF" || suffix === "LOOP") {
-            index = nextEnd;
-            continue;
+        const objectIndex =
+          first === "CREATE"
+            ? leadingWords.findIndex((w, i) => i > 0 && !ORACLE_CREATE_MODIFIERS.includes(w))
+            : -1;
+        const object = objectIndex > 0 ? leadingWords[objectIndex] : undefined;
+        const inline =
+          first === "WITH" && (leadingWords[1] === "FUNCTION" || leadingWords[1] === "PROCEDURE");
+        slashEnded = object === "TYPE" || object === "LIBRARY";
+        plsql =
+          first === "BEGIN" ||
+          first === "DECLARE" ||
+          inline ||
+          (first === "CREATE" &&
+            object !== undefined &&
+            (ORACLE_PLSQL_OBJECTS.includes(object) ||
+              object === "JAVA" ||
+              (object === "TYPE" && leadingWords[objectIndex + 1] === "BODY")));
+        if (plsql) {
+          plsqlDepth = 1;
+          plsqlBody = first === "BEGIN";
+          plsqlHeader = inline;
+          plsqlHead = index;
+          if (object === "JAVA") {
+            const next = skipToSlash(index);
+            if (next < 0) {
+              stoppedEarly = true;
+              break;
+            }
+            index = next;
           }
-          if (suffix === "CASE") index = nextEnd;
-          plsqlDepth = Math.max(0, plsqlDepth - 1);
-          if (plsqlDepth === 0) plsqlClosed = true;
         }
         continue;
       }
     }
 
-    if (dialect !== "oracle" && isWordStart(ch) && !isWordChar(sql[index - 1])) {
+    if (
+      !isOracle &&
+      isWordStartCode(code) &&
+      (index === 0 || !isWordCode(sql.charCodeAt(index - 1)))
+    ) {
       const start = index;
-      index = readWord(start);
-      if (
-        leadingWords.length >= 8 &&
-        !routine &&
-        !batch &&
-        dialect !== "mssql" &&
-        dialect !== "mysql"
-      ) {
+      index = readWordFrom(sql, start + 1, length);
+      const wordLen = index - start;
+      if (isMssql && wordLen === 2 && equalsAsciiUpper(sql, start, index, "GO")) {
+        if (isBlankBefore(sql, start)) {
+          const lineEnd = lineEndFrom(index);
+          let times = 1;
+          let isGo = index === lineEnd;
+          if (!isGo) {
+            const rest = sql.slice(index, lineEnd).trim();
+            if (rest.length === 0) {
+              isGo = true;
+            } else {
+              const repeat = /^(\d*)\s*(--.*)?$/.exec(rest);
+              if (repeat) {
+                isGo = true;
+                times = Math.max(1, Math.min(Number(repeat[1]) || 1, MAX_GO_REPEAT));
+              }
+            }
+          }
+          if (isGo) {
+            flush(start);
+            batches.push({ from: goFrom, to: statements.length, times });
+            goFrom = statements.length;
+            index = lineEnd;
+            continue;
+          }
+        }
+      }
+      if ((skipWords || leadingWords.length >= 8) && !routine && !batch) {
         hasCode = true;
         continue;
       }
-      const word = sql.slice(start, index).toUpperCase();
-      if (dialect === "mssql" && word === "GO") {
-        const lineStart = sql.lastIndexOf("\n", start - 1) + 1;
-        const lineEnd = lineEndFrom(index);
-        const rest = sql.slice(index, lineEnd).trim();
-        const repeat = /^(\d*)\s*(--.*)?$/.exec(rest);
-        if (!sql.slice(lineStart, start).trim() && repeat) {
-          flush(start);
-          const batchStatements = statements.slice(goFrom);
-          const times = Math.max(1, Math.min(Number(repeat[1]) || 1, MAX_GO_REPEAT));
-          batches.push({ from: goFrom, to: statements.length, times });
-          for (let run = 1; run < times; run += 1) statements.push(...batchStatements);
-          goFrom = statements.length;
-          index = lineEnd;
+      if (!hasCode && leadingWords.length === 0) {
+        if (
+          wordLen === 6 &&
+          (equalsAsciiUpper(sql, start, index, "SELECT") ||
+            equalsAsciiUpper(sql, start, index, "INSERT") ||
+            equalsAsciiUpper(sql, start, index, "UPDATE") ||
+            equalsAsciiUpper(sql, start, index, "DELETE"))
+        ) {
+          hasCode = true;
+          skipWords = true;
           continue;
         }
       }
-      if (dialect === "mysql" && word === "DELIMITER" && !hasCode && leadingWords.length === 0) {
+      const word = sql.slice(start, index).toUpperCase();
+      if (isMysql && word === "DELIMITER" && !hasCode && leadingWords.length === 0) {
         const lineEnd = lineEndFrom(index);
         const next = sql.slice(index, lineEnd).trim().split(/\s+/)[0];
-        if (next && isSpace(sql[index] ?? "")) {
+        if (next && index < length && isSpaceCode(sql.charCodeAt(index))) {
           delimiter = next;
           segmentStart = -1;
           index = lineEnd;
@@ -517,6 +785,15 @@ export function splitSqlStatements(
       hasCode = true;
       if (leadingWords.length < 8) {
         leadingWords.push(word);
+        if (
+          leadingWords.length === 1 &&
+          word !== "CREATE" &&
+          word !== "ALTER" &&
+          word !== "BEGIN"
+        ) {
+          skipWords = true;
+          continue;
+        }
         routine =
           leadingWords[0] === "CREATE" &&
           leadingWords.slice(1).some((w) => ROUTINE_OBJECTS.includes(w));
@@ -528,20 +805,20 @@ export function splitSqlStatements(
           batch = false;
         continue;
       }
-      if (dialect === "mssql") {
+      if (isMssql) {
         if (!batch && (first === "CREATE" || first === "ALTER")) {
           const object = leadingWords.slice(1).find((w) => w !== "OR" && w !== "ALTER");
           batch = object !== undefined && MSSQL_BATCH_OBJECTS.includes(object);
         }
         continue;
       }
-      const prev = sql[start - 1];
-      if (!routine || prev === "." || prev === "@") continue;
+      const prevCode = start > 0 ? sql.charCodeAt(start - 1) : 0;
+      if (!routine || prevCode === 46 || prevCode === 64) continue;
       if (word === "BEGIN" || word === "CASE") blockDepth += 1;
       else if (word === "END") {
         let next = index;
-        while (next < length && isSpace(sql[next])) next += 1;
-        const nextEnd = readWord(next);
+        while (next < length && isSpaceCode(sql.charCodeAt(next))) next += 1;
+        const nextEnd = readWordFrom(sql, next, length);
         const suffix = sql.slice(next, nextEnd).toUpperCase();
         if (END_SUFFIXES.includes(suffix)) {
           index = nextEnd;
@@ -553,74 +830,49 @@ export function splitSqlStatements(
       continue;
     }
 
-    if (ch === "'") {
+    if (code === 39) {
       hasCode = true;
-      const prev = sql[index - 1];
+      const prevCode = index > 0 ? sql.charCodeAt(index - 1) : 0;
+      const prev2Code = index > 1 ? sql.charCodeAt(index - 2) : 0;
       const backslashEscapes =
         backslashStrings ||
-        (dialect !== "oracle" &&
-          (prev === "E" || prev === "e") &&
-          !isWordChar(sql[index - 2]) &&
-          sql[index - 2] !== ".");
-      index += 1;
-      let closed = false;
-      while (index < length) {
-        const cur = sql[index];
-        if (backslashEscapes && cur === "\\") {
-          index += 2;
-          continue;
-        }
-        if (cur === "'") {
-          if (sql[index + 1] === "'") {
-            index += 2;
-            continue;
-          }
-          index += 1;
-          closed = true;
-          break;
-        }
-        index += 1;
-      }
-      if (!closed) {
+        (!isOracle &&
+          (prevCode === 69 || prevCode === 101) &&
+          (index < 2 || (!isWordCode(prev2Code) && prev2Code !== 46)));
+      const next = skipSingleQuoted(sql, index + 1, length, backslashEscapes);
+      if (next < 0) {
         unterminated = true;
         break;
       }
+      index = next;
       continue;
     }
 
-    if (ch === '"' || ch === "`" || ch === "[") {
-      const close = ch === "[" ? "]" : ch;
+    if (code === 34 || code === 96 || code === 91) {
+      const closeCode = code === 91 ? 93 : code;
+      const closeChar = code === 91 ? "]" : code === 34 ? '"' : "`";
       hasCode = true;
-      index += 1;
-      let closed = false;
-      while (index < length) {
-        if (backslashStrings && sql[index] === "\\") {
-          index += 2;
-          continue;
-        }
-        if (sql[index] === close) {
-          if (sql[index + 1] === close) {
-            index += 2;
-            continue;
-          }
-          index += 1;
-          closed = true;
-          break;
-        }
-        index += 1;
-      }
-      if (!closed) {
+      const next = skipDelimitedIdent(
+        sql,
+        index + 1,
+        length,
+        closeCode,
+        closeChar,
+        backslashStrings,
+      );
+      if (next < 0) {
         unterminated = true;
         break;
       }
+      index = next;
       continue;
     }
 
     if (
-      dialect !== "oracle" &&
-      ch === "$" &&
+      !isOracle &&
+      code === 36 &&
       DOLLAR_TAG_START.test(sql[index + 1] ?? "") &&
-      !isWordChar(sql[index - 1])
+      (index === 0 || !isWordCode(sql.charCodeAt(index - 1)))
     ) {
       DOLLAR_TAG_ASCII.lastIndex = index;
       const match = DOLLAR_TAG_ASCII.exec(sql);
@@ -637,18 +889,21 @@ export function splitSqlStatements(
       }
     }
 
-    if (ch === ";") {
+    if (code === 59) {
       index += 1;
       plsqlHeader = false;
       if ((!plsql || plsqlClosed) && !batch && blockDepth === 0 && delimiter === ";") {
         awaitingSlash = plsql || slashEnded;
-        flush(index);
+        if (flush(index)) {
+          stoppedEarly = true;
+          break;
+        }
       }
       continue;
     }
 
     if (
-      ch === "\n" &&
+      code === 10 &&
       blankLines &&
       hasCode &&
       !plsql &&
@@ -656,10 +911,13 @@ export function splitSqlStatements(
       blockDepth === 0 &&
       delimiter === ";"
     ) {
-      const lineStart = sql.lastIndexOf("\n", index - 1) + 1;
-      if (!sql.slice(lineStart, index).trim()) flush(lineStart);
+      const startOfBlank = blankLineStart(sql, index);
+      if (startOfBlank >= 0 && flush(startOfBlank)) {
+        stoppedEarly = true;
+        break;
+      }
     }
-    if (!isSpace(ch)) hasCode = true;
+    if (!isSpaceCode(code)) hasCode = true;
     index += 1;
   }
 
@@ -667,8 +925,8 @@ export function splitSqlStatements(
     return { statements, commands, unterminated: true };
   }
 
-  flush(length);
-  if (dialect === "mssql") {
+  if (!stoppedEarly) flush(length);
+  if (isMssql) {
     batches.push({ from: goFrom, to: statements.length, times: 1 });
     return { statements: mssqlBatches(sql, statements, batches), commands, unterminated: false };
   }
@@ -677,24 +935,48 @@ export function splitSqlStatements(
 
 const MSSQL_BATCH_START =
   /^(?:CREATE\s+(?:OR\s+ALTER\s+)?|ALTER\s+)(?:PROC|PROCEDURE|FUNCTION|TRIGGER|VIEW|SCHEMA)\b/i;
+const MSSQL_SINGLE_QUOTES = /'(?:[^']|'')*'/g;
+const MSSQL_BRACKETS = /\[[^\]]*\]/g;
+const MSSQL_LINE_COMMENTS = /--.*$/gm;
+const MSSQL_BLOCK_COMMENTS = /\/\*[\s\S]*?\*\//g;
+const MSSQL_VAR_REF = /(^|[^@\w])@\w/;
+const MSSQL_FLOW_WORDS = /\b(?:DECLARE|WHILE|GOTO|RETURN|BREAK|CONTINUE|TRY|CATCH)\b/i;
+const MSSQL_IF_WORD = /\bIF\b/i;
+const MSSQL_DROP_START = /^DROP\b/i;
+const MSSQL_BEGIN_BLOCK = /\bBEGIN\b(?!\s+(?:TRAN|TRANSACTION|DISTRIBUTED|DIALOG|CONVERSATION)\b)/i;
+
+const MSSQL_BATCH_WORD = /\b(?:DECLARE|WHILE|GOTO|RETURN|BREAK|CONTINUE|TRY|CATCH|IF|BEGIN)\b/i;
 
 function mssqlCode(text: string): string {
-  return text
-    .replace(/'(?:[^']|'')*'/g, "''")
-    .replace(/\[[^\]]*\]/g, "[]")
-    .replace(/--.*$/gm, " ")
-    .replace(/\/\*[\s\S]*?\*\//g, " ")
-    .trim();
+  let s = text;
+  if (s.indexOf("'") >= 0) s = s.replace(MSSQL_SINGLE_QUOTES, "''");
+  if (s.indexOf("[") >= 0) s = s.replace(MSSQL_BRACKETS, "[]");
+  if (s.indexOf("--") >= 0) s = s.replace(MSSQL_LINE_COMMENTS, " ");
+  if (s.indexOf("/*") >= 0) s = s.replace(MSSQL_BLOCK_COMMENTS, " ");
+  return s.trim();
 }
 
-function needsMssqlBatch(text: string): boolean {
-  const code = mssqlCode(text);
-  return (
-    /(^|[^@\w])@\w/.test(code) ||
-    /\b(DECLARE|WHILE|GOTO|RETURN|BREAK|CONTINUE|TRY|CATCH)\b/i.test(code) ||
-    (/\bIF\b/i.test(code) && !/^DROP\b/i.test(code)) ||
-    /\bBEGIN\b(?!\s+(?:TRAN|TRANSACTION|DISTRIBUTED|DIALOG|CONVERSATION)\b)/i.test(code)
-  );
+function isMssqlBatchStart(code: string): boolean {
+  const c = code.charCodeAt(0);
+  if (c !== 67 && c !== 99 && c !== 65 && c !== 97) return false;
+  return MSSQL_BATCH_START.test(code);
+}
+
+function mayStartMssqlBatch(text: string): boolean {
+  const len = text.length;
+  let i = 0;
+  while (i < len && isSpaceCode(text.charCodeAt(i))) i += 1;
+  if (i >= len) return false;
+  const c = text.charCodeAt(i);
+  return c === 67 || c === 99 || c === 65 || c === 97 || c === 45 || c === 47;
+}
+
+function needsMssqlBatchCode(code: string): boolean {
+  if (code.indexOf("@") >= 0 && MSSQL_VAR_REF.test(code)) return true;
+  if (!MSSQL_BATCH_WORD.test(code)) return false;
+  if (MSSQL_FLOW_WORDS.test(code)) return true;
+  if (MSSQL_IF_WORD.test(code) && !MSSQL_DROP_START.test(code)) return true;
+  return MSSQL_BEGIN_BLOCK.test(code);
 }
 
 function mssqlBatches(
@@ -703,27 +985,110 @@ function mssqlBatches(
   batches: { from: number; to: number; times: number }[],
 ): SqlStatement[] {
   const out: SqlStatement[] = [];
-  for (const { from, to, times } of batches) {
+  for (let b = 0; b < batches.length; b++) {
+    const { from, to, times } = batches[b];
     const segments: SqlStatement[] = [];
-    let run: SqlStatement[] = [];
+    let runStart = from;
+    let runCount = 0;
+    let runNeeds = false;
     const close = () => {
-      if (run.length > 1 && run.some((statement) => needsMssqlBatch(statement.text))) {
-        const start = run[0].start;
-        const end = run[run.length - 1].end;
+      if (runCount > 1 && runNeeds) {
+        const start = statements[runStart].start;
+        const end = statements[runStart + runCount - 1].end;
         segments.push({ text: sql.slice(start, end), start, end });
-      } else segments.push(...run);
-      run = [];
+      } else {
+        for (let k = 0; k < runCount; k++) segments.push(statements[runStart + k]);
+      }
+      runCount = 0;
+      runNeeds = false;
     };
-    for (const statement of statements.slice(from, to)) {
-      if (MSSQL_BATCH_START.test(mssqlCode(statement.text))) {
+    for (let i = from; i < to; i++) {
+      const statement = statements[i];
+      if (runNeeds && !mayStartMssqlBatch(statement.text)) {
+        runCount++;
+        continue;
+      }
+      const code = mssqlCode(statement.text);
+      if (isMssqlBatchStart(code)) {
         close();
         segments.push(statement);
-      } else run.push(statement);
+      } else {
+        if (runCount === 0) runStart = i;
+        runCount++;
+        if (!runNeeds && needsMssqlBatchCode(code)) runNeeds = true;
+      }
     }
     close();
-    for (let time = 0; time < times; time += 1) out.push(...segments);
+    for (let time = 0; time < times; time += 1) {
+      for (let s = 0; s < segments.length; s++) out.push(segments[s]);
+    }
   }
   return out;
+}
+
+export interface OffsetMatch {
+  statement: SqlStatement;
+  isCommand: boolean;
+}
+
+function findInSorted(
+  list: SqlStatement[],
+  position: number,
+): {
+  exact: SqlStatement | null;
+  previous: SqlStatement | null;
+} {
+  let lo = 0;
+  let hi = list.length - 1;
+  let prevIndex = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const item = list[mid];
+    if (position < item.start) {
+      hi = mid - 1;
+    } else if (position <= item.end) {
+      let first = mid;
+      while (first > 0 && position >= list[first - 1].start && position <= list[first - 1].end) {
+        first -= 1;
+      }
+      return { exact: list[first], previous: null };
+    } else {
+      prevIndex = mid;
+      lo = mid + 1;
+    }
+  }
+  return { exact: null, previous: prevIndex >= 0 ? list[prevIndex] : null };
+}
+
+export function statementAtOffsetDetailed(
+  sql: string,
+  offset: number,
+  dialect?: string,
+  options: SqlSplitOptions = {},
+): OffsetMatch | null {
+  const position = Math.max(0, Math.min(offset, sql.length));
+  const split = splitSqlInternal(sql, dialect, options, position);
+  const stmtHit = findInSorted(split.statements, position);
+  const cmdHit = split.commands.length
+    ? findInSorted(split.commands, position)
+    : { exact: null, previous: null };
+  if (stmtHit.exact && cmdHit.exact) {
+    return stmtHit.exact.start <= cmdHit.exact.start
+      ? { statement: stmtHit.exact, isCommand: false }
+      : { statement: cmdHit.exact, isCommand: true };
+  }
+  if (stmtHit.exact) return { statement: stmtHit.exact, isCommand: false };
+  if (cmdHit.exact) return { statement: cmdHit.exact, isCommand: true };
+  let previous: SqlStatement | null = stmtHit.previous;
+  let isCommand = false;
+  if (cmdHit.previous && (!previous || cmdHit.previous.start > previous.start)) {
+    previous = cmdHit.previous;
+    isCommand = true;
+  }
+  if (previous && onlyGap(sql, previous.end, position, dialect === "oracle")) {
+    return { statement: previous, isCommand };
+  }
+  return null;
 }
 
 export function statementAtOffset(
@@ -732,38 +1097,20 @@ export function statementAtOffset(
   dialect?: string,
   options?: SqlSplitOptions,
 ): SqlStatement | null {
-  const split = splitSqlStatements(sql, dialect, options);
-  const statements = split.commands.length
-    ? [...split.statements, ...split.commands].sort((a, b) => a.start - b.start)
-    : split.statements;
-  const position = Math.max(0, Math.min(offset, sql.length));
-  let previous: SqlStatement | null = null;
-  for (const statement of statements) {
-    if (position >= statement.start && position <= statement.end) return statement;
-    if (statement.end > position) break;
-    previous = statement;
-  }
-  if (previous && onlyGap(sql, previous.end, position, dialect === "oracle")) return previous;
-  return null;
-}
-
-function slashLine(sql: string, index: number): boolean {
-  const end = sql.indexOf("\n", index);
-  return (
-    !sql.slice(sql.lastIndexOf("\n", index - 1) + 1, index).trim() &&
-    !sql.slice(index + 1, end < 0 ? sql.length : end).trim()
-  );
+  return statementAtOffsetDetailed(sql, offset, dialect, options)?.statement ?? null;
 }
 
 function onlyGap(sql: string, from: number, to: number, slashes: boolean): boolean {
+  const length = sql.length;
   let index = from;
   while (index < to) {
-    if (isSpace(sql[index])) index += 1;
-    else if (slashes && sql[index] === "/" && slashLine(sql, index)) index += 1;
-    else if (sql.startsWith("--", index)) {
+    const c = sql.charCodeAt(index);
+    if (isSpaceCode(c)) index += 1;
+    else if (slashes && c === 47 && slashLineEnd(sql, index, length) >= 0) index += 1;
+    else if (c === 45 && sql.charCodeAt(index + 1) === 45) {
       const newline = sql.indexOf("\n", index);
-      index = newline < 0 ? sql.length : newline + 1;
-    } else if (sql.startsWith("/*", index)) {
+      index = newline < 0 ? length : newline + 1;
+    } else if (c === 47 && sql.charCodeAt(index + 1) === 42) {
       const close = sql.indexOf("*/", index + 2);
       if (close < 0) return false;
       index = close + 2;

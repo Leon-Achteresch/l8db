@@ -13,7 +13,7 @@ import {
 import { ObjectDropDialog } from "@/features/object-admin/object-drop-dialog";
 import { ObjectRenameInput } from "@/features/object-admin/object-rename-input";
 import { useActiveConnection } from "@/lib/connections";
-import type { ObjectAdminType } from "@/lib/db";
+import type { ObjectAdminType } from "@/lib/db/admin";
 import { supports } from "@/lib/providers";
 import { useTableTabs } from "@/lib/table-tabs";
 

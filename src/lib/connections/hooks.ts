@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import { isProductionLocked, useWriteModeStore } from "@/lib/environments";
+import { isProductionLocked, useWriteModeStore } from "@/lib/environments-core";
 import { useSettingsStore } from "@/lib/settings";
 import { isReadOnlyConnection } from "./secrets";
 import { useConnectionsStore } from "./store";

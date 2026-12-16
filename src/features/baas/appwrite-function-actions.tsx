@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
 import {
   AlertDialog,
@@ -53,11 +54,7 @@ export function AppwriteFunctionActions({
         </Button>
         {showNew && feature.isNew && <NewBadge />}
       </div>
-      {error && (
-        <p role="alert" className="mt-2 text-xs text-destructive">
-          {error}
-        </p>
-      )}
+      <InlineError className="mt-2 text-xs text-destructive">{error}</InlineError>
       <AlertDialog
         open={open}
         onOpenChange={(next) => {

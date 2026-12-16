@@ -1,5 +1,6 @@
 import { ArrowDownIcon, ArrowUpIcon, DiffIcon, EllipsisIcon } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { memo, useMemo, useRef, useState } from "react";
 import { IconMenu, IconMenuCheckboxItem, IconMenuContent } from "@/components/icon-menu";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -9,20 +10,27 @@ import {
   DefinitionDiffEditor,
   type DiffStats,
 } from "@/features/compare/definition-diff-editor";
+import { appear } from "@/lib/motion-presets";
 import { detailText } from "@/lib/schema-compare/diff";
-import { type CompareResult, OBJECT_TYPE_META, STATUS_LABEL } from "@/lib/schema-compare/types";
+import {
+  type CompareResult,
+  type DiffItem,
+  OBJECT_TYPE_META,
+  STATUS_LABEL,
+} from "@/lib/schema-compare/types";
 import { SchemaCompareRenameBar } from "./schema-compare-rename-bar";
 import { SchemaObjectIcon } from "./schema-object-icon";
 import { StatusMarker } from "./status-marker";
 
-export function SchemaCompareDetail({
+export const SchemaCompareDetail = memo(function SchemaCompareDetail({
   result,
-  activeKey,
+  item,
+  relatedItems,
 }: {
   result: CompareResult;
-  activeKey: string | null;
+  item: DiffItem | null;
+  relatedItems: DiffItem[];
 }) {
-  const item = result.items.find((entry) => entry.key === activeKey) ?? null;
   const [onlyDifferences, setOnlyDifferences] = useState(false);
   const [layout, setLayout] = useState<"inline" | "side">("inline");
   const [stats, setStats] = useState<DiffStats>({ changes: 0, added: 0, removed: 0 });
@@ -31,11 +39,11 @@ export function SchemaCompareDetail({
     () =>
       item
         ? {
-            source: detailText(item, "source", result.items),
-            target: detailText(item, "target", result.items),
+            source: detailText(item, "source", relatedItems),
+            target: detailText(item, "target", relatedItems),
           }
         : { source: "", target: "" },
-    [item, result.items],
+    [item, relatedItems],
   );
 
   if (!item)
@@ -64,9 +72,17 @@ export function SchemaCompareDetail({
             ` · ${stats.changes} ${stats.changes === 1 ? "Änderung" : "Änderungen"}`}
           {item.differsBy.length > 0 && ` · Unterschied in: ${item.differsBy.join(", ")}`}
         </span>
-        {item.blocked && (
-          <span className="truncate text-amber-700 dark:text-amber-400">{item.blocked}</span>
-        )}
+        <AnimatePresence initial={false}>
+          {item.blocked && (
+            <motion.span
+              key="presence"
+              {...appear("fade")}
+              className="truncate text-amber-700 dark:text-amber-400"
+            >
+              {item.blocked}
+            </motion.span>
+          )}
+        </AnimatePresence>
         <div className="ml-auto flex shrink-0 items-center gap-1">
           <ToggleGroup
             type="single"
@@ -140,4 +156,4 @@ export function SchemaCompareDetail({
       </div>
     </div>
   );
-}
+});

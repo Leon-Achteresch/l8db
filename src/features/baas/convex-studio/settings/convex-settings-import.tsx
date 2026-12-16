@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Upload } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,7 @@ import {
   convexStudioSettingsImportStart,
   convexStudioSettingsImportStatus,
 } from "@/lib/db/convex-studio-settings";
+import { presence } from "@/lib/motion-presets";
 import type { ConvexStudioDeployment } from "../convex-studio-sections";
 import { convexSettingsKey } from "./use-convex-settings-info";
 
@@ -117,79 +119,87 @@ export function ConvexSettingsImport({ deployment }: { deployment: ConvexStudioD
           <Upload className="size-3.5" /> {busy && !importId ? "Lädt hoch…" : "Datei wählen"}
         </Button>
       </div>
-      {importId && (
-        <div className="mt-4 space-y-3 rounded-lg bg-background/50 p-3 text-xs">
-          {status.isError ? (
-            <p role="alert" className="text-destructive">
-              {String(status.error)}
-            </p>
-          ) : !state ? (
-            <p className="text-muted-foreground">Status wird geladen…</p>
-          ) : state.state === "waiting_for_confirmation" ? (
-            <>
-              <pre className="overflow-x-auto font-mono text-[11px] whitespace-pre-wrap">
-                {state.message_to_confirm}
-              </pre>
-              {status.data?.mode === "replace" && (
-                <p className="text-destructive">
-                  Ersetzen löscht vorhandene Dokumente in den betroffenen Tabellen.
-                </p>
-              )}
-              <div className="flex gap-2">
+      <AnimatePresence initial={false}>
+        {importId && (
+          <motion.div
+            key="presence"
+            {...presence("rise")}
+            className="mt-4 space-y-3 rounded-lg bg-background/50 p-3 text-xs"
+          >
+            {status.isError ? (
+              <p role="alert" className="text-destructive">
+                {String(status.error)}
+              </p>
+            ) : !state ? (
+              <p className="text-muted-foreground">Status wird geladen…</p>
+            ) : state.state === "waiting_for_confirmation" ? (
+              <>
+                <pre className="overflow-x-auto font-mono text-[11px] whitespace-pre-wrap">
+                  {state.message_to_confirm}
+                </pre>
+                <AnimatePresence initial={false}>
+                  {status.data?.mode === "replace" && (
+                    <motion.p key="presence" {...presence("drop")} className="text-destructive">
+                      Ersetzen löscht vorhandene Dokumente in den betroffenen Tabellen.
+                    </motion.p>
+                  )}
+                </AnimatePresence>
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    variant={status.data?.mode === "replace" ? "destructive" : "default"}
+                    onClick={() => void confirm()}
+                    disabled={busy}
+                  >
+                    Import ausführen
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => void cancel()} disabled={busy}>
+                    Abbrechen
+                  </Button>
+                </div>
+              </>
+            ) : state.state === "completed" ? (
+              <>
+                <p className="font-medium">Import abgeschlossen.</p>
+                <ul className="text-muted-foreground">
+                  {status.data?.checkpoints?.map((checkpoint) => (
+                    <li key={checkpoint.display_table_name}>
+                      {checkpoint.display_table_name}: {checkpoint.num_rows_written} Dokumente
+                      geschrieben
+                    </li>
+                  ))}
+                </ul>
                 <Button
                   size="sm"
-                  variant={status.data?.mode === "replace" ? "destructive" : "default"}
-                  onClick={() => void confirm()}
-                  disabled={busy}
+                  variant="ghost"
+                  onClick={() => {
+                    setImportId(null);
+                    void queryClient.invalidateQueries({
+                      queryKey: ["convex", deployment.profileId],
+                    });
+                  }}
                 >
-                  Import ausführen
+                  Schließen
                 </Button>
-                <Button size="sm" variant="ghost" onClick={() => void cancel()} disabled={busy}>
-                  Abbrechen
+              </>
+            ) : state.state === "failed" ? (
+              <>
+                <p role="alert" className="text-destructive">
+                  {state.error_message ?? "Import fehlgeschlagen."}
+                </p>
+                <Button size="sm" variant="ghost" onClick={() => setImportId(null)}>
+                  Schließen
                 </Button>
-              </div>
-            </>
-          ) : state.state === "completed" ? (
-            <>
-              <p className="font-medium">Import abgeschlossen.</p>
-              <ul className="text-muted-foreground">
-                {status.data?.checkpoints?.map((checkpoint) => (
-                  <li key={checkpoint.display_table_name}>
-                    {checkpoint.display_table_name}: {checkpoint.num_rows_written} Dokumente
-                    geschrieben
-                  </li>
-                ))}
-              </ul>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  setImportId(null);
-                  void queryClient.invalidateQueries({
-                    queryKey: ["convex", deployment.profileId],
-                  });
-                }}
-              >
-                Schließen
-              </Button>
-            </>
-          ) : state.state === "failed" ? (
-            <>
-              <p role="alert" className="text-destructive">
-                {state.error_message ?? "Import fehlgeschlagen."}
+              </>
+            ) : (
+              <p className="text-muted-foreground">
+                {state.state === "uploaded" ? "Datei wird geprüft…" : "Import läuft…"}
+                {state.progress_message ? ` ${state.progress_message}` : ""}
               </p>
-              <Button size="sm" variant="ghost" onClick={() => setImportId(null)}>
-                Schließen
-              </Button>
-            </>
-          ) : (
-            <p className="text-muted-foreground">
-              {state.state === "uploaded" ? "Datei wird geprüft…" : "Import läuft…"}
-              {state.progress_message ? ` ${state.progress_message}` : ""}
-            </p>
-          )}
-        </div>
-      )}
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   );
 }

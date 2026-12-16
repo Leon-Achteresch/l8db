@@ -8,9 +8,14 @@ import { afterFirstPaint } from "@/lib/after-first-paint";
 import { initAppearance } from "@/lib/appearance";
 import { initBootPaint } from "@/lib/boot-paint";
 import { persistConnectionSnapshots, restoreConnectionSnapshot } from "@/lib/connection-snapshot";
-import { initConnectionSecrets, isMainWindow, windowConnectionId } from "@/lib/connections";
+import {
+  initActiveConnectionSecret,
+  initConnectionSecrets,
+  isMainWindow,
+  windowConnectionId,
+} from "@/lib/connections";
 import { initCrashReporting } from "@/lib/crash-reporting";
-import { reportStartup } from "@/lib/db";
+import { reportStartup } from "@/lib/db/windows";
 import { installDiagnosticsErrorCapture } from "@/lib/diagnostics";
 import { initExecutionSettings } from "@/lib/execution-settings";
 import { createExtensionHost } from "@/lib/extensions/host";
@@ -22,7 +27,15 @@ import { createAppQueryClient } from "@/lib/query-client";
 import { useSettingsViewState } from "@/lib/settings-view-state";
 import { activateConnectionWithToast, restoreSshTunnel } from "@/lib/ssh";
 import { initTeam } from "@/lib/team/sync";
-import { recordDuration, trackRoute } from "@/lib/telemetry";
+import {
+  finishViewLoad,
+  recordPerformance,
+  recordStartup,
+  startupNativeSample,
+  startupShellSample,
+  startViewLoad,
+  trackRoute,
+} from "@/lib/telemetry";
 import { initUsageTracking } from "@/lib/usage-tracking";
 import { initWindowIntegration } from "@/lib/window-integration";
 import { initWindowSwitch } from "@/lib/window-switch";
@@ -51,14 +64,19 @@ const unsubscribeUsageRoute = router.subscribe("onResolved", () => {
   const route = router.state.matches.at(-1)?.routeId;
   const tab = (router.state.location.search as { tab?: string }).tab;
   if (!route) return;
-  trackRoute(route);
-  usageTracking.view(
-    route.endsWith("/settings")
-      ? `/settings/${tab ?? useSettingsViewState.getState().category}`
-      : route,
-  );
+  const view = route.endsWith("/settings")
+    ? `/settings/${tab ?? useSettingsViewState.getState().category}`
+    : route;
+  trackRoute(route, view);
+  usageTracking.view(view);
 });
 if (import.meta.hot) import.meta.hot.dispose(unsubscribeUsageRoute);
+const unsubscribeViewLoad = router.subscribe("onBeforeNavigate", (event) => {
+  if (event.fromLocation && event.pathChanged) startViewLoad();
+});
+const unsubscribeViewRendered = router.subscribe("onRendered", finishViewLoad);
+if (import.meta.hot) import.meta.hot.dispose(unsubscribeViewLoad);
+if (import.meta.hot) import.meta.hot.dispose(unsubscribeViewRendered);
 
 const queryClient = createAppQueryClient();
 const extensionHost = createExtensionHost();
@@ -87,7 +105,12 @@ function render() {
 
 let startupReady = false;
 
-Promise.all([organizationReady, executionSettings.ready, initConnectionSecrets(), loadProviders()])
+Promise.all([
+  organizationReady,
+  executionSettings.ready,
+  initActiveConnectionSecret(windowConnectionId),
+  loadProviders(),
+])
   .then(async () => {
     await initTeam(isMainWindow);
     await restoreSshTunnel();
@@ -101,15 +124,20 @@ Promise.all([organizationReady, executionSettings.ready, initConnectionSecrets()
     new MutationObserver((_, observer) => {
       observer.disconnect();
       performance.mark("l8db.app");
-      if (isMainWindow)
-        void reportStartup(
-          performance.timeOrigin,
-          performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? 0,
-          performance.now(),
-        ).catch(() => undefined);
+      if (!isMainWindow) return;
+      const shell = performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? 0;
+      void reportStartup(performance.timeOrigin, shell, performance.now())
+        .then((native) => {
+          const nativeSample = startupNativeSample(native ?? 0);
+          if (nativeSample) recordPerformance([nativeSample]);
+        })
+        .catch(() => undefined);
+      const shellSample = startupShellSample(shell);
+      if (shellSample) recordPerformance([shellSample]);
     }).observe(container, { childList: true });
     render();
-    recordDuration("app.startup", performance.now(), { ready: String(startupReady) });
+    recordStartup(performance.now(), startupReady);
+    void initConnectionSecrets().catch(() => undefined);
     if (isMainWindow) {
       const disposeSnapshots = persistConnectionSnapshots(queryClient);
       if (import.meta.hot) import.meta.hot.dispose(disposeSnapshots);

@@ -1,10 +1,12 @@
 import { ListPlusIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { type RefObject, useId, useMemo, useRef } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 import { prepareSqlFilterListImport } from "@/lib/sql-filter-list-import";
 
 export function SqlFilterListImport({
@@ -100,7 +102,13 @@ export function SqlFilterListImport({
                   {JSON.stringify(item.length > 120 ? `${item.slice(0, 120)}…` : item)}
                 </code>
               ))}
-              {preview.values.length > 5 && <span>… {preview.values.length - 5} weitere</span>}
+              <AnimatePresence initial={false}>
+                {preview.values.length > 5 && (
+                  <motion.span key="presence" {...presence("fade")}>
+                    … {preview.values.length - 5} weitere
+                  </motion.span>
+                )}
+              </AnimatePresence>
             </>
           ) : preview ? (
             <p role="alert" className="text-destructive">

@@ -15,6 +15,16 @@ const derivedMemo = new WeakMap<
   { parent: DatabaseRelease | undefined; value: ReturnType<typeof computeTouches> }
 >();
 
+function buildObjectIndex(release: DatabaseRelease): Map<string, string> {
+  const index = new Map<string, string>();
+  const list = release.objects;
+  for (let i = 0; i < list.length; i++) {
+    const entry = list[i];
+    index.set(entry.object.id, entry.checksum);
+  }
+  return index;
+}
+
 export function derivedTouches(release: DatabaseRelease, parent: DatabaseRelease | undefined) {
   const known = derivedMemo.get(release);
   if (known && known.parent === parent) return known.value;
@@ -27,15 +37,47 @@ function computeTouches(
   release: DatabaseRelease,
   parent: DatabaseRelease | undefined,
 ): { touches: string[]; before: Record<string, string | null> } {
-  const previous = new Map((parent?.objects ?? []).map((entry) => [entry.object.id, entry]));
-  const current = new Map(release.objects.map((entry) => [entry.object.id, entry]));
+  const prevObjects = parent?.objects;
+  const currObjects = release.objects;
   const touches: string[] = [];
   const before: Record<string, string | null> = {};
-  for (const id of new Set([...previous.keys(), ...current.keys()])) {
-    const old = previous.get(id);
-    if (old?.checksum === current.get(id)?.checksum) continue;
-    touches.push(id);
-    before[id] = old?.checksum ?? null;
+  if (prevObjects && prevObjects.length === currObjects.length) {
+    let aligned = true;
+    for (let i = 0; i < currObjects.length; i++) {
+      const a = prevObjects[i];
+      const b = currObjects[i];
+      if (a === b) continue;
+      if (a.object.id !== b.object.id) {
+        aligned = false;
+        break;
+      }
+      if (a.checksum !== b.checksum) {
+        touches.push(b.object.id);
+        before[b.object.id] = a.checksum;
+      }
+    }
+    if (aligned) return { touches, before };
+    touches.length = 0;
+    for (const key in before) delete before[key];
+  }
+  const previous = parent ? buildObjectIndex(parent) : undefined;
+  const current = buildObjectIndex(release);
+  if (previous) {
+    for (const [id, oldChecksum] of previous) {
+      if (oldChecksum === current.get(id)) continue;
+      touches.push(id);
+      before[id] = oldChecksum;
+    }
+    for (const [id] of current) {
+      if (previous.has(id)) continue;
+      touches.push(id);
+      before[id] = null;
+    }
+  } else {
+    for (const [id] of current) {
+      touches.push(id);
+      before[id] = null;
+    }
   }
   return { touches, before };
 }
@@ -169,7 +211,12 @@ export function planChanges(
   const grouped = new Map<string, Change[]>();
   for (const change of open) {
     const release = closure.owner.get(change.id) ?? targetId;
-    grouped.set(release, [...(grouped.get(release) ?? []), change]);
+    let list = grouped.get(release);
+    if (!list) {
+      list = [];
+      grouped.set(release, list);
+    }
+    list.push(change);
   }
   const position = new Map<string, number>();
   const steps: PlannedStep[] = [];
@@ -248,31 +295,93 @@ export function lineTip(
   return lineStatus(available, track, pinned).tip;
 }
 
+export interface LineStatusCache {
+  byTrack: Map<string, DatabaseRelease[]>;
+  ancestry: Map<string, Set<string>>;
+  trackTips: Map<string, { latest: DatabaseRelease | null; tips: DatabaseRelease[] }>;
+}
+
+function ancestrySet(
+  available: Map<string, DatabaseRelease>,
+  id: string,
+  cache?: LineStatusCache,
+): Set<string> {
+  const cached = cache?.ancestry.get(id);
+  if (cached) return cached;
+  const set = new Set<string>();
+  const stack = [id];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current || set.has(current)) continue;
+    const release = available.get(current);
+    if (!release) continue;
+    set.add(current);
+    for (const parent of releaseParents(release)) {
+      if (!set.has(parent)) stack.push(parent);
+    }
+  }
+  cache?.ancestry.set(id, set);
+  return set;
+}
+
 export function lineStatus(
   available: Map<string, DatabaseRelease>,
   track: string,
   pinned?: string | null,
   from?: string,
+  cache?: LineStatusCache,
 ) {
-  const allowed = pinned
-    ? new Set(releaseAncestry(available, pinned, false).map((release) => release.id))
-    : null;
-  const candidates = [...available.values()].filter(
-    (release) => releaseTrack(release) === track && (!allowed || allowed.has(release.id)),
-  );
-  const parents = new Set(candidates.flatMap((release) => releaseParents(release)));
   let latest: DatabaseRelease | null = null;
+  let tips: DatabaseRelease[];
+  if (!pinned && cache) {
+    let entry = cache.trackTips.get(track);
+    if (!entry) {
+      const candidates = cache.byTrack.get(track) ?? [];
+      const parents = new Set<string>();
+      for (const release of candidates) {
+        for (const parent of releaseParents(release)) parents.add(parent);
+      }
+      let best: DatabaseRelease | null = null;
+      const trackTips: DatabaseRelease[] = [];
+      for (const release of candidates) {
+        if (parents.has(release.id)) continue;
+        trackTips.push(release);
+        if (!best || release.createdAt > best.createdAt) best = release;
+      }
+      entry = { latest: best, tips: trackTips };
+      cache.trackTips.set(track, entry);
+    }
+    latest = entry.latest;
+    tips = entry.tips;
+  } else {
+    const allowed = pinned ? ancestrySet(available, pinned, cache) : null;
+    const source = cache ? (cache.byTrack.get(track) ?? []) : available.values();
+    const candidates: DatabaseRelease[] = [];
+    const parents = new Set<string>();
+    for (const release of source) {
+      if ((cache || releaseTrack(release) === track) && (!allowed || allowed.has(release.id))) {
+        candidates.push(release);
+        for (const parent of releaseParents(release)) parents.add(parent);
+      }
+    }
+    tips = [];
+    for (const release of candidates) {
+      if (parents.has(release.id)) continue;
+      tips.push(release);
+      if (!latest || release.createdAt > latest.createdAt) latest = release;
+    }
+  }
   let reachable: { tip: DatabaseRelease; pending: number } | null = null;
-  for (const release of candidates) {
-    if (parents.has(release.id)) continue;
-    if (!latest || release.createdAt > latest.createdAt) latest = release;
-    if (!from) continue;
-    const ancestry = releaseAncestry(available, release.id, false);
-    if (!ancestry.some((entry) => entry.id === from)) continue;
-    const known = new Set(releaseAncestry(available, from, false).map((entry) => entry.id));
-    const pending = ancestry.filter((entry) => !known.has(entry.id)).length;
-    if (!reachable || release.createdAt > reachable.tip.createdAt)
-      reachable = { tip: release, pending };
+  if (from) {
+    let known: Set<string> | null = null;
+    for (const release of tips) {
+      const ancestry = ancestrySet(available, release.id, cache);
+      if (!ancestry.has(from)) continue;
+      known ??= ancestrySet(available, from, cache);
+      const pending = ancestry.size - known.size;
+      if (!reachable || release.createdAt > reachable.tip.createdAt)
+        reachable = { tip: release, pending };
+    }
   }
   if (reachable) return { ...reachable, diverged: false };
   return {
@@ -309,12 +418,21 @@ export function classifyBaseline(
   const closure = releaseClosure(map, releaseId, standalone);
   const reference = map.get(releaseId);
   if (!reference) throw new Error(`Release ${releaseId} fehlt.`);
+  const refPos = new Map<string, number>();
+  for (let i = 0; i < reference.objects.length; i++) {
+    refPos.set(reference.objects[i].object.id, i);
+  }
   const indexes = new Map<DatabaseRelease, Map<string, string>>();
   const hashIn = (release: DatabaseRelease | undefined, id: string) => {
     if (!release) return null;
+    const hint = refPos.get(id);
+    if (hint !== undefined) {
+      const entry = release.objects[hint];
+      if (entry && entry.object.id === id) return entry.checksum;
+    }
     let index = indexes.get(release);
     if (!index) {
-      index = new Map(release.objects.map((entry) => [entry.object.id, entry.checksum]));
+      index = buildObjectIndex(release);
       indexes.set(release, index);
     }
     return index.get(id) ?? null;

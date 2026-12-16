@@ -1,13 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Illustration } from "@/components/illustration";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { CLOUD_QUERY_OPTIONS, type CloudAccount, cloudAccounts } from "@/lib/db/cloud-accounts";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { CloudAccountAddDialog } from "./cloud-account-add-dialog";
 import { CloudAccountRemoveButton } from "./cloud-account-remove-button";
 import { CloudSectionError } from "./cloud-section-error";
@@ -46,12 +49,14 @@ export function CloudAccountsView() {
         <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
           Cloud-Konten {feature.isNew && <NewBadge />}
         </h1>
-        {list.length > 0 && (
-          <Button size="sm" onClick={() => setAdding(true)}>
-            <Plus className="size-3.5" />
-            Konto hinzufügen
-          </Button>
-        )}
+        <AnimatePresence initial={false}>
+          {list.length > 0 && (
+            <PresenceButton key="presence" size="sm" onClick={() => setAdding(true)}>
+              <Plus className="size-3.5" />
+              Konto hinzufügen
+            </PresenceButton>
+          )}
+        </AnimatePresence>
       </header>
       {accounts.isError && (
         <CloudSectionError error={accounts.error} onRetry={() => void accounts.refetch()} />
@@ -73,24 +78,26 @@ export function CloudAccountsView() {
           </EmptyContent>
         </Empty>
       )}
-      {list.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {list.map((account) => (
-            <Button
-              key={account.id}
-              size="sm"
-              variant={selected?.id === account.id ? "secondary" : "ghost"}
-              aria-pressed={selected?.id === account.id}
-              onClick={() => setSelectedId(account.id)}
-            >
-              {account.label}
-              <span className="text-xs font-normal text-muted-foreground">
-                {PROVIDER_LABEL[account.provider]}
-              </span>
-            </Button>
-          ))}
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {list.length > 0 && (
+          <motion.div key="presence" {...appear("rise")} className="flex flex-wrap gap-1.5">
+            {list.map((account) => (
+              <Button
+                key={account.id}
+                size="sm"
+                variant={selected?.id === account.id ? "secondary" : "ghost"}
+                aria-pressed={selected?.id === account.id}
+                onClick={() => setSelectedId(account.id)}
+              >
+                {account.label}
+                <span className="text-xs font-normal text-muted-foreground">
+                  {PROVIDER_LABEL[account.provider]}
+                </span>
+              </Button>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
       {selected && (
         <section className="flex flex-col gap-4 rounded-xl bg-muted/40 p-4" key={selected.id}>
           <div className="flex flex-wrap items-center gap-2">

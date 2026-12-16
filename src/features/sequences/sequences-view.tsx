@@ -1,12 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ListOrderedIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState } from "react";
 import { FeatureEmptyState } from "@/components/feature-empty-state/feature-empty-state";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveConnection } from "@/lib/connections";
 import type { SequenceInfo } from "@/lib/db";
+import { presence } from "@/lib/motion-presets";
 import { useSequencesQuery } from "@/lib/queries";
 import { EditSequenceDialog } from "./sequences-view/edit-sequence-dialog";
 import { canEditSequences } from "./sequences-view/sequence-changes";
@@ -74,9 +76,17 @@ export function SequencesView() {
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
       <div className="flex items-center gap-2 border-b px-4 py-2">
         <span className="text-xs font-medium text-muted-foreground">Sequenzen</span>
-        {sequences && sequences.length > 0 && (
-          <span className="text-xs text-muted-foreground">({sequences.length})</span>
-        )}
+        <AnimatePresence initial={false}>
+          {sequences && sequences.length > 0 && (
+            <motion.span
+              key="presence"
+              {...presence("fade")}
+              className="text-xs text-muted-foreground"
+            >
+              ({sequences.length})
+            </motion.span>
+          )}
+        </AnimatePresence>
       </div>
 
       {!sequences || sequences.length === 0 ? (

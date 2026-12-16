@@ -1,4 +1,5 @@
 import { Search } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { Illustration } from "@/components/illustration";
 import { Input } from "@/components/ui/input";
@@ -10,6 +11,7 @@ import {
 } from "@/features/home/atlas/atlas-layout";
 import { type AtlasFocus, AtlasMap } from "@/features/home/atlas/atlas-map";
 import { ATLAS_GROUND, type AtlasMark } from "@/features/home/atlas/atlas-tile";
+import { presence } from "@/lib/motion-presets";
 
 const NO_NEIGHBORS: AtlasNeighbors = { outgoing: [], incoming: [] };
 const NO_MARKS = new Map<string, AtlasMark>();
@@ -102,11 +104,17 @@ export function BaasHomeAtlas({
       >
         {body}
       </div>
-      {matching > ATLAS_TILE_LIMIT && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          {matching - ATLAS_TILE_LIMIT} weitere über die Suche
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {matching > ATLAS_TILE_LIMIT && (
+          <motion.p
+            key="presence"
+            {...presence("rise")}
+            className="mt-2 text-xs text-muted-foreground"
+          >
+            {matching - ATLAS_TILE_LIMIT} weitere über die Suche
+          </motion.p>
+        )}
+      </AnimatePresence>
     </section>
   );
 }

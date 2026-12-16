@@ -1,7 +1,9 @@
 import { CalendarDaysIcon, GripVerticalIcon, HashIcon, SearchIcon, TypeIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { isDateType, isNumericType } from "@/lib/dashboards";
+import { appear } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { fieldTypeLabel } from "./chart-visual-builder-model";
 import { FieldDragButton } from "./field-drag-button";
@@ -75,15 +77,22 @@ export function ChartFieldLibrary({
             </FieldDragButton>
           );
         })}
-        {found.length === 0 && (
-          <p role="status" className="py-6 text-center text-xs text-muted-foreground">
-            {loading
-              ? "Felder werden geladen…"
-              : search
-                ? "Kein Feld gefunden."
-                : "Keine Felder verfügbar."}
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {found.length === 0 && (
+            <motion.p
+              key="presence"
+              {...appear("fade")}
+              role="status"
+              className="py-6 text-center text-xs text-muted-foreground"
+            >
+              {loading
+                ? "Felder werden geladen…"
+                : search
+                  ? "Kein Feld gefunden."
+                  : "Keine Felder verfügbar."}
+            </motion.p>
+          )}
+        </AnimatePresence>
       </div>
     </aside>
   );

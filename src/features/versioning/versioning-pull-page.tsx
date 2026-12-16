@@ -7,10 +7,12 @@ import {
   PencilIcon,
   RefreshCwIcon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import {
   commentPull,
@@ -239,11 +241,18 @@ export function VersioningPullPage({
           </button>
         ))}
       </div>
-      {(detail.error || comments.error) && (
-        <p role="alert" className="rounded-lg bg-destructive/5 p-3 text-[11px] text-destructive">
-          {String(detail.error ?? comments.error)}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {(detail.error || comments.error) && (
+          <motion.p
+            key="presence"
+            {...presence("drop")}
+            role="alert"
+            className="rounded-lg bg-destructive/5 p-3 text-[11px] text-destructive"
+          >
+            {String(detail.error ?? comments.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
       {tab === "conversation" ? (
         detail.data ? (
           <VersioningPullConversation

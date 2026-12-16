@@ -1,5 +1,5 @@
 import { toast } from "sonner";
-import { configureExecutionDefaults } from "@/lib/db";
+import { configureExecutionDefaults } from "@/lib/db/core";
 import { useSettingsStore } from "@/lib/settings";
 
 export function initExecutionSettings() {

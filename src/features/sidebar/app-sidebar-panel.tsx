@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { FilterIcon } from "lucide-react";
-import { lazy, Suspense, startTransition, useRef, useState } from "react";
+import { lazy, Suspense, startTransition, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/shallow";
 import {
   Sidebar,
@@ -12,7 +12,6 @@ import {
   SidebarHeader,
 } from "@/components/ui/sidebar";
 import { ExtensionSidebarViews } from "@/features/extensions/extension-sidebar-views";
-import { CompileInvalidButton } from "@/features/sidebar/compile-invalid-button";
 import { SidebarFavorites } from "@/features/sidebar/sidebar-favorites";
 import { SidebarObjectSelect } from "@/features/sidebar/sidebar-object-select";
 import { SidebarObjectTabs } from "@/features/sidebar/sidebar-object-tabs";
@@ -23,8 +22,6 @@ import { INVALID_GROUP_TYPES } from "@/lib/invalid-objects";
 import { useSettingsStore } from "@/lib/settings";
 import { activateConnectionWithToast, useConnectionSwitch } from "@/lib/ssh";
 
-import { SchemaManagerDialog } from "./app-sidebar-panel/schema-manager-dialog";
-
 import { SidebarConnectionPicker } from "./app-sidebar-panel/sidebar-connection-picker";
 import { SidebarFooterActions } from "./app-sidebar-panel/sidebar-footer-actions";
 import { SidebarScopeSelects } from "./app-sidebar-panel/sidebar-scope-selects";
@@ -34,6 +31,16 @@ import { useSidebarObjectQueries } from "./app-sidebar-panel/use-sidebar-object-
 import { useSidebarScope } from "./app-sidebar-panel/use-sidebar-scope";
 import { useSidebarTabs } from "./app-sidebar-panel/use-sidebar-tabs";
 
+const CompileInvalidButton = lazy(() =>
+  import("@/features/sidebar/compile-invalid-button").then((module) => ({
+    default: module.CompileInvalidButton,
+  })),
+);
+const SchemaManagerDialog = lazy(() =>
+  import("./app-sidebar-panel/schema-manager-dialog").then((module) => ({
+    default: module.SchemaManagerDialog,
+  })),
+);
 const TableSearchModal = lazy(() =>
   import("@/features/sidebar/table-search-modal").then((module) => ({
     default: module.TableSearchModal,
@@ -56,9 +63,28 @@ export function AppSidebarPanel() {
   const q = useSidebarObjectQueries(selectedTab);
 
   const caps = useActiveCapabilities();
-  const packages = q.functions?.filter((f) => f.return_type === "PACKAGE");
-  const plainFunctions = q.functions?.filter((f) => f.return_type !== "PACKAGE");
-  const sidebarTabs = useSidebarTabs(Boolean(packages?.length));
+  const { packages, plainFunctions } = useMemo(() => {
+    if (!q.functions) return { packages: undefined, plainFunctions: undefined };
+    const pkgs: typeof q.functions = [];
+    const plain: typeof q.functions = [];
+    for (const fn of q.functions) {
+      if (fn.return_type === "PACKAGE") pkgs.push(fn);
+      else plain.push(fn);
+    }
+    return { packages: pkgs, plainFunctions: plain };
+  }, [q.functions]);
+  const hasPackages = Boolean(packages?.length);
+  const sidebarTabs = useSidebarTabs(hasPackages);
+  useEffect(() => {
+    if (!hasPackages) return;
+    const preload = () => void import("@/features/sidebar/sidebar-package-list").catch(() => {});
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(preload, { timeout: 1500 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const timer = window.setTimeout(preload, 200);
+    return () => window.clearTimeout(timer);
+  }, [hasPackages]);
   const sidebarTab = sidebarTabs.some((tab) => tab.value === selectedTab) ? selectedTab : "tables";
   const [schemaDialogOpen, setSchemaDialogOpen] = useState(false);
   const [searchModalOpen, setSearchModalOpen] = useState(false);
@@ -126,11 +152,14 @@ export function AppSidebarPanel() {
                 {sidebarTabLabel(sidebarTab, caps.terms)}
               </SidebarGroupLabel>
             )}
-            {sidebarTab === "functions" ||
-            sidebarTab === "procedures" ||
-            sidebarTab === "packages" ||
-            sidebarTab === "views" ? (
-              <CompileInvalidButton types={INVALID_GROUP_TYPES[sidebarTab] ?? []} />
+            {caps.invalid_objects &&
+            (sidebarTab === "functions" ||
+              sidebarTab === "procedures" ||
+              sidebarTab === "packages" ||
+              sidebarTab === "views") ? (
+              <Suspense fallback={null}>
+                <CompileInvalidButton types={INVALID_GROUP_TYPES[sidebarTab] ?? []} />
+              </Suspense>
             ) : null}
           </div>
           {caps.query_language !== "redis" &&
@@ -168,7 +197,11 @@ export function AppSidebarPanel() {
         )}
       </SidebarContent>
       {activeConnection ? <SidebarFooterActions caps={caps} /> : null}
-      <SchemaManagerDialog open={schemaDialogOpen} onOpenChange={setSchemaDialogOpen} />
+      {schemaDialogOpen && (
+        <Suspense fallback={null}>
+          <SchemaManagerDialog open={schemaDialogOpen} onOpenChange={setSchemaDialogOpen} />
+        </Suspense>
+      )}
     </Sidebar>
   );
 }

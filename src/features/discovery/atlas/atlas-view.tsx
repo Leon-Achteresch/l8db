@@ -1,4 +1,5 @@
 import { Search } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { type KeyboardEvent, useDeferredValue, useMemo, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { AtlasTile } from "@/features/discovery/atlas/atlas-tile";
@@ -12,6 +13,7 @@ import {
 } from "@/lib/discovery/atlas/atlas";
 import type { FeatureEntry } from "@/lib/discovery/catalog";
 import type { FeatureUsage } from "@/lib/discovery/usage";
+import { appear } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 
 const NAV_KEYS = new Set(["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End"]);
@@ -100,7 +102,13 @@ export function AtlasView({
         </div>
       </div>
       <div role="group" aria-label="Funktionen" className="space-y-6" onKeyDown={moveFocus}>
-        {groups.length === 0 && <p className="text-sm text-muted-foreground">Nichts gefunden</p>}
+        <AnimatePresence initial={false}>
+          {groups.length === 0 && (
+            <motion.p key="presence" {...appear("rise")} className="text-sm text-muted-foreground">
+              Nichts gefunden
+            </motion.p>
+          )}
+        </AnimatePresence>
         {groups.map(([area, entries]) => (
           <section key={area} className="space-y-2" aria-label={area}>
             <h2 className="text-sm font-semibold text-muted-foreground">{area}</h2>

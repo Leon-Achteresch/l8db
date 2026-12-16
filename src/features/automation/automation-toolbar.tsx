@@ -8,7 +8,7 @@ import {
   PlusIcon,
   UploadIcon,
 } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
 import { IconButton } from "@/components/icon-button";
 import { NewBadge } from "@/components/new-badge";
@@ -26,6 +26,7 @@ import type { AutomationViewId } from "@/lib/automation/ui-state";
 import { type ImportReport, importAutomationTasks } from "@/lib/db/automation";
 import { SPRING_LAYOUT } from "@/lib/ease";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 import { hasNewFeatures, useSeenNewFeatures } from "@/lib/new-features";
 import { cn } from "@/lib/utils";
 import { ImportReportDialog } from "./import-report-dialog";
@@ -182,26 +183,30 @@ export function AutomationToolbar() {
           </DropdownMenu>
         </div>
       </div>
-      {settings && !settings.schedulerEnabled && (
-        <div
-          role="status"
-          className="flex items-center gap-2.5 border-t border-amber-500/20 bg-amber-500/8 px-4 py-1.5 text-xs text-amber-900 dark:text-amber-200"
-        >
-          <PauseCircleIcon aria-hidden className="size-3.5 shrink-0" />
-          <span className="min-w-0 flex-1 text-pretty">
-            <span className="font-semibold">Zeitpläne pausiert.</span> Tasks laufen nur, wenn du sie
-            selbst startest.
-          </span>
-          <Button
-            size="xs"
-            variant="outline"
-            className="border-amber-500/30 bg-transparent"
-            onClick={() => void update({ schedulerEnabled: true })}
+      <AnimatePresence initial={false}>
+        {settings && !settings.schedulerEnabled && (
+          <motion.div
+            key="presence"
+            {...presence("rise")}
+            role="status"
+            className="flex items-center gap-2.5 border-t border-amber-500/20 bg-amber-500/8 px-4 py-1.5 text-xs text-amber-900 dark:text-amber-200"
           >
-            Fortsetzen
-          </Button>
-        </div>
-      )}
+            <PauseCircleIcon aria-hidden className="size-3.5 shrink-0" />
+            <span className="min-w-0 flex-1 text-pretty">
+              <span className="font-semibold">Zeitpläne pausiert.</span> Tasks laufen nur, wenn du
+              sie selbst startest.
+            </span>
+            <Button
+              size="xs"
+              variant="outline"
+              className="border-amber-500/30 bg-transparent"
+              onClick={() => void update({ schedulerEnabled: true })}
+            >
+              Fortsetzen
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <TemplatePickerDialog open={templates} onOpenChange={setTemplates} />
       <ImportReportDialog report={report} onClose={() => setReport(null)} />
     </header>

@@ -6,7 +6,11 @@ export {
   useActiveConnectionId,
   useReadOnlyConnection,
 } from "./hooks";
-export { initConnectionSecrets, isReadOnlyConnection } from "./secrets";
+export {
+  initActiveConnectionSecret,
+  initConnectionSecrets,
+  isReadOnlyConnection,
+} from "./secrets";
 export { createConnectionId, isMainWindow, useConnectionsStore, windowConnectionId } from "./store";
 export type {
   ConnectionColor,

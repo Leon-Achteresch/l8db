@@ -970,6 +970,69 @@ impl DatabaseAdapter for BigqueryAdapter {
         })
     }
 
+    async fn fetch_rows_json(
+        &self,
+        schema: &str,
+        table: &str,
+        filter: Option<&str>,
+        limit: i64,
+        offset: i64,
+        order_by: Option<&str>,
+        order_desc: bool,
+        is_view: bool,
+        allow_raw_filter: bool,
+    ) -> Result<String, String> {
+        let where_sql = where_clause(filter, allow_raw_filter)?;
+        let limit = limit.max(0) as usize;
+        let meta = self.table(schema, table).await?;
+        let columns = column_names(&meta["schema"]);
+        let view = is_view || matches!(str_of(&meta["type"]), "VIEW" | "MATERIALIZED_VIEW");
+        let order = order_by.filter(|col| columns.iter().any(|c| c == col));
+        if where_sql.is_empty() && order.is_none() && !view {
+            let mut rows = Vec::new();
+            let mut token: Option<String> = None;
+            while rows.len() < limit {
+                let mut query = vec![("maxResults", (limit - rows.len()).to_string())];
+                match &token {
+                    Some(t) => query.push(("pageToken", t.clone())),
+                    None => query.push(("startIndex", offset.max(0).to_string())),
+                }
+                let page = self
+                    .get(&["datasets", schema, "tables", table, "data"], &query)
+                    .await?;
+                let converted = convert_rows(&meta["schema"], &page["rows"]);
+                let empty = converted.is_empty();
+                rows.extend(converted);
+                token = next_token(&page, "pageToken", token.as_deref());
+                if token.is_none() || empty {
+                    break;
+                }
+            }
+            rows.truncate(limit);
+            return Ok(super::json_stream::serialize_grid_table_json(
+                &columns, &columns, &rows,
+            ));
+        }
+        let order_sql = order
+            .map(|col| {
+                format!(
+                    " ORDER BY {} {}",
+                    col.split('.').map(quote).collect::<Vec<_>>().join("."),
+                    if order_desc { "DESC" } else { "ASC" }
+                )
+            })
+            .unwrap_or_default();
+        let sql = format!(
+            "SELECT * FROM {}{where_sql}{order_sql} LIMIT {limit} OFFSET {}",
+            self.qualified(schema, table),
+            offset.max(0)
+        );
+        let (cols, rows) = self.select(&sql).await?;
+        Ok(super::json_stream::serialize_grid_table_json(
+            &cols, &cols, &rows,
+        ))
+    }
+
     async fn count_rows(
         &self,
         schema: &str,
@@ -1053,6 +1116,72 @@ impl DatabaseAdapter for BigqueryAdapter {
             execution_time_ms: started.elapsed().as_millis() as u64,
             truncated,
         })
+    }
+
+    async fn execute_query_json(
+        &self,
+        sql: &str,
+        cap: Option<usize>,
+    ) -> Result<super::RawQueryResult, String> {
+        let started = Instant::now();
+        if let Some(inner) = explained(sql) {
+            let plan = dry_run_plan(&self.dry_run(inner).await?);
+            let node = &plan[0]["Plan"];
+            let columns: Vec<String> = [
+                "Statement Type",
+                "Estimated Bytes",
+                "Bytes Processed",
+                "Relation Name",
+            ]
+            .into_iter()
+            .filter(|key| !node[*key].is_null())
+            .map(String::from)
+            .collect();
+            let row: Vec<Value> = columns.iter().map(|c| node[c.as_str()].clone()).collect();
+            return Ok(super::json_stream::serialize_grid_query_json(
+                &columns,
+                &[row],
+                None,
+                started.elapsed().as_millis() as u64,
+                cap,
+                false,
+            ));
+        }
+        let limit = cap.unwrap_or_else(super::execution::row_limit);
+        let (schema, rows, response, truncated) = self.run(sql, limit).await?;
+        for warning in response["errors"].as_array().into_iter().flatten() {
+            super::server_output::emit(super::server_output::ServerMessage {
+                level: "WARNING".to_string(),
+                message: str_of(&warning["message"]).to_string(),
+                detail: Some(str_of(&warning["reason"]))
+                    .filter(|reason| !reason.is_empty())
+                    .map(|reason| format!("Grund {reason}")),
+            });
+        }
+        if let Some(bytes) = number(&response["totalBytesProcessed"]) {
+            super::server_output::emit(super::server_output::ServerMessage {
+                level: "INFO".to_string(),
+                message: format!(
+                    "BigQuery: {} verarbeitet{}",
+                    super::pretty_bytes(bytes),
+                    if response["cacheHit"] == json!(true) {
+                        " (Cache)"
+                    } else {
+                        ""
+                    }
+                ),
+                detail: Some("Vorab-Schätzung: EXPLAIN vor die Abfrage setzen".into()),
+            });
+        }
+        let columns = column_names(&schema);
+        Ok(super::json_stream::serialize_grid_query_json(
+            &columns,
+            &rows,
+            number(&response["numDmlAffectedRows"]).map(|n| n as u64),
+            started.elapsed().as_millis() as u64,
+            cap,
+            truncated,
+        ))
     }
 
     async fn explain_query(&self, sql: &str, analyze: bool) -> Result<Value, String> {

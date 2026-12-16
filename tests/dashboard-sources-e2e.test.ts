@@ -113,7 +113,10 @@ const CONNECTIONS = [
   sslMode: "disable",
 }));
 const STORAGE = {
-  "l8db.settings": { state: { tourFinished: true, onboardingDone: true }, version: 0 },
+  "l8db.settings": {
+    state: { tourFinished: true, onboardingDone: true, usageMetricsAsked: 3 },
+    version: 0,
+  },
   "l8db.connections": {
     state: { connections: CONNECTIONS, activeId: "c1", favoriteServerKeys: [], serverOrder: [] },
     version: 0,

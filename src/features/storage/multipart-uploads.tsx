@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCwIcon, XIcon } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { IconButton } from "@/components/icon-button";
-import { Button } from "@/components/ui/button";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Spinner } from "@/components/ui/spinner";
 import { s3AbortMultipartUpload, s3ListMultipartUploads } from "@/lib/db";
 import { ConfirmActionDialog } from "./confirm-action-dialog";
@@ -55,11 +56,19 @@ export function MultipartUploads({ bucket }: { bucket: string }) {
         >
           <RefreshCwIcon className={uploads.isFetching ? "animate-spin" : undefined} />
         </IconButton>
-        {!readOnly && list.length > 1 && (
-          <Button size="sm" variant="destructive" onClick={() => setConfirmAll(true)}>
-            Alle abbrechen
-          </Button>
-        )}
+        <AnimatePresence initial={false}>
+          {!readOnly && list.length > 1 && (
+            <PresenceButton
+              key="presence"
+              exit={false}
+              size="sm"
+              variant="destructive"
+              onClick={() => setConfirmAll(true)}
+            >
+              Alle abbrechen
+            </PresenceButton>
+          )}
+        </AnimatePresence>
       </div>
       {uploads.isLoading ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">

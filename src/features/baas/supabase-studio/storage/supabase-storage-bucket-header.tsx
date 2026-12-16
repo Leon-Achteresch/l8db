@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Eraser, Globe2, Lock, Settings2, Trash2 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -9,6 +10,7 @@ import {
   supabaseStudioStorageBucketEmpty,
   supabaseStudioStorageBucketUpdate,
 } from "@/lib/db/supabase-studio-storage";
+import { appear } from "@/lib/motion-presets";
 import { formatBytes, storageQueryKey } from "./storage-format";
 import { SupabaseStorageBucketDialog } from "./supabase-storage-bucket-dialog";
 import { SupabaseStorageConfirmDialog } from "./supabase-storage-confirm-dialog";
@@ -69,11 +71,17 @@ export function SupabaseStorageBucketHeader({
               <Lock className="size-4 text-muted-foreground" />
             ))}
           <span className="truncate">{bucket.name}</span>
-          {known && (
-            <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-normal text-muted-foreground">
-              {bucket.public ? "Öffentlich" : "Privat"}
-            </span>
-          )}
+          <AnimatePresence initial={false}>
+            {known && (
+              <motion.span
+                key="presence"
+                {...appear("fade")}
+                className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-normal text-muted-foreground"
+              >
+                {bucket.public ? "Öffentlich" : "Privat"}
+              </motion.span>
+            )}
+          </AnimatePresence>
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
           {known ? (

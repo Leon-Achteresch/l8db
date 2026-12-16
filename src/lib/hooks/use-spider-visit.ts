@@ -1,6 +1,6 @@
 import { type RefObject, useEffect } from "react";
 import { useActiveConnectionId, useConnectionsStore } from "@/lib/connections";
-import { isProduction } from "@/lib/environments";
+import { isProduction } from "@/lib/environments-core";
 import {
   claimHolidayVisit,
   holidayVisitedToday,

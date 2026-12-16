@@ -1,5 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -22,6 +24,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useActiveConnection } from "@/lib/connections";
 import { executeQuery } from "@/lib/db";
 import { useActiveDatabase } from "@/lib/db-selection";
+import { appear, presence } from "@/lib/motion-presets";
 import {
   REDIS_ACTIONS,
   type RedisAction,
@@ -163,67 +166,75 @@ export function RedisKeyActions() {
               </SelectContent>
             </Select>
           </div>
-          {hasField && (
-            <div className="space-y-1">
-              <Label htmlFor="redis-field">{action === "zset" ? "Score" : "Feld"}</Label>
-              <Input
-                id="redis-field"
-                value={field}
-                onChange={(event) => setField(event.target.value)}
-                disabled={busy}
-              />
-            </div>
-          )}
-          {hasValue && (
-            <div className="space-y-1">
-              <Label htmlFor="redis-value">
-                {action === "expire"
-                  ? "TTL (Sekunden)"
-                  : action === "rename"
-                    ? "Neuer Key"
-                    : "Wert"}
-              </Label>
-              <Textarea
-                id="redis-value"
-                value={value}
-                onChange={(event) => {
-                  setValue(event.target.value);
-                  setOverwrite(null);
-                }}
-                disabled={busy}
-                className="font-mono"
-              />
-            </div>
-          )}
-          {overwrite && (
-            <p role="alert" className="text-sm text-destructive">
-              {overwrite}
-            </p>
-          )}
-          {action === "string" && !overwrite && (
-            <p className="text-xs text-muted-foreground">
-              Ersetzt den bisherigen Wert. Eine bestehende Ablaufzeit bleibt erhalten.
-            </p>
-          )}
-          {action === "delete" && (
-            <p className="text-sm text-destructive">
-              Der Key mit allen enthaltenen Werten wird gelöscht.
-            </p>
-          )}
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          {result !== null && (
-            <pre
-              role="region"
-              aria-label="Redis-Ergebnis"
-              className="max-h-64 overflow-auto rounded-md bg-muted p-3 text-xs whitespace-pre-wrap break-all"
-            >
-              {result}
-            </pre>
-          )}
+          <AnimatePresence initial={false}>
+            {hasField && (
+              <motion.div key="presence" {...presence("rise")} className="space-y-1">
+                <Label htmlFor="redis-field">{action === "zset" ? "Score" : "Feld"}</Label>
+                <Input
+                  id="redis-field"
+                  value={field}
+                  onChange={(event) => setField(event.target.value)}
+                  disabled={busy}
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {hasValue && (
+              <motion.div key="presence" {...presence("rise")} className="space-y-1">
+                <Label htmlFor="redis-value">
+                  {action === "expire"
+                    ? "TTL (Sekunden)"
+                    : action === "rename"
+                      ? "Neuer Key"
+                      : "Wert"}
+                </Label>
+                <Textarea
+                  id="redis-value"
+                  value={value}
+                  onChange={(event) => {
+                    setValue(event.target.value);
+                    setOverwrite(null);
+                  }}
+                  disabled={busy}
+                  className="font-mono"
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
+          <InlineError className="text-sm text-destructive">{overwrite}</InlineError>
+          <AnimatePresence initial={false}>
+            {action === "string" && !overwrite && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="text-xs text-muted-foreground"
+              >
+                Ersetzt den bisherigen Wert. Eine bestehende Ablaufzeit bleibt erhalten.
+              </motion.p>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {action === "delete" && (
+              <motion.p key="presence" {...appear("drop")} className="text-sm text-destructive">
+                Der Key mit allen enthaltenen Werten wird gelöscht.
+              </motion.p>
+            )}
+          </AnimatePresence>
+          <InlineError className="text-sm text-destructive">{error}</InlineError>
+          <AnimatePresence initial={false}>
+            {result !== null && (
+              <motion.pre
+                key="presence"
+                {...presence("rise")}
+                role="region"
+                aria-label="Redis-Ergebnis"
+                className="max-h-64 overflow-auto rounded-md bg-muted p-3 text-xs whitespace-pre-wrap break-all"
+              >
+                {result}
+              </motion.pre>
+            )}
+          </AnimatePresence>
         </div>
         <DialogFooter>
           <Button

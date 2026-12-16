@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { SegmentedControl } from "@/components/motion/segmented-control";
 import { Label } from "@/components/ui/label";
@@ -20,6 +21,7 @@ import {
   withAwsParam,
 } from "@/lib/aws";
 import type { DatabaseKind } from "@/lib/db";
+import { appear } from "@/lib/motion-presets";
 import { ConnectionField } from "../connection-field";
 
 export function ConnectionAwsFields({
@@ -137,13 +139,19 @@ export function ConnectionAwsFields({
           onChange={(event) => setParam("profile", event.target.value, true)}
         />
       )}
-      {mode !== "keys" && (
-        <p className="text-[11px] text-muted-foreground">
-          {mode === "profile"
-            ? "Unterstützt Schlüssel, credential_process und AWS SSO (vorher aws sso login ausführen)."
-            : "Nutzt AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY oder AWS_PROFILE und ~/.aws. Aus dem Finder gestartete Apps sehen keine Shell-Variablen."}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {mode !== "keys" && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            className="text-[11px] text-muted-foreground"
+          >
+            {mode === "profile"
+              ? "Unterstützt Schlüssel, credential_process und AWS SSO (vorher aws sso login ausführen)."
+              : "Nutzt AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY oder AWS_PROFILE und ~/.aws. Aus dem Finder gestartete Apps sehen keine Shell-Variablen."}
+          </motion.p>
+        )}
+      </AnimatePresence>
       {kind === "athena" && (
         <>
           <div className="grid grid-cols-2 gap-3">

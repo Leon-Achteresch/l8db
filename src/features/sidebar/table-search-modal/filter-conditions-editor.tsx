@@ -1,4 +1,5 @@
 import { PlusIcon, Trash2Icon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -10,6 +11,7 @@ import {
 import { FilterOperatorSelect } from "@/features/filters/filter-operator-select";
 import { FilterValueInput } from "@/features/filters/filter-value-input";
 import type { useActiveConnection } from "@/lib/connections";
+import { presence } from "@/lib/motion-presets";
 import { filterSupportsOr, operatorNeedsValue } from "@/lib/sql-filter";
 import type { Combinator, Condition } from "./types";
 
@@ -120,11 +122,17 @@ export function FilterConditionsEditor({
         <PlusIcon />
         Bedingung
       </Button>
-      {compiledSimple && (
-        <p className="break-all font-mono text-[10px] text-muted-foreground">
-          {kind === "mongodb" ? "JSON" : "WHERE"} {compiledSimple}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {compiledSimple && (
+          <motion.p
+            key="presence"
+            {...presence("rise")}
+            className="break-all font-mono text-[10px] text-muted-foreground"
+          >
+            {kind === "mongodb" ? "JSON" : "WHERE"} {compiledSimple}
+          </motion.p>
+        )}
+      </AnimatePresence>
     </>
   );
 }

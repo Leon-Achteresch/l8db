@@ -462,7 +462,7 @@ fn quote_ident(value: &str) -> String {
 
 async fn slow_query_sql(adapter: &dyn DatabaseAdapter) -> Result<String, String> {
     let ext = adapter
-        .execute_query("SELECT n.nspname AS schema_name, e.extversion AS version FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'pg_stat_statements'")
+        .execute_pooled_query("SELECT n.nspname AS schema_name, e.extversion AS version FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'pg_stat_statements'")
         .await?;
     let row = ext
         .rows
@@ -470,7 +470,7 @@ async fn slow_query_sql(adapter: &dyn DatabaseAdapter) -> Result<String, String>
         .ok_or("Erweiterung pg_stat_statements ist nicht installiert")?;
     let schema = text(row, "schema_name").unwrap_or_else(|| "public".into());
     let columns = adapter
-        .execute_query(&format!(
+        .execute_pooled_query(&format!(
             "SELECT count(*)::text AS n FROM pg_attribute WHERE attrelid = '{}.pg_stat_statements'::regclass AND attname = 'mean_exec_time'",
             quote_ident(&schema).replace('\'', "''")
         ))
@@ -501,7 +501,7 @@ fn skip_reason(error: &str) -> String {
 }
 
 async fn read_index_observation(adapter: &dyn DatabaseAdapter) -> IndexObservation {
-    let Ok(data) = adapter.execute_query(INDEX_OBSERVATION_SQL).await else {
+    let Ok(data) = adapter.execute_pooled_query(INDEX_OBSERVATION_SQL).await else {
         return IndexObservation::default();
     };
     let Some(row) = data.rows.first() else {
@@ -526,7 +526,7 @@ async fn run_check(adapter: &dyn DatabaseAdapter, check: &Check) -> HealthCheckR
     } else {
         check.sql.replace("{USER}", USER_SCHEMA)
     };
-    match adapter.execute_query(&sql).await {
+    match adapter.execute_pooled_query(&sql).await {
         Ok(data) if check.id == DUPLICATE_INDEX_ID => {
             result(check, duplicate_indexes(&data.rows), check.severity)
         }
@@ -541,11 +541,13 @@ async fn run_check(adapter: &dyn DatabaseAdapter, check: &Check) -> HealthCheckR
 }
 
 pub async fn run_health_checks(adapter: &dyn DatabaseAdapter) -> HealthReport {
+    use futures_util::StreamExt;
     let started = Instant::now();
-    let mut results = Vec::new();
-    for check in checks() {
-        results.push(run_check(adapter, &check).await);
-    }
+    let results = futures_util::stream::iter(checks())
+        .map(|check| async move { run_check(adapter, &check).await })
+        .buffered(4)
+        .collect()
+        .await;
     HealthReport {
         checks: results,
         duration_ms: started.elapsed().as_millis() as u64,

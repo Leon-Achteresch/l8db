@@ -1,5 +1,7 @@
 import { DatabaseIcon, DicesIcon, SaveIcon, SproutIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +11,7 @@ import { useConnectionsStore } from "@/lib/connections";
 import { type DatagenPlan, datagenPlan, datagenSeedScript, versioningRunSeed } from "@/lib/db";
 import { errorMessageOf } from "@/lib/error-details";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear, presence } from "@/lib/motion-presets";
 import { effectiveConnectionString } from "@/lib/ssh";
 import { checksum, deployKind } from "@/lib/versioning/model";
 import { readFile, saveFile } from "@/lib/versioning/repository";
@@ -142,12 +145,19 @@ export function VersioningSeeds({ workspace }: { workspace: VersioningWorkspace 
         Reproduzierbare Beispieldaten als SQL im aktuellen Git-Branch. Erst Migrationen ausrollen,
         danach Seeds anwenden. Vorhandene Daten werden ergänzt.
       </p>
-      {!allowed && (
-        <p role="status" className="rounded-lg bg-amber-500/10 p-3 text-xs">
-          Seeds sind auf {status.branch ?? "Detached HEAD"} gesperrt. Unter Branches zu Development
-          oder einem Feature-Branch wechseln.
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {!allowed && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            role="status"
+            className="rounded-lg bg-amber-500/10 p-3 text-xs"
+          >
+            Seeds sind auf {status.branch ?? "Detached HEAD"} gesperrt. Unter Branches zu
+            Development oder einem Feature-Branch wechseln.
+          </motion.p>
+        )}
+      </AnimatePresence>
       <fieldset disabled={!allowed || workspace.busy || !loaded} className="space-y-4">
         <VersioningSelect
           label="Development-Ziel dieses Branches"
@@ -167,19 +177,31 @@ export function VersioningSeeds({ workspace }: { workspace: VersioningWorkspace 
             label: `${target.customer || target.name} · ${target.environment || "Development"} · ${target.database || "Datenbank"} / ${target.schema}`,
           }))}
         />
-        {!targets.length && (
-          <p className="text-[11px] text-muted-foreground">
-            Unter Kunden & Umgebungen ein Ziel hinzufügen und die Produktionskennzeichnung
-            deaktivieren.
-          </p>
-        )}
-        {target && (
-          <p className="flex items-center gap-2 text-[11px] text-muted-foreground">
-            <DatabaseIcon className="size-3.5" />
-            {connection?.name ?? "Verbindung fehlt"} · {target.database} / {target.schema}
-            {!target.release && " · Zuerst Baseline prüfen"}
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {!targets.length && (
+            <motion.p
+              key="presence"
+              {...appear("rise")}
+              className="text-[11px] text-muted-foreground"
+            >
+              Unter Kunden & Umgebungen ein Ziel hinzufügen und die Produktionskennzeichnung
+              deaktivieren.
+            </motion.p>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {target && (
+            <motion.p
+              key="presence"
+              {...appear("rise")}
+              className="flex items-center gap-2 text-[11px] text-muted-foreground"
+            >
+              <DatabaseIcon className="size-3.5" />
+              {connection?.name ?? "Verbindung fehlt"} · {target.database} / {target.schema}
+              {!target.release && " · Zuerst Baseline prüfen"}
+            </motion.p>
+          )}
+        </AnimatePresence>
         <div className="rounded-xl bg-muted/25 p-3 space-y-3">
           <h3 className="text-xs font-semibold">Beispieldaten aus der Tabellenstruktur erzeugen</h3>
           <VersioningSelect
@@ -216,26 +238,28 @@ export function VersioningSeeds({ workspace }: { workspace: VersioningWorkspace 
               />
             </label>
           </div>
-          {plan && (
-            <div className="overflow-x-auto">
-              <div className="min-w-[600px]">
-                {plan.columns.map((column, index) => (
-                  <DatagenColumnRow
-                    key={column.name}
-                    column={column}
-                    onChange={(patch) =>
-                      setPlan({
-                        ...plan,
-                        columns: plan.columns.map((entry, i) =>
-                          i === index ? { ...entry, ...patch } : entry,
-                        ),
-                      })
-                    }
-                  />
-                ))}
-              </div>
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {plan && (
+              <motion.div key="presence" {...presence("rise")} className="overflow-x-auto">
+                <div className="min-w-[600px]">
+                  {plan.columns.map((column, index) => (
+                    <DatagenColumnRow
+                      key={column.name}
+                      column={column}
+                      onChange={(patch) =>
+                        setPlan({
+                          ...plan,
+                          columns: plan.columns.map((entry, i) =>
+                            i === index ? { ...entry, ...patch } : entry,
+                          ),
+                        })
+                      }
+                    />
+                  ))}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
           <Button
             size="sm"
             variant="outline"
@@ -286,44 +310,53 @@ export function VersioningSeeds({ workspace }: { workspace: VersioningWorkspace 
             Entwurf verwerfen
           </Button>
         </div>
-        {target && (
-          <div className="space-y-3 border-t border-border/50 pt-4">
-            <p className="text-xs leading-relaxed">
-              Seed-Daten in <strong>{target.name}</strong> einfügen. SQL wird in einer Transaktion
-              ausgeführt; Hauptbranches und Produktionsziele sind auch im Backend gesperrt.
-            </p>
-            <Input
-              aria-label="Seed-Ausführung bestätigen"
-              placeholder={`Zielname eingeben: ${target.name}`}
-              value={confirmation}
-              onChange={(event) => setConfirmation(event.target.value)}
-            />
-            <Button
-              disabled={
-                !target.release ||
-                !connection ||
-                connection.readOnly ||
-                confirmation !== target.name ||
-                sql !== saved ||
-                !sql.trim()
-              }
-              onClick={() => void run(execute)}
+        <AnimatePresence initial={false}>
+          {target && (
+            <motion.div
+              key="presence"
+              {...appear("rise")}
+              className="space-y-3 border-t border-border/50 pt-4"
             >
-              Gespeicherten Seed ausführen
-            </Button>
-          </div>
-        )}
+              <p className="text-xs leading-relaxed">
+                Seed-Daten in <strong>{target.name}</strong> einfügen. SQL wird in einer Transaktion
+                ausgeführt; Hauptbranches und Produktionsziele sind auch im Backend gesperrt.
+              </p>
+              <Input
+                aria-label="Seed-Ausführung bestätigen"
+                placeholder={`Zielname eingeben: ${target.name}`}
+                value={confirmation}
+                onChange={(event) => setConfirmation(event.target.value)}
+              />
+              <Button
+                disabled={
+                  !target.release ||
+                  !connection ||
+                  connection.readOnly ||
+                  confirmation !== target.name ||
+                  sql !== saved ||
+                  !sql.trim()
+                }
+                onClick={() => void run(execute)}
+              >
+                Gespeicherten Seed ausführen
+              </Button>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </fieldset>
-      {loadError && (
-        <p role="alert" className="text-xs text-destructive">
-          {loadError}
-        </p>
-      )}
-      {!loaded && !loadError && (
-        <p role="status" className="text-xs text-muted-foreground">
-          Seed-Datei laden…
-        </p>
-      )}
+      <InlineError className="text-xs text-destructive">{loadError}</InlineError>
+      <AnimatePresence initial={false}>
+        {!loaded && !loadError && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            role="status"
+            className="text-xs text-muted-foreground"
+          >
+            Seed-Datei laden…
+          </motion.p>
+        )}
+      </AnimatePresence>
       <a
         href="https://supabase.com/docs/guides/local-development/seeding-your-database"
         target="_blank"

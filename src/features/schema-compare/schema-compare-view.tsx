@@ -12,7 +12,8 @@ import {
   TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -28,6 +29,7 @@ import {
   useActiveSchema,
 } from "@/lib/db-selection";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 import { useSchemasQuery } from "@/lib/queries";
 import { activeRenames, buildSyncScript, renderSyncScript } from "@/lib/schema-compare/script";
 import {
@@ -45,6 +47,7 @@ import { compareTypesFor, OBJECT_TYPE_META, STATUS_LABEL } from "@/lib/schema-co
 import { tabStateKey, useTabState } from "@/lib/tab-state";
 import { useTableTabs } from "@/lib/table-tabs";
 import { cn } from "@/lib/utils";
+import { ComparedAgo } from "./compared-ago";
 import { SchemaCompareDetail } from "./schema-compare-detail";
 import { SchemaCompareOptionsMenu } from "./schema-compare-options-menu";
 import { SchemaCompareReportActions } from "./schema-compare-report-actions";
@@ -57,13 +60,7 @@ import { StatusMarker } from "./status-marker";
 type Focus = { type: CatalogObjectType | null; status: DiffStatus };
 
 const MARKERS = ["only_source", "different", "only_target"] as const;
-
-function comparedAgo(iso: string, now: number): string {
-  const minutes = Math.floor((now - new Date(iso).getTime()) / 60000);
-  if (minutes < 1) return "Gerade verglichen";
-  if (minutes < 60) return `Verglichen vor ${minutes} Min.`;
-  return `Verglichen um ${new Date(iso).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}`;
-}
+const EMPTY_ITEMS: never[] = [];
 
 export function SchemaCompareView({ tabId }: { tabId?: string } = {}) {
   const routeId = useSearch({
@@ -85,7 +82,6 @@ export function SchemaCompareView({ tabId }: { tabId?: string } = {}) {
   const [showIdentical, setShowIdentical] = useTabState(tabStateKey(SCOPE, "showIdentical"), false);
   const [grouping, setGrouping] = useTabState<TreeGrouping>(tabStateKey(SCOPE, "grouping"), "type");
   const [focus, setFocus] = useTabState<Focus | null>(tabStateKey(SCOPE, "focus"), null);
-  const [now, setNow] = useState(() => Date.now());
   const search = useDeferredValue(query.trim().toLowerCase());
   const active = useActiveConnection();
   const activeDatabase = useActiveDatabase();
@@ -120,13 +116,9 @@ export function SchemaCompareView({ tabId }: { tabId?: string } = {}) {
     });
   }, [store, set, active, activeReady, activeDatabase, activeSchema]);
 
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 30000);
-    return () => window.clearInterval(timer);
-  }, []);
-
   const items = useMemo(() => {
-    if (!result) return [];
+    if (!result) return EMPTY_ITEMS;
+    if (!focus && !search) return result.items;
     return result.items.filter(
       (item) =>
         (!focus ||
@@ -138,32 +130,55 @@ export function SchemaCompareView({ tabId }: { tabId?: string } = {}) {
     );
   }, [result, focus, search]);
 
-  const counts = useMemo(() => {
+  const { itemsByKey, childrenByParent, counts, allIdentical } = useMemo(() => {
+    const byKey = new Map<string, (typeof items)[number]>();
+    const byParent = new Map<string, (typeof items)[number][]>();
     const out: Record<DiffStatus, number> = {
       only_source: 0,
       only_target: 0,
       different: 0,
       identical: 0,
     };
-    for (const item of result?.items ?? []) out[item.status]++;
-    return out;
+    const sourceItems = result?.items ?? EMPTY_ITEMS;
+    for (let i = 0; i < sourceItems.length; i++) {
+      const item = sourceItems[i];
+      byKey.set(item.key, item);
+      out[item.status]++;
+      if (item.parent) {
+        let bucket = byParent.get(item.parent);
+        if (!bucket) {
+          bucket = [];
+          byParent.set(item.parent, bucket);
+        }
+        bucket.push(item);
+      }
+    }
+    return {
+      itemsByKey: byKey,
+      childrenByParent: byParent,
+      counts: out,
+      allIdentical: out.only_source === 0 && out.only_target === 0 && out.different === 0,
+    };
   }, [result]);
 
-  const renamed = useMemo(() => activeRenames(result?.items ?? [], renames), [result, renames]);
+  const renamed = useMemo(
+    () => activeRenames(result?.items ?? EMPTY_ITEMS, renames),
+    [result, renames],
+  );
   const notes = useMemo(() => {
     const out: Record<string, string> = {};
     for (const [from, dropped] of renamed) {
-      const added = result?.items.find((item) => item.key === from);
+      const added = itemsByKey.get(from);
       out[from] = `umbenannt aus ${dropped.name}`;
       out[dropped.key] = `umbenannt in ${added?.name ?? ""}`;
     }
     return out;
-  }, [result, renamed]);
+  }, [itemsByKey, renamed]);
   const script = useMemo(
     () => (result ? buildSyncScript(result, selection, renames) : { statements: [], warnings: [] }),
     [result, selection, renames],
   );
-  const text = useMemo(
+  const getText = useCallback(
     () =>
       result
         ? renderSyncScript(script, {
@@ -174,11 +189,15 @@ export function SchemaCompareView({ tabId }: { tabId?: string } = {}) {
         : "",
     [result, script],
   );
+  const text = useMemo(() => (scriptOpen ? getText() : ""), [scriptOpen, getText]);
   const plan = useMemo(() => {
     const out = { create: 0, alter: 0, drop: 0 };
-    const droppedByRename = new Set([...renamed.values()].map((item) => item.key));
-    for (const item of result?.items ?? []) {
-      if (!selection[item.key] || droppedByRename.has(item.key)) continue;
+    const droppedByRename =
+      renamed.size > 0 ? new Set([...renamed.values()].map((item) => item.key)) : null;
+    const sourceItems = result?.items ?? EMPTY_ITEMS;
+    for (let i = 0; i < sourceItems.length; i++) {
+      const item = sourceItems[i];
+      if (!selection[item.key] || droppedByRename?.has(item.key)) continue;
       if (renamed.has(item.key) || item.status === "different") out.alter++;
       else if (item.status === "only_source") out.create++;
       else if (item.status === "only_target") out.drop++;
@@ -186,21 +205,59 @@ export function SchemaCompareView({ tabId }: { tabId?: string } = {}) {
     return out;
   }, [result, selection, renamed]);
   const selectedCount = plan.create + plan.alter + plan.drop;
-  const actionable = items.filter((item) => item.status !== "identical").map((item) => item.key);
-  const actionableSelected = actionable.filter((key) => selection[key]).length;
-  const visibleIdentical = items.filter((item) => item.status === "identical").length;
+  const { actionable, visibleIdentical } = useMemo(() => {
+    const keys: string[] = [];
+    let identical = 0;
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (item.status === "identical") identical++;
+      else keys.push(item.key);
+    }
+    return { actionable: keys, visibleIdentical: identical };
+  }, [items]);
+  const actionableSelected = useMemo(() => {
+    let count = 0;
+    for (let i = 0; i < actionable.length; i++) {
+      if (selection[actionable[i]]) count++;
+    }
+    return count;
+  }, [actionable, selection]);
 
-  const toggle = (keys: string[], checked: boolean) =>
-    set((current) => {
-      const next = { ...current.selection };
-      const pairs = Object.entries(current.renames);
-      const linked = keys.flatMap((key) => pairs.filter((pair) => pair.includes(key)).flat());
-      for (const key of [...keys, ...linked]) {
-        if (checked) next[key] = true;
-        else delete next[key];
-      }
-      return { selection: next };
-    });
+  const toggle = useCallback(
+    (keys: string[], checked: boolean) =>
+      set((current) => {
+        const next = { ...current.selection };
+        const pairs = Object.entries(current.renames);
+        if (pairs.length === 0) {
+          for (let i = 0; i < keys.length; i++) {
+            const key = keys[i];
+            if (checked) next[key] = true;
+            else delete next[key];
+          }
+          return { selection: next };
+        }
+        const linked = keys.flatMap((key) => pairs.filter((pair) => pair.includes(key)).flat());
+        for (const key of [...keys, ...linked]) {
+          if (checked) next[key] = true;
+          else delete next[key];
+        }
+        return { selection: next };
+      }),
+    [set],
+  );
+
+  const handleActivate = useCallback(
+    (key: string) => {
+      set({ activeKey: key });
+      setView("details");
+    },
+    [set, setView],
+  );
+
+  const activeItem = activeKey ? (itemsByKey.get(activeKey) ?? null) : null;
+  const activeRelated = activeItem
+    ? (childrenByParent.get(activeItem.name) ?? EMPTY_ITEMS)
+    : EMPTY_ITEMS;
 
   const runnable = !problem && !loading;
 
@@ -268,9 +325,7 @@ export function SchemaCompareView({ tabId }: { tabId?: string } = {}) {
                 <span className="truncate">{problem}</span>
               </span>
             ) : result && !stale ? (
-              <span className="truncate text-xs text-muted-foreground">
-                {comparedAgo(result.comparedAt, now)}
-              </span>
+              <ComparedAgo iso={result.comparedAt} />
             ) : null}
             {result && !stale ? (
               <Button
@@ -372,18 +427,22 @@ export function SchemaCompareView({ tabId }: { tabId?: string } = {}) {
                       {selectedCount} ausgewählt
                     </span>
                   </div>
-                  {focus && (
-                    <button
-                      type="button"
-                      className="flex items-center gap-1 self-start rounded-md bg-accent px-1.5 py-0.5 text-xs"
-                      onClick={() => setFocus(null)}
-                    >
-                      {focus.type ? `${OBJECT_TYPE_META[focus.type].plural} · ` : ""}
-                      {STATUS_LABEL[focus.status]}
-                      <XIcon className="size-3" />
-                      <span className="sr-only">Filter aufheben</span>
-                    </button>
-                  )}
+                  <AnimatePresence initial={false}>
+                    {focus && (
+                      <motion.button
+                        key="presence"
+                        {...presence("pop")}
+                        type="button"
+                        className="flex items-center gap-1 self-start rounded-md bg-accent px-1.5 py-0.5 text-xs"
+                        onClick={() => setFocus(null)}
+                      >
+                        {focus.type ? `${OBJECT_TYPE_META[focus.type].plural} · ` : ""}
+                        {STATUS_LABEL[focus.status]}
+                        <XIcon className="size-3" />
+                        <span className="sr-only">Filter aufheben</span>
+                      </motion.button>
+                    )}
+                  </AnimatePresence>
                   {result.omitted ? (
                     <p
                       role="status"
@@ -395,7 +454,7 @@ export function SchemaCompareView({ tabId }: { tabId?: string } = {}) {
                     </p>
                   ) : null}
                 </div>
-                {result.items.every((item) => item.status === "identical") && !showIdentical ? (
+                {allIdentical && !showIdentical ? (
                   <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-xs text-muted-foreground">
                     Keine Unterschiede gefunden.
                     <Button
@@ -419,10 +478,7 @@ export function SchemaCompareView({ tabId }: { tabId?: string } = {}) {
                     activeKey={activeKey}
                     expandAll={Boolean(search) || Boolean(focus)}
                     onToggle={toggle}
-                    onActivate={(key) => {
-                      set({ activeKey: key });
-                      setView("details");
-                    }}
+                    onActivate={handleActivate}
                   />
                 )}
                 <div className="flex shrink-0 items-center border-t px-1 py-1">
@@ -484,7 +540,11 @@ export function SchemaCompareView({ tabId }: { tabId?: string } = {}) {
                     }}
                   />
                 ) : (
-                  <SchemaCompareDetail result={result} activeKey={activeKey} />
+                  <SchemaCompareDetail
+                    result={result}
+                    item={activeItem}
+                    relatedItems={activeRelated}
+                  />
                 )}
               </ResizablePanel>
             </ResizablePanelGroup>
@@ -492,6 +552,7 @@ export function SchemaCompareView({ tabId }: { tabId?: string } = {}) {
               result={result}
               script={script}
               text={text}
+              getText={getText}
               plan={plan}
               open={scriptOpen}
               onOpenChange={setScriptOpen}

@@ -133,27 +133,25 @@ pub fn report_startup<R: Runtime>(
     navigation: f64,
     shell: f64,
     ready: f64,
-) {
+) -> Option<f64> {
     if STARTUP_REPORTED.swap(true, Ordering::SeqCst) {
-        return;
+        return None;
     }
-    let Some(line) = PROCESS_STARTED.get().and_then(|(_, started)| {
-        startup_line(
-            *started,
-            navigation,
-            shell,
-            ready,
-            WINDOW_CREATED.get().copied(),
-            SETUP_FINISHED.get().copied(),
-        )
-    }) else {
-        return;
-    };
+    let (_, started) = PROCESS_STARTED.get()?;
+    let line = startup_line(
+        *started,
+        navigation,
+        shell,
+        ready,
+        WINDOW_CREATED.get().copied(),
+        SETUP_FINISHED.get().copied(),
+    )?;
     log::info!("{line}");
     if std::env::var_os("L8DB_STARTUP_PROBE").is_some() {
         log::logger().flush();
         handle.exit(0);
     }
+    Some(navigation - started)
 }
 
 pub fn install_panic_hook() {

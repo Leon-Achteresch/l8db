@@ -7,6 +7,7 @@ import {
   SquareFunctionIcon,
   XIcon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +15,7 @@ import { afterPaint } from "@/lib/after-paint";
 import type { ColumnInfo, DatabaseKind, TableInfo } from "@/lib/db";
 import { identifierStyleForKind, quoteIdentifier } from "@/lib/export";
 import { createFreshElementScroll } from "@/lib/fresh-element-scroll";
+import { appear } from "@/lib/motion-presets";
 import { observeVirtualScrollRect } from "@/lib/observe-virtual-scroll-rect";
 import { parsePlsqlMembers } from "@/lib/plsql";
 import { QueryStatementOutlineCache } from "@/lib/query-statement-outline";
@@ -333,59 +335,89 @@ export function QuerySchemaBrowser({
               data-slot="query-schema-list"
               style={{ contain: "strict" }}
             >
-              {error && (
-                <p role="alert" className="p-2 text-xs text-destructive">
-                  Metadaten konnten nicht vollständig geladen werden. Erneut laden, um es noch
-                  einmal zu versuchen.
-                </p>
-              )}
-              {sessionViews.length > 0 && (
-                <section
-                  aria-label="Sitzungs-Views"
-                  className="mb-2 rounded-md border border-dashed p-1.5"
-                >
-                  <p className="px-1 pb-1 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
-                    Sitzungs-Views
-                  </p>
-                  {sessionViews.map((view) => (
-                    <div key={view.name} className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        className="min-w-0 flex-1 truncate rounded px-1 py-0.5 text-left font-mono text-xs hover:bg-muted"
-                        title={view.sql}
-                        onClick={() => onInsert(view.name)}
-                      >
-                        {view.name}
-                      </button>
-                      {onRemoveSessionView && (
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={`Sitzungs-View ${view.name} entfernen`}
-                          onClick={() => onRemoveSessionView(view.name)}
+              <AnimatePresence initial={false}>
+                {error && (
+                  <motion.p
+                    key="presence"
+                    {...appear("drop")}
+                    role="alert"
+                    className="p-2 text-xs text-destructive"
+                  >
+                    Metadaten konnten nicht vollständig geladen werden. Erneut laden, um es noch
+                    einmal zu versuchen.
+                  </motion.p>
+                )}
+              </AnimatePresence>
+              <AnimatePresence initial={false}>
+                {sessionViews.length > 0 && (
+                  <motion.section
+                    key="presence"
+                    {...appear("rise")}
+                    aria-label="Sitzungs-Views"
+                    className="mb-2 rounded-md border border-dashed p-1.5"
+                  >
+                    <p className="px-1 pb-1 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
+                      Sitzungs-Views
+                    </p>
+                    {sessionViews.map((view) => (
+                      <div key={view.name} className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          className="min-w-0 flex-1 truncate rounded px-1 py-0.5 text-left font-mono text-xs hover:bg-muted"
+                          title={view.sql}
+                          onClick={() => onInsert(view.name)}
                         >
-                          <XIcon className="size-3" />
-                        </Button>
-                      )}
-                    </div>
-                  ))}
-                </section>
-              )}
-              {loading && !tables.length && (
-                <p role="status" className="p-2 text-xs text-muted-foreground">
-                  Schema wird geladen…
-                </p>
-              )}
-              {waitingForMetadata && !loading && !error && (
-                <p className="p-2 text-xs text-muted-foreground">
-                  Editor-Metadaten werden bei Bedarf geladen.
-                </p>
-              )}
-              {!loading && !waitingForMetadata && !visible.length && (
-                <p className="p-2 text-xs text-muted-foreground">
-                  {term ? "Keine passenden Tabellen oder Spalten." : "Keine Tabellen verfügbar."}
-                </p>
-              )}
+                          {view.name}
+                        </button>
+                        {onRemoveSessionView && (
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Sitzungs-View ${view.name} entfernen`}
+                            onClick={() => onRemoveSessionView(view.name)}
+                          >
+                            <XIcon className="size-3" />
+                          </Button>
+                        )}
+                      </div>
+                    ))}
+                  </motion.section>
+                )}
+              </AnimatePresence>
+              <AnimatePresence initial={false}>
+                {loading && !tables.length && (
+                  <motion.p
+                    key="presence"
+                    {...appear("rise")}
+                    role="status"
+                    className="p-2 text-xs text-muted-foreground"
+                  >
+                    Schema wird geladen…
+                  </motion.p>
+                )}
+              </AnimatePresence>
+              <AnimatePresence initial={false}>
+                {waitingForMetadata && !loading && !error && (
+                  <motion.p
+                    key="presence"
+                    {...appear("rise")}
+                    className="p-2 text-xs text-muted-foreground"
+                  >
+                    Editor-Metadaten werden bei Bedarf geladen.
+                  </motion.p>
+                )}
+              </AnimatePresence>
+              <AnimatePresence initial={false}>
+                {!loading && !waitingForMetadata && !visible.length && (
+                  <motion.p
+                    key="presence"
+                    {...appear("rise")}
+                    className="p-2 text-xs text-muted-foreground"
+                  >
+                    {term ? "Keine passenden Tabellen oder Spalten." : "Keine Tabellen verfügbar."}
+                  </motion.p>
+                )}
+              </AnimatePresence>
               <div className="relative" style={{ height: schemaVirtualizer.getTotalSize() }}>
                 {schemaVirtualizer.getVirtualItems().map((virtualRow) => {
                   const table = visible[virtualRow.index];
@@ -476,11 +508,17 @@ export function QuerySchemaBrowser({
             data-slot="query-statement-list"
             style={{ contain: "strict" }}
           >
-            {!statements.length && (
-              <p className="p-2 text-xs text-muted-foreground">
-                Statements erscheinen hier, sobald du SQL schreibst.
-              </p>
-            )}
+            <AnimatePresence initial={false}>
+              {!statements.length && (
+                <motion.p
+                  key="presence"
+                  {...appear("rise")}
+                  className="p-2 text-xs text-muted-foreground"
+                >
+                  Statements erscheinen hier, sobald du SQL schreibst.
+                </motion.p>
+              )}
+            </AnimatePresence>
             <div className="relative" style={{ height: statementVirtualizer.getTotalSize() }}>
               {statementVirtualizer.getVirtualItems().map((virtualRow) => {
                 const statement = statements[virtualRow.index];

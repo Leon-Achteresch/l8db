@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Cloud, ExternalLink, RefreshCw } from "lucide-react";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -210,11 +211,7 @@ export function SupabaseView({ initialId }: { initialId?: string }) {
               {busy ? "Verbinde…" : selfHosted ? "Projekt verbinden" : "Projekte laden"}
             </Button>
           </form>
-          {error && (
-            <p role="alert" className="mt-3 text-sm text-destructive">
-              {error}
-            </p>
-          )}
+          <InlineError className="mt-3 text-sm text-destructive">{error}</InlineError>
           <button
             type="button"
             onClick={() =>
@@ -267,11 +264,7 @@ export function SupabaseView({ initialId }: { initialId?: string }) {
               />
             </div>
           </div>
-          {error && (
-            <p role="alert" className="mb-4 text-sm text-destructive">
-              {error}
-            </p>
-          )}
+          <InlineError className="mb-4 text-sm text-destructive">{error}</InlineError>
           {projects.isError ? (
             <p role="alert" className="text-sm text-destructive">
               {String(projects.error)}

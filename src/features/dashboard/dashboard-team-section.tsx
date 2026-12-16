@@ -1,12 +1,15 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { UsersIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { confirmExpertSql } from "@/lib/dashboard-file";
 import { createId, type Dashboard, useDashboardsStore } from "@/lib/dashboards";
 import { teamServerList } from "@/lib/db/team-server";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { loadTeamDashboard, publishTeamDashboard, teamLinked } from "@/lib/team/dashboards";
 import { sameTeamServer } from "@/lib/team/same-server";
 import { teamServerAddress, teamServerHost } from "@/lib/team/server";
@@ -52,27 +55,41 @@ export function DashboardTeamSection({
           {status.organization || teamServerHost(url)}
         </span>
       </div>
-      {canPublish && (
-        <Button
-          size="sm"
-          disabled={!dashboard || busy}
-          onClick={() =>
-            void task(async () => {
-              if (!dashboard) return;
-              const link = await publishTeamDashboard(dashboard, createId);
-              useDashboardsStore.getState().update(dashboard.id, link);
-              await queryClient.invalidateQueries({ queryKey });
-              toast.success("Im Team veröffentlicht");
-            })
-          }
-        >
-          {teamLinked(dashboard) ? "Team-Fassung aktualisieren" : "Im Team veröffentlichen"}
-        </Button>
-      )}
-      {list.isError && <p className="text-xs text-destructive">{String(list.error)}</p>}
-      {list.data?.items.length === 0 && (
-        <p className="text-xs text-muted-foreground">Noch keine Team-Dashboards.</p>
-      )}
+      <AnimatePresence initial={false}>
+        {canPublish && (
+          <PresenceButton
+            key="presence"
+            exit={false}
+            size="sm"
+            disabled={!dashboard || busy}
+            onClick={() =>
+              void task(async () => {
+                if (!dashboard) return;
+                const link = await publishTeamDashboard(dashboard, createId);
+                useDashboardsStore.getState().update(dashboard.id, link);
+                await queryClient.invalidateQueries({ queryKey });
+                toast.success("Im Team veröffentlicht");
+              })
+            }
+          >
+            {teamLinked(dashboard) ? "Team-Fassung aktualisieren" : "Im Team veröffentlichen"}
+          </PresenceButton>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {list.isError && (
+          <motion.p key="presence" {...appear("drop")} className="text-xs text-destructive">
+            {String(list.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {list.data?.items.length === 0 && (
+          <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+            Noch keine Team-Dashboards.
+          </motion.p>
+        )}
+      </AnimatePresence>
       <div className="space-y-1">
         {list.data?.items.map((entry) => (
           <div key={entry.id} className="flex items-center gap-2 text-sm">

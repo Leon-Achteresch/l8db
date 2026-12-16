@@ -1,10 +1,12 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { CopyIcon, EraserIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useLayoutEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { copyText } from "@/lib/clipboard";
+import { presence } from "@/lib/motion-presets";
 import {
   clearServerOutputDatabase,
   MAX_SERVER_OUTPUT_ENTRIES,
@@ -81,9 +83,13 @@ export function ServerOutputPanel({
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-center gap-1 bg-muted/20 px-2 text-xs">
         {tabs}
-        {rows.length >= MAX_SERVER_OUTPUT_ENTRIES && (
-          <span className="text-muted-foreground">ältere Zeilen entfernt</span>
-        )}
+        <AnimatePresence initial={false}>
+          {rows.length >= MAX_SERVER_OUTPUT_ENTRIES && (
+            <motion.span key="presence" {...presence("fade")} className="text-muted-foreground">
+              ältere Zeilen entfernt
+            </motion.span>
+          )}
+        </AnimatePresence>
         <Switch
           aria-label="Ausgabe aktiv"
           title="Ausgabe aktiv"

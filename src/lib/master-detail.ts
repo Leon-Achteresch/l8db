@@ -4,11 +4,11 @@ import { persist } from "zustand/middleware";
 import { scanBindParams } from "@/lib/bind-params";
 import { createChangedOnlyJsonStorage } from "@/lib/buffered-storage";
 import { useConnectionsStore } from "@/lib/connections";
-import type { DatabaseKind } from "@/lib/db";
+import type { DatabaseKind } from "@/lib/db/providers";
 import { databaseFromConnectionString, useDbSelectionStore } from "@/lib/db-selection";
-import { isReadOnlyStatement } from "@/lib/perf-test";
+import { isReadOnlyStatement } from "@/lib/read-only-statement";
 import { paneConnectionId, usePaneConnectionId, useSplitView } from "@/lib/split-view";
-import { quoteString } from "@/lib/sql-filter";
+import { quoteString } from "@/lib/sql-filter/quote";
 import { syncAcrossWindows } from "@/lib/window-sync";
 
 export type MasterCell = {

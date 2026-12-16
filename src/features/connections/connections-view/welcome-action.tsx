@@ -1,5 +1,7 @@
 import { ArrowUpRight, type LucideIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { NewBadge } from "@/components/new-badge";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 
 export function WelcomeAction({
@@ -43,11 +45,17 @@ export function WelcomeAction({
           {label}
           {isNew && <NewBadge />}
         </span>
-        {description && (
-          <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
-            {description}
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {description && (
+            <motion.span
+              key="presence"
+              {...presence("rise")}
+              className="mt-0.5 block text-xs leading-relaxed text-muted-foreground"
+            >
+              {description}
+            </motion.span>
+          )}
+        </AnimatePresence>
       </span>
       <ArrowUpRight
         aria-hidden="true"

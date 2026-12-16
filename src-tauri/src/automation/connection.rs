@@ -123,7 +123,12 @@ fn quote_key_value(raw: &str, password: &str) -> String {
     if !edge && !password.contains([';', '\'', '"', '{', '}']) {
         return password.to_string();
     }
-    if Regex::new(r"(?i)(^|;)\s*(?:driver|dsn)\s*=").is_ok_and(|pattern| pattern.is_match(raw)) {
+    static ODBC_KEY: std::sync::LazyLock<Option<Regex>> =
+        std::sync::LazyLock::new(|| Regex::new(r"(?i)(^|;)\s*(?:driver|dsn)\s*=").ok());
+    if ODBC_KEY
+        .as_ref()
+        .is_some_and(|pattern| pattern.is_match(raw))
+    {
         return format!("{{{}}}", password.replace('}', "}}"));
     }
     format!("\"{}\"", password.replace('"', "\"\""))

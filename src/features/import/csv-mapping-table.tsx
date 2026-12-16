@@ -1,4 +1,5 @@
 import { ArrowRightIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Badge } from "@/components/ui/badge";
@@ -19,6 +20,7 @@ import {
   typeMismatch,
 } from "@/lib/csv-import";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 20;
@@ -92,31 +94,37 @@ export function CsvMappingTable({
             Nur ohne Zielspalte <span className="tabular-nums">{unmapped.length}</span>
             {filter.isNew && <NewBadge />}
           </Button>
-          {lastPage > 0 && (
-            <div className="ml-auto flex items-center gap-1">
-              <span className="text-xs text-muted-foreground tabular-nums">
-                {start + 1}–{end} von {count}
-              </span>
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label="Vorherige Spalten"
-                disabled={currentPage === 0}
-                onClick={() => setPage(currentPage - 1)}
+          <AnimatePresence initial={false}>
+            {lastPage > 0 && (
+              <motion.div
+                key="presence"
+                {...presence("rise")}
+                className="ml-auto flex items-center gap-1"
               >
-                <ChevronLeftIcon />
-              </Button>
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label="Nächste Spalten"
-                disabled={currentPage === lastPage}
-                onClick={() => setPage(currentPage + 1)}
-              >
-                <ChevronRightIcon />
-              </Button>
-            </div>
-          )}
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {start + 1}–{end} von {count}
+                </span>
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="Vorherige Spalten"
+                  disabled={currentPage === 0}
+                  onClick={() => setPage(currentPage - 1)}
+                >
+                  <ChevronLeftIcon />
+                </Button>
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="Nächste Spalten"
+                  disabled={currentPage === lastPage}
+                  onClick={() => setPage(currentPage + 1)}
+                >
+                  <ChevronRightIcon />
+                </Button>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </caption>
       <colgroup>

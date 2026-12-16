@@ -1,6 +1,8 @@
 import { KeyRoundIcon } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { deleteSecret, storeSecret } from "@/lib/db";
@@ -66,11 +68,19 @@ export function SyncSecretField({ kind, account, label, placeholder, minLength =
         <KeyRoundIcon className="size-3.5" />
         Speichern
       </Button>
-      {stored && (
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => void remove()}>
-          Entfernen
-        </Button>
-      )}
+      <AnimatePresence initial={false}>
+        {stored && (
+          <PresenceButton
+            key="presence"
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            onClick={() => void remove()}
+          >
+            Entfernen
+          </PresenceButton>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

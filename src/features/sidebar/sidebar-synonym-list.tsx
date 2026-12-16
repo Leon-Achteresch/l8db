@@ -7,7 +7,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { InvalidMarker } from "@/features/sidebar/invalid-marker";
 import { SidebarQueryError } from "@/features/sidebar/sidebar-query-error";
 import { SidebarWindow } from "@/features/sidebar/sidebar-window";
-import type { SynonymInfo } from "@/lib/db";
+import type { SynonymInfo } from "@/lib/db/catalog";
 import { isSynonymTargetInvalid } from "@/lib/invalid-objects";
 import { usePaneTabTarget } from "@/lib/pane-tab-target";
 import { resolveSynonym } from "@/lib/synonyms";

@@ -112,6 +112,7 @@ const protectedSettings = new Set([
   "crashReports",
   "usageMetrics",
   "usageMetricsConsent",
+  "usageMetricsAsked",
   "localUsageStats",
   "autoUpdateCheck",
   "autoUpdateInstall",

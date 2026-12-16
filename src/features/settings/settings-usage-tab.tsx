@@ -1,4 +1,4 @@
-import { ChartNoAxesCombined, Download, Trash2 } from "lucide-react";
+import { ChartNoAxesCombined, Copy, Download, Trash2 } from "lucide-react";
 import { useMemo } from "react";
 import { toast } from "sonner";
 import { FeatureEmptyState } from "@/components/feature-empty-state/feature-empty-state";
@@ -18,12 +18,15 @@ import { Switch } from "@/components/ui/switch";
 import { SettingsRow } from "@/features/settings/settings-row";
 import { SettingsUsageAreas } from "@/features/settings/settings-usage-areas";
 import { SettingsUsageOperations } from "@/features/settings/settings-usage-operations";
+import { UsageExampleButton } from "@/features/settings/usage-example-button";
+import { UsageMetricsControl } from "@/features/settings/usage-metrics-control";
 import {
   formatUsageActivity,
   formatUsageCount,
   formatUsageDate,
   summarizeUsageStatistics,
 } from "@/features/settings/usage-statistics-format";
+import { copyWithToast } from "@/lib/clipboard";
 import { useUsageStatistics } from "@/lib/hooks/use-usage-statistics";
 import { useSettingsStore } from "@/lib/settings";
 import { clearUsageStatistics, exportUsageStatistics } from "@/lib/usage-statistics";
@@ -34,8 +37,6 @@ export function SettingsUsageTab() {
   const summary = useMemo(() => summarizeUsageStatistics(statistics), [statistics]);
   const localUsageStats = useSettingsStore((state) => state.localUsageStats);
   const setLocalUsageStats = useSettingsStore((state) => state.setLocalUsageStats);
-  const usageMetrics = useSettingsStore((state) => state.usageMetrics);
-  const setUsageMetrics = useSettingsStore((state) => state.setUsageMetrics);
 
   const downloadStatistics = () => {
     let url: string | undefined;
@@ -72,12 +73,8 @@ export function SettingsUsageTab() {
         werden nicht erfasst.
       </p>
 
-      <SettingsRow settingId="usage-metrics">
-        <Switch
-          checked={usageMetrics}
-          onCheckedChange={setUsageMetrics}
-          aria-label="Nutzungs- und Leistungsdaten an Sentry senden"
-        />
+      <SettingsRow settingId="usage-metrics" aside={<UsageExampleButton />}>
+        <UsageMetricsControl />
       </SettingsRow>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -102,6 +99,15 @@ export function SettingsUsageTab() {
           >
             <Download className="size-3.5" />
             JSON exportieren
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => void copyWithToast(exportUsageStatistics(), "Statistik")}
+            disabled={!summary.hasActivity}
+          >
+            <Copy className="size-3.5" />
+            Kopieren
           </Button>
           <AlertDialog>
             <AlertDialogTrigger asChild>

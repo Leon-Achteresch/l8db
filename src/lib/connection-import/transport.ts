@@ -27,16 +27,16 @@ export interface ResolvedTransport {
   warnings: string[];
 }
 
-const SECURE_MODES: SslMode[] = ["require", "verify-ca", "verify-full"];
+const SECURE_MODES = new Set<SslMode>(["require", "verify-ca", "verify-full"]);
 
 const SECRET_LIKE =
   /pass(word|phrase)?|pwd|secret|token|credential|api[_-]?key|private[_-]?key|access[_-]?key/i;
 
-const MODE_KEYS = ["sslmode", "ssl-mode", "ssl_mode"];
+const MODE_KEYS = new Set(["sslmode", "ssl-mode", "ssl_mode"]);
 
-const FLAG_KEYS = ["ssl", "tls", "secure", "usessl", "requiressl", "encrypt"];
+const FLAG_KEYS = new Set(["ssl", "tls", "secure", "usessl", "requiressl", "encrypt"]);
 
-const INSECURE_KEYS = [
+const INSECURE_KEYS = new Set([
   "insecure",
   "tls_insecure",
   "skip_verify",
@@ -46,9 +46,9 @@ const INSECURE_KEYS = [
   "tlsinsecure",
   "trustservercertificate",
   "trust_server_certificate",
-];
+]);
 
-const VERIFY_KEYS = [
+const VERIFY_KEYS = new Set([
   "verify",
   "ssl_verify",
   "sslverify",
@@ -57,9 +57,9 @@ const VERIFY_KEYS = [
   "verify_server_certificate",
   "sslverification",
   "ssl.verify.server",
-];
+]);
 
-const FACTORY_KEYS = ["sslfactory"];
+const FACTORY_KEYS = new Set(["sslfactory"]);
 
 const TLS_KEYS = new Set([
   ...MODE_KEYS,
@@ -68,6 +68,9 @@ const TLS_KEYS = new Set([
   ...VERIFY_KEYS,
   ...FACTORY_KEYS,
 ]);
+
+const TRUE_FLAGS = new Set(["true", "1", "yes", "on", "mandatory", "strict"]);
+const FALSE_FLAGS = new Set(["false", "0", "no", "off", "disable", "disabled"]);
 
 const RENAMES: Partial<Record<DatabaseKind, Record<string, string>>> = {
   mssql: {
@@ -98,8 +101,8 @@ const MODE_VALUES: Record<string, SslMode> = {
 
 function flag(value: string): boolean | null {
   const normalized = value.trim().toLowerCase();
-  if (["true", "1", "yes", "on", "mandatory", "strict"].includes(normalized)) return true;
-  if (["false", "0", "no", "off", "disable", "disabled"].includes(normalized)) return false;
+  if (TRUE_FLAGS.has(normalized)) return true;
+  if (FALSE_FLAGS.has(normalized)) return false;
   return null;
 }
 
@@ -122,30 +125,41 @@ function readSignals(facts: AdapterFacts, source: TransportSource): Signals {
   let paramMode: SslMode | null = null;
   let verifyOff = false;
   let verifyOn = false;
-  for (const [rawKey, value] of source.params) {
+  let flags: Map<string, boolean> | null = null;
+  const sourceParams = source.params;
+  for (let i = 0; i < sourceParams.length; i++) {
+    const [rawKey, value] = sourceParams[i];
     const key = rawKey.trim().toLowerCase();
-    if (MODE_KEYS.includes(key)) paramMode = sslModeOf(value) ?? paramMode;
-    else if (INSECURE_KEYS.includes(key) && flag(value) === true) verifyOff = true;
-    else if (VERIFY_KEYS.includes(key)) {
+    if (MODE_KEYS.has(key)) paramMode = sslModeOf(value) ?? paramMode;
+    else if (INSECURE_KEYS.has(key)) {
+      if (flag(value) === true) verifyOff = true;
+    } else if (VERIFY_KEYS.has(key)) {
       const on = flag(value);
       if (on === false) verifyOff = true;
-      if (on === true) verifyOn = true;
-    } else if (FACTORY_KEYS.includes(key) && /NonValidatingFactory/i.test(value)) verifyOff = true;
+      else if (on === true) verifyOn = true;
+    } else if (FACTORY_KEYS.has(key)) {
+      if (/NonValidatingFactory/i.test(value)) verifyOff = true;
+    } else if (FLAG_KEYS.has(key)) {
+      const on = flag(value);
+      if (on !== null) {
+        if (!flags) flags = new Map();
+        if (!flags.has(key)) flags.set(key, on);
+      }
+    }
   }
-  const flags = new Map<string, boolean>();
-  for (const [rawKey, value] of source.params) {
-    const key = rawKey.trim().toLowerCase();
-    const on = flag(value);
-    if (FLAG_KEYS.includes(key) && on !== null && !flags.has(key)) flags.set(key, on);
+  let flagged: boolean | null = null;
+  if (flags) {
+    for (let i = 0; i < facts.flagKeys.length; i++) {
+      const val = flags.get(facts.flagKeys[i]);
+      if (val !== undefined) {
+        flagged = val;
+        break;
+      }
+    }
   }
-  const deciding = facts.flagKeys.find((key) => flags.has(key));
-  const flagged = deciding
-    ? (flags.get(deciding) as boolean)
-    : source.urlScheme === "https"
-      ? true
-      : source.urlScheme === "http"
-        ? false
-        : null;
+  if (flagged === null) {
+    flagged = source.urlScheme === "https" ? true : source.urlScheme === "http" ? false : null;
+  }
   const mode = decisive(paramMode)
     ? paramMode
     : decisive(source.sslMode)
@@ -158,7 +172,7 @@ function readSignals(facts: AdapterFacts, source: TransportSource): Signals {
           ? "disable"
           : null;
   if (mode === "require") verifyOff = true;
-  return { mode, tls: mode === null ? null : SECURE_MODES.includes(mode), verifyOff, verifyOn };
+  return { mode, tls: mode === null ? null : SECURE_MODES.has(mode), verifyOff, verifyOn };
 }
 
 function finalMode(signals: Signals): SslMode {
@@ -192,23 +206,27 @@ export function resolveTransport(
   if (!facts) return null;
   const signals = readSignals(facts, source);
   const sslMode = finalMode(signals);
-  const renames = RENAMES[kind] ?? {};
+  const renames = RENAMES[kind];
   const params: Array<[string, string]> = [];
   const stripped: string[] = [];
   const warnings: string[] = [];
-  const seen = new Set<string>();
-  for (const [rawKey, value] of source.params) {
-    const key = rawKey.trim();
-    const lower = key.toLowerCase();
-    if (SECRET_LIKE.test(key) && !TLS_KEYS.has(lower)) {
-      stripped.push(key);
-      continue;
+  if (source.params.length > 0) {
+    const seen = new Set<string>();
+    for (let i = 0; i < source.params.length; i++) {
+      const [rawKey, value] = source.params[i];
+      const key = rawKey.trim();
+      const lower = key.toLowerCase();
+      if (TLS_KEYS.has(lower)) continue;
+      if (SECRET_LIKE.test(key)) {
+        stripped.push(key);
+        continue;
+      }
+      const name = renames ? (renames[lower] ?? key) : key;
+      const seenKey = name === key ? lower : name.toLowerCase();
+      if (seen.has(seenKey)) continue;
+      seen.add(seenKey);
+      params.push([name, value]);
     }
-    if (TLS_KEYS.has(lower)) continue;
-    const name = renames[lower] ?? key;
-    if (seen.has(name.toLowerCase())) continue;
-    seen.add(name.toLowerCase());
-    params.push([name, value]);
   }
   writeTls(facts, signals, sslMode, params, warnings);
   const tls = signals.tls === true;

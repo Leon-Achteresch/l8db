@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { connectionSummary } from "@/lib/connection-url";
 import { USER_REQUIRED } from "@/lib/connection-url/constants";
 import { activeCloudAuth, type SavedConnection, useConnectionsStore } from "@/lib/connections";
-import { loadSecret as readStoredSecret } from "@/lib/db";
+import { loadSecret as readStoredSecret } from "@/lib/db/admin";
 import {
   extractUrlPassword,
   injectUrlPassword,

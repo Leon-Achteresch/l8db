@@ -1,6 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Database, MoreHorizontal } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,6 +22,7 @@ import {
   studioTablesSetRls,
   studioTablesTruncate,
 } from "@/lib/db/supabase-studio-tables";
+import { appear } from "@/lib/motion-presets";
 import { TABLE_DETAIL_TABS } from "@/lib/table-detail-tabs";
 import { SupabaseDatabaseConnectDialog } from "../../supabase-database-connect-dialog";
 import { SupabaseTableConfirmDialog } from "./supabase-table-confirm-dialog";
@@ -143,17 +146,21 @@ export function SupabaseTableEditor({
             </DropdownMenu>
           )}
         </div>
-        {!sql && (
-          <p className="shrink-0 border-b px-3 py-1.5 text-xs text-muted-foreground">
-            Schemaänderungen benötigen SQL-Zugriff: Secret Key einer selbst gehosteten Instanz oder
-            Supabase-Zugangstoken.
-          </p>
-        )}
-        {error && (
-          <p role="alert" className="shrink-0 border-b px-3 py-1.5 text-xs text-destructive">
-            {error}
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {!sql && (
+            <motion.p
+              key="presence"
+              {...appear("rise")}
+              className="shrink-0 border-b px-3 py-1.5 text-xs text-muted-foreground"
+            >
+              Schemaänderungen benötigen SQL-Zugriff: Secret Key einer selbst gehosteten Instanz
+              oder Supabase-Zugangstoken.
+            </motion.p>
+          )}
+        </AnimatePresence>
+        <InlineError className="shrink-0 border-b px-3 py-1.5 text-xs text-destructive">
+          {error}
+        </InlineError>
         <TabsContent value="data" className="flex min-h-0 flex-1 flex-col">
           {tab === "data" && (
             <SupabaseTableGrid

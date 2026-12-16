@@ -78,7 +78,7 @@ export function DashboardEditor({
   connectionId: string;
   database: string | null;
 }) {
-  const store = useDashboardsStore();
+  const updateDashboard = useDashboardsStore((s) => s.update);
   const scopeId = useId();
   const [designDraft, setDesignDraft] = useState<DashboardDesign | null>(null);
   const [themeDraft, setThemeDraft] = useState<DashboardTheme | null>(null);
@@ -144,8 +144,11 @@ export function DashboardEditor({
   const canRedo = useStore(useDashboardsStore.temporal, (state) => state.futureStates.length > 0);
 
   useEffect(() => clearDashboardHistory(), []);
-  const update = (patch: Partial<Dashboard> | ((d: Dashboard) => Partial<Dashboard>)) =>
-    store.update(dashboard.id, patch);
+  const update = useCallback(
+    (patch: Partial<Dashboard> | ((d: Dashboard) => Partial<Dashboard>)) =>
+      updateDashboard(dashboard.id, patch),
+    [updateDashboard, dashboard.id],
+  );
 
   const path = dashboard.filePath ?? null;
 
@@ -354,9 +357,9 @@ export function DashboardEditor({
                     const target = siblings.find((item) => item.id === id);
                     if (target?.database)
                       useDbSelectionStore.getState().setDatabase(connectionId, target.database);
-                    store.setActive(connectionId, id);
+                    useDashboardsStore.getState().setActive(connectionId, id);
                   }}
-                  onCreate={() => store.add(connectionId, database)}
+                  onCreate={() => useDashboardsStore.getState().add(connectionId, database)}
                   onUpdate={update}
                   onNewChart={startNewChart}
                   onAddBlock={addBlock}
@@ -410,24 +413,28 @@ export function DashboardEditor({
                   useChartTabsStore.getState().close(tab.id);
                 }}
               />
-              <DashboardLibraryDrawer
-                open={drawer === "dashboards"}
-                onOpenChange={(open) => setDrawer(open ? "dashboards" : null)}
-                dashboard={dashboard}
-                dashboards={siblings}
-                connectionId={connectionId}
-                database={database}
-              />
-              <ChartLibraryDrawer
-                open={drawer === "charts"}
-                onOpenChange={(open) => setDrawer(open ? "charts" : null)}
-                dashboard={dashboard}
-                pageId={activePage}
-                onLoaded={(id) => {
-                  update({ locked: false });
-                  startEdit(id);
-                }}
-              />
+              {drawer === "dashboards" && (
+                <DashboardLibraryDrawer
+                  open
+                  onOpenChange={(open) => setDrawer(open ? "dashboards" : null)}
+                  dashboard={dashboard}
+                  dashboards={siblings}
+                  connectionId={connectionId}
+                  database={database}
+                />
+              )}
+              {drawer === "charts" && (
+                <ChartLibraryDrawer
+                  open
+                  onOpenChange={(open) => setDrawer(open ? "charts" : null)}
+                  dashboard={dashboard}
+                  pageId={activePage}
+                  onLoaded={(id) => {
+                    update({ locked: false });
+                    startEdit(id);
+                  }}
+                />
+              )}
               {activeTab && (
                 <Suspense fallback={null}>
                   <ChartStudio

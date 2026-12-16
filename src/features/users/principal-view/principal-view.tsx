@@ -12,6 +12,7 @@ import {
   UserIcon,
   UsersIcon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -45,6 +46,7 @@ import { useApplyPrincipalChange } from "@/features/users/principal-view/use-app
 import { useActiveConnection } from "@/lib/connections";
 import type { PrincipalChange, PrincipalDetail, PrincipalKind } from "@/lib/db";
 import { useActiveDatabase } from "@/lib/db-selection";
+import { appear, presence } from "@/lib/motion-presets";
 import {
   usePrincipalDetailQuery,
   usePrincipalOptionsQuery,
@@ -241,21 +243,27 @@ export function PrincipalView({ name, profile = false }: { name: string; profile
       <div className="flex shrink-0 items-center gap-2 px-4 pt-3 pb-1">
         <Icon className="size-4 shrink-0 text-muted-foreground" />
         <h2 className="truncate font-mono text-sm font-semibold tracking-tight">{name}</h2>
-        {detail.status && (
-          <span className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
-            <span
-              className={cn(
-                "size-1.5 rounded-full",
-                detail.locked
-                  ? "bg-destructive"
-                  : detail.expired
-                    ? "bg-amber-500"
-                    : "bg-emerald-500",
-              )}
-            />
-            {detail.status}
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {detail.status && (
+            <motion.span
+              key="presence"
+              {...appear("rise")}
+              className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground"
+            >
+              <span
+                className={cn(
+                  "size-1.5 rounded-full",
+                  detail.locked
+                    ? "bg-destructive"
+                    : detail.expired
+                      ? "bg-amber-500"
+                      : "bg-emerald-500",
+                )}
+              />
+              {detail.status}
+            </motion.span>
+          )}
+        </AnimatePresence>
         {detail.system && <Badge variant="secondary">System</Badge>}
         {detail.limited && (
           <Badge variant="outline" title="Ohne Leserechte auf die DBA-Views">
@@ -396,9 +404,17 @@ export function PrincipalView({ name, profile = false }: { name: string; profile
                   {member.name}
                 </div>
               ))}
-              {detail.members.length === 0 && (
-                <p className="px-2 py-3 text-[13px] text-muted-foreground">Keine Benutzer.</p>
-              )}
+              <AnimatePresence initial={false}>
+                {detail.members.length === 0 && (
+                  <motion.p
+                    key="presence"
+                    {...appear("rise")}
+                    className="px-2 py-3 text-[13px] text-muted-foreground"
+                  >
+                    Keine Benutzer.
+                  </motion.p>
+                )}
+              </AnimatePresence>
             </div>
           )}
         </TabsContent>
@@ -413,27 +429,33 @@ export function PrincipalView({ name, profile = false }: { name: string; profile
           <PrincipalScript script={detail.script} />
         </TabsContent>
       </div>
-      {count > 0 && (
-        <div className="flex shrink-0 items-center gap-2 bg-muted/40 px-4 py-2">
-          <span className="size-1.5 rounded-full bg-primary" />
-          <span className="text-[13px] font-medium tabular-nums">
-            {count} {count === 1 ? "Änderung" : "Änderungen"}
-          </span>
-          <div className="ml-auto flex items-center gap-1.5">
-            <Button variant="ghost" size="sm" onClick={() => setSqlOpen(true)}>
-              <CodeIcon data-icon="inline-start" />
-              SQL
-            </Button>
-            <Button variant="ghost" size="sm" disabled={applying} onClick={() => setStored(null)}>
-              Verwerfen
-            </Button>
-            <Button size="sm" disabled={applying} onClick={run}>
-              {applying && <Spinner />}
-              Anwenden
-            </Button>
-          </div>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {count > 0 && (
+          <motion.div
+            key="presence"
+            {...presence("rise")}
+            className="flex shrink-0 items-center gap-2 bg-muted/40 px-4 py-2"
+          >
+            <span className="size-1.5 rounded-full bg-primary" />
+            <span className="text-[13px] font-medium tabular-nums">
+              {count} {count === 1 ? "Änderung" : "Änderungen"}
+            </span>
+            <div className="ml-auto flex items-center gap-1.5">
+              <Button variant="ghost" size="sm" onClick={() => setSqlOpen(true)}>
+                <CodeIcon data-icon="inline-start" />
+                SQL
+              </Button>
+              <Button variant="ghost" size="sm" disabled={applying} onClick={() => setStored(null)}>
+                Verwerfen
+              </Button>
+              <Button size="sm" disabled={applying} onClick={run}>
+                {applying && <Spinner />}
+                Anwenden
+              </Button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
       {sqlOpen && (
         <PrincipalSqlDialog
           open

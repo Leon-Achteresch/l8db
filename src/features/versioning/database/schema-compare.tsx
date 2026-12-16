@@ -1,11 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeftRightIcon, CircleAlertIcon, RefreshCwIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { DefinitionDiffEditor, type DiffStats } from "@/features/compare/definition-diff-editor";
 import { compareChoices, snapshotsFor } from "@/lib/branching/model";
 import { branchingSchema } from "@/lib/db";
+import { presence } from "@/lib/motion-presets";
 import { VersioningIconButton } from "../versioning-icon-button";
 import { VersioningSelect } from "../versioning-select";
 import type { BranchingWorkspace } from "./use-branching";
@@ -107,17 +109,21 @@ export function SchemaCompare({
           }}
         />
       </div>
-      {error && (
-        <p
-          role="alert"
-          className="flex gap-2 rounded-lg bg-destructive/5 p-3 text-xs leading-relaxed text-destructive"
-        >
-          <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
-          <span className="min-w-0 whitespace-pre-line break-words">
-            {error instanceof Error ? error.message : String(error)}
-          </span>
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {error && (
+          <motion.p
+            key="presence"
+            {...presence("drop")}
+            role="alert"
+            className="flex gap-2 rounded-lg bg-destructive/5 p-3 text-xs leading-relaxed text-destructive"
+          >
+            <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
+            <span className="min-w-0 whitespace-pre-line break-words">
+              {error instanceof Error ? error.message : String(error)}
+            </span>
+          </motion.p>
+        )}
+      </AnimatePresence>
       {loaded ? (
         <div className="h-[480px] min-w-0 overflow-hidden rounded-lg bg-muted/20">
           <DefinitionDiffEditor

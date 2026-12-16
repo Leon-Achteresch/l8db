@@ -21,6 +21,18 @@ fn st<T: Send + Sync + 'static>(value: &T) -> tauri::State<'_, T> {
     unsafe { std::mem::transmute_copy::<&T, tauri::State<'_, T>>(&value) }
 }
 
+fn ipc_response_to_value(response: tauri::ipc::Response) -> Result<Value, String> {
+    use tauri::ipc::IpcResponse;
+    match response.body().map_err(|e| e.to_string())? {
+        tauri::ipc::InvokeResponseBody::Json(json) => {
+            serde_json::from_str(&json).map_err(|e| e.to_string())
+        }
+        tauri::ipc::InvokeResponseBody::Raw(bytes) => {
+            serde_json::from_slice(&bytes).map_err(|e| e.to_string())
+        }
+    }
+}
+
 async fn dispatch(
     command: &str,
     x: &Value,
@@ -69,7 +81,7 @@ async fn dispatch(
             a(x, "pooled")?,
         )
         .await
-        .map(|v| json!(v)),
+        .and_then(ipc_response_to_value),
         "cancel_execution" => {
             crate::db::commands::cancel_execution(a(x, "jobId")?).map(|v| json!(v))
         }
@@ -300,7 +312,7 @@ async fn dispatch(
             a(x, "options")?,
         )
         .await
-        .map(|v| json!(v)),
+        .and_then(ipc_response_to_value),
         "count_table_rows" => crate::db::commands::count_table_rows(
             a(x, "kind")?,
             a(x, "connectionString")?,

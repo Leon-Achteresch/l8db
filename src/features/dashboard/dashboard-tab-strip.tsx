@@ -1,5 +1,7 @@
 import { ChartColumnIcon, LayoutDashboardIcon, XIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import type { ChartTab } from "@/lib/dashboards";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 
 export function DashboardTabStrip({
@@ -41,12 +43,17 @@ export function DashboardTabStrip({
         >
           <Icon className={cn("size-3.5 shrink-0", tab && "text-primary")} />
           <span className="truncate">{label}</span>
-          {tab?.dirty && (
-            <>
-              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-amber-500" />
-              <span className="sr-only">Ungespeichert</span>
-            </>
-          )}
+          <AnimatePresence initial={false}>
+            {tab?.dirty && (
+              <motion.span
+                key="dirty"
+                className="size-1.5 shrink-0 rounded-full bg-amber-500"
+                {...presence("pop")}
+              >
+                <span className="sr-only">Ungespeichert</span>
+              </motion.span>
+            )}
+          </AnimatePresence>
         </button>
         {tab && (
           <button

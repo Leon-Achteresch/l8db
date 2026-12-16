@@ -1,4 +1,5 @@
 import { HistoryIcon, ListTreeIcon, PlusIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,7 @@ import { useConnectionsStore } from "@/lib/connections/store";
 import type { ActionType, Step, Task, TaskSummary, ValidationIssue } from "@/lib/db/automation";
 import { useElementSize } from "@/lib/hooks/use-element-size";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { NotificationsTab } from "./notifications-tab";
 import { ScheduleTab } from "./schedule-tab";
 import { StepAddMenu } from "./step-add-menu";
@@ -506,13 +508,19 @@ export function TaskEditor({ taskId, draft, onSaved, onClose }: TaskEditorProps)
         </StepFormContext.Provider>
       </Tabs>
       {activeRun && <TaskRunBar run={activeRun} />}
-      {!activeRun && task.needsReview && (
-        <div className="flex items-center gap-2 border-t bg-amber-500/10 px-4 py-2 text-xs text-amber-800 dark:text-amber-300">
-          <ListTreeIcon className="size-3.5 shrink-0" aria-hidden />
-          Importiert: Prüfe Verbindungen, Pfade und Empfänger, dann speichern. Bis dahin laufen
-          keine Zeitpläne.
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {!activeRun && task.needsReview && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="flex items-center gap-2 border-t bg-amber-500/10 px-4 py-2 text-xs text-amber-800 dark:text-amber-300"
+          >
+            <ListTreeIcon className="size-3.5 shrink-0" aria-hidden />
+            Importiert: Prüfe Verbindungen, Pfade und Empfänger, dann speichern. Bis dahin laufen
+            keine Zeitpläne.
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

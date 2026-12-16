@@ -1,7 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { InlineError } from "@/components/motion/inline-error";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -24,6 +27,7 @@ import {
   workspaceRequest,
   workspaceRunQuery,
 } from "@/lib/db/workspaces";
+import { appear } from "@/lib/motion-presets";
 import { useTableTabs } from "@/lib/table-tabs";
 import { WorkspaceConfirm } from "./workspace-confirm";
 import { activateWorkspaceConnection } from "./workspace-open";
@@ -197,17 +201,32 @@ export function WorkspaceQueries({ profile }: { profile: WorkspaceProfile }) {
           }}
         />
       </div>
-      {(connections.isError || saved.isError) && (
-        <p role="alert" className="text-sm text-destructive">
-          {String(connections.error || saved.error)}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {(connections.isError || saved.isError) && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="text-sm text-destructive"
+          >
+            {String(connections.error || saved.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
       <div className="grid gap-4 lg:grid-cols-[minmax(200px,280px)_1fr]">
         <aside className="space-y-2 rounded-xl border p-3">
           <h3 className="text-sm font-medium">Gespeichert</h3>
-          {saved.data?.items.length === 0 && (
-            <p className="text-xs text-muted-foreground">Noch keine gemeinsamen Abfragen.</p>
-          )}
+          <AnimatePresence initial={false}>
+            {saved.data?.items.length === 0 && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="text-xs text-muted-foreground"
+              >
+                Noch keine gemeinsamen Abfragen.
+              </motion.p>
+            )}
+          </AnimatePresence>
           {saved.data?.items.map((query) => (
             <div key={query.id} className="flex items-center gap-1">
               <Button
@@ -264,20 +283,24 @@ export function WorkspaceQueries({ profile }: { profile: WorkspaceProfile }) {
             >
               {busy ? "Abfrage läuft…" : "Ausführen"}
             </Button>
-            {busy && (
-              <Button
-                variant="outline"
-                onClick={() => {
-                  const job = activeJob.current;
-                  if (job)
-                    void workspaceCancelQuery(profile.id, job.connectionId, job.id).catch((cause) =>
-                      setError(String(cause)),
-                    );
-                }}
-              >
-                Abbrechen
-              </Button>
-            )}
+            <AnimatePresence initial={false}>
+              {busy && (
+                <PresenceButton
+                  key="presence"
+                  exit={false}
+                  variant="outline"
+                  onClick={() => {
+                    const job = activeJob.current;
+                    if (job)
+                      void workspaceCancelQuery(profile.id, job.connectionId, job.id).catch(
+                        (cause) => setError(String(cause)),
+                      );
+                  }}
+                >
+                  Abbrechen
+                </PresenceButton>
+              )}
+            </AnimatePresence>
             <Button
               variant="outline"
               disabled={
@@ -315,12 +338,14 @@ export function WorkspaceQueries({ profile }: { profile: WorkspaceProfile }) {
           </div>
         </div>
       </div>
-      {loading && <p role="status">SQL wird geladen…</p>}
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {loading && (
+          <motion.p key="presence" {...appear("rise")} role="status">
+            SQL wird geladen…
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <InlineError className="text-sm text-destructive">{error}</InlineError>
       {result && <WorkspaceResults result={result} />}
       <WorkspaceConfirm
         open={Boolean(deleting)}

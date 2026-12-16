@@ -6,6 +6,7 @@ import {
   ChevronsUpDownIcon,
   ChevronUpIcon,
   CodeXmlIcon,
+  CopyIcon,
   FileDownIcon,
   FileUpIcon,
   ListTreeIcon,
@@ -16,9 +17,11 @@ import {
   Undo2Icon,
   XIcon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import type { RefObject } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { appear } from "@/lib/motion-presets";
 import { IS_MAC } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import { JsonToolButton as ToolButton } from "./json-tool-button";
@@ -36,6 +39,7 @@ type Props = {
   onMinify: () => void;
   onSortAll: () => void;
   onSaveFile: () => void;
+  onCopy: () => void;
   onLoadFile: () => void;
 };
 
@@ -55,6 +59,7 @@ export function JsonToolbar({
   onMinify,
   onSortAll,
   onSaveFile,
+  onCopy,
   onLoadFile,
 }: Props) {
   const valid = state.parsed.ok;
@@ -89,62 +94,68 @@ export function JsonToolbar({
 
         {isNew && <NewBadge />}
 
-        {state.mode === "tree" && (
-          <div className="flex h-7 min-w-44 flex-1 items-center gap-1 rounded-lg border border-border/70 bg-background px-2 focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15">
-            <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
-            <input
-              ref={searchRef}
-              value={state.query}
-              onChange={(event) => state.setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  state.stepMatch(event.shiftKey ? -1 : 1);
-                }
-                if (event.key === "Escape" && state.query) {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  state.setQuery("");
-                }
-              }}
-              placeholder="Schlüssel oder Wert suchen…"
-              className="h-full min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground/70"
-            />
-            {state.query && (
-              <>
-                <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
-                  {state.matches.length
-                    ? `${state.matchIndex + 1}/${state.matches.length}`
-                    : "0 Treffer"}
-                </span>
-                <button
-                  type="button"
-                  className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                  onClick={() => state.stepMatch(-1)}
-                  aria-label="Vorheriger Treffer"
-                >
-                  <ChevronUpIcon className="size-3.5" />
-                </button>
-                <button
-                  type="button"
-                  className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                  onClick={() => state.stepMatch(1)}
-                  aria-label="Nächster Treffer"
-                >
-                  <ChevronDownIcon className="size-3.5" />
-                </button>
-                <button
-                  type="button"
-                  className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                  onClick={() => state.setQuery("")}
-                  aria-label="Suche leeren"
-                >
-                  <XIcon className="size-3.5" />
-                </button>
-              </>
-            )}
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {state.mode === "tree" && (
+            <motion.div
+              key="presence"
+              {...appear("rise")}
+              className="flex h-7 min-w-44 flex-1 items-center gap-1 rounded-lg border border-border/70 bg-background px-2 focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15"
+            >
+              <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
+              <input
+                ref={searchRef}
+                value={state.query}
+                onChange={(event) => state.setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    state.stepMatch(event.shiftKey ? -1 : 1);
+                  }
+                  if (event.key === "Escape" && state.query) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    state.setQuery("");
+                  }
+                }}
+                placeholder="Schlüssel oder Wert suchen…"
+                className="h-full min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground/70"
+              />
+              {state.query && (
+                <>
+                  <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
+                    {state.matches.length
+                      ? `${state.matchIndex + 1}/${state.matches.length}`
+                      : "0 Treffer"}
+                  </span>
+                  <button
+                    type="button"
+                    className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    onClick={() => state.stepMatch(-1)}
+                    aria-label="Vorheriger Treffer"
+                  >
+                    <ChevronUpIcon className="size-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    onClick={() => state.stepMatch(1)}
+                    aria-label="Nächster Treffer"
+                  >
+                    <ChevronDownIcon className="size-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    onClick={() => state.setQuery("")}
+                    aria-label="Suche leeren"
+                  >
+                    <XIcon className="size-3.5" />
+                  </button>
+                </>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
         {state.mode !== "tree" && <div className="flex-1" />}
 
         <div className="flex items-center">
@@ -200,6 +211,9 @@ export function JsonToolbar({
           )}
           <ToolButton label="Als .json speichern…" onClick={onSaveFile}>
             <FileDownIcon />
+          </ToolButton>
+          <ToolButton label="JSON kopieren" onClick={onCopy}>
+            <CopyIcon />
           </ToolButton>
         </div>
       </div>

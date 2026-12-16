@@ -1,8 +1,10 @@
 import { Zap } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { fastSupported } from "@/lib/ai/context";
 import { useAiStore } from "@/lib/ai/store";
 import type { AiModels, AiProfile } from "@/lib/db/ai";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -35,7 +37,13 @@ export function AiFastToggle({ profile, models, disabled }: Props) {
       )}
     >
       <Zap className={cn("size-3.5", fast && "fill-current")} />
-      {fast && <span>Fast</span>}
+      <AnimatePresence initial={false}>
+        {fast && (
+          <motion.span key="presence" {...presence("fade")}>
+            Fast
+          </motion.span>
+        )}
+      </AnimatePresence>
       {feature.isNew && (
         <span className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />
       )}

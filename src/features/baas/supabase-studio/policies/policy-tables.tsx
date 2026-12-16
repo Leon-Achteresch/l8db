@@ -1,9 +1,11 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { Fragment, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import type { DbRlsTable } from "@/lib/db/supabase-studio-database";
+import { presence } from "@/lib/motion-presets";
 import { type ConfirmRequest, DatabaseConfirmDialog } from "../database/database-confirm-dialog";
 import { DatabaseListFrame } from "../database/database-list-frame";
 import { DatabaseSchemaSelect } from "../database/database-schema-select";
@@ -23,11 +25,13 @@ export function PolicyTables({ reference }: { reference: string }) {
   const commands = ["SELECT", "INSERT", "UPDATE", "DELETE"] as const;
   return (
     <>
-      {list.query.data && list.query.data.items.length > 0 && (
-        <div className="mb-4">
-          <PolicyCoverageSummary tables={list.query.data.items} />
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {list.query.data && list.query.data.items.length > 0 && (
+          <motion.div key="presence" {...presence("rise")} className="mb-4">
+            <PolicyCoverageSummary tables={list.query.data.items} />
+          </motion.div>
+        )}
+      </AnimatePresence>
       <DatabaseListFrame
         list={list}
         empty="Keine Tabellen in diesem Schema."

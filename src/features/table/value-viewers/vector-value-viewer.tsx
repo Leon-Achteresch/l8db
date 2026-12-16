@@ -1,8 +1,10 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { CopyIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { copyText } from "@/lib/clipboard";
+import { presence } from "@/lib/motion-presets";
 import { type ParsedVector, vectorStats } from "@/lib/value-viewers/vector";
 import { showCopiedMessage } from "@/lib/workspace-status";
 import { VectorCharts } from "./vector-charts";
@@ -63,11 +65,17 @@ export function VectorValueViewer({ vector }: { vector: ParsedVector }) {
           Als Array kopieren
         </Button>
       </div>
-      {vector.source === "float32" && (
-        <p className="text-[11px] text-muted-foreground">
-          Binärwert als Little-Endian-float32-Folge interpretiert.
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {vector.source === "float32" && (
+          <motion.p
+            key="presence"
+            {...presence("rise")}
+            className="text-[11px] text-muted-foreground"
+          >
+            Binärwert als Little-Endian-float32-Folge interpretiert.
+          </motion.p>
+        )}
+      </AnimatePresence>
       <VectorCharts values={vector.values} min={stats.min} max={stats.max} />
       <div
         ref={scrollRef}

@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import {
   AlertDialog,
@@ -11,6 +12,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { presence } from "@/lib/motion-presets";
 
 interface RestoreConfirmDialogProps {
   open: boolean;
@@ -65,13 +67,19 @@ export function RestoreConfirmDialog({
           <dt className="text-muted-foreground">Quelle</dt>
           <dd className="font-mono break-all">{source}</dd>
         </dl>
-        {effects.length > 0 && (
-          <ul className="list-disc space-y-0.5 pl-5 text-xs text-destructive">
-            {effects.map((effect) => (
-              <li key={effect}>{effect}</li>
-            ))}
-          </ul>
-        )}
+        <AnimatePresence initial={false}>
+          {effects.length > 0 && (
+            <motion.ul
+              key="presence"
+              {...presence("drop")}
+              className="list-disc space-y-0.5 pl-5 text-xs text-destructive"
+            >
+              {effects.map((effect) => (
+                <li key={effect}>{effect}</li>
+              ))}
+            </motion.ul>
+          )}
+        </AnimatePresence>
         <div className="grid gap-1">
           <Label htmlFor="restore-confirm-input" className="text-xs">
             Zur Bestätigung <span className="font-mono font-semibold">{phrase}</span> eingeben

@@ -1,7 +1,8 @@
 import { CheckIcon, LayoutGridIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
-
 import { ContextMenuLabel, ContextMenuSeparator } from "@/components/ui/context-menu";
+import { appear } from "@/lib/motion-presets";
 import type { TableLayoutProfile } from "@/lib/table-column-prefs";
 
 type DataTableLayoutProfilesProps = {
@@ -42,11 +43,17 @@ export function DataTableLayoutProfiles({
     <>
       <ContextMenuSeparator />
       <ContextMenuLabel>Layouts</ContextMenuLabel>
-      {profiles.length === 0 && (
-        <div className="px-2 py-1 text-[11px] text-muted-foreground">
-          Noch kein Layout gespeichert.
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {profiles.length === 0 && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="px-2 py-1 text-[11px] text-muted-foreground"
+          >
+            Noch kein Layout gespeichert.
+          </motion.div>
+        )}
+      </AnimatePresence>
       <div className="max-h-40 overflow-y-auto">
         {profiles.map((profile) =>
           renamingId === profile.id ? (

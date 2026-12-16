@@ -1,5 +1,7 @@
 import { FilterIcon, FilterXIcon, TableIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
+import { appear } from "@/lib/motion-presets";
 
 export interface ChartPoint {
   x: number;
@@ -39,32 +41,40 @@ export function ChartPointMenu({
             <div className="truncate px-2 pt-1 pb-1.5 text-xs font-medium" title={point.label}>
               {point.label}
             </div>
-            {point.canFilter && (
-              <button
-                type="button"
-                className={ITEM}
-                onClick={() => {
-                  onFilter();
-                  onClose();
-                }}
-              >
-                {point.filtered ? <FilterXIcon /> : <FilterIcon />}
-                {point.filtered ? "Filter aufheben" : "Dashboard danach filtern"}
-              </button>
-            )}
-            {point.canDrill && (
-              <button
-                type="button"
-                className={ITEM}
-                onClick={() => {
-                  onDetails();
-                  onClose();
-                }}
-              >
-                <TableIcon />
-                Details anzeigen
-              </button>
-            )}
+            <AnimatePresence initial={false}>
+              {point.canFilter && (
+                <motion.button
+                  key="presence"
+                  {...appear("pop")}
+                  type="button"
+                  className={ITEM}
+                  onClick={() => {
+                    onFilter();
+                    onClose();
+                  }}
+                >
+                  {point.filtered ? <FilterXIcon /> : <FilterIcon />}
+                  {point.filtered ? "Filter aufheben" : "Dashboard danach filtern"}
+                </motion.button>
+              )}
+            </AnimatePresence>
+            <AnimatePresence initial={false}>
+              {point.canDrill && (
+                <motion.button
+                  key="presence"
+                  {...appear("pop")}
+                  type="button"
+                  className={ITEM}
+                  onClick={() => {
+                    onDetails();
+                    onClose();
+                  }}
+                >
+                  <TableIcon />
+                  Details anzeigen
+                </motion.button>
+              )}
+            </AnimatePresence>
           </>
         )}
       </PopoverContent>

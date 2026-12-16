@@ -1,5 +1,5 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
-
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -11,6 +11,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SavedQueryOriginChoice } from "@/features/query/saved-query-origin-choice";
+import { presence } from "@/lib/motion-presets";
 import {
   type SavedQueryOrigin,
   savedQueryOriginForSave,
@@ -75,11 +76,17 @@ export function SaveQueryDialog({
               if (e.key === "Enter") handleSave();
             }}
           />
-          {overwrite && (
-            <p className="text-xs text-muted-foreground">
-              Name vorhanden: SQL und Herkunft werden ersetzt.
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {overwrite && (
+              <motion.p
+                key="presence"
+                {...presence("rise")}
+                className="text-xs text-muted-foreground"
+              >
+                Name vorhanden: SQL und Herkunft werden ersetzt.
+              </motion.p>
+            )}
+          </AnimatePresence>
         </div>
         <SavedQueryOriginChoice
           origin={origin}

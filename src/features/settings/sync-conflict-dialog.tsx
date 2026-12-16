@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -7,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { presence } from "@/lib/motion-presets";
 import type { ConflictStrategy, SyncConflict } from "@/lib/sync/merge";
 import { SYNC_COLLECTION_LABELS } from "@/lib/sync/payload";
 
@@ -64,11 +66,17 @@ export function SyncConflictDialog({ conflicts, onResolve }: Props) {
               ))}
             </tbody>
           </table>
-          {conflicts && conflicts.length > VISIBLE && (
-            <p className="border-t p-2 text-muted-foreground">
-              und {conflicts.length - VISIBLE} weitere
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {conflicts && conflicts.length > VISIBLE && (
+              <motion.p
+                key="presence"
+                {...presence("fade")}
+                className="border-t p-2 text-muted-foreground"
+              >
+                und {conflicts.length - VISIBLE} weitere
+              </motion.p>
+            )}
+          </AnimatePresence>
         </div>
         <p className="text-xs text-muted-foreground">
           „Beide behalten“ legt bei Verbindungen, Abfragen, Snippets und Servergruppen eine Kopie

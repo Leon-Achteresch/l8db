@@ -1,7 +1,9 @@
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeTextFile } from "@tauri-apps/plugin-fs";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,7 +14,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { SettingsRow } from "@/features/settings/settings-row";
+import { copyWithToast } from "@/lib/clipboard";
 import { pickImportFile } from "@/lib/import-file";
+import { presence } from "@/lib/motion-presets";
 import {
   applyPortableWorkspace,
   exportPortableWorkspace,
@@ -53,26 +57,41 @@ export function PortableWorkspacePanel() {
           <Button size="sm" variant="outline" onClick={() => void exportFile()}>
             Exportieren
           </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              void copyWithToast(
+                JSON.stringify(exportPortableWorkspace(), null, 2),
+                "Arbeitsbereich",
+              )
+            }
+          >
+            Kopieren
+          </Button>
           <Button size="sm" variant="outline" onClick={() => void importFile()}>
             Importieren
           </Button>
-          {undo && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                try {
-                  undo();
-                  setUndo(null);
-                  toast.success("Import rückgängig gemacht");
-                } catch (error) {
-                  toast.error(String(error));
-                }
-              }}
-            >
-              Import rückgängig
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {undo && (
+              <PresenceButton
+                key="presence"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  try {
+                    undo();
+                    setUndo(null);
+                    toast.success("Import rückgängig gemacht");
+                  } catch (error) {
+                    toast.error(String(error));
+                  }
+                }}
+              >
+                Import rückgängig
+              </PresenceButton>
+            )}
+          </AnimatePresence>
         </div>
       </SettingsRow>
       <Dialog
@@ -90,16 +109,18 @@ export function PortableWorkspacePanel() {
               rückgängig machen.
             </DialogDescription>
           </DialogHeader>
-          {preview && (
-            <ul className="space-y-1 text-sm">
-              <li>{Object.keys(preview.settings).length} Einstellungen</li>
-              <li>{Object.keys(preview.hotkeys).length} Tastenkürzel</li>
-              <li>{Object.keys(preview.layouts).length} Tabellenlayouts</li>
-              <li>{Object.values(preview.profiles).flat().length} Spaltenprofile</li>
-              <li>{preview.favorites.length} Favoriten</li>
-              <li>{Object.values(preview.views).flat().length} gespeicherte Tabellenansichten</li>
-            </ul>
-          )}
+          <AnimatePresence initial={false}>
+            {preview && (
+              <motion.ul key="presence" {...presence("rise")} className="space-y-1 text-sm">
+                <li>{Object.keys(preview.settings).length} Einstellungen</li>
+                <li>{Object.keys(preview.hotkeys).length} Tastenkürzel</li>
+                <li>{Object.keys(preview.layouts).length} Tabellenlayouts</li>
+                <li>{Object.values(preview.profiles).flat().length} Spaltenprofile</li>
+                <li>{preview.favorites.length} Favoriten</li>
+                <li>{Object.values(preview.views).flat().length} gespeicherte Tabellenansichten</li>
+              </motion.ul>
+            )}
+          </AnimatePresence>
           <DialogFooter>
             <Button variant="outline" onClick={() => setPreview(null)}>
               Abbrechen

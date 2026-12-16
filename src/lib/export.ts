@@ -1,5 +1,13 @@
-import type { DatabaseKind } from "@/lib/db";
-import { type ColumnMask, maskValue } from "@/lib/masking";
+import type { DatabaseKind } from "@/lib/db/providers";
+import { type ColumnMask, maskValue, shuffleColumnValues } from "@/lib/masking";
+import {
+  identifierStyleForKind,
+  quoteIdentifier,
+  quoteSqlString,
+  type SqlIdentifierStyle,
+} from "@/lib/sql-quote-core";
+
+export { identifierStyleForKind, quoteIdentifier, quoteSqlString, type SqlIdentifierStyle };
 
 export type CsvLineEnding = "\n" | "\r\n";
 
@@ -52,41 +60,114 @@ export function csvValueText(value: unknown): string | null {
   return String(value);
 }
 
+const NUMERIC_LITERAL_RE = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+
 export function defuseFormula(text: string): string {
-  return /^[=+\-@\t\r]/.test(text) && !/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(text)
-    ? `'${text}`
-    : text;
+  if (text.length === 0) return text;
+  const first = text.charCodeAt(0);
+  if (first !== 61 && first !== 43 && first !== 45 && first !== 64 && first !== 9 && first !== 13)
+    return text;
+  return NUMERIC_LITERAL_RE.test(text) ? text : `'${text}`;
 }
 
 export function csvField(value: unknown, options: CsvOptions): string {
   const plain = csvValueText(value);
   const raw = plain !== null && options.escapeFormulas !== false ? defuseFormula(plain) : plain;
   const text = raw ?? options.nullText;
-  const needsQuote =
-    (raw !== null && (raw === "" || raw === options.nullText)) ||
-    text.includes(options.delimiter) ||
-    text.includes(options.quote) ||
-    text.includes("\n") ||
-    text.includes("\r") ||
-    text !== text.trim();
+  const len = text.length;
+  let needsQuote = raw !== null && (raw === "" || raw === options.nullText);
+  if (!needsQuote && len > 0) {
+    const first = text.charCodeAt(0);
+    const last = text.charCodeAt(len - 1);
+    if (
+      first <= 32 ||
+      last <= 32 ||
+      ((first >= 160 || last >= 160) && text !== text.trim()) ||
+      text.includes(options.delimiter) ||
+      text.includes(options.quote) ||
+      text.includes("\n") ||
+      text.includes("\r")
+    )
+      needsQuote = true;
+  }
   if (!needsQuote) return text;
-  const escaped = text.split(options.quote).join(options.quote + options.quote);
+  const escaped = text.includes(options.quote)
+    ? text.split(options.quote).join(options.quote + options.quote)
+    : text;
   return `${options.quote}${escaped}${options.quote}`;
+}
+
+function buildCsvMaskPlan(
+  columns: string[],
+  rows: Record<string, unknown>[],
+  masks?: ColumnMask[],
+) {
+  if (!masks || masks.length === 0) return null;
+  const colCount = columns.length;
+  const maskByCol: (ColumnMask | null)[] = new Array(colCount);
+  const shuffledByCol: (unknown[] | null)[] = new Array(colCount);
+  let activeCount = 0;
+  for (let c = 0; c < colCount; c++) {
+    const col = columns[c];
+    let found: ColumnMask | null = null;
+    for (let m = 0; m < masks.length; m++) {
+      if (masks[m].column === col) {
+        found = masks[m];
+        break;
+      }
+    }
+    maskByCol[c] = found;
+    if (found) {
+      activeCount++;
+      shuffledByCol[c] = found.mode === "shuffle" ? shuffleColumnValues(rows, col, 0) : null;
+    } else {
+      shuffledByCol[c] = null;
+    }
+  }
+  return activeCount > 0 ? { maskByCol, shuffledByCol } : null;
 }
 
 export function serializeCsv(
   columns: string[],
   rows: Record<string, unknown>[],
   options: CsvOptions,
+  masks?: ColumnMask[],
 ): string {
-  const lines: string[] = [];
+  const colCount = columns.length;
+  const delim = options.delimiter;
+  const rowCount = rows.length;
+  const lines = new Array<string>(rowCount + (options.header ? 1 : 0));
+  const cells = new Array<string>(colCount);
+  let write = 0;
   if (options.header) {
-    lines.push(columns.map((c) => csvField(c, options)).join(options.delimiter));
+    for (let c = 0; c < colCount; c++) cells[c] = csvField(columns[c], options);
+    lines[write++] = cells.join(delim);
   }
-  for (const row of rows) {
-    lines.push(columns.map((c) => csvField(row[c], options)).join(options.delimiter));
+  const plan = buildCsvMaskPlan(columns, rows, masks);
+  if (plan) {
+    const { maskByCol, shuffledByCol } = plan;
+    for (let r = 0; r < rowCount; r++) {
+      const row = rows[r];
+      for (let c = 0; c < colCount; c++) {
+        const col = columns[c];
+        let value = row[col];
+        const mask = maskByCol[c];
+        if (mask) {
+          const shuf = shuffledByCol[c];
+          value = shuf ? shuf[r] : maskValue(col, value, mask);
+        }
+        cells[c] = csvField(value, options);
+      }
+      lines[write++] = cells.join(delim);
+    }
+  } else {
+    for (let r = 0; r < rowCount; r++) {
+      const row = rows[r];
+      for (let c = 0; c < colCount; c++) cells[c] = csvField(row[columns[c]], options);
+      lines[write++] = cells.join(delim);
+    }
   }
-  const lastNull = columns.length === 1 && lines.length > 0 && lines[lines.length - 1] === "";
+  const lastNull = colCount === 1 && lines.length > 0 && lines[lines.length - 1] === "";
   const body = lines.join(options.lineEnding) + (lastNull ? options.lineEnding : "");
   return options.bom ? `\uFEFF${body}` : body;
 }
@@ -110,76 +191,85 @@ export function maskedValue(column: string, value: unknown, masks: ColumnMask[])
 
 export function parseCsv(text: string, options: CsvOptions): string[][] {
   const input = text.startsWith("\uFEFF") ? text.slice(1) : text;
+  const len = input.length;
+  const delim = options.delimiter;
+  const quote = options.quote;
+  const delimCode = delim.length === 1 ? delim.charCodeAt(0) : -1;
+  const quoteCode = quote.length === 1 ? quote.charCodeAt(0) : -1;
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
+  let spanStart = 0;
   let quoted = false;
   let i = 0;
-  const pushField = () => {
-    row.push(field);
-    field = "";
+  const flushSpan = (end: number) => {
+    if (end > spanStart) field += input.slice(spanStart, end);
   };
-  const pushRow = () => {
-    pushField();
+  const pushField = (end: number) => {
+    if (field.length === 0) row.push(input.slice(spanStart, end));
+    else {
+      flushSpan(end);
+      row.push(field);
+      field = "";
+    }
+  };
+  const pushRow = (end: number) => {
+    pushField(end);
     rows.push(row);
     row = [];
   };
-  while (i < input.length) {
-    const ch = input[i];
+  while (i < len) {
+    const code = input.charCodeAt(i);
     if (quoted) {
-      if (ch === options.quote) {
-        if (input[i + 1] === options.quote) {
-          field += options.quote;
+      if (quoteCode >= 0 ? code === quoteCode : input[i] === quote) {
+        if (quoteCode >= 0 ? input.charCodeAt(i + 1) === quoteCode : input[i + 1] === quote) {
+          flushSpan(i);
+          field += quote;
           i += 2;
+          spanStart = i;
           continue;
         }
+        flushSpan(i);
         quoted = false;
         i += 1;
+        spanStart = i;
         continue;
       }
-      field += ch;
       i += 1;
       continue;
     }
-    if (ch === options.quote && field === "") {
+    if (
+      (quoteCode >= 0 ? code === quoteCode : input[i] === quote) &&
+      field.length === 0 &&
+      i === spanStart
+    ) {
       quoted = true;
       i += 1;
+      spanStart = i;
       continue;
     }
-    if (ch === options.delimiter) {
-      pushField();
+    if (delimCode >= 0 ? code === delimCode : input[i] === delim) {
+      pushField(i);
       i += 1;
+      spanStart = i;
       continue;
     }
-    if (ch === "\r" && input[i + 1] === "\n") {
-      pushRow();
+    if (code === 13 && input.charCodeAt(i + 1) === 10) {
+      pushRow(i);
       i += 2;
+      spanStart = i;
       continue;
     }
-    if (ch === "\n" || ch === "\r") {
-      pushRow();
+    if (code === 10 || code === 13) {
+      pushRow(i);
       i += 1;
+      spanStart = i;
       continue;
     }
-    field += ch;
     i += 1;
   }
-  pushRow();
+  pushRow(len);
   return rows;
-}
-
-export type SqlIdentifierStyle = "double" | "backtick" | "bracket";
-
-export function identifierStyleForKind(kind: DatabaseKind | null | undefined): SqlIdentifierStyle {
-  if (kind === "mysql" || kind === "bigquery") return "backtick";
-  if (kind === "mssql") return "bracket";
-  return "double";
-}
-
-export function quoteIdentifier(name: string, style: SqlIdentifierStyle): string {
-  if (style === "backtick") return `\`${name.split("`").join("``")}\``;
-  if (style === "bracket") return `[${name.split("]").join("]]")}]`;
-  return `"${name.split('"').join('""')}"`;
 }
 
 export class UnsupportedValueError extends Error {
@@ -190,27 +280,6 @@ export class UnsupportedValueError extends Error {
     this.name = "UnsupportedValueError";
     this.column = column;
   }
-}
-
-const MYSQL_BACKSLASH = "LEFT('\\\\\\\\', 1)";
-
-export function quoteSqlString(text: string, kind?: DatabaseKind | null): string {
-  if (kind === "mysql" && text.includes("\\")) {
-    return `CONCAT(${text
-      .split("\\")
-      .map((part) => quoteSqlString(part, kind))
-      .join(`, ${MYSQL_BACKSLASH}, `)})`;
-  }
-  if (kind === "bigquery") {
-    return `'${text
-      .replace(/\\/g, "\\\\")
-      .replace(/'/g, "\\'")
-      .replace(/\n/g, "\\n")
-      .replace(/\r/g, "\\r")}'`;
-  }
-  const escaped =
-    kind === "clickhouse" || kind === "snowflake" ? text.split("\\").join("\\\\") : text;
-  return `${kind === "mssql" ? "N" : ""}'${escaped.split("'").join("''")}'`;
 }
 
 export function sqlLiteral(value: unknown, column: string, kind?: DatabaseKind | null): string {
@@ -268,14 +337,25 @@ export function buildInsertStatements(input: InsertExportInput): string {
   const style = identifierStyleForKind(input.kind);
   const columns = input.columns.filter((c) => c !== "__ctid__");
   if (columns.length === 0) throw new Error("Keine Spalten für den Export vorhanden.");
+  const rowCount = input.rows.length;
+  if (rowCount === 0) return "";
   const target = qualifiedTarget(input.schema, input.table, style);
   const columnList = columns.map((c) => quoteIdentifier(c, style)).join(", ");
+  const prefix = `INSERT INTO ${target} (${columnList}) VALUES (`;
   const eol = input.lineEnding ?? "\n";
-  const statements = input.rows.map((row) => {
-    const values = columns.map((c) => sqlLiteral(row[c], c, input.kind)).join(", ");
-    return `INSERT INTO ${target} (${columnList}) VALUES (${values});`;
-  });
-  return statements.length === 0 ? "" : `${statements.join(eol)}${eol}`;
+  const kind = input.kind;
+  const colCount = columns.length;
+  const statements = new Array<string>(rowCount);
+  const cells = new Array<string>(colCount);
+  for (let r = 0; r < rowCount; r++) {
+    const row = input.rows[r];
+    for (let c = 0; c < colCount; c++) {
+      const col = columns[c];
+      cells[c] = sqlLiteral(row[col], col, kind);
+    }
+    statements[r] = `${prefix}${cells.join(", ")});`;
+  }
+  return `${statements.join(eol)}${eol}`;
 }
 
 export const COPY_FORMATS = [

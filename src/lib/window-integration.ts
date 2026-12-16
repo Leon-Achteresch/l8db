@@ -4,7 +4,7 @@ import {
   sortConnectionsByName,
   useConnectionsStore,
 } from "@/lib/connections";
-import { type DockEntry, setDockRecents, setWindowConnection } from "@/lib/db";
+import { type DockEntry, setDockRecents, setWindowConnection } from "@/lib/db/windows";
 
 export const DOCK_CONNECTION_LIMIT = 8;
 

@@ -1,6 +1,6 @@
+import { AnimatePresence } from "motion/react";
 import { useMemo, useState } from "react";
-
-import { Button } from "@/components/ui/button";
+import { PresenceButton } from "@/components/motion/presence-button";
 import {
   formatCount,
   formatMetric,
@@ -54,16 +54,19 @@ export function PlanFlameView({ analysis, selectedId, onSelect }: PlanFlameViewP
             ? describe(analysis, hovered)
             : `Breite = ${METRIC_LABEL[analysis.metric]} inkl. Kindknoten, Farbe = Eigenanteil. Klick zoomt hinein, erneuter Klick heraus.`}
         </span>
-        {zoomed && (
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-6 shrink-0 px-2 text-[11px]"
-            onClick={() => setFocusId(null)}
-          >
-            Zoom zurücksetzen
-          </Button>
-        )}
+        <AnimatePresence initial={false}>
+          {zoomed && (
+            <PresenceButton
+              key="presence"
+              size="sm"
+              variant="ghost"
+              className="h-6 shrink-0 px-2 text-[11px]"
+              onClick={() => setFocusId(null)}
+            >
+              Zoom zurücksetzen
+            </PresenceButton>
+          )}
+        </AnimatePresence>
       </div>
       <div
         className="relative w-full overflow-hidden rounded border bg-background"

@@ -6,7 +6,7 @@ import {
   type PrincipalKind,
   principalDetail,
   principalOptions,
-} from "@/lib/db";
+} from "@/lib/db/principals";
 import { useActiveDatabase } from "@/lib/db-selection";
 import { supports } from "@/lib/providers";
 import { effectiveConnectionString } from "@/lib/ssh";

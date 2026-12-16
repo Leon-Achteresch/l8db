@@ -1,7 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, LoaderIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { CopyButton } from "@/components/copy-button";
+import { InlineError } from "@/components/motion/inline-error";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -17,6 +21,7 @@ import { checkCompareTarget, runComparePlan } from "@/lib/compare-apply";
 import { buildCompareApplyPlan, destructiveStatements } from "@/lib/compare-apply-plan";
 import type { CompareSideSelection } from "@/lib/compare-types";
 import type { SavedConnection } from "@/lib/connections";
+import { appear } from "@/lib/motion-presets";
 
 interface Props {
   connection: SavedConnection | null;
@@ -153,57 +158,84 @@ export function CompareApplyDialog({
               {targetLabel}: {connection?.name} · {side.database} · {side.schema}.{side.objectName}
             </DialogDescription>
           </DialogHeader>
-          {statements.length > 0 && (
-            <pre className="max-h-72 overflow-auto rounded-md border bg-muted/40 p-3 text-xs">
-              {statements.join("\n\n")}
-            </pre>
-          )}
-          {destructive.length > 0 && (
-            <div className="flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs">
-              <p className="font-medium text-destructive">
-                {destructive.length === 1
-                  ? "Eine Anweisung löscht Spalten samt Daten:"
-                  : `${destructive.length} Anweisungen löschen Spalten samt Daten:`}
-              </p>
-              <ul className="max-h-24 overflow-auto font-mono text-[11px]">
-                {destructive.map((statement) => (
-                  <li key={statement} className="truncate">
-                    {statement}
-                  </li>
-                ))}
-              </ul>
-              <Label className="flex flex-col items-start gap-1 text-xs font-normal">
-                <span>
-                  Zum Ausführen den Objektnamen <strong>{side.objectName}</strong> eingeben
-                </span>
-                <Input
-                  value={confirmation}
-                  onChange={(event) => setConfirmation(event.target.value)}
-                  className="h-8 font-mono text-xs"
-                  aria-label="Objektnamen bestätigen"
-                  disabled={busy}
+          <AnimatePresence initial={false}>
+            {statements.length > 0 && (
+              <motion.div key="presence" {...appear("rise")} className="relative">
+                <pre className="max-h-72 overflow-auto rounded-md border bg-muted/40 p-3 pr-9 text-xs">
+                  {statements.join("\n\n")}
+                </pre>
+                <CopyButton
+                  text={statements.join("\n\n")}
+                  label="SQL"
+                  className="absolute top-1 right-1"
                 />
-              </Label>
-            </div>
-          )}
-          {busy && (
-            <p role="status" className="flex items-center gap-2 text-sm">
-              <LoaderIcon className="size-4 animate-spin" />
-              {status === "checking"
-                ? `Prüfung in der ${targetLabel} läuft…`
-                : "Änderungen werden ausgeführt…"}
-            </p>
-          )}
-          {status === "checked" && checked.current === fingerprint && (
-            <p role="status" className="text-sm text-emerald-600">
-              Prüfung erfolgreich. Bereit zur Bestätigung.
-            </p>
-          )}
-          {error && (
-            <p role="alert" className="whitespace-pre-wrap text-sm text-destructive">
-              {error}
-            </p>
-          )}
+              </motion.div>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {destructive.length > 0 && (
+              <motion.div
+                key="presence"
+                {...appear("drop")}
+                className="flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs"
+              >
+                <p className="font-medium text-destructive">
+                  {destructive.length === 1
+                    ? "Eine Anweisung löscht Spalten samt Daten:"
+                    : `${destructive.length} Anweisungen löschen Spalten samt Daten:`}
+                </p>
+                <ul className="max-h-24 overflow-auto font-mono text-[11px]">
+                  {destructive.map((statement) => (
+                    <li key={statement} className="truncate">
+                      {statement}
+                    </li>
+                  ))}
+                </ul>
+                <Label className="flex flex-col items-start gap-1 text-xs font-normal">
+                  <span>
+                    Zum Ausführen den Objektnamen <strong>{side.objectName}</strong> eingeben
+                  </span>
+                  <Input
+                    value={confirmation}
+                    onChange={(event) => setConfirmation(event.target.value)}
+                    className="h-8 font-mono text-xs"
+                    aria-label="Objektnamen bestätigen"
+                    disabled={busy}
+                  />
+                </Label>
+              </motion.div>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {busy && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                role="status"
+                className="flex items-center gap-2 text-sm"
+              >
+                <LoaderIcon className="size-4 animate-spin" />
+                {status === "checking"
+                  ? `Prüfung in der ${targetLabel} läuft…`
+                  : "Änderungen werden ausgeführt…"}
+              </motion.p>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {status === "checked" && checked.current === fingerprint && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                role="status"
+                className="text-sm text-emerald-600"
+              >
+                Prüfung erfolgreich. Bereit zur Bestätigung.
+              </motion.p>
+            )}
+          </AnimatePresence>
+          <InlineError className="whitespace-pre-wrap text-sm text-destructive">
+            {error}
+          </InlineError>
           <DialogFooter>
             <Button
               variant={confirmDiscard ? "destructive" : "ghost"}
@@ -222,11 +254,13 @@ export function CompareApplyDialog({
             <Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>
               Zurück zum Entwurf
             </Button>
-            {status === "error" && (
-              <Button variant="outline" onClick={() => void check()}>
-                Erneut prüfen
-              </Button>
-            )}
+            <AnimatePresence initial={false}>
+              {status === "error" && (
+                <PresenceButton key="presence" variant="outline" onClick={() => void check()}>
+                  Erneut prüfen
+                </PresenceButton>
+              )}
+            </AnimatePresence>
             <Button
               variant={destructive.length > 0 ? "destructive" : "default"}
               disabled={

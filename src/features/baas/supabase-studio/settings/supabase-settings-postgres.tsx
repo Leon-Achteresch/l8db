@@ -1,6 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SlidersHorizontal } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -127,17 +130,21 @@ export function SupabaseSettingsPostgres({ reference }: { reference: string }) {
             <Button type="submit" size="sm" disabled={busy || !dirty}>
               {busy ? "Speichere…" : "Speichern"}
             </Button>
-            {Object.keys(draft).length > 0 && (
-              <Button type="button" variant="ghost" size="sm" onClick={() => setDraft({})}>
-                Verwerfen
-              </Button>
-            )}
+            <AnimatePresence initial={false}>
+              {Object.keys(draft).length > 0 && (
+                <PresenceButton
+                  key="presence"
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setDraft({})}
+                >
+                  Verwerfen
+                </PresenceButton>
+              )}
+            </AnimatePresence>
           </div>
-          {error && (
-            <p role="alert" className="text-xs text-destructive">
-              {error}
-            </p>
-          )}
+          <InlineError className="text-xs text-destructive">{error}</InlineError>
         </form>
       )}
       {confirming && (

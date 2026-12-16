@@ -1,7 +1,10 @@
 import { ExternalLink, LoaderCircle, Unplug } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { t3Connect, t3Disconnect, t3Open } from "@/lib/db/t3";
+import { appear } from "@/lib/motion-presets";
 import { useT3Status } from "@/lib/t3/status";
 
 export function T3SettingsPanel({ onChange }: { onChange: () => void }) {
@@ -53,18 +56,28 @@ export function T3SettingsPanel({ onChange }: { onChange: () => void }) {
             Verbinden
           </Button>
         )}
-        {status.running && (
-          <Button
-            size="xs"
-            variant="ghost"
-            onClick={() => void t3Open().catch((reason) => setError(String(reason)))}
-          >
-            <ExternalLink />
-            T3 Code öffnen
-          </Button>
-        )}
+        <AnimatePresence initial={false}>
+          {status.running && (
+            <PresenceButton
+              key="presence"
+              exit={false}
+              size="xs"
+              variant="ghost"
+              onClick={() => void t3Open().catch((reason) => setError(String(reason)))}
+            >
+              <ExternalLink />
+              T3 Code öffnen
+            </PresenceButton>
+          )}
+        </AnimatePresence>
       </div>
-      {error && <p className="text-destructive">{error}</p>}
+      <AnimatePresence initial={false}>
+        {error && (
+          <motion.p key="presence" {...appear("drop")} className="text-destructive">
+            {error}
+          </motion.p>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

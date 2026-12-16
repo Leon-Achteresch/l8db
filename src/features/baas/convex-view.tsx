@@ -1,7 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, Cloud, Plus, RefreshCw } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +18,7 @@ import {
   convexProjects,
 } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear, presence } from "@/lib/motion-presets";
 import { BaasDisconnectButton } from "./baas-disconnect-button";
 import { BaasStudioFooter } from "./baas-studio-footer";
 import { BaasStudioHeader } from "./baas-studio-header";
@@ -203,18 +207,21 @@ export function ConvexView({ initialId }: { initialId?: string }) {
           </div>
           <p className="mt-2 text-sm text-muted-foreground">Teams, Projekte und Deployments.</p>
         </div>
-        {selected && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setError(null);
-              setAdding((value) => !value);
-            }}
-          >
-            <Plus className="size-3.5" /> Hinzufügen
-          </Button>
-        )}
+        <AnimatePresence initial={false}>
+          {selected && (
+            <PresenceButton
+              key="presence"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setError(null);
+                setAdding((value) => !value);
+              }}
+            >
+              <Plus className="size-3.5" /> Hinzufügen
+            </PresenceButton>
+          )}
+        </AnimatePresence>
       </header>
       {profiles.isPending ? (
         <p className="text-sm text-muted-foreground">Teams werden geladen…</p>
@@ -224,86 +231,95 @@ export function ConvexView({ initialId }: { initialId?: string }) {
         </p>
       ) : (
         <>
-          {(!selected || adding) && (
-            <section className="mb-6 max-w-xl rounded-2xl border bg-card p-6">
-              <div className="mb-5 flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                <Cloud className="size-5" />
-              </div>
-              <h2 className="text-lg font-semibold">Convex verbinden</h2>
-              <div ref={selfHostedFeature.ref} className="mt-3 flex items-center gap-2">
-                <fieldset aria-label="Hosting" className="m-0 flex min-w-0 rounded-lg border p-0.5">
-                  {[false, true].map((option) => (
-                    <button
-                      key={String(option)}
-                      type="button"
-                      aria-pressed={selfHosted === option}
-                      onClick={() => {
-                        setSelfHosted(option);
-                        setToken("");
-                        setError(null);
-                      }}
-                      className={`rounded-md px-3 py-1 text-xs transition-colors ${selfHosted === option ? "bg-primary/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground"}`}
-                    >
-                      {option ? "Selbst gehostet" : "Cloud"}
-                    </button>
-                  ))}
-                </fieldset>
-                {selfHostedFeature.isNew && <NewBadge />}
-              </div>
-              <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-                {selfHosted
-                  ? "Backend-URL (CONVEX_CLOUD_ORIGIN) und einen Admin-Key aus ./generate_admin_key.sh eingeben. l8db speichert den Key im OS-Schlüsselbund."
-                  : "Team-ID und Team Access Token aus den Convex-Team-Einstellungen eingeben. l8db speichert den Token im OS-Schlüsselbund."}
-              </p>
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void connect();
-                }}
-                className="mt-5 flex flex-col gap-3"
+          <AnimatePresence initial={false}>
+            {(!selected || adding) && (
+              <motion.section
+                key="presence"
+                {...appear("rise")}
+                className="mb-6 max-w-xl rounded-2xl border bg-card p-6"
               >
-                {selfHosted ? (
+                <div className="mb-5 flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                  <Cloud className="size-5" />
+                </div>
+                <h2 className="text-lg font-semibold">Convex verbinden</h2>
+                <div ref={selfHostedFeature.ref} className="mt-3 flex items-center gap-2">
+                  <fieldset
+                    aria-label="Hosting"
+                    className="m-0 flex min-w-0 rounded-lg border p-0.5"
+                  >
+                    {[false, true].map((option) => (
+                      <button
+                        key={String(option)}
+                        type="button"
+                        aria-pressed={selfHosted === option}
+                        onClick={() => {
+                          setSelfHosted(option);
+                          setToken("");
+                          setError(null);
+                        }}
+                        className={`rounded-md px-3 py-1 text-xs transition-colors ${selfHosted === option ? "bg-primary/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+                      >
+                        {option ? "Selbst gehostet" : "Cloud"}
+                      </button>
+                    ))}
+                  </fieldset>
+                  {selfHostedFeature.isNew && <NewBadge />}
+                </div>
+                <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                  {selfHosted
+                    ? "Backend-URL (CONVEX_CLOUD_ORIGIN) und einen Admin-Key aus ./generate_admin_key.sh eingeben. l8db speichert den Key im OS-Schlüsselbund."
+                    : "Team-ID und Team Access Token aus den Convex-Team-Einstellungen eingeben. l8db speichert den Token im OS-Schlüsselbund."}
+                </p>
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void connect();
+                  }}
+                  className="mt-5 flex flex-col gap-3"
+                >
+                  {selfHosted ? (
+                    <Input
+                      value={url}
+                      onChange={(event) => setUrl(event.target.value)}
+                      placeholder="Backend-URL, z. B. http://127.0.0.1:3210"
+                      aria-label="Convex Backend-URL"
+                      autoComplete="off"
+                      spellCheck={false}
+                      required
+                    />
+                  ) : (
+                    <Input
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={teamId}
+                      onChange={(event) => setTeamId(event.target.value)}
+                      placeholder="Team-ID"
+                      aria-label="Convex Team-ID"
+                      required
+                    />
+                  )}
                   <Input
-                    value={url}
-                    onChange={(event) => setUrl(event.target.value)}
-                    placeholder="Backend-URL, z. B. http://127.0.0.1:3210"
-                    aria-label="Convex Backend-URL"
+                    type="password"
+                    value={token}
+                    onChange={(event) => setToken(event.target.value)}
+                    placeholder={selfHosted ? "Admin-Key" : "Team Access Token"}
+                    aria-label={selfHosted ? "Convex Admin-Key" : "Convex Team Access Token"}
                     autoComplete="off"
                     spellCheck={false}
                     required
                   />
-                ) : (
-                  <Input
-                    type="number"
-                    min="1"
-                    step="1"
-                    value={teamId}
-                    onChange={(event) => setTeamId(event.target.value)}
-                    placeholder="Team-ID"
-                    aria-label="Convex Team-ID"
-                    required
-                  />
-                )}
-                <Input
-                  type="password"
-                  value={token}
-                  onChange={(event) => setToken(event.target.value)}
-                  placeholder={selfHosted ? "Admin-Key" : "Team Access Token"}
-                  aria-label={selfHosted ? "Convex Admin-Key" : "Convex Team Access Token"}
-                  autoComplete="off"
-                  spellCheck={false}
-                  required
-                />
-                <Button
-                  type="submit"
-                  disabled={busy || !token || !(selfHosted ? url.trim() : teamId)}
-                  className="self-start"
-                >
-                  {busy ? "Verbinde…" : selfHosted ? "Instanz verbinden" : "Team verbinden"}
-                </Button>
-              </form>
-            </section>
-          )}
+                  <Button
+                    type="submit"
+                    disabled={busy || !token || !(selfHosted ? url.trim() : teamId)}
+                    className="self-start"
+                  >
+                    {busy ? "Verbinde…" : selfHosted ? "Instanz verbinden" : "Team verbinden"}
+                  </Button>
+                </form>
+              </motion.section>
+            )}
+          </AnimatePresence>
           {selected && (
             <>
               <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
@@ -360,40 +376,42 @@ export function ConvexView({ initialId }: { initialId?: string }) {
                   ))}
                 </div>
               )}
-              {projects.data && (history.length > 0 || projects.data.pagination.hasMore) && (
-                <div className="mt-5 flex justify-end gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={history.length === 0}
-                    onClick={() => {
-                      const previous = history.at(-1) ?? null;
-                      setHistory((items) => items.slice(0, -1));
-                      setCursor(previous || null);
-                    }}
+              <AnimatePresence initial={false}>
+                {projects.data && (history.length > 0 || projects.data.pagination.hasMore) && (
+                  <motion.div
+                    key="presence"
+                    {...presence("rise")}
+                    className="mt-5 flex justify-end gap-2"
                   >
-                    Zurück
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={!projects.data.pagination.nextCursor}
-                    onClick={() => {
-                      setHistory((items) => [...items, cursor ?? ""]);
-                      setCursor(projects.data.pagination.nextCursor);
-                    }}
-                  >
-                    Weiter
-                  </Button>
-                </div>
-              )}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={history.length === 0}
+                      onClick={() => {
+                        const previous = history.at(-1) ?? null;
+                        setHistory((items) => items.slice(0, -1));
+                        setCursor(previous || null);
+                      }}
+                    >
+                      Zurück
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={!projects.data.pagination.nextCursor}
+                      onClick={() => {
+                        setHistory((items) => [...items, cursor ?? ""]);
+                        setCursor(projects.data.pagination.nextCursor);
+                      }}
+                    >
+                      Weiter
+                    </Button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </>
           )}
-          {error && (
-            <p role="alert" className="mt-4 text-sm text-destructive">
-              {error}
-            </p>
-          )}
+          <InlineError className="mt-4 text-sm text-destructive">{error}</InlineError>
         </>
       )}
     </div>

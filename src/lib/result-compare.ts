@@ -1,4 +1,4 @@
-import { canonicalValue, compareTableData, DataCompareError, rowKeyText } from "@/lib/data-compare";
+import { canonicalValue, compareTableData, DataCompareError } from "@/lib/data-compare";
 import type { QueryResult } from "@/lib/db";
 import { type ColumnMask, DEFAULT_MASK_TEXT, maskValue } from "@/lib/masking";
 import { DEFAULT_SELECT_ROW_LIMIT } from "@/lib/select-row-limit";
@@ -80,13 +80,40 @@ function sharedColumns(before: QueryResult, after: QueryResult): string[] {
 }
 
 function uniqueAndPresent(rows: Record<string, unknown>[], column: string): boolean {
-  const seen = new Set<string>();
-  for (const row of rows) {
-    const value = row[column];
+  const seenText = new Set<string>();
+  let seenOther: Set<string> | null = null;
+  let boolMask = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const value = rows[i][column];
     if (value === null || value === undefined) return false;
-    const text = canonicalValue(value);
-    if (seen.has(text)) return false;
-    seen.add(text);
+    const t = typeof value;
+    if (t === "string") {
+      if (seenText.has(value as string)) return false;
+      seenText.add(value as string);
+    } else if (t === "number") {
+      const text = Number.isNaN(value) ? "NaN" : String(value);
+      if (seenText.has(text)) return false;
+      seenText.add(text);
+    } else if (t === "boolean") {
+      const bit = value ? 1 : 2;
+      if ((boolMask & bit) !== 0) return false;
+      boolMask |= bit;
+    } else if (t === "bigint") {
+      const text = (value as bigint).toString();
+      if (seenText.has(text)) return false;
+      seenText.add(text);
+    } else {
+      const text = canonicalValue(value);
+      if (text.startsWith("s:")) {
+        const inner = text.slice(2);
+        if (seenText.has(inner)) return false;
+        seenText.add(inner);
+      } else {
+        if (!seenOther) seenOther = new Set();
+        if (seenOther.has(text)) return false;
+        seenOther.add(text);
+      }
+    }
   }
   return true;
 }
@@ -98,12 +125,44 @@ export function detectKeyColumns(before: QueryResult, after: QueryResult): strin
   return key ? [key] : [];
 }
 
-function indexByKey(rows: Record<string, unknown>[], keyColumns: string[]): Map<string, number> {
-  const index = new Map<string, number>();
-  rows.forEach((row, position) => {
-    index.set(rowKeyText(row, keyColumns), position);
-  });
+function indexByRef(rows: Record<string, unknown>[]): Map<Record<string, unknown>, number> {
+  const index = new Map<Record<string, unknown>, number>();
+  for (let i = 0; i < rows.length; i++) index.set(rows[i], i);
   return index;
+}
+
+function wholeRowKey(row: Record<string, unknown>, columns: string[]): string {
+  const len = columns.length;
+  let out = "";
+  for (let i = 0; i < len; i++) {
+    const value = row[columns[i]];
+    if (value === null || value === undefined) {
+      out += "n;";
+    } else {
+      const t = typeof value;
+      if (t === "string") {
+        const s = value as string;
+        out += `s${s.length}:${s};`;
+      } else if (t === "number") {
+        const s = Number.isNaN(value) ? "NaN" : String(value);
+        out += `s${s.length}:${s};`;
+      } else if (t === "boolean") {
+        out += value ? "b1;" : "b0;";
+      } else if (t === "bigint") {
+        const s = (value as bigint).toString();
+        out += `s${s.length}:${s};`;
+      } else {
+        const c = canonicalValue(value);
+        if (c.startsWith("s:")) {
+          const inner = c.slice(2);
+          out += `s${inner.length}:${inner};`;
+        } else {
+          out += `c${c.length}:${c};`;
+        }
+      }
+    }
+  }
+  return out;
 }
 
 function position(row: number, total: number): number {
@@ -122,29 +181,35 @@ function byKey(
     left: before.rows,
     right: after.rows,
   });
-  const beforeIndex = indexByKey(before.rows, keyColumns);
-  const afterIndex = indexByKey(after.rows, keyColumns);
   const changes: ResultChange[] = [];
-  for (const entry of compared.rows) {
-    if (entry.category === "equal") continue;
-    const kind: ResultChangeKind =
-      entry.category === "only_left"
-        ? "removed"
-        : entry.category === "only_right"
-          ? "added"
-          : "changed";
-    const removed = kind === "removed";
-    const row = (removed ? beforeIndex : afterIndex).get(entry.keyText) ?? 0;
-    changes.push({
-      id: `${kind}:${entry.keyText}`,
-      kind,
-      key: entry.keyValues,
-      row,
-      before: entry.left,
-      after: entry.right,
-      changed: entry.differences.map((difference) => difference.column),
-      position: position(row, (removed ? before : after).rows.length),
-    });
+  if (compared.counts.only_left + compared.counts.only_right + compared.counts.changed > 0) {
+    const beforeIndex = compared.counts.only_left > 0 ? indexByRef(before.rows) : null;
+    const afterIndex =
+      compared.counts.only_right + compared.counts.changed > 0 ? indexByRef(after.rows) : null;
+    for (let i = 0; i < compared.rows.length; i++) {
+      const entry = compared.rows[i];
+      if (entry.category === "equal") continue;
+      const kind: ResultChangeKind =
+        entry.category === "only_left"
+          ? "removed"
+          : entry.category === "only_right"
+            ? "added"
+            : "changed";
+      const removed = kind === "removed";
+      const row = removed
+        ? (beforeIndex?.get(entry.left as Record<string, unknown>) ?? 0)
+        : (afterIndex?.get(entry.right as Record<string, unknown>) ?? 0);
+      changes.push({
+        id: `${kind}:${entry.keyText}`,
+        kind,
+        key: entry.keyValues,
+        row,
+        before: entry.left,
+        after: entry.right,
+        changed: entry.differences.map((difference) => difference.column),
+        position: position(row, (removed ? before : after).rows.length),
+      });
+    }
   }
   return {
     changes,
@@ -163,53 +228,64 @@ function byWholeRow(
   columns: string[],
 ): Pick<ResultComparison, "changes" | "counts"> {
   const available = new Map<string, number[]>();
-  for (let index = after.rows.length - 1; index >= 0; index--) {
-    const key = rowKeyText(after.rows[index], columns);
+  const afterRows = after.rows;
+  for (let index = afterRows.length - 1; index >= 0; index--) {
+    const key = wholeRowKey(afterRows[index], columns);
     const positions = available.get(key);
     if (positions) positions.push(index);
     else available.set(key, [index]);
   }
   const removed: number[] = [];
-  before.rows.forEach((row, index) => {
-    const key = rowKeyText(row, columns);
+  const beforeRows = before.rows;
+  for (let index = 0; index < beforeRows.length; index++) {
+    const key = wholeRowKey(beforeRows[index], columns);
     const positions = available.get(key);
     if (!positions) {
       removed.push(index);
-      return;
+      continue;
     }
     positions.pop();
     if (positions.length === 0) available.delete(key);
-  });
-  const added = Array.from(available.values()).flat();
-  const changes: ResultChange[] = [
-    ...removed.map((row) => ({
+  }
+  const added: number[] = [];
+  for (const positions of available.values()) {
+    for (let i = 0; i < positions.length; i++) added.push(positions[i]);
+  }
+  const changes: ResultChange[] = new Array(removed.length + added.length);
+  let outIdx = 0;
+  for (let i = 0; i < removed.length; i++) {
+    const row = removed[i];
+    changes[outIdx++] = {
       id: `removed:${row}`,
-      kind: "removed" as const,
+      kind: "removed",
       key: null,
       row,
-      before: before.rows[row],
+      before: beforeRows[row],
       after: null,
       changed: [],
-      position: position(row, before.rows.length),
-    })),
-    ...added.map((row) => ({
+      position: position(row, beforeRows.length),
+    };
+  }
+  for (let i = 0; i < added.length; i++) {
+    const row = added[i];
+    changes[outIdx++] = {
       id: `added:${row}`,
-      kind: "added" as const,
+      kind: "added",
       key: null,
       row,
       before: null,
-      after: after.rows[row],
+      after: afterRows[row],
       changed: [],
-      position: position(row, after.rows.length),
-    })),
-  ];
+      position: position(row, afterRows.length),
+    };
+  }
   return {
     changes,
     counts: {
       added: added.length,
       removed: removed.length,
       changed: 0,
-      equal: after.rows.length - added.length,
+      equal: afterRows.length - added.length,
     },
   };
 }
@@ -219,13 +295,16 @@ export function compareResults(
   after: QueryResult,
   keyColumns: string[],
 ): ResultComparison {
-  const shared = sharedColumns(before, after);
+  const beforeSet = new Set(before.columns);
+  const afterSet = new Set(after.columns);
+  const shared = after.columns.filter((column) => beforeSet.has(column));
+  const sharedSet = new Set(shared);
   const columns = {
     shared,
-    added: after.columns.filter((column) => !before.columns.includes(column)),
-    removed: before.columns.filter((column) => !after.columns.includes(column)),
+    added: after.columns.filter((column) => !beforeSet.has(column)),
+    removed: before.columns.filter((column) => !afterSet.has(column)),
   };
-  const keys = keyColumns.filter((column) => shared.includes(column));
+  const keys = keyColumns.filter((column) => sharedSet.has(column));
   const empty = { changes: [], counts: { added: 0, removed: 0, changed: 0, equal: 0 } };
   if (shared.length === 0)
     return {
@@ -235,13 +314,14 @@ export function compareResults(
       error: "Die beiden Läufe haben keine gemeinsame Spalte.",
     };
   try {
+    const keySet = new Set(keys);
     const compared =
       keys.length > 0
         ? byKey(
             before,
             after,
             keys,
-            shared.filter((column) => !keys.includes(column)),
+            shared.filter((column) => !keySet.has(column)),
           )
         : byWholeRow(before, after, shared);
     compared.changes.sort((left, right) => left.position - right.position);

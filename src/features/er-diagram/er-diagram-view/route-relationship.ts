@@ -55,6 +55,12 @@ export function routeRelationship(
 ): ErPoint[] | null {
   const start = { x: source.x + 24, y: source.y };
   const end = { x: target.x - 24, y: target.y };
+  if (obstacles.length === 0 && previousRoutes.length === 0) {
+    if (start.y === end.y) {
+      return source.x === target.x ? [source] : [source, target];
+    }
+    return simplify([source, start, { x: end.x, y: start.y }, end, target]);
+  }
   const xs = [
     ...new Set([
       start.x,

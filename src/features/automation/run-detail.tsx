@@ -6,6 +6,7 @@ import {
   SquareIcon,
   StepForwardIcon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,6 +28,7 @@ import { useAutomationStore } from "@/lib/automation/store";
 import { toast } from "@/lib/automation/toast";
 import { useNow } from "@/lib/automation/use-now";
 import { cancelAutomationRun, getAutomationRun, type RunTaskInput } from "@/lib/db/automation";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { RunLog } from "./run-log";
 import { RunOutputs } from "./run-outputs";
@@ -217,22 +219,33 @@ export function RunDetail({ runId }: Props) {
             </div>
           ))}
         </dl>
-        {current && (
-          <p className="text-xs text-primary" aria-live="polite">
-            Schritt {current.seq}: {current.stepName} …
-          </p>
-        )}
-        {summary.error && (
-          <div
-            role="alert"
-            className="rounded-xl border border-destructive/25 bg-destructive/6 px-3.5 py-2.5"
-          >
-            <p className="text-xs font-semibold text-destructive">Fehler</p>
-            <p className="mt-0.5 text-[13px] break-words whitespace-pre-wrap text-foreground/90">
-              {summary.error}
-            </p>
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {current && (
+            <motion.p
+              key="presence"
+              {...presence("rise")}
+              className="text-xs text-primary"
+              aria-live="polite"
+            >
+              Schritt {current.seq}: {current.stepName} …
+            </motion.p>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {summary.error && (
+            <motion.div
+              key="presence"
+              {...presence("drop")}
+              role="alert"
+              className="rounded-xl border border-destructive/25 bg-destructive/6 px-3.5 py-2.5"
+            >
+              <p className="text-xs font-semibold text-destructive">Fehler</p>
+              <p className="mt-0.5 text-[13px] break-words whitespace-pre-wrap text-foreground/90">
+                {summary.error}
+              </p>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </header>
 
       <section aria-labelledby="run-timeline-title" className="flex flex-col gap-2">

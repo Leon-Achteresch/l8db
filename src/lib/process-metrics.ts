@@ -1,59 +1,46 @@
-import { createElement } from "react";
-import { toast } from "sonner";
+import { useConnectionsStore } from "@/lib/connections";
 import { type ProcessStats, processStats } from "@/lib/db/process-stats";
-import { lockedSetting } from "@/lib/organization-state";
-import { USAGE_METRICS_CONSENT, useSettingsStore } from "@/lib/settings";
-import { metricsEnabled, recordProcessStats } from "@/lib/telemetry";
-import { websiteUrl } from "@/lib/website";
+import { useTableTabs } from "@/lib/table-tabs";
+import {
+  currentRoute,
+  type MetricSample,
+  type PerformanceState,
+  performanceMetricsAllowed,
+  processMetricSamples,
+  recordPerformance,
+} from "@/lib/telemetry";
 
 export const PROCESS_METRICS_INTERVAL_MS = 5 * 60_000;
 
-export function processMetricsAllowed(): boolean {
-  return (
-    metricsEnabled() &&
-    (useSettingsStore.getState().usageMetricsConsent >= USAGE_METRICS_CONSENT ||
-      lockedSetting("usageMetrics"))
+type PageState = Pick<Document, "visibilityState" | "getElementsByTagName"> & {
+  documentElement: Pick<HTMLElement, "hasAttribute">;
+};
+
+export function performanceState(windows: number, page: PageState = document): PerformanceState {
+  const { activeId, connections } = useConnectionsStore.getState();
+  return {
+    uptimeMs: performance.now(),
+    windows,
+    tabs: useTableTabs.getState().tabs.length,
+    idle: page.documentElement.hasAttribute("data-user-idle"),
+    visible: page.visibilityState === "visible",
+    kind: connections.find((connection) => connection.id === activeId)?.kind ?? null,
+    route: currentRoute(),
+  };
+}
+
+export function processSamples(stats: ProcessStats, page: PageState = document): MetricSample[] {
+  return processMetricSamples(
+    stats,
+    performanceState(stats.windows, page),
+    page.getElementsByTagName("*").length,
   );
 }
 
-export const PROCESS_METRICS_DECLINED = 1;
+let last: { at: number; stats: ProcessStats } | null = null;
 
-export function processMetricsConsentNeeded(): boolean {
-  const { usageMetrics, usageMetricsConsent } = useSettingsStore.getState();
-  return (
-    metricsEnabled() && usageMetrics && usageMetricsConsent === 0 && !lockedSetting("usageMetrics")
-  );
-}
-
-export function askProcessMetricsConsent(): void {
-  if (!processMetricsConsentNeeded()) return;
-  toast("RAM- und CPU-Werte teilen?", {
-    id: "process-metrics-consent",
-    duration: Number.POSITIVE_INFINITY,
-    description: createElement(
-      "span",
-      null,
-      "Zusätzlich zu den Nutzungsdaten alle 5 Minuten RAM- und CPU-Verbrauch von l8db mit Betriebssystem und grober Geräteklasse an Sentry (EU). ",
-      createElement(
-        "a",
-        {
-          href: websiteUrl("/datenschutz"),
-          target: "_blank",
-          rel: "noreferrer",
-          className: "underline underline-offset-2",
-        },
-        "Datenschutzerklärung",
-      ),
-    ),
-    action: {
-      label: "Teilen",
-      onClick: () => useSettingsStore.getState().setUsageMetrics(true),
-    },
-    cancel: {
-      label: "Nein",
-      onClick: () => useSettingsStore.setState({ usageMetricsConsent: PROCESS_METRICS_DECLINED }),
-    },
-  });
+export function recentProcessStats(): ProcessStats | null {
+  return last && Date.now() - last.at < 2 * PROCESS_METRICS_INTERVAL_MS ? last.stats : null;
 }
 
 interface ProcessMetricsOptions {
@@ -65,8 +52,8 @@ interface ProcessMetricsOptions {
 
 export function startProcessMetrics({
   sample = processStats,
-  enabled = processMetricsAllowed,
-  record = recordProcessStats,
+  enabled = performanceMetricsAllowed,
+  record = (stats) => recordPerformance(processSamples(stats)),
   intervalMs = PROCESS_METRICS_INTERVAL_MS,
 }: ProcessMetricsOptions = {}): () => void {
   let running = false;
@@ -76,7 +63,9 @@ export function startProcessMetrics({
     running = true;
     sample()
       .then((stats) => {
-        if (!stopped && enabled()) record(stats);
+        if (stopped || !enabled()) return;
+        last = { at: Date.now(), stats };
+        record(stats);
       })
       .catch(() => undefined)
       .finally(() => {

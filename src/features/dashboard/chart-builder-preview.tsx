@@ -1,11 +1,13 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { ChartColumnIcon, CheckIcon, CircleAlertIcon, Table2Icon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo } from "react";
 import { PanelErrorBoundary } from "@/components/error-boundary/panel-error-boundary";
 import { Skeleton } from "@/components/ui/skeleton";
 import { queryErrorMessage } from "@/lib/connection-url";
 import { autoSubtitle, CHARTS, type Dataset, type Widget } from "@/lib/dashboards";
 import type { QueryResult } from "@/lib/db";
+import { appear } from "@/lib/motion-presets";
 import { ChartPreviewTable } from "./chart-preview-table";
 import { CHART_RENDERERS, ChartHeadline, ChartLegend } from "./charts";
 import { SourceCompare } from "./charts/source-compare";
@@ -104,21 +106,37 @@ export function ChartBuilderPreview({
           <p className="truncate text-sm font-medium">
             {widget.title || dataset.name || CHARTS[widget.chart].label}
           </p>
-          {subtitle && <p className="mt-0.5 truncate text-xs text-muted-foreground">{subtitle}</p>}
-          {!noSource && !problem && !updating && query.isSuccess && (
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
-              {options.showValue &&
-                summary &&
-                (summaryPending ? (
-                  <Skeleton className="h-8 w-28" />
-                ) : (
-                  (summary.value !== null || summary.text) && (
-                    <ChartHeadline summary={summary} options={options} />
-                  )
-                ))}
-              <ChartLegend items={legend} className="ml-auto justify-end" />
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {subtitle && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="mt-0.5 truncate text-xs text-muted-foreground"
+              >
+                {subtitle}
+              </motion.p>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {!noSource && !problem && !updating && query.isSuccess && (
+              <motion.div
+                key="presence"
+                {...appear("rise")}
+                className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5"
+              >
+                {options.showValue &&
+                  summary &&
+                  (summaryPending ? (
+                    <Skeleton className="h-8 w-28" />
+                  ) : (
+                    (summary.value !== null || summary.text) && (
+                      <ChartHeadline summary={summary} options={options} />
+                    )
+                  ))}
+                <ChartLegend items={legend} className="ml-auto justify-end" />
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
         <div className="min-h-0 flex-1">
           {noSource ? (

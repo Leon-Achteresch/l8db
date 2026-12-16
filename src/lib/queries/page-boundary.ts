@@ -1,11 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
-import {
-  type DatabaseKind,
-  type TableColumnMetadata,
-  type TableData,
-  type TablePageBoundary,
-  tableColumnList,
-} from "@/lib/db";
+import { type TableColumnMetadata, tableColumnList } from "@/lib/db/columns";
+import type { DatabaseKind } from "@/lib/db/providers";
+import type { TablePageBoundary } from "@/lib/db/rows";
+import type { TableData } from "@/lib/db/types";
 
 export const ROWS_WINDOW_STALE_MS = 30_000;
 

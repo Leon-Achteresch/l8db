@@ -1,7 +1,9 @@
 import { BookmarkIcon, ChartColumnIcon, CopyIcon, EllipsisIcon, Trash2Icon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { IconMenu, IconMenuContent, IconMenuItem, IconMenuSeparator } from "@/components/icon-menu";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -23,6 +25,7 @@ import {
   widgetOptions,
 } from "@/lib/dashboards";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 import { scrollBehavior } from "@/lib/scroll-behavior";
 import { ChartBuilderPreview } from "../chart-builder-preview";
 import { ChartDataStep } from "../chart-data-step";
@@ -238,9 +241,17 @@ export function ChartStudio({
             />
             <p className="flex items-center gap-1.5 px-1 text-[11px] text-muted-foreground">
               {tab.isNew ? "Neuer Chart" : "Chart bearbeiten"}
-              {tab.dirty && (
-                <span className="text-amber-600 dark:text-amber-400">· ungespeichert</span>
-              )}
+              <AnimatePresence initial={false}>
+                {tab.dirty && (
+                  <motion.span
+                    key="dirty"
+                    className="inline-block text-amber-600 dark:text-amber-400"
+                    {...presence("rise")}
+                  >
+                    · ungespeichert
+                  </motion.span>
+                )}
+              </AnimatePresence>
               {feature.isNew && <NewBadge />}
             </p>
           </div>
@@ -287,16 +298,20 @@ export function ChartStudio({
             <Button variant="ghost" size="sm" onClick={close}>
               {tab.dirty ? "Verwerfen" : "Schließen"}
             </Button>
-            {!tab.isNew && (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!canFinish || !tab.dirty}
-                onClick={() => onSave(finished, false)}
-              >
-                Speichern
-              </Button>
-            )}
+            <AnimatePresence initial={false}>
+              {!tab.isNew && (
+                <PresenceButton
+                  key="presence"
+                  exit={false}
+                  variant="outline"
+                  size="sm"
+                  disabled={!canFinish || !tab.dirty}
+                  onClick={() => onSave(finished, false)}
+                >
+                  Speichern
+                </PresenceButton>
+              )}
+            </AnimatePresence>
             <Button size="sm" disabled={!canFinish} onClick={() => onSave(finished, true)}>
               {tab.isNew ? "Zum Dashboard hinzufügen" : "Speichern & schließen"}
             </Button>
@@ -381,7 +396,13 @@ export function ChartStudio({
             </Tabs>
           </main>
           <div className="flex min-h-0 flex-col border-l">
-            {variablesBar && <div className="border-b px-4 py-2.5">{variablesBar}</div>}
+            <AnimatePresence initial={false}>
+              {variablesBar && (
+                <motion.div key="presence" {...presence("rise")} className="border-b px-4 py-2.5">
+                  {variablesBar}
+                </motion.div>
+              )}
+            </AnimatePresence>
             <ChartBuilderPreview
               widget={finished.widget}
               dataset={finished.dataset}

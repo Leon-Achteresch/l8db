@@ -1,4 +1,5 @@
 import { OctagonAlertIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { presence } from "@/lib/motion-presets";
 
 export function AiProductionConfirmDialog({
   name,
@@ -56,20 +58,26 @@ export function AiProductionConfirmDialog({
               Verbindung trotzdem gesperrt.
             </DialogDescription>
           </DialogHeader>
-          {step === 2 && (
-            <label className="block space-y-1.5 text-xs">
-              <span className="text-muted-foreground">
-                Zur Bestätigung <span className="font-mono text-foreground">{name}</span> eingeben
-              </span>
-              <Input
-                autoFocus
-                value={typed}
-                onChange={(event) => setTyped(event.target.value)}
-                aria-label="Verbindungsname zur Bestätigung"
-                className="font-mono"
-              />
-            </label>
-          )}
+          <AnimatePresence initial={false}>
+            {step === 2 && (
+              <motion.label
+                key="presence"
+                {...presence("rise")}
+                className="block space-y-1.5 text-xs"
+              >
+                <span className="text-muted-foreground">
+                  Zur Bestätigung <span className="font-mono text-foreground">{name}</span> eingeben
+                </span>
+                <Input
+                  autoFocus
+                  value={typed}
+                  onChange={(event) => setTyped(event.target.value)}
+                  aria-label="Verbindungsname zur Bestätigung"
+                  className="font-mono"
+                />
+              </motion.label>
+            )}
+          </AnimatePresence>
           <DialogFooter>
             <Button type="button" variant="ghost" size="sm" onClick={onClose}>
               Abbrechen

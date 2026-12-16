@@ -1,4 +1,5 @@
-import type { DatabaseKind, QueryResult } from "@/lib/db";
+import type { DatabaseKind } from "@/lib/db/providers";
+import type { QueryResult } from "@/lib/db/types";
 
 export interface QueryStatEntry {
   sql: string;

@@ -1,4 +1,5 @@
 import { toast } from "sonner";
+import { copyWithToast } from "@/lib/clipboard";
 import { useConnectionsStore } from "@/lib/connections";
 import { notebookToHtml, notebookToMarkdown } from "./export";
 import {
@@ -93,6 +94,12 @@ async function writeNotebookSnapshot(state: NotebookState, saveAs: boolean): Pro
     toast.error(`Notebook konnte nicht gespeichert werden: ${message(error)}`);
     return false;
   }
+}
+
+export function copyNotebook(format: "md" | "html"): void {
+  const { doc, outputs } = useNotebookStore.getState();
+  const content = format === "md" ? notebookToMarkdown(doc, outputs) : notebookToHtml(doc, outputs);
+  void copyWithToast(content, format === "md" ? "Markdown" : "HTML");
 }
 
 export async function exportNotebook(format: "md" | "html"): Promise<void> {

@@ -35,11 +35,6 @@ function isAsciiLetter(code: number): boolean {
   return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
 }
 
-function wordStart(c: string): boolean {
-  const code = c.charCodeAt(0);
-  return code < 128 ? isAsciiLetter(code) || code === 95 : WORD_START.test(c);
-}
-
 function wordPart(c: string): boolean {
   const code = c.charCodeAt(0);
   return code < 128
@@ -72,7 +67,6 @@ const BRACKET_KEYWORDS = new Set([
 ]);
 const NAME_END = /[\p{L}\p{M}\p{N}_$\])"`]/u;
 const SPACING = /\/\*[\s\S]*?\*\/|--[^\n]*(?:\n|$)|\s+/g;
-const NUMBER = /^\d*\.?\d*(?:[eE][+-]?\d+)?/;
 const ESCAPED_IDENTIFIER_KINDS = new Set<DatabaseKind>(["clickhouse", "bigquery"]);
 const BRACKET_KINDS = new Set<DatabaseKind>(["mssql", "sqlite", "sqlite_http", "odbc"]);
 const CACHE_LIMIT = 64;
@@ -94,29 +88,58 @@ const ODBC_DIALECTS: [RegExp, DatabaseKind][] = [
   [/bigquery|simba google/i, "bigquery"],
 ];
 
+const odbcDialectCache = new Map<string, DatabaseKind>();
+const ODBC_DRIVER_RE = /(?:^|[;?&])\s*driver\s*=\s*\{?([^};&]+)/i;
+
 export function tableDialect(
   kind: DatabaseKind | null | undefined,
   connectionString?: string | null,
 ): DatabaseKind | null {
   if (kind !== "odbc") return kind ?? null;
-  const raw = /(?:^|[;?&])\s*driver\s*=\s*\{?([^};&]+)/i.exec(connectionString ?? "")?.[1] ?? "";
-  let driver = raw.replace(/\+/g, " ");
-  try {
-    driver = decodeURIComponent(driver);
-  } catch {}
-  return ODBC_DIALECTS.find(([pattern]) => pattern.test(driver))?.[1] ?? "odbc";
+  const cs = connectionString ?? "";
+  const cached = odbcDialectCache.get(cs);
+  if (cached !== undefined) return cached;
+  const raw = ODBC_DRIVER_RE.exec(cs)?.[1] ?? "";
+  let driver = raw.indexOf("+") >= 0 ? raw.replace(/\+/g, " ") : raw;
+  if (driver.indexOf("%") >= 0) {
+    try {
+      driver = decodeURIComponent(driver);
+    } catch {}
+  }
+  let resolved: DatabaseKind = "odbc";
+  for (let i = 0; i < ODBC_DIALECTS.length; i++) {
+    if (ODBC_DIALECTS[i][0].test(driver)) {
+      resolved = ODBC_DIALECTS[i][1];
+      break;
+    }
+  }
+  if (odbcDialectCache.size >= 128) odbcDialectCache.clear();
+  odbcDialectCache.set(cs, resolved);
+  return resolved;
 }
 
 function skipQuoted(sql: string, start: number, close: string, backslash: boolean): number {
+  const len = sql.length;
+  const closeCode = close.charCodeAt(0);
   let i = start + 1;
-  while (i < sql.length) {
-    if (sql[i] === close) {
-      if (sql[i + 1] === close) i += 2;
+  if (!backslash) {
+    while (i < len) {
+      const next = sql.indexOf(close, i);
+      if (next < 0) return len;
+      if (sql.charCodeAt(next + 1) === closeCode) i = next + 2;
+      else return next + 1;
+    }
+    return len;
+  }
+  while (i < len) {
+    const ch = sql.charCodeAt(i);
+    if (ch === closeCode) {
+      if (sql.charCodeAt(i + 1) === closeCode) i += 2;
       else return i + 1;
-    } else if (sql[i] === "\\" && backslash) i += 2;
+    } else if (ch === 92) i += 2;
     else i++;
   }
-  return sql.length;
+  return len;
 }
 
 function nextQuotes(sql: string, quote: string): Int32Array {
@@ -162,6 +185,85 @@ function unbalancedQuotes(text: string): boolean {
   return single % 2 === 1 || double % 2 === 1;
 }
 
+function scanNumberEnd(sql: string, start: number): number {
+  const len = sql.length;
+  let i = start;
+  while (i < len) {
+    const c = sql.charCodeAt(i);
+    if (c < 48 || c > 57) break;
+    i++;
+  }
+  if (i < len && sql.charCodeAt(i) === 46) {
+    i++;
+    while (i < len) {
+      const c = sql.charCodeAt(i);
+      if (c < 48 || c > 57) break;
+      i++;
+    }
+  }
+  if (i < len) {
+    const e = sql.charCodeAt(i);
+    if (e === 101 || e === 69) {
+      let j = i + 1;
+      if (j < len) {
+        const s = sql.charCodeAt(j);
+        if (s === 43 || s === 45) j++;
+      }
+      const d = j;
+      while (j < len) {
+        const c = sql.charCodeAt(j);
+        if (c < 48 || c > 57) break;
+        j++;
+      }
+      if (j > d) i = j;
+    }
+  }
+  return i > start ? i : start + 1;
+}
+
+function scanDollarTagEnd(sql: string, start: number): number {
+  const limit = Math.min(sql.length, start + 64);
+  let j = start + 1;
+  if (j < limit && sql.charCodeAt(j) === 36) return j + 1;
+  if (j >= limit) return -1;
+  const first = sql.charCodeAt(j);
+  if (!isAsciiLetter(first) && first !== 95) return -1;
+  j++;
+  while (j < limit) {
+    const ch = sql.charCodeAt(j);
+    if (ch === 36) return j + 1;
+    if (isAsciiLetter(ch) || (ch >= 48 && ch <= 57) || ch === 95) j++;
+    else return -1;
+  }
+  return -1;
+}
+
+function isIdentOrDigitAscii(code: number): boolean {
+  return isAsciiLetter(code) || (code >= 48 && code <= 57) || code === 95 || code === 36;
+}
+
+function isSubscriptBracket(
+  sql: string,
+  tokens: TableToken[],
+  at: number,
+  quotesBox: { value: { single: Int32Array; double: Int32Array } | undefined },
+): boolean {
+  const last = tokens[tokens.length - 1];
+  if (!last) return false;
+  const field = tokens[tokens.length - 2]?.mark === ".";
+  const indexable =
+    last.mark === ")" ||
+    last.mark === "]" ||
+    (last.ident !== null && (field || last.word === null || !BRACKET_KEYWORDS.has(last.word)));
+  if (!indexable) return false;
+  if (NAME_END.test(sql[at - 1] ?? " ")) return true;
+  const gap = sql.slice(last.end, at).replace(SPACING, "");
+  if (gap !== "") return false;
+  quotesBox.value ??= { single: nextQuotes(sql, "'"), double: nextQuotes(sql, '"') };
+  if (bracketedIndexEnd(sql, at, quotesBox.value) < 0) return false;
+  return unbalancedQuotes(sql.slice(at + 1, skipQuoted(sql, at, "]", false) - 1));
+}
+
 function tokenize(sql: string, kind: DatabaseKind | null): TableToken[] {
   const tokens: TableToken[] = [];
   const hash = kind !== null && HASH_COMMENT_KINDS.has(kind);
@@ -171,88 +273,143 @@ function tokenize(sql: string, kind: DatabaseKind | null): TableToken[] {
   const brackets = kind === null || BRACKET_KINDS.has(kind);
   const arrays = kind === null || kind === "odbc";
   const escapedIdentifiers = kind !== null && ESCAPED_IDENTIFIER_KINDS.has(kind);
-  let quotes: { single: Int32Array; double: Int32Array } | undefined;
-  const subscript = (at: number) => {
-    if (!arrays) return false;
-    const last = tokens[tokens.length - 1];
-    if (!last) return false;
-    const field = tokens[tokens.length - 2]?.mark === ".";
-    const indexable =
-      last.mark === ")" ||
-      last.mark === "]" ||
-      (last.ident !== null && (field || last.word === null || !BRACKET_KEYWORDS.has(last.word)));
-    if (!indexable) return false;
-    if (NAME_END.test(sql[at - 1] ?? " ")) return true;
-    const gap = sql.slice(last.end, at).replace(SPACING, "");
-    if (gap !== "") return false;
-    quotes ??= { single: nextQuotes(sql, "'"), double: nextQuotes(sql, '"') };
-    if (bracketedIndexEnd(sql, at, quotes) < 0) return false;
-    return unbalancedQuotes(sql.slice(at + 1, skipQuoted(sql, at, "]", false) - 1));
+  const isOracle = kind === "oracle";
+  const quotesBox: { value: { single: Int32Array; double: Int32Array } | undefined } = {
+    value: undefined,
   };
+  const len = sql.length;
   let i = 0;
-  while (i < sql.length) {
-    const c = sql[i];
-    if ((c === "-" && sql[i + 1] === "-") || (hash && c === "#")) {
+  while (i < len) {
+    const code = sql.charCodeAt(i);
+    if (code <= 32) {
+      i++;
+      continue;
+    }
+    if (code < 128 && (isAsciiLetter(code) || code === 95)) {
+      if (isOracle && (code === 113 || code === 81) && sql.charCodeAt(i + 1) === 39) {
+        const opening = sql[i + 2];
+        const closing =
+          opening === "["
+            ? "]"
+            : opening === "("
+              ? ")"
+              : opening === "{"
+                ? "}"
+                : opening === "<"
+                  ? ">"
+                  : opening;
+        const end = sql.indexOf(`${closing}'`, i + 3);
+        const start = i;
+        i = end < 0 ? len : end + 2;
+        tokens.push({ word: null, ident: null, mark: "literal", start, end: i });
+        continue;
+      }
+      const start = i++;
+      let hasUpper = code >= 65 && code <= 90;
+      while (i < len) {
+        const ch = sql.charCodeAt(i);
+        if (ch < 128) {
+          if (isIdentOrDigitAscii(ch)) {
+            if (ch >= 65 && ch <= 90) hasUpper = true;
+            i++;
+          } else break;
+        } else if (WORD_PART.test(sql[i])) {
+          hasUpper = true;
+          i++;
+        } else break;
+      }
+      const raw = sql.slice(start, i);
+      const text = hasUpper ? raw.toLowerCase() : raw;
+      tokens.push({ word: text, ident: text, mark: null, start, end: i });
+      continue;
+    }
+    if (code >= 48 && code <= 57) {
+      const end = scanNumberEnd(sql, i);
+      tokens.push({ word: null, ident: null, mark: "number", start: i, end });
+      i = end;
+      continue;
+    }
+    if ((code === 45 && sql.charCodeAt(i + 1) === 45) || (hash && code === 35)) {
       const end = sql.indexOf("\n", i);
-      i = end < 0 ? sql.length : end + 1;
-    } else if (c === "/" && sql[i + 1] === "*") {
+      i = end < 0 ? len : end + 1;
+    } else if (code === 47 && sql.charCodeAt(i + 1) === 42) {
       let nesting = 1;
       i += 2;
-      while (i < sql.length && nesting) {
-        if (nested && sql[i] === "/" && sql[i + 1] === "*") {
+      while (i < len && nesting) {
+        const ch = sql.charCodeAt(i);
+        if (nested && ch === 47 && sql.charCodeAt(i + 1) === 42) {
           nesting++;
           i += 2;
-        } else if (sql[i] === "*" && sql[i + 1] === "/") {
+        } else if (ch === 42 && sql.charCodeAt(i + 1) === 47) {
           nesting--;
           i += 2;
         } else i++;
       }
-    } else if ((c === "q" || c === "Q") && sql[i + 1] === "'" && kind === "oracle") {
-      const opening = sql[i + 2];
-      const closing =
-        ({ "[": "]", "(": ")", "{": "}", "<": ">" } as Record<string, string>)[opening] ?? opening;
-      const end = sql.indexOf(`${closing}'`, i + 3);
-      const start = i;
-      i = end < 0 ? sql.length : end + 2;
-      tokens.push({ word: null, ident: null, mark: "literal", start, end: i });
-    } else if (c === "$" && /^\$(?:[A-Za-z_]\w*)?\$/.test(sql.slice(i, i + 64))) {
-      const tag = sql.slice(i, i + 64).match(/^\$(?:[A-Za-z_]\w*)?\$/)?.[0] ?? "$$";
-      const end = sql.indexOf(tag, i + tag.length);
-      const start = i;
-      i = end < 0 ? sql.length : end + tag.length;
-      tokens.push({ word: null, ident: null, mark: "literal", start, end: i });
-    } else if (c === "'") {
-      const escapes =
-        backslash || (/[eE]/.test(sql[i - 1] ?? "") && !/[\w$]/.test(sql[i - 2] ?? ""));
+    } else if (code === 36) {
+      const tagEnd = scanDollarTagEnd(sql, i);
+      if (tagEnd > 0) {
+        const tag = sql.slice(i, tagEnd);
+        const end = sql.indexOf(tag, tagEnd);
+        const start = i;
+        i = end < 0 ? len : end + tag.length;
+        tokens.push({ word: null, ident: null, mark: "literal", start, end: i });
+      } else {
+        i++;
+      }
+    } else if (code === 39) {
+      let escapes = backslash;
+      if (!escapes && i > 0) {
+        const prev = sql.charCodeAt(i - 1);
+        if (prev === 101 || prev === 69) {
+          escapes = i < 2 || !isIdentOrDigitAscii(sql.charCodeAt(i - 2));
+        }
+      }
       const start = i;
       i = skipQuoted(sql, i, "'", escapes);
       tokens.push({ word: null, ident: null, mark: "literal", start, end: i });
-    } else if (c === '"' && doubleQuoteStrings) {
+    } else if (code === 34 && doubleQuoteStrings) {
       const start = i;
       i = skipQuoted(sql, i, '"', true);
       tokens.push({ word: null, ident: null, mark: "literal", start, end: i });
-    } else if (c === "{" || c === "}") {
+    } else if (code === 123 || code === 125) {
       tokens.push({ word: null, ident: null, mark: "literal", start: i, end: i + 1 });
       i++;
-    } else if (c === '"' || c === "`" || (c === "[" && brackets && !subscript(i))) {
-      const close = c === "[" ? "]" : c;
-      const end = skipQuoted(sql, i, close, c !== "[" && escapedIdentifiers);
-      const text = sql
-        .slice(i + 1, end - 1)
-        .split(close + close)
-        .join(close);
+    } else if (
+      code === 34 ||
+      code === 96 ||
+      (code === 91 && brackets && !(arrays && isSubscriptBracket(sql, tokens, i, quotesBox)))
+    ) {
+      const close = code === 91 ? "]" : code === 34 ? '"' : "`";
+      const end = skipQuoted(sql, i, close, code !== 91 && escapedIdentifiers);
+      const raw = sql.slice(i + 1, end - 1);
+      const text = raw.indexOf(close) >= 0 ? raw.split(close + close).join(close) : raw;
       tokens.push({ word: null, ident: text.toLowerCase(), mark: null, start: i, end });
       i = end;
-    } else if (c === "(" || c === ")" || c === "," || c === "." || c === "[" || c === "]") {
-      tokens.push({ word: null, ident: null, mark: c, start: i, end: i + 1 });
+    } else if (
+      code === 40 ||
+      code === 41 ||
+      code === 44 ||
+      code === 46 ||
+      code === 91 ||
+      code === 93
+    ) {
+      const mark =
+        code === 40
+          ? "("
+          : code === 41
+            ? ")"
+            : code === 44
+              ? ","
+              : code === 46
+                ? "."
+                : code === 91
+                  ? "["
+                  : "]";
+      tokens.push({ word: null, ident: null, mark, start: i, end: i + 1 });
       i++;
-    } else if (c >= "0" && c <= "9") {
-      const length = sql.slice(i, i + 64).match(NUMBER)?.[0].length || 1;
-      tokens.push({ word: null, ident: null, mark: "number", start: i, end: i + length });
-      i += length;
-    } else if (wordStart(c)) {
+    } else if (code >= 128 && WORD_START.test(sql[i])) {
       const start = i++;
-      while (i < sql.length && wordPart(sql[i])) i++;
+      while (i < len && wordPart(sql[i])) i++;
       const text = sql.slice(start, i).toLowerCase();
       tokens.push({ word: text, ident: text, mark: null, start, end: i });
     } else i++;
@@ -304,6 +461,19 @@ function cteNames(tokens: TableToken[]): Set<string> {
   return cteList(tokens).names;
 }
 
+function skipParenGroup(tokens: TableToken[], start: number): number {
+  let index = start;
+  let depth = 0;
+  const len = tokens.length;
+  do {
+    const mark = tokens[index]?.mark;
+    if (mark === "(") depth++;
+    else if (mark === ")") depth--;
+    index++;
+  } while (index < len && depth > 0);
+  return index;
+}
+
 function cteList(tokens: TableToken[]): { names: Set<string>; body: number } {
   const names = new Set<string>();
   if (tokens[0]?.word !== "with") return { names, body: 0 };
@@ -313,20 +483,12 @@ function cteList(tokens: TableToken[]): { names: Set<string>; body: number } {
     if (!name) break;
     names.add(name);
     index++;
-    const skipGroup = () => {
-      let depth = 0;
-      do {
-        if (tokens[index]?.mark === "(") depth++;
-        else if (tokens[index]?.mark === ")") depth--;
-        index++;
-      } while (index < tokens.length && depth > 0);
-    };
-    if (tokens[index]?.mark === "(") skipGroup();
+    if (tokens[index]?.mark === "(") index = skipParenGroup(tokens, index);
     if (tokens[index]?.word !== "as") break;
     index++;
     while (tokens[index]?.word === "not" || tokens[index]?.word === "materialized") index++;
     if (tokens[index]?.mark !== "(") break;
-    skipGroup();
+    index = skipParenGroup(tokens, index);
     if (tokens[index]?.mark !== ",") return { names, body: index };
     index++;
   }

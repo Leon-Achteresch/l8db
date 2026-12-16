@@ -1,12 +1,14 @@
 import { MousePointer2 } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { nextGuideStep, stopGuide, useGuide } from "@/lib/discovery/guide";
 import { isAnchorVisible } from "@/lib/discovery/highlight";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 
 const PADDING = 6;
@@ -120,7 +122,17 @@ export function GuideLayer() {
             {isNew && <NewBadge />}
           </p>
           <p className="text-sm font-semibold">{step?.title}</p>
-          {step?.body && <p className="text-xs text-muted-foreground">{step.body}</p>}
+          <AnimatePresence initial={false}>
+            {step?.body && (
+              <motion.p
+                key="presence"
+                {...presence("rise")}
+                className="text-xs text-muted-foreground"
+              >
+                {step.body}
+              </motion.p>
+            )}
+          </AnimatePresence>
         </div>
         <div className="flex items-center gap-2">
           <div
@@ -144,11 +156,19 @@ export function GuideLayer() {
             <Button size="xs" variant="ghost" className="cursor-pointer" onClick={stopGuide}>
               Beenden
             </Button>
-            {!guide.manual && (
-              <Button size="xs" className="cursor-pointer" onClick={nextGuideStep}>
-                {last ? "Fertig" : "Weiter"}
-              </Button>
-            )}
+            <AnimatePresence initial={false}>
+              {!guide.manual && (
+                <PresenceButton
+                  key="presence"
+                  exit={false}
+                  size="xs"
+                  className="cursor-pointer"
+                  onClick={nextGuideStep}
+                >
+                  {last ? "Fertig" : "Weiter"}
+                </PresenceButton>
+              )}
+            </AnimatePresence>
           </div>
         </div>
       </div>

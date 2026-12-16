@@ -1,5 +1,7 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -9,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/features/shell/workbench-dialog";
+import { appear } from "@/lib/motion-presets";
 import type { ResultRun } from "@/lib/result-compare";
 import {
   deleteResultSnapshot,
@@ -112,28 +115,39 @@ export function ResultSnapshotsDialog({
             Speichern
           </Button>
         </form>
-        {!run && (
-          <p className="text-xs text-muted-foreground">
-            Zum Speichern und Vergleichen wird ein erfolgreiches, vollständiges Ergebnis mit
-            höchstens 999 Zeilen und 200 Spalten benötigt.
-          </p>
-        )}
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {!run && (
+            <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+              Zum Speichern und Vergleichen wird ein erfolgreiches, vollständiges Ergebnis mit
+              höchstens 999 Zeilen und 200 Spalten benötigt.
+            </motion.p>
+          )}
+        </AnimatePresence>
+        <InlineError className="text-sm text-destructive">{error}</InlineError>
         <div className="max-h-80 space-y-2 overflow-auto">
-          {!loaded && !error && (
-            <p role="status" className="text-sm text-muted-foreground">
-              Lade Ergebnisstände…
-            </p>
-          )}
-          {loaded && snapshots.length === 0 && (
-            <p className="py-4 text-sm text-muted-foreground">
-              Noch keine Ergebnisstände gespeichert.
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {!loaded && !error && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                role="status"
+                className="text-sm text-muted-foreground"
+              >
+                Lade Ergebnisstände…
+              </motion.p>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {loaded && snapshots.length === 0 && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="py-4 text-sm text-muted-foreground"
+              >
+                Noch keine Ergebnisstände gespeichert.
+              </motion.p>
+            )}
+          </AnimatePresence>
           {snapshots.map((item) => {
             const sameTarget = item.connectionId === connectionId && item.database === database;
             return (

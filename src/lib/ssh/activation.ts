@@ -4,13 +4,13 @@ import { appRouter } from "@/lib/app-router";
 import { withTimeout } from "@/lib/async";
 import { connectionError, isAuthFailure, isProfileConnection } from "@/lib/connection-url";
 import { activeCloudAuth, useConnectionsStore, usesTunnel } from "@/lib/connections";
+import { closeSshTunnel } from "@/lib/db/admin";
+import { testConnectionString } from "@/lib/db/providers";
 import {
   claimWindowConnection,
-  closeSshTunnel,
   connectionInOtherWindow,
   setWindowConnection,
-  testConnectionString,
-} from "@/lib/db";
+} from "@/lib/db/windows";
 import { ensurePassword, isPasswordless } from "@/lib/password-prompt";
 import { useSettingsStore } from "@/lib/settings";
 import { hasStagedChanges } from "@/lib/staged-edits";

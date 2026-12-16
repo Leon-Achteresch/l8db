@@ -1,13 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, XIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
 import { Spinner } from "@/components/ui/spinner";
 import { useActiveConnection, useReadOnlyConnection } from "@/lib/connections";
-import { executeObjectDdl, type ObjectAdminType } from "@/lib/db";
+import { executeObjectDdl, type ObjectAdminType } from "@/lib/db/admin";
 import { useActiveDatabase } from "@/lib/db-selection";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { objectRenameIssue, renameObjectTab } from "@/lib/object-rename";
@@ -157,11 +158,9 @@ export function ObjectRenameInput({
           <Kbd>esc</Kbd> abbrechen
         </Button>
       </div>
-      {error && (
-        <p id={id} role="alert" className="text-xs text-destructive">
-          {error}
-        </p>
-      )}
+      <InlineError id={id} className="text-xs text-destructive">
+        {error}
+      </InlineError>
     </form>
   );
 }

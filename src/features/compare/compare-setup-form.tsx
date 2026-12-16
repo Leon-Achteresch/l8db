@@ -1,5 +1,5 @@
 import { Settings2Icon } from "lucide-react";
-
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { ProviderLogo } from "@/components/provider-logo";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import {
 } from "@/lib/compare-types";
 import { providerFor } from "@/lib/connection-url";
 import type { SavedConnection } from "@/lib/connections";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 
 interface DefinitionSetup {
@@ -108,33 +109,35 @@ export function CompareSetupForm(
         </div>
       </div>
 
-      {props.mode === "definitions" && types.length > 0 && (
-        <div className="grid grid-cols-4 gap-1.5">
-          {types.map((type) => {
-            const active = props.left.objectType === type;
-            return (
-              <button
-                key={type}
-                type="button"
-                disabled={types.length < 2}
-                onClick={() => setSharedType(type)}
-                className={cn(
-                  "flex flex-col items-center gap-1 rounded-xl border px-1.5 py-2 text-center text-[10px] leading-tight transition-colors",
-                  active
-                    ? "border-primary bg-primary/10 text-foreground"
-                    : "border-border text-muted-foreground hover:bg-muted/60",
-                )}
-              >
-                <CompareObjectIcon
-                  type={type}
-                  className={cn("size-4", active ? "text-foreground" : "text-muted-foreground")}
-                />
-                {COMPARE_OBJECT_LABELS[type]}
-              </button>
-            );
-          })}
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {props.mode === "definitions" && types.length > 0 && (
+          <motion.div key="presence" {...presence("rise")} className="grid grid-cols-4 gap-1.5">
+            {types.map((type) => {
+              const active = props.left.objectType === type;
+              return (
+                <button
+                  key={type}
+                  type="button"
+                  disabled={types.length < 2}
+                  onClick={() => setSharedType(type)}
+                  className={cn(
+                    "flex flex-col items-center gap-1 rounded-xl border px-1.5 py-2 text-center text-[10px] leading-tight transition-colors",
+                    active
+                      ? "border-primary bg-primary/10 text-foreground"
+                      : "border-border text-muted-foreground hover:bg-muted/60",
+                  )}
+                >
+                  <CompareObjectIcon
+                    type={type}
+                    className={cn("size-4", active ? "text-foreground" : "text-muted-foreground")}
+                  />
+                  {COMPARE_OBJECT_LABELS[type]}
+                </button>
+              );
+            })}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <div className="grid gap-3 sm:grid-cols-2">
         {props.mode === "definitions" ? (

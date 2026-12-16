@@ -1,7 +1,10 @@
 import { PlayIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
+import { CopyButton } from "@/components/copy-button";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -25,6 +28,7 @@ import { useActiveDatabase } from "@/lib/db-selection";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { readImportFile } from "@/lib/import-file";
 import { beginSqlImport, EMPTY_SQL_IMPORT, useImportWorkspace } from "@/lib/import-workspace";
+import { appear, presence } from "@/lib/motion-presets";
 import { supports } from "@/lib/providers";
 import { runSqlScript } from "@/lib/script-runner";
 import { createSubstitutionState } from "@/lib/sql-statements/sqlplus";
@@ -166,23 +170,37 @@ export function SqlImportPanel({
           </Label>
         </div>
       </div>
-      {script?.unterminated && (
-        <p role="alert" className="border-b px-4 py-2 text-xs text-destructive">
-          Offenes Literal oder Kommentar. Datei korrigieren und erneut auswählen.
-        </p>
-      )}
-      {draft.error && (
-        <p
-          role="alert"
-          className="border-b px-4 py-2 text-xs whitespace-pre-wrap break-all text-destructive"
-        >
-          {draft.error}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {script?.unterminated && (
+          <motion.p
+            key="presence"
+            {...presence("drop")}
+            role="alert"
+            className="border-b px-4 py-2 text-xs text-destructive"
+          >
+            Offenes Literal oder Kommentar. Datei korrigieren und erneut auswählen.
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {draft.error && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="border-b px-4 py-2 text-xs whitespace-pre-wrap break-all text-destructive"
+          >
+            {draft.error}
+          </motion.p>
+        )}
+      </AnimatePresence>
       {draft.sql !== null ? (
-        <pre className="min-h-0 flex-1 overflow-auto px-4 py-3 font-mono text-xs leading-5 whitespace-pre-wrap">
-          {draft.sql}
-        </pre>
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <pre className="min-h-0 flex-1 overflow-auto px-4 py-3 pr-11 font-mono text-xs leading-5 whitespace-pre-wrap">
+            {draft.sql}
+          </pre>
+          <CopyButton text={draft.sql} label="SQL" className="absolute top-2 right-3" />
+        </div>
       ) : (
         <div className="flex flex-1 items-center justify-center">
           <Button variant="outline" size="sm" disabled={running} onClick={onPickFile}>
@@ -190,40 +208,53 @@ export function SqlImportPanel({
           </Button>
         </div>
       )}
-      {draft.entries && (
-        <div className="max-h-[45%] min-h-0 shrink-0 overflow-hidden border-t">
-          <ScriptResultList
-            issuesFeatureId="import.sql.result-issues"
-            entries={draft.entries}
-            activeIndex={activeIndex}
-            onSelect={(entry) => setActiveIndex(entry.index)}
-            onClose={() => update({ entries: null })}
-            note={(connection?.kind === "oracle" ? SQLPLUS_MODE_TEXT : SCRIPT_RUN_MODE_TEXT)[mode]}
-          />
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {draft.entries && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="max-h-[45%] min-h-0 shrink-0 overflow-hidden border-t"
+          >
+            <ScriptResultList
+              issuesFeatureId="import.sql.result-issues"
+              entries={draft.entries}
+              activeIndex={activeIndex}
+              onSelect={(entry) => setActiveIndex(entry.index)}
+              onClose={() => update({ entries: null })}
+              note={
+                (connection?.kind === "oracle" ? SQLPLUS_MODE_TEXT : SCRIPT_RUN_MODE_TEXT)[mode]
+              }
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
       {actions &&
         createPortal(
           <>
-            {draft.sql !== null && (
-              <Button variant="ghost" size="sm" onClick={onPickFile}>
-                Andere Datei…
-              </Button>
-            )}
-            {task?.cancellable && (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={task.status === "cancelling"}
-                onClick={() =>
-                  void cancelTask(task.id).catch((failure) =>
-                    toast.error(task.title, { description: String(failure) }),
-                  )
-                }
-              >
-                Abbrechen
-              </Button>
-            )}
+            <AnimatePresence initial={false}>
+              {draft.sql !== null && (
+                <PresenceButton key="presence" variant="ghost" size="sm" onClick={onPickFile}>
+                  Andere Datei…
+                </PresenceButton>
+              )}
+            </AnimatePresence>
+            <AnimatePresence initial={false}>
+              {task?.cancellable && (
+                <PresenceButton
+                  key="presence"
+                  variant="outline"
+                  size="sm"
+                  disabled={task.status === "cancelling"}
+                  onClick={() =>
+                    void cancelTask(task.id).catch((failure) =>
+                      toast.error(task.title, { description: String(failure) }),
+                    )
+                  }
+                >
+                  Abbrechen
+                </PresenceButton>
+              )}
+            </AnimatePresence>
             <Button
               size="sm"
               disabled={running || !script?.runnable}

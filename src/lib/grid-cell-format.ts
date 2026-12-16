@@ -23,9 +23,7 @@ export function splitEmail(value: string): [string, string] | null {
   return [value.slice(0, at), value.slice(at)];
 }
 
-export function parseDbTimestamp(raw: string): Date | null {
-  const match = raw.trim().match(TIMESTAMP);
-  if (!match) return null;
+function dateFromTimestampMatch(match: RegExpMatchArray): Date | null {
   const [, year, month, day, hour, minute, second, fraction, zone] = match;
   const time = hour
     ? `${hour}:${minute}:${second ?? "00"}${(fraction ?? "").slice(0, 4)}`
@@ -41,6 +39,12 @@ export function parseDbTimestamp(raw: string): Date | null {
           : `${zone.slice(0, 3)}:${zone.slice(3)}`;
   const date = new Date(`${year}-${month}-${day}T${time}${offset}`);
   return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export function parseDbTimestamp(raw: string): Date | null {
+  const match = raw.trim().match(TIMESTAMP);
+  if (!match) return null;
+  return dateFromTimestampMatch(match);
 }
 
 const relativeFormat = new Intl.RelativeTimeFormat("de", { numeric: "auto" });
@@ -59,7 +63,7 @@ export type TimestampDisplay = { primary: string; secondary: string };
 
 export function timestampDisplay(raw: string, now = new Date()): TimestampDisplay | null {
   const match = raw.trim().match(TIMESTAMP);
-  const date = match ? parseDbTimestamp(raw) : null;
+  const date = match ? dateFromTimestampMatch(match) : null;
   if (!match || !date) return null;
   const [, year, month, day, hour, minute] = match;
   const primary = `${day}.${month}.${year}`;
@@ -102,10 +106,12 @@ export function isEnumDataType(dataType: string | undefined): boolean {
 }
 
 export function isCategorical(values: readonly unknown[], enumType = false): boolean {
-  const present = values.filter((value) => value !== null && value !== undefined);
-  if (present.length < 4) return false;
+  let presentCount = 0;
   const distinct = new Set<string>();
-  for (const value of present) {
+  for (let i = 0; i < values.length; i++) {
+    const value = values[i];
+    if (value === null || value === undefined) continue;
+    presentCount++;
     if (typeof value !== "string") return false;
     if (value.length === 0 || value.length > CATEGORY_MAX_LENGTH || value.includes("\n"))
       return false;
@@ -113,7 +119,30 @@ export function isCategorical(values: readonly unknown[], enumType = false): boo
     distinct.add(value);
     if (distinct.size > CATEGORY_LIMIT) return false;
   }
-  return distinct.size <= Math.ceil(present.length / 2);
+  if (presentCount < 4) return false;
+  return distinct.size <= Math.ceil(presentCount / 2);
+}
+
+export function extractCategoriesFromRows(
+  rows: readonly Record<string, unknown>[],
+  column: string,
+  enumType = false,
+): Set<string> | null {
+  let presentCount = 0;
+  const distinct = new Set<string>();
+  for (let i = 0; i < rows.length; i++) {
+    const value = rows[i][column];
+    if (value === null || value === undefined) continue;
+    presentCount++;
+    if (typeof value !== "string") return null;
+    if (value.length === 0 || value.length > CATEGORY_MAX_LENGTH || value.includes("\n"))
+      return null;
+    if (!enumType && !CATEGORY_TOKEN.test(value)) return null;
+    distinct.add(value);
+    if (distinct.size > CATEGORY_LIMIT) return null;
+  }
+  if (presentCount < 4 || distinct.size > Math.ceil(presentCount / 2)) return null;
+  return distinct;
 }
 
 export function jsonEntries(value: unknown, limit = 3): [string, string][] | null {

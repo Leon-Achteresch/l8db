@@ -1,4 +1,5 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { NewBadge } from "@/components/new-badge";
@@ -7,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import type { ExtensionDescriptor, Json } from "@/lib/extensions/contracts";
 import { useExtensionHost } from "@/lib/extensions/react-context";
+import { appear } from "@/lib/motion-presets";
 import { useHasNewFeatures } from "@/lib/new-features";
 import { BitwardenLoginForm } from "./bitwarden-login-form";
 import { KeeperLoginForm } from "./keeper-login-form";
@@ -157,12 +159,18 @@ export function PasswordManagerSetup({ extension }: { extension: ExtensionDescri
                   Manuelle Anleitung
                 </Button>
               </div>
-              {busy === "install" && (
-                <p className="text-xs text-muted-foreground">
-                  Das kann ein paar Minuten dauern. Du kannst die Einstellungen solange offen
-                  lassen.
-                </p>
-              )}
+              <AnimatePresence initial={false}>
+                {busy === "install" && (
+                  <motion.p
+                    key="presence"
+                    {...appear("rise")}
+                    className="text-xs text-muted-foreground"
+                  >
+                    Das kann ein paar Minuten dauern. Du kannst die Einstellungen solange offen
+                    lassen.
+                  </motion.p>
+                )}
+              </AnimatePresence>
             </div>
           )}
         </SetupStep>

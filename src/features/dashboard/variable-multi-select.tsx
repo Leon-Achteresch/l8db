@@ -1,8 +1,10 @@
 import { ChevronDownIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useId, useState } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { appear } from "@/lib/motion-presets";
 
 export function VariableMultiSelect({
   label,
@@ -59,19 +61,31 @@ export function VariableMultiSelect({
               <span className="truncate">{option}</span>
             </label>
           ))}
-          {found.length === 0 && (
-            <p className="px-1.5 py-3 text-center text-xs text-muted-foreground">Keine Werte</p>
-          )}
+          <AnimatePresence initial={false}>
+            {found.length === 0 && (
+              <motion.p
+                key="presence"
+                {...appear("fade")}
+                className="px-1.5 py-3 text-center text-xs text-muted-foreground"
+              >
+                Keine Werte
+              </motion.p>
+            )}
+          </AnimatePresence>
         </div>
-        {value.length > 0 && (
-          <button
-            type="button"
-            onClick={() => onChange([])}
-            className="w-full rounded px-1.5 py-1 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            Alle anzeigen
-          </button>
-        )}
+        <AnimatePresence initial={false}>
+          {value.length > 0 && (
+            <motion.button
+              key="presence"
+              {...appear("pop")}
+              type="button"
+              onClick={() => onChange([])}
+              className="w-full rounded px-1.5 py-1 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              Alle anzeigen
+            </motion.button>
+          )}
+        </AnimatePresence>
       </PopoverContent>
     </Popover>
   );

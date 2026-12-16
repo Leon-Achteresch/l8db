@@ -64,12 +64,53 @@ function formatKey(row: DataDiffRow, keyColumns: string[]): string {
   return keyColumns.map((column) => `${column}=${String(row.keyValues[column])}`).join(", ");
 }
 
+const SINGLE_QUOTE_RE = /'/g;
+const CLOB_PREFIX = [84, 79, 95, 67, 76, 79, 66, 40, 39];
+const CLOB_SEP = [39, 41, 32, 124, 124, 32, 84, 79, 95, 67, 76, 79, 66, 40, 39];
+const UTF8_DECODER = new TextDecoder("utf-8");
+
+function oracleClobAscii(text: string): string | null {
+  const len = text.length;
+  const chunks = Math.ceil(len / ORACLE_CLOB_CHUNK);
+  const buf = new Uint8Array(len * 2 + chunks * 16 + 16);
+  let pos = 0;
+  for (let k = 0; k < CLOB_PREFIX.length; k++) buf[pos++] = CLOB_PREFIX[k];
+  for (let start = 0; start < len; start += ORACLE_CLOB_CHUNK) {
+    if (start > 0) {
+      for (let k = 0; k < CLOB_SEP.length; k++) buf[pos++] = CLOB_SEP[k];
+    }
+    const end = Math.min(start + ORACLE_CLOB_CHUNK, len);
+    for (let i = start; i < end; i++) {
+      const code = text.charCodeAt(i);
+      if (code >= 128) return null;
+      buf[pos++] = code;
+      if (code === 39) buf[pos++] = 39;
+    }
+  }
+  buf[pos++] = 39;
+  buf[pos++] = 41;
+  return UTF8_DECODER.decode(buf.subarray(0, pos));
+}
+
 function oracleClob(text: string): string {
+  const len = text.length;
+  const hasQuote = text.indexOf("'") >= 0;
+  if (hasQuote) {
+    const fast = oracleClobAscii(text);
+    if (fast !== null) return fast;
+  }
   const parts: string[] = [];
-  for (let start = 0; start < text.length; ) {
-    let end = Math.min(start + ORACLE_CLOB_CHUNK, text.length);
-    if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1])) end -= 1;
-    parts.push(`TO_CLOB(${quoteSqlString(text.slice(start, end), "oracle")})`);
+  for (let start = 0; start < len; ) {
+    let end = start + ORACLE_CLOB_CHUNK;
+    if (end > len) end = len;
+    if (end < len) {
+      const code = text.charCodeAt(end - 1);
+      if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+    }
+    const slice = text.slice(start, end);
+    const quoted =
+      hasQuote && slice.indexOf("'") >= 0 ? slice.replace(SINGLE_QUOTE_RE, "''") : slice;
+    parts.push(`TO_CLOB('${quoted}')`);
     start = end;
   }
   return parts.join(" || ");
@@ -180,65 +221,112 @@ export function buildSyncScript(input: SyncScriptInput): SyncScriptResult {
   const style = identifierStyleForKind(kind);
   const eol = input.lineEnding ?? "\n";
   const target = qualifiedTarget(input.target.schema, input.target.table, style);
-  const typeOf = (column: string) => input.columnTypes?.[column] ?? "";
-  const literal = (value: unknown, column: string) =>
-    dialectLiteral(value, column, kind, typeOf(column), target);
-  const name = (column: string) => quoteIdentifier(column, style);
-  const keyCondition = (row: Record<string, unknown>) =>
-    input.keyColumns.map((column) => `${name(column)} = ${literal(row[column], column)}`);
-  const allColumns = [...input.keyColumns, ...input.compareColumns];
+  const keyColumns = input.keyColumns;
+  const compareColumns = input.compareColumns;
+  const allColumns = [...keyColumns, ...compareColumns];
+  const columnTypes = input.columnTypes;
+  const typeByCol = new Map<string, string>();
+  const quotedByCol = new Map<string, string>();
+  for (let i = 0; i < allColumns.length; i++) {
+    const column = allColumns[i];
+    if (!quotedByCol.has(column)) {
+      quotedByCol.set(column, quoteIdentifier(column, style));
+      typeByCol.set(column, columnTypes?.[column] ?? "");
+    }
+  }
+  const quotedKeyCols = keyColumns.map((column) => quotedByCol.get(column) as string);
+  const keyColTypes = keyColumns.map((column) => typeByCol.get(column) ?? "");
+  const quotedCompareCols = compareColumns.map((column) => quotedByCol.get(column) as string);
+  const compareColTypes = compareColumns.map((column) => typeByCol.get(column) ?? "");
+  const allColTypes = allColumns.map((column) => typeByCol.get(column) ?? "");
+  const checkableCompareIndices: number[] = [];
+  for (let i = 0; i < compareColumns.length; i++) {
+    if (checkable(kind, compareColTypes[i])) checkableCompareIndices.push(i);
+  }
+  const insertPrefix = `INSERT INTO ${target} (${allColumns.map((column) => quotedByCol.get(column) as string).join(", ")}) VALUES (`;
   const guarded = !kind || kind === "postgres";
+  const deleteCat = deleteCategory(input.direction);
+  const insertCat = insertCategory(input.direction);
+  const setJoin = `,${eol}       `;
+  const andJoin = `${eol}   AND `;
   const deletes: string[] = [];
   const inserts: string[] = [];
   const updates: string[] = [];
   const keys: string[] = [];
 
-  for (const row of input.rows) {
+  for (let r = 0; r < input.rows.length; r++) {
+    const row = input.rows[r];
     if (row.category === "equal") continue;
     if (row.category === "changed") {
       const source = sourceOf(row, input.direction);
       const current = targetOf(row, input.direction);
       if (!source || !current) continue;
-      const assignments = input.compareColumns
-        .filter((column) => !valuesEqual(source[column], current[column]))
-        .map((column) => `${name(column)} = ${literal(source[column], column)}`);
+      const assignments: string[] = [];
+      for (let i = 0; i < compareColumns.length; i++) {
+        const column = compareColumns[i];
+        const nextVal = source[column];
+        if (!valuesEqual(nextVal, current[column])) {
+          assignments.push(
+            `${quotedCompareCols[i]} = ${dialectLiteral(nextVal, column, kind, compareColTypes[i], target)}`,
+          );
+        }
+      }
       if (assignments.length === 0) continue;
-      const conditions = [
-        ...keyCondition(current),
-        ...input.compareColumns
-          .filter((column) => checkable(kind, typeOf(column)))
-          .map((column) => nullSafeEquals(name(column), literal(current[column], column), kind)),
-      ];
-      const key = formatKey(row, input.keyColumns);
+      const conditions = new Array<string>(keyColumns.length + checkableCompareIndices.length);
+      for (let i = 0; i < keyColumns.length; i++) {
+        const column = keyColumns[i];
+        conditions[i] =
+          `${quotedKeyCols[i]} = ${dialectLiteral(current[column], column, kind, keyColTypes[i], target)}`;
+      }
+      for (let i = 0; i < checkableCompareIndices.length; i++) {
+        const idx = checkableCompareIndices[i];
+        const column = compareColumns[idx];
+        conditions[keyColumns.length + i] = nullSafeEquals(
+          quotedCompareCols[idx],
+          dialectLiteral(current[column], column, kind, compareColTypes[idx], target),
+          kind,
+        );
+      }
+      const key = formatKey(row, keyColumns);
       updates.push(
-        `UPDATE ${target}${eol}   SET ${assignments.join(`,${eol}       `)}${eol} WHERE ${conditions.join(`${eol}   AND `)};${
+        `UPDATE ${target}${eol}   SET ${assignments.join(setJoin)}${eol} WHERE ${conditions.join(andJoin)};${
           guarded
-            ? `${eol}IF NOT FOUND THEN${eol}  RAISE EXCEPTION USING MESSAGE = '${`Zielzeile wurde seit dem Vergleich geändert: ${key}`.split("'").join("''")}';${eol}END IF;`
+            ? `${eol}IF NOT FOUND THEN${eol}  RAISE EXCEPTION USING MESSAGE = '${`Zielzeile wurde seit dem Vergleich geändert: ${key}`.replaceAll("'", "''")}';${eol}END IF;`
             : ""
         }`,
       );
       keys.push(key);
       continue;
     }
-    if (row.category === deleteCategory(input.direction)) {
+    if (row.category === deleteCat) {
       const current = targetOf(row, input.direction);
       if (!input.includeDeletes || !current) continue;
-      deletes.push(`DELETE FROM ${target} WHERE ${keyCondition(current).join(" AND ")};`);
-      keys.push(formatKey(row, input.keyColumns));
+      const keyConds = new Array<string>(keyColumns.length);
+      for (let i = 0; i < keyColumns.length; i++) {
+        const column = keyColumns[i];
+        keyConds[i] =
+          `${quotedKeyCols[i]} = ${dialectLiteral(current[column], column, kind, keyColTypes[i], target)}`;
+      }
+      deletes.push(`DELETE FROM ${target} WHERE ${keyConds.join(" AND ")};`);
+      keys.push(formatKey(row, keyColumns));
       continue;
     }
-    if (row.category !== insertCategory(input.direction)) continue;
+    if (row.category !== insertCat) continue;
     const source = sourceOf(row, input.direction);
     if (!source) continue;
-    const values = allColumns.map((column) => literal(source[column], column)).join(", ");
-    inserts.push(`INSERT INTO ${target} (${allColumns.map(name).join(", ")}) VALUES (${values})`);
-    keys.push(formatKey(row, input.keyColumns));
+    const values = new Array<string>(allColumns.length);
+    for (let i = 0; i < allColumns.length; i++) {
+      const column = allColumns[i];
+      values[i] = dialectLiteral(source[column], column, kind, allColTypes[i], target);
+    }
+    inserts.push(`${insertPrefix}${values.join(", ")})`);
+    keys.push(formatKey(row, keyColumns));
   }
 
   const insertCount = inserts.length;
   let insertBlock = inserts.map((statement) => `${statement};`);
   if (kind === "mssql" && insertCount > 0) {
-    const object = target.split("'").join("''");
+    const object = target.replaceAll("'", "''");
     const identity = (state: string) =>
       `IF OBJECTPROPERTY(OBJECT_ID(N'${object}'), 'TableHasIdentity') = 1 SET IDENTITY_INSERT ${target} ${state}`;
     insertBlock = [`${[identity("ON"), ...inserts, identity("OFF")].join(eol)};`];

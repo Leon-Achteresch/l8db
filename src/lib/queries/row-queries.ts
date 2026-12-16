@@ -8,14 +8,9 @@ import {
 import type { SortingState } from "@tanstack/react-table";
 import { startTransition, useCallback, useEffect, useRef, useState } from "react";
 import { useActiveConnection } from "@/lib/connections";
-import {
-  cancelExecution,
-  countTableRows,
-  countTableRowsCapped,
-  fetchTableRows,
-  type RowCount,
-  type TableData,
-} from "@/lib/db";
+import { cancelExecution } from "@/lib/db/core";
+import { countTableRows, countTableRowsCapped, fetchTableRows } from "@/lib/db/rows";
+import type { RowCount, TableData } from "@/lib/db/types";
 import { useActiveDatabase } from "@/lib/db-selection";
 import { sameTableSource } from "@/lib/query-client";
 import { exactRowCount } from "@/lib/row-count";

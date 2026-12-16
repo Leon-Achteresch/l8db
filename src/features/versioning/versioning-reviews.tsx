@@ -1,10 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GitPullRequestIcon, RefreshCwIcon, SearchIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { type ForgeInfo, forge, type PullRequest } from "@/lib/versioning/forge";
 import { findTickets } from "@/lib/versioning/review";
@@ -100,17 +102,30 @@ export function VersioningReviews({ workspace }: { workspace: VersioningWorkspac
         )}
       </div>
       {info.isLoading && <Skeleton className="h-24 rounded-xl" />}
-      {info.error && (
-        <p role="alert" className="rounded-lg bg-destructive/5 p-3 text-xs text-destructive">
-          {String(info.error)}
-        </p>
-      )}
-      {info.data && !remote && (
-        <p className="rounded-xl bg-muted/35 p-4 text-[11px] leading-relaxed text-muted-foreground">
-          {info.data.problem ??
-            "Das Repository hat keinen Remote „origin“ auf GitHub, GitLab, Azure DevOps oder Gitea."}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {info.error && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="rounded-lg bg-destructive/5 p-3 text-xs text-destructive"
+          >
+            {String(info.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {info.data && !remote && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            className="rounded-xl bg-muted/35 p-4 text-[11px] leading-relaxed text-muted-foreground"
+          >
+            {info.data.problem ??
+              "Das Repository hat keinen Remote „origin“ auf GitHub, GitLab, Azure DevOps oder Gitea."}
+          </motion.p>
+        )}
+      </AnimatePresence>
       {info.data && remote && !connected && (
         <VersioningForgeConnect workspace={workspace} info={info.data} />
       )}
@@ -159,22 +174,35 @@ export function VersioningReviews({ workspace }: { workspace: VersioningWorkspac
             </div>
           </div>
           {pulls.isLoading && <Skeleton className="h-32 rounded-xl" />}
-          {pulls.error && (
-            <p role="alert" className="rounded-lg bg-destructive/5 p-3 text-xs text-destructive">
-              {String(pulls.error)}
-            </p>
-          )}
-          {pulls.data && !rows.length && (
-            <p className="px-1 py-8 text-center text-xs text-muted-foreground">
-              {search.trim()
-                ? "Keine Treffer."
-                : state === "open"
-                  ? "Keine offenen Pull Requests."
-                  : state === "merged"
-                    ? "Noch nichts gemergt."
-                    : "Keine geschlossenen Pull Requests."}
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {pulls.error && (
+              <motion.p
+                key="presence"
+                {...appear("drop")}
+                role="alert"
+                className="rounded-lg bg-destructive/5 p-3 text-xs text-destructive"
+              >
+                {String(pulls.error)}
+              </motion.p>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {pulls.data && !rows.length && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="px-1 py-8 text-center text-xs text-muted-foreground"
+              >
+                {search.trim()
+                  ? "Keine Treffer."
+                  : state === "open"
+                    ? "Keine offenen Pull Requests."
+                    : state === "merged"
+                      ? "Noch nichts gemergt."
+                      : "Keine geschlossenen Pull Requests."}
+              </motion.p>
+            )}
+          </AnimatePresence>
           <ul className="space-y-0.5">
             {rows.map(({ pull, tickets: found }) => (
               <li key={pull.number}>

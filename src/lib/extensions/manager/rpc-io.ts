@@ -2,7 +2,7 @@ import { matchesHost } from "../../../../packages/extension-api/src/manifest";
 import type { FetchOptions, Json, QueryRequest } from "../contracts";
 import { ExtensionError } from "../contracts";
 import type { QueryParam } from "../query-params";
-import { HTTP_METHODS, isWriteQuery, SECRET_KEY_PATTERN } from "./is-write-query";
+import { HTTP_METHODS, SECRET_KEY_PATTERN } from "./rpc-constants";
 import type { RpcContext, RpcHandler } from "./rpc-context";
 
 async function handleDatabaseActive(ctx: RpcContext): Promise<Json | void> {
@@ -27,6 +27,7 @@ async function handleDatabaseQuery(ctx: RpcContext): Promise<Json | void> {
       ))
   )
     throw new ExtensionError("ProtocolError", "Invalid query params");
+  const { isWriteQuery } = await import("./is-write-query");
   const write = isWriteQuery(sql, ctx.core.database()?.kind);
   if (write) ctx.permissions.require(extension, "database:write");
   const request: QueryRequest = {

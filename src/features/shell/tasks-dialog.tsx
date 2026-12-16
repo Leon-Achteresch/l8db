@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { NewBadge } from "@/components/new-badge";
@@ -10,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { appear } from "@/lib/motion-presets";
 import { useHasNewFeatures } from "@/lib/new-features";
 import {
   type AppTask,
@@ -74,11 +76,17 @@ export function TasksDialog() {
               </Button>
             </div>
             <div className="max-h-[65vh] space-y-3 overflow-auto" aria-live="polite">
-              {tasks.length === 0 && (
-                <p className="p-6 text-center text-sm text-muted-foreground">
-                  Noch keine Aufgaben.
-                </p>
-              )}
+              <AnimatePresence initial={false}>
+                {tasks.length === 0 && (
+                  <motion.p
+                    key="presence"
+                    {...appear("rise")}
+                    className="p-6 text-center text-sm text-muted-foreground"
+                  >
+                    Noch keine Aufgaben.
+                  </motion.p>
+                )}
+              </AnimatePresence>
               {open &&
                 tasks.map((task) => (
                   <article key={task.id} className="space-y-2 rounded-md border p-3">

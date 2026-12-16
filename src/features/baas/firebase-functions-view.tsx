@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronLeft, ChevronRight, Code2, RefreshCw } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { firebaseFunctions } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 
 export function FirebaseFunctionsView({ projectId }: { projectId: string }) {
   const feature = useNewFeatureVisibility<HTMLDivElement>("baas.firebase.functions");
@@ -41,11 +43,17 @@ export function FirebaseFunctionsView({ projectId }: { projectId: string }) {
         </p>
       ) : (
         <>
-          {functions.data.unreachable.length > 0 && (
-            <p className="mt-4 text-xs text-muted-foreground">
-              Nicht erreichbare Regionen: {functions.data.unreachable.join(", ")}
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {functions.data.unreachable.length > 0 && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="mt-4 text-xs text-muted-foreground"
+              >
+                Nicht erreichbare Regionen: {functions.data.unreachable.join(", ")}
+              </motion.p>
+            )}
+          </AnimatePresence>
           {functions.data.functions.length === 0 ? (
             <p className="mt-4 text-xs text-muted-foreground">Keine Functions auf dieser Seite.</p>
           ) : (
@@ -107,35 +115,41 @@ export function FirebaseFunctionsView({ projectId }: { projectId: string }) {
               ))}
             </div>
           )}
-          {(pages.length > 1 || functions.data.nextPageToken) && (
-            <div className="mt-3 flex justify-end gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={pages.length === 1}
-                onClick={() => {
-                  setPages((current) => current.slice(0, -1));
-                  setExpandedName(null);
-                }}
+          <AnimatePresence initial={false}>
+            {(pages.length > 1 || functions.data.nextPageToken) && (
+              <motion.div
+                key="presence"
+                {...appear("rise")}
+                className="mt-3 flex justify-end gap-2"
               >
-                <ChevronLeft className="size-3.5" /> Zurück
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!functions.data.nextPageToken}
-                onClick={() => {
-                  const nextPageToken = functions.data.nextPageToken;
-                  if (nextPageToken) {
-                    setPages((current) => [...current, nextPageToken]);
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={pages.length === 1}
+                  onClick={() => {
+                    setPages((current) => current.slice(0, -1));
                     setExpandedName(null);
-                  }
-                }}
-              >
-                Weiter <ChevronRight className="size-3.5" />
-              </Button>
-            </div>
-          )}
+                  }}
+                >
+                  <ChevronLeft className="size-3.5" /> Zurück
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!functions.data.nextPageToken}
+                  onClick={() => {
+                    const nextPageToken = functions.data.nextPageToken;
+                    if (nextPageToken) {
+                      setPages((current) => [...current, nextPageToken]);
+                      setExpandedName(null);
+                    }
+                  }}
+                >
+                  Weiter <ChevronRight className="size-3.5" />
+                </Button>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </>
       )}
     </section>

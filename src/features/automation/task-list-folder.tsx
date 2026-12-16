@@ -1,5 +1,7 @@
 import { ChevronRightIcon, FolderIcon, FolderOpenIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -33,7 +35,13 @@ export function TaskListFolder({ name, count, depth, open, onToggle, children }:
         <span className="min-w-0 flex-1 truncate">{name}</span>
         <span className="shrink-0 tabular-nums text-[11px] text-muted-foreground">{count}</span>
       </button>
-      {open && <div className="flex flex-col gap-px">{children}</div>}
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div key="presence" {...presence("rise")} className="flex flex-col gap-px">
+            {children}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

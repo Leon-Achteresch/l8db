@@ -1,7 +1,6 @@
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { type PlsqlWarningRules, useSettingsStore } from "@/lib/settings";
 import { requestSqlConfirmation } from "@/lib/sql-confirmation";
-import { destructiveStatements, writesData } from "@/lib/sql-safety";
 import { finishTask, isTaskActive, startTask, updateTask, useTasksStore } from "@/lib/tasks";
 import {
   recordDatabaseOperation,
@@ -9,7 +8,7 @@ import {
   USAGE_COMMANDS,
   usageOutcome,
 } from "@/lib/telemetry";
-import { cancelTableExport, type TableExportProgress, type TableExportRequest } from "./columns";
+import type { TableExportProgress, TableExportRequest } from "./columns";
 import type { DatabaseKind } from "./providers";
 
 export interface QueryExecutionOptions {
@@ -159,8 +158,44 @@ function runsSql(command: string, args?: Record<string, unknown>): boolean {
   return SQL_COMMANDS.has(command) || (command === "explain_query" && args?.analyze === true);
 }
 
-function needsProductionGuard(command: string, args?: Record<string, unknown>): boolean {
-  return runsSql(command, args) || (WRITE_COMMANDS.has(command) && command !== "begin_transaction");
+const TASK_TITLES: Record<string, string> = {
+  export_table_csv: "CSV-Export",
+  install_driver: "Treiberinstallation",
+  repair_driver: "Treiberreparatur",
+  execute_schema_object_copy: "Schema-Struktur kopieren",
+  copy_schema_table_data: "Tabellendaten kopieren",
+};
+
+let opCtxMod: typeof import("@/lib/operation-context") | undefined;
+let connectionsMod: typeof import("@/lib/connections") | undefined;
+let connectionsStoreMod: typeof import("@/lib/connections/store") | undefined;
+let environmentsMod: typeof import("@/lib/environments") | undefined;
+let providersMod: typeof import("@/lib/providers") | undefined;
+let sqlSafetyMod: typeof import("@/lib/sql-safety") | undefined;
+
+function loadOpCtx() {
+  return opCtxMod ? opCtxMod : import("@/lib/operation-context").then((m) => (opCtxMod = m));
+}
+function loadConnections() {
+  return connectionsMod
+    ? connectionsMod
+    : import("@/lib/connections").then((m) => (connectionsMod = m));
+}
+function loadConnectionsStore() {
+  return connectionsStoreMod
+    ? connectionsStoreMod
+    : import("@/lib/connections/store").then((m) => (connectionsStoreMod = m));
+}
+function loadEnvironments() {
+  return environmentsMod
+    ? environmentsMod
+    : import("@/lib/environments").then((m) => (environmentsMod = m));
+}
+function loadProviders() {
+  return providersMod ? providersMod : import("@/lib/providers").then((m) => (providersMod = m));
+}
+function loadSqlSafety() {
+  return sqlSafetyMod ? sqlSafetyMod : import("@/lib/sql-safety").then((m) => (sqlSafetyMod = m));
 }
 
 function nestedConnectionString(value: unknown): string | undefined {
@@ -170,18 +205,25 @@ function nestedConnectionString(value: unknown): string | undefined {
 }
 
 function guardTargets(args: Record<string, unknown>): Record<string, unknown>[] {
+  if (!args.request && !args.requests) return [args];
   const nested = [
     nestedConnectionString(args.request),
     ...(Array.isArray(args.requests) ? args.requests.map(nestedConnectionString) : []),
   ].filter((value): value is string => Boolean(value) && value !== args.connectionString);
-  return [args, ...nested.map((connectionString) => ({ ...args, connectionString }))];
+  return nested.length === 0
+    ? [args]
+    : [args, ...nested.map((connectionString) => ({ ...args, connectionString }))];
 }
 
 async function readOnlyGuard(args: Record<string, unknown>): Promise<void> {
-  const [{ operationConnections }, { isReadOnlyConnection }] = await Promise.all([
-    import("@/lib/operation-context"),
-    import("@/lib/connections"),
-  ]);
+  const { operationConnections } = opCtxMod ?? (await loadOpCtx());
+  const { isReadOnlyConnection } = connectionsMod ?? (await loadConnections());
+  if (!args.request && !args.requests) {
+    if (operationConnections(args, "exact").some(isReadOnlyConnection)) {
+      throw new Error(READ_ONLY_MESSAGE);
+    }
+    return;
+  }
   const targets = guardTargets(args);
   if (
     targets.some(
@@ -195,13 +237,20 @@ async function readOnlyGuard(args: Record<string, unknown>): Promise<void> {
 
 async function productionGuard(command: string, args: Record<string, unknown>): Promise<void> {
   const sqlCommand = runsSql(command, args);
-  const [{ operationConnections }, { productionWriteBlock }] = await Promise.all([
-    import("@/lib/operation-context"),
-    import("@/lib/environments"),
-  ]);
+  const { operationConnections } = opCtxMod ?? (await loadOpCtx());
+  const { productionWriteBlock } = environmentsMod ?? (await loadEnvironments());
+  const sql = sqlCommand ? String(args.sql ?? "") : null;
+  if (!args.request && !args.requests) {
+    const connections = operationConnections(args);
+    for (let i = 0; i < connections.length; i++) {
+      const message = productionWriteBlock(connections[i], sql);
+      if (message) throw new Error(message);
+    }
+    return;
+  }
   for (const target of guardTargets(args)) {
     for (const connection of operationConnections(target)) {
-      const message = productionWriteBlock(connection, sqlCommand ? String(args.sql ?? "") : null);
+      const message = productionWriteBlock(connection, sql);
       if (message) throw new Error(message);
     }
   }
@@ -229,38 +278,48 @@ export async function invoke<T>(command: string, args?: Record<string, unknown>)
 }
 
 async function invokeCommand<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  if (WRITE_COMMANDS.has(command) && isReadOnlyActive(args?.connectionString))
-    throw new Error(READ_ONLY_MESSAGE);
-  if (runsSql(command, args)) {
-    const { operationConnections } = await import("@/lib/operation-context");
-    const { isReadOnlyConnection } = await import("@/lib/connections");
+  const isWrite = WRITE_COMMANDS.has(command);
+  if (isWrite && isReadOnlyActive(args?.connectionString)) throw new Error(READ_ONLY_MESSAGE);
+  const isSql = runsSql(command, args);
+  if (isSql) {
+    const { operationConnections } = opCtxMod ?? (await loadOpCtx());
+    const { isReadOnlyConnection } = connectionsMod ?? (await loadConnections());
     const connection = operationConnections(args ?? {}, "exact").find(isReadOnlyConnection);
     if (connection || isReadOnlyActive(args?.connectionString)) {
       const kind = connection?.kind ?? args?.kind;
       const sql = String(args?.sql ?? "");
+      const { writesData } = sqlSafetyMod ?? (await loadSqlSafety());
       if (writesData(sql, String(kind))) throw new Error(READ_ONLY_MESSAGE);
       await tauriInvoke("validate_read_query", { kind, sql });
     }
   }
-  if (WRITE_COMMANDS.has(command)) {
+  if (isWrite) {
     if (isReadOnlyActive(args?.connectionString)) throw new Error(READ_ONLY_MESSAGE);
     await readOnlyGuard(args ?? {});
   }
-  if (needsProductionGuard(command, args)) await productionGuard(command, args ?? {});
-  const settings = useSettingsStore.getState();
+  if (isSql || (isWrite && command !== "begin_transaction")) {
+    await productionGuard(command, args ?? {});
+  }
+  const configured = CONFIGURED_COMMANDS.has(command);
   const options = (args?.options ?? {}) as QueryExecutionOptions;
   let taskId: string | undefined;
-  let backendOptions: Record<string, unknown> = {
-    queryTimeout: options.queryTimeout ?? settings.queryTimeout,
-    connectionTimeout: settings.connectionTimeout,
-    ...(options.jobId ? { jobId: options.jobId } : {}),
-    ...(options.maxRows ? { maxRows: options.maxRows } : {}),
-    ...(options.noTimeLimit ? { noTimeLimit: true } : {}),
-  };
-  if (runsSql(command, args)) {
-    const { operationContext } = await import("@/lib/operation-context");
-    const context = operationContext(args ?? {});
-    if (!options.confirmed)
+  let backendOptions: Record<string, unknown> | undefined;
+  if (configured) {
+    const settings = useSettingsStore.getState();
+    backendOptions = {
+      queryTimeout: options.queryTimeout ?? settings.queryTimeout,
+      connectionTimeout: settings.connectionTimeout,
+      ...(options.jobId ? { jobId: options.jobId } : {}),
+      ...(options.maxRows ? { maxRows: options.maxRows } : {}),
+      ...(options.noTimeLimit ? { noTimeLimit: true } : {}),
+    };
+  }
+  if (isSql) {
+    const needsContext = !options.confirmed || options.track !== false;
+    const context = needsContext
+      ? (opCtxMod ?? (await loadOpCtx())).operationContext(args ?? {})
+      : undefined;
+    if (!options.confirmed && context)
       await confirmSqlExecution(
         context.kind as DatabaseKind,
         String(args?.connectionString ?? ""),
@@ -270,12 +329,12 @@ async function invokeCommand<T>(command: string, args?: Record<string, unknown>)
         options.connectionId,
       );
     const jobId = options.jobId ?? crypto.randomUUID();
-    backendOptions = { ...backendOptions, jobId };
-    const { capabilitiesFor } = await import("@/lib/providers");
-    const cancellable = context.kind
-      ? capabilitiesFor(context.kind as DatabaseKind).query_cancel
-      : false;
-    if (options.track !== false)
+    if (backendOptions) backendOptions.jobId = jobId;
+    if (options.track !== false && context) {
+      const { capabilitiesFor } = providersMod ?? (await loadProviders());
+      const cancellable = context.kind
+        ? capabilitiesFor(context.kind as DatabaseKind).query_cancel
+        : false;
       taskId = startTask(
         {
           id: jobId,
@@ -303,18 +362,13 @@ async function invokeCommand<T>(command: string, args?: Record<string, unknown>)
             }
           : undefined,
       );
+    }
     options.onJob?.(jobId);
   }
   let unlisten: (() => void) | undefined;
-  const taskTitles: Record<string, string> = {
-    export_table_csv: "CSV-Export",
-    install_driver: "Treiberinstallation",
-    repair_driver: "Treiberreparatur",
-    execute_schema_object_copy: "Schema-Struktur kopieren",
-    copy_schema_table_data: "Tabellendaten kopieren",
-  };
-  if (taskTitles[command]) {
-    const { operationContext } = await import("@/lib/operation-context");
+  const taskTitle = TASK_TITLES[command];
+  if (taskTitle) {
+    const { operationContext } = opCtxMod ?? (await loadOpCtx());
     const request = args?.request as TableExportRequest | undefined;
     taskId = startTask(
       {
@@ -322,10 +376,13 @@ async function invokeCommand<T>(command: string, args?: Record<string, unknown>)
         title:
           command === "export_table_csv" && request?.format && request.format !== "csv"
             ? `${request.format.toUpperCase()}-Export`
-            : taskTitles[command],
+            : taskTitle,
         ...operationContext(args ?? {}),
       },
-      request?.jobId ? () => cancelTableExport(request.jobId) : undefined,
+      request?.jobId
+        ? () =>
+            import("./columns").then(({ cancelTableExport }) => cancelTableExport(request.jobId))
+        : undefined,
     );
     if (request?.jobId) {
       const { listen } = await import("@tauri-apps/api/event");
@@ -338,10 +395,7 @@ async function invokeCommand<T>(command: string, args?: Record<string, unknown>)
   const kind = typeof args?.kind === "string" ? args.kind : "unknown";
   try {
     const result = await traceCommand(command, { kind }, () =>
-      tauriInvoke<T>(
-        command,
-        CONFIGURED_COMMANDS.has(command) ? { ...args, options: backendOptions } : args,
-      ),
+      tauriInvoke<T>(command, configured ? { ...args, options: backendOptions } : args),
     );
     unlisten?.();
     if (taskId) finishTask(taskId, result);
@@ -361,21 +415,19 @@ export async function confirmSqlExecution(
   connectionName?: string,
   connectionId?: string,
 ): Promise<void> {
-  const [{ operationContext }, { useConnectionsStore }, environments] = await Promise.all([
-    import("@/lib/operation-context"),
-    import("@/lib/connections/store"),
-    import("@/lib/environments"),
-  ]);
-  const context = operationContext({
+  const opCtx = opCtxMod ?? (await loadOpCtx());
+  const { useConnectionsStore } = connectionsStoreMod ?? (await loadConnectionsStore());
+  const environments = environmentsMod ?? (await loadEnvironments());
+  const { isReadOnlyConnection } = connectionsMod ?? (await loadConnections());
+  const { destructiveStatements, writesData } = sqlSafetyMod ?? (await loadSqlSafety());
+  const context = opCtx.operationContext({
     kind,
     connectionString,
     database,
     ...(connectionId ? { options: { connectionId } } : {}),
   });
-  const { operationConnections } = await import("@/lib/operation-context");
-  const { isReadOnlyConnection } = await import("@/lib/connections");
   if (
-    (operationConnections({ kind, connectionString }, "exact").some(isReadOnlyConnection) ||
+    (opCtx.operationConnections({ kind, connectionString }, "exact").some(isReadOnlyConnection) ||
       isReadOnlyActive(connectionString)) &&
     writesData(sql, kind)
   )

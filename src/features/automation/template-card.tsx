@@ -1,6 +1,8 @@
 import { ArrowRightIcon, CalendarClockIcon, ListOrderedIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo } from "react";
 import type { TaskTemplate } from "@/lib/automation/templates";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -40,18 +42,24 @@ export function TemplateCard({ template, onPick, className }: Props) {
       <span className="line-clamp-3 text-xs leading-relaxed text-pretty text-muted-foreground">
         {template.description}
       </span>
-      {facts && (
-        <span className="mt-auto flex items-center gap-3 pt-1 text-[11px] text-muted-foreground">
-          <span className="inline-flex items-center gap-1">
-            <ListOrderedIcon aria-hidden className="size-3" />
-            {facts.steps === 1 ? "1 Schritt" : `${facts.steps} Schritte`}
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <CalendarClockIcon aria-hidden className="size-3" />
-            {facts.scheduled ? "Mit Zeitplan" : "Manuell"}
-          </span>
-        </span>
-      )}
+      <AnimatePresence initial={false}>
+        {facts && (
+          <motion.span
+            key="presence"
+            {...presence("rise")}
+            className="mt-auto flex items-center gap-3 pt-1 text-[11px] text-muted-foreground"
+          >
+            <span className="inline-flex items-center gap-1">
+              <ListOrderedIcon aria-hidden className="size-3" />
+              {facts.steps === 1 ? "1 Schritt" : `${facts.steps} Schritte`}
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <CalendarClockIcon aria-hidden className="size-3" />
+              {facts.scheduled ? "Mit Zeitplan" : "Manuell"}
+            </span>
+          </motion.span>
+        )}
+      </AnimatePresence>
     </button>
   );
 }

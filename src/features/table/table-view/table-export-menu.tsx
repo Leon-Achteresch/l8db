@@ -1,5 +1,6 @@
 import {
   BracesIcon,
+  ClipboardCopyIcon,
   CodeXmlIcon,
   Columns3Icon,
   DatabaseIcon,
@@ -44,7 +45,7 @@ export function TableExportMenu({
   onCsv: () => void;
   onXlsx: () => void;
   onFormat: (format: DataExportFormat) => void;
-  onExport: (format: "json" | "sql") => void;
+  onExport: (format: "json" | "sql", copy?: boolean) => void;
 }) {
   return (
     <DropdownMenuSub>
@@ -77,6 +78,18 @@ export function TableExportMenu({
             icon={<DatabaseIcon />}
             label="Als INSERT-SQL exportieren"
             onSelect={() => void onExport("sql")}
+          />
+        )}
+        <IconMenuItem
+          icon={<ClipboardCopyIcon />}
+          label="Als JSON kopieren"
+          onSelect={() => void onExport("json", true)}
+        />
+        {showSql && (
+          <IconMenuItem
+            icon={<ClipboardCopyIcon />}
+            label="Als INSERT-SQL kopieren"
+            onSelect={() => void onExport("sql", true)}
           />
         )}
       </IconMenuSubContent>

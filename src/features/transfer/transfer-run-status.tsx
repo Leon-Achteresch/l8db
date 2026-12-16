@@ -1,8 +1,10 @@
 import { CircleCheckIcon, CircleXIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import type { TransferContent, TransferOutcome, TransferProgress } from "@/lib/db";
+import { appear } from "@/lib/motion-presets";
 
 const PHASE_LABELS: Record<TransferProgress["progress"]["phase"], string> = {
   pre: "Struktur wird angelegt",
@@ -34,11 +36,17 @@ export function TransferRunStatus({
             <Spinner className="size-3.5 shrink-0" />
             <span className="truncate">
               {progress ? PHASE_LABELS[progress.phase] : "Transfer wird vorbereitet"}
-              {progress?.table && (
-                <span className="ml-2 font-mono text-xs text-muted-foreground">
-                  {progress.table}
-                </span>
-              )}
+              <AnimatePresence initial={false}>
+                {progress?.table && (
+                  <motion.span
+                    key="presence"
+                    {...appear("fade")}
+                    className="ml-2 font-mono text-xs text-muted-foreground"
+                  >
+                    {progress.table}
+                  </motion.span>
+                )}
+              </AnimatePresence>
             </span>
           </span>
           <Button variant="outline" size="sm" onClick={onCancel}>
@@ -87,33 +95,41 @@ export function TransferRunStatus({
               ? "Der alte Zielstand wurde nicht vollständig wiederhergestellt."
               : "Das Ziel ist nicht vollständig bereinigt."}
       </span>
-      {outcome.error && (
-        <pre className="font-mono text-xs whitespace-pre-wrap text-destructive">
-          {outcome.error}
-        </pre>
-      )}
+      <AnimatePresence initial={false}>
+        {outcome.error && (
+          <motion.pre
+            key="presence"
+            {...appear("drop")}
+            className="font-mono text-xs whitespace-pre-wrap text-destructive"
+          >
+            {outcome.error}
+          </motion.pre>
+        )}
+      </AnimatePresence>
       {(outcome.kept || outcome.secured) &&
         outcome.warnings.map((warning) => (
           <span key={warning} className="text-xs text-amber-700 dark:text-amber-400">
             {warning}
           </span>
         ))}
-      {outcome.leftovers.length > 0 && (
-        <div className="text-xs">
-          <p className="font-medium">
-            {outcome.kept
-              ? "Manuell zu prüfen:"
-              : outcome.secured
-                ? "Manuell wiederherzustellen:"
-                : "Manuell zu entfernen:"}
-          </p>
-          <ul className="list-disc pl-4 font-mono">
-            {outcome.leftovers.map((entry) => (
-              <li key={entry}>{entry}</li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {outcome.leftovers.length > 0 && (
+          <motion.div key="presence" {...appear("rise")} className="text-xs">
+            <p className="font-medium">
+              {outcome.kept
+                ? "Manuell zu prüfen:"
+                : outcome.secured
+                  ? "Manuell wiederherzustellen:"
+                  : "Manuell zu entfernen:"}
+            </p>
+            <ul className="list-disc pl-4 font-mono">
+              {outcome.leftovers.map((entry) => (
+                <li key={entry}>{entry}</li>
+              ))}
+            </ul>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

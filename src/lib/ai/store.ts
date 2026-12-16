@@ -35,7 +35,6 @@ export interface AiSession {
   leafId?: string;
   nativeLeafId?: string;
   connectionIds: string[];
-  connectionId?: string | null;
   updatedAt: number;
   deleted?: boolean;
   failed?: boolean;
@@ -45,11 +44,6 @@ export interface AiSession {
   spend?: AiSpend;
   spendSeen?: AiSpend;
   summary?: { upTo: string; count: number; text: string };
-}
-export function aiSessionConnection(session: AiSession): string | null {
-  return session.connectionId !== undefined
-    ? session.connectionId
-    : (session.connectionIds[0] ?? null);
 }
 export interface StoredProfile extends AiProfile {
   updatedAt: number;
@@ -123,84 +117,77 @@ function sanitizeRich(rich: NonNullable<AiMessage["rich"]>) {
   return result;
 }
 const sanitizedMessages = new WeakMap<AiMessage, AiMessage>();
-function sanitizeSession(session: AiSession): AiSession {
-  return {
+const sanitizedSessions = new WeakSet<AiSession>();
+function sanitizeSession(input: AiSession & { connectionId?: unknown }): AiSession {
+  if (sanitizedSessions.has(input)) return input;
+  const { connectionId, ...session } = input;
+  const ids = Array.isArray(session.connectionIds) ? session.connectionIds : [];
+  const messages = session.messages;
+  const outMessages = new Array<AiMessage>(messages.length);
+  for (let index = 0; index < messages.length; index++) {
+    const message = messages[index];
+    const cached = sanitizedMessages.get(message);
+    if (cached) {
+      outMessages[index] = cached;
+      continue;
+    }
+    const result = sanitizeMessage(message, index);
+    if (message.id !== undefined) {
+      sanitizedMessages.set(message, result);
+      sanitizedMessages.set(result, result);
+    }
+    outMessages[index] = result;
+  }
+  const result: AiSession = {
     ...session,
-    messages: session.messages.map((message, index) => {
-      const cached = sanitizedMessages.get(message);
-      if (cached) return cached;
-      const result = sanitizeMessage(message, index);
-      if (message.id !== undefined) {
-        sanitizedMessages.set(message, result);
-        sanitizedMessages.set(result, result);
-      }
-      return result;
-    }),
+    connectionIds:
+      typeof connectionId === "string" && !ids.includes(connectionId)
+        ? [connectionId, ...ids]
+        : ids,
+    messages: outMessages,
   };
+  sanitizedSessions.add(result);
+  return result;
 }
-function sanitizeMessage(
-  {
-    id,
-    parentId,
-    role,
-    text,
-    rich,
-    reasoning,
-    error,
-    stopped,
-    createdAt,
-    durationMs,
-    spend,
-    attachments,
-    images,
-    documents,
-    context,
-    contextLabels,
-  }: AiMessage,
-  index: number,
-): AiMessage {
-  return {
-    id: id ?? `m${index}`,
-    ...(parentId !== undefined ? { parentId } : {}),
-    role,
-    text,
-    ...(rich ? { rich: sanitizeRich(rich) } : {}),
-    ...(typeof reasoning === "string" && reasoning ? { reasoning } : {}),
-    ...(typeof error === "string" && error ? { error } : {}),
-    ...(stopped ? { stopped: true } : {}),
-    ...(typeof createdAt === "number" ? { createdAt } : {}),
-    ...(typeof durationMs === "number" ? { durationMs } : {}),
-    ...(spend && typeof spend === "object" ? { spend: cleanSpend(spend) } : {}),
-    ...(Array.isArray(attachments) && attachments.length
-      ? { attachments: attachments.slice(0, 10) }
-      : {}),
-    ...(Array.isArray(images) && images.length
-      ? {
-          images: images
-            .filter((image) => typeof image?.id === "string" && typeof image.name === "string")
-            .slice(0, 10)
-            .map(({ thumb, ...image }) =>
-              typeof thumb === "string" && thumb.startsWith("data:image/") && thumb.length < 20_000
-                ? { ...image, thumb }
-                : image,
-            ),
-        }
-      : {}),
-    ...(Array.isArray(documents) && documents.length
-      ? {
-          documents: documents
-            .filter((entry) => typeof entry?.id === "string" && typeof entry.name === "string")
-            .slice(0, 10)
-            .map((entry) => ({ ...entry, chars: Number(entry.chars) || 0 })),
-        }
-      : {}),
-    ...(typeof context === "string" && context ? { context } : {}),
-    ...(Array.isArray(contextLabels) && contextLabels.length
-      ? {
-          contextLabels: contextLabels.filter((label) => typeof label === "string").slice(0, 20),
-        }
-      : {}),
+function sanitizeMessage(message: AiMessage, index: number): AiMessage {
+  const out: AiMessage = {
+    id: message.id ?? `m${index}`,
+    role: message.role,
+    text: message.text,
   };
+  if (message.parentId !== undefined) out.parentId = message.parentId;
+  if (message.rich) out.rich = sanitizeRich(message.rich);
+  if (typeof message.reasoning === "string" && message.reasoning) out.reasoning = message.reasoning;
+  if (typeof message.error === "string" && message.error) out.error = message.error;
+  if (message.stopped) out.stopped = true;
+  if (typeof message.createdAt === "number") out.createdAt = message.createdAt;
+  if (typeof message.durationMs === "number") out.durationMs = message.durationMs;
+  if (message.spend && typeof message.spend === "object") out.spend = cleanSpend(message.spend);
+  if (Array.isArray(message.attachments) && message.attachments.length)
+    out.attachments = message.attachments.slice(0, 10);
+  if (Array.isArray(message.images) && message.images.length) {
+    out.images = message.images
+      .filter((image) => typeof image?.id === "string" && typeof image.name === "string")
+      .slice(0, 10)
+      .map(({ thumb, ...image }) =>
+        typeof thumb === "string" && thumb.startsWith("data:image/") && thumb.length < 20_000
+          ? { ...image, thumb }
+          : image,
+      );
+  }
+  if (Array.isArray(message.documents) && message.documents.length) {
+    out.documents = message.documents
+      .filter((entry) => typeof entry?.id === "string" && typeof entry.name === "string")
+      .slice(0, 10)
+      .map((entry) => ({ ...entry, chars: Number(entry.chars) || 0 }));
+  }
+  if (typeof message.context === "string" && message.context) out.context = message.context;
+  if (Array.isArray(message.contextLabels) && message.contextLabels.length) {
+    out.contextLabels = message.contextLabels
+      .filter((label) => typeof label === "string")
+      .slice(0, 20);
+  }
+  return out;
 }
 function readData(value: string | null): AiData {
   try {
@@ -364,8 +351,21 @@ async function loadSessions() {
     legacySessions = false;
     persistData();
   }
-  applySessions(await readAiSessions());
+  const general: AiSession[] = [];
+  const stored = (await readAiSessions()).map((session) => {
+    if (!("connectionId" in session)) return session;
+    try {
+      const migrated = { ...sanitizeSession(session), updatedAt: session.updatedAt + 1 };
+      sanitizedSessions.add(migrated);
+      general.push(migrated);
+      return migrated;
+    } catch {
+      return session;
+    }
+  });
+  applySessions(stored);
   loadFailed = false;
+  if (general.length) await writeAiSessions(general).catch(() => undefined);
 }
 function flushSessions(): Promise<void> {
   flushing = flushing.then(async () => {

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -198,11 +199,9 @@ export function PasteRowsDialog({
                 </p>
               ))}
           </fieldset>
-          {error && (
-            <p role="alert" className="whitespace-pre-wrap text-xs text-destructive">
-              {error}
-            </p>
-          )}
+          <InlineError className="whitespace-pre-wrap text-xs text-destructive">
+            {error}
+          </InlineError>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>
               Schließen

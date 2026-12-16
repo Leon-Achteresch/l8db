@@ -1,6 +1,8 @@
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { BookOpen, Bug, MousePointerClick, Play } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
@@ -19,6 +21,7 @@ import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility"
 import { commandById } from "@/lib/hotkeys/commands";
 import { splitHotkeyForKbd } from "@/lib/hotkeys/display";
 import { useResolvedHotkey } from "@/lib/hotkeys/use-hotkeys-store";
+import { presence } from "@/lib/motion-presets";
 
 function nextFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
@@ -85,13 +88,29 @@ export function WhatsThisPopover({
               {entry?.title ?? command?.label ?? "Nicht im Katalog"}
             </span>
             {feature.isNew && <NewBadge />}
-            {entry && (
-              <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
-                {entry.area}
-              </span>
-            )}
+            <AnimatePresence initial={false}>
+              {entry && (
+                <motion.span
+                  key="presence"
+                  {...presence("fade")}
+                  className="ml-auto shrink-0 text-[11px] text-muted-foreground"
+                >
+                  {entry.area}
+                </motion.span>
+              )}
+            </AnimatePresence>
           </div>
-          {entry && <p className="text-xs text-muted-foreground">{entry.summary}</p>}
+          <AnimatePresence initial={false}>
+            {entry && (
+              <motion.p
+                key="presence"
+                {...presence("rise")}
+                className="text-xs text-muted-foreground"
+              >
+                {entry.summary}
+              </motion.p>
+            )}
+          </AnimatePresence>
           {command && (
             <KbdGroup className="mt-1">
               {splitHotkeyForKbd(hotkey).map((key) => (
@@ -101,44 +120,59 @@ export function WhatsThisPopover({
           )}
         </div>
         <div className="flex flex-wrap gap-1">
-          {entry?.videoId && hasVideo && (
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => {
-                onClose();
-                useFeatureVideoStore.getState().open(entry.videoId as string, true);
-              }}
-            >
-              <Play />
-              Video
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {entry?.videoId && hasVideo && (
+              <PresenceButton
+                key="presence"
+                exit={false}
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  onClose();
+                  useFeatureVideoStore.getState().open(entry.videoId as string, true);
+                }}
+              >
+                <Play />
+                Video
+              </PresenceButton>
+            )}
+          </AnimatePresence>
           {entry?.steps?.length ? (
             <Button size="sm" variant="secondary" onClick={showMe}>
               <MousePointerClick />
               Zeig's mir
             </Button>
           ) : null}
-          {entry && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                onClose();
-                void navigate({ to: "/docs" });
-              }}
-            >
-              <BookOpen />
-              Doku
-            </Button>
-          )}
-          {aiOn && (
-            <Button size="sm" variant="ghost" onClick={() => void report()}>
-              <Bug />
-              Hier ein Problem melden
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {entry && (
+              <PresenceButton
+                key="presence"
+                exit={false}
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  onClose();
+                  void navigate({ to: "/docs" });
+                }}
+              >
+                <BookOpen />
+                Doku
+              </PresenceButton>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {aiOn && (
+              <PresenceButton
+                key="presence"
+                size="sm"
+                variant="ghost"
+                onClick={() => void report()}
+              >
+                <Bug />
+                Hier ein Problem melden
+              </PresenceButton>
+            )}
+          </AnimatePresence>
         </div>
       </PopoverContent>
     </Popover>

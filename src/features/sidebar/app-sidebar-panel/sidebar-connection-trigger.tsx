@@ -1,8 +1,10 @@
 import { CommandIcon, DatabaseIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { ProviderLogo } from "@/components/provider-logo";
 import { Spinner } from "@/components/ui/spinner";
 import { providerFor } from "@/lib/connection-url";
 import type { SavedConnection } from "@/lib/connections";
+import { appear } from "@/lib/motion-presets";
 
 interface SidebarConnectionTriggerContentProps {
   isSwitching: boolean;
@@ -46,11 +48,17 @@ export function SidebarConnectionTriggerContent({
             {activeConnection.tags[0].name}
           </span>
         )}
-        {!isSwitching && (activeConnection?.tags?.length ?? 0) > 1 && (
-          <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
-            +{(activeConnection?.tags?.length ?? 0) - 1}
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {!isSwitching && (activeConnection?.tags?.length ?? 0) > 1 && (
+            <motion.span
+              key="presence"
+              {...appear("fade")}
+              className="shrink-0 font-mono text-[10px] text-muted-foreground"
+            >
+              +{(activeConnection?.tags?.length ?? 0) - 1}
+            </motion.span>
+          )}
+        </AnimatePresence>
       </span>
       <CommandIcon className="size-3.5 shrink-0 text-muted-foreground" />
     </>

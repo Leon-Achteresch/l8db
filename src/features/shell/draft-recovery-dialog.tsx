@@ -1,4 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { useConnectionsStore } from "@/lib/connections";
 import { useDbSelectionStore } from "@/lib/db-selection";
+import { appear } from "@/lib/motion-presets";
 import { useObjectDrafts } from "@/lib/object-drafts";
 import { activateConnectionWithToast } from "@/lib/ssh";
 import { navigateToTab, tabLabel } from "@/lib/tab-navigation";
@@ -71,11 +73,17 @@ export function DraftRecoveryDialog({ open, onOpenChange }: DraftRecoveryDialogP
           </DialogDescription>
         </DialogHeader>
         <div className="max-h-[65vh] space-y-3 overflow-auto">
-          {!closed.length && !Object.keys(drafts).length && (
-            <p className="p-6 text-center text-sm text-muted-foreground">
-              Keine geschlossenen Tabs oder Objektentwürfe.
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {!closed.length && !Object.keys(drafts).length && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="p-6 text-center text-sm text-muted-foreground"
+              >
+                Keine geschlossenen Tabs oder Objektentwürfe.
+              </motion.p>
+            )}
+          </AnimatePresence>
           {closed.map((tab) => (
             <div key={tab.recoveryId} className="flex items-center gap-3 rounded-md border p-3">
               <div className="min-w-0 flex-1">

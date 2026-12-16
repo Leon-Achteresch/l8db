@@ -18,7 +18,7 @@ import { DdlPreviewDialog } from "@/features/ddl/ddl-preview-dialog";
 import { asWorkbenchTab } from "@/features/shell/as-workbench-tab";
 import { providerFor } from "@/lib/connection-url";
 import { useActiveConnection, useConnectionsStore, visibleSchemas } from "@/lib/connections";
-import { previewSchemaObjectCopy, type SchemaCopyObjectType } from "@/lib/db";
+import { previewSchemaObjectCopy, type SchemaCopyObjectType } from "@/lib/db/admin";
 import { useActiveDatabase, useDbSelectionStore } from "@/lib/db-selection";
 import { prepareConnection } from "@/lib/prepare-connection";
 import { loadCopyTargetSchemas } from "@/lib/schema-copy";

@@ -1,7 +1,9 @@
 use async_trait::async_trait;
 use mysql_async::consts::{ColumnFlags, ColumnType};
 use mysql_async::prelude::*;
-use mysql_async::{Column, Conn, Opts, OptsBuilder, Pool, Row, SslOpts, Value};
+use mysql_async::{
+    Column, Conn, Opts, OptsBuilder, Pool, PoolConstraints, PoolOpts, Row, SslOpts, Value,
+};
 
 use super::pool::PoolState;
 use super::{
@@ -365,6 +367,117 @@ fn is_binary(column: &Column) -> bool {
         )
 }
 
+fn push_mysql_value_json(out: &mut String, value: &Value, column: &Column) {
+    use super::json_stream::{
+        push_json_f64, push_json_hex_0x, push_json_i64_exact, push_json_string, push_json_u64_exact,
+    };
+    use std::fmt::Write as _;
+    match value {
+        Value::NULL => out.push_str("null"),
+        Value::Bytes(bytes) => {
+            if column.column_type() == ColumnType::MYSQL_TYPE_BIT && bytes.len() <= 8 {
+                let bits = bytes.iter().fold(0u64, |acc, b| (acc << 8) | u64::from(*b));
+                push_json_u64_exact(out, bits);
+                return;
+            }
+            if is_binary(column) {
+                push_json_hex_0x(out, bytes);
+                return;
+            }
+            let text_cow = String::from_utf8_lossy(bytes);
+            let text = text_cow.as_ref();
+            if is_numeric(column) {
+                if matches!(
+                    column.column_type(),
+                    ColumnType::MYSQL_TYPE_FLOAT | ColumnType::MYSQL_TYPE_DOUBLE
+                ) {
+                    if let Some(n) = text
+                        .parse::<f64>()
+                        .ok()
+                        .and_then(serde_json::Number::from_f64)
+                    {
+                        let _ = write!(out, "{n}");
+                        return;
+                    }
+                } else {
+                    if super::exact_number::is_exact_in_js(text) {
+                        if !text.contains('.') {
+                            if let Ok(integer) = text.parse::<i64>() {
+                                push_json_i64_exact(out, integer);
+                                return;
+                            }
+                        } else if let Some(n) = text
+                            .parse::<f64>()
+                            .ok()
+                            .and_then(serde_json::Number::from_f64)
+                        {
+                            let _ = write!(out, "{n}");
+                            return;
+                        }
+                    }
+                    push_json_string(out, text);
+                    return;
+                }
+            }
+            if column.column_type() == ColumnType::MYSQL_TYPE_JSON {
+                let doc = super::exact_number::json_document(text);
+                if let Ok(serialized) = serde_json::to_string(&doc) {
+                    out.push_str(&serialized);
+                } else {
+                    push_json_string(out, text);
+                }
+                return;
+            }
+            push_json_string(out, text);
+        }
+        Value::Int(i) => push_json_i64_exact(out, *i),
+        Value::UInt(u) => push_json_u64_exact(out, *u),
+        Value::Float(f) => {
+            if let Some(n) = serde_json::Number::from_f64(f64::from(*f)) {
+                let _ = write!(out, "{n}");
+            } else {
+                out.push_str("null");
+            }
+        }
+        Value::Double(d) => {
+            if serde_json::Number::from_f64(*d).is_some() {
+                push_json_f64(out, *d);
+            } else {
+                out.push_str("null");
+            }
+        }
+        Value::Date(y, m, d, h, i, s, us) => {
+            out.push('"');
+            if *h == 0
+                && *i == 0
+                && *s == 0
+                && *us == 0
+                && column.column_type() == ColumnType::MYSQL_TYPE_DATE
+            {
+                let _ = write!(out, "{y:04}-{m:02}-{d:02}");
+            } else if *us > 0 {
+                let _ = write!(out, "{y:04}-{m:02}-{d:02} {h:02}:{i:02}:{s:02}.{us:06}");
+            } else {
+                let _ = write!(out, "{y:04}-{m:02}-{d:02} {h:02}:{i:02}:{s:02}");
+            }
+            out.push('"');
+        }
+        Value::Time(neg, d, h, i, s, us) => {
+            out.push('"');
+            if *neg {
+                out.push('-');
+            }
+            let hours = u32::from(*h) + *d * 24;
+            if *us > 0 {
+                let _ = write!(out, "{hours:02}:{i:02}:{s:02}.{us:06}");
+            } else {
+                let _ = write!(out, "{hours:02}:{i:02}:{s:02}");
+            }
+            out.push('"');
+        }
+    }
+}
+
 fn value_to_json(value: Value, column: &Column) -> serde_json::Value {
     match value {
         Value::NULL => serde_json::Value::Null,
@@ -706,10 +819,13 @@ impl MysqlAdapter {
             read_only,
         } = parse_mysql_url(&resolved)?;
         let opts = Opts::from_url(url.as_str()).map_err(|e| format!("Ungültige MySQL-URL: {e}"))?;
+        let pool_opts = PoolOpts::new()
+            .with_constraints(PoolConstraints::new(0, 8).unwrap_or_else(PoolConstraints::default));
         let mut builder = OptsBuilder::from_opts(opts)
             .tcp_nodelay(true)
             .client_found_rows(true)
-            .conn_ttl(Some(std::time::Duration::from_secs(60)));
+            .conn_ttl(Some(std::time::Duration::from_secs(60)))
+            .pool_opts(pool_opts);
         if let Some(db) = database.filter(|d| !d.is_empty()) {
             builder = builder.db_name(Some(db));
         }
@@ -1048,6 +1164,174 @@ where
     }
 }
 
+async fn run_query_json(
+    conn: &mut Conn,
+    sql: &str,
+    cap: Option<usize>,
+    header_columns: Option<&[String]>,
+    pk: &[String],
+    table_mode: bool,
+) -> Result<super::RawQueryResult, String> {
+    let kill = kill_query(conn.id(), conn.opts().clone(), sql);
+    let outcome = killable(
+        read_query_json(conn, sql, cap, header_columns, pk, table_mode),
+        kill,
+    )
+    .await?;
+    let failed = match &outcome {
+        Ok(_) if conn.get_warnings() > 0 => Some(None),
+        Err(mysql_async::Error::Server(error)) => Some(Some(error.code)),
+        _ => None,
+    };
+    if let (Some(failed), true) = (failed, super::server_output::sink().is_some()) {
+        let _ = timed(emit_warnings(conn, failed)).await;
+    }
+    outcome.map_err(|e| flavored(is_mariadb(conn), map_err(e)))
+}
+
+async fn read_query_json(
+    conn: &mut Conn,
+    sql: &str,
+    cap: Option<usize>,
+    header_columns: Option<&[String]>,
+    pk: &[String],
+    table_mode: bool,
+) -> Result<super::RawQueryResult, mysql_async::Error> {
+    use super::json_stream::{
+        preencode_keys, push_json_string, write_columns_header, write_query_result_footer,
+        write_table_data_footer,
+    };
+    let start = std::time::Instant::now();
+    let mut result = conn.query_iter(sql).await?;
+    let columns_meta: Vec<Column> = result.columns().map(|c| c.to_vec()).unwrap_or_default();
+    let cols = super::unique_column_names(
+        columns_meta
+            .iter()
+            .map(|c| c.name_str().into_owned())
+            .collect(),
+    );
+    let encoded_keys = preencode_keys(&cols);
+    let pk_indices: Option<Vec<(String, usize)>> = if pk.is_empty() {
+        None
+    } else {
+        let mut pairs: Vec<(String, usize)> = Vec::with_capacity(pk.len());
+        let mut all_found = true;
+        for col in pk {
+            if let Some(pos) = cols.iter().position(|c| c == col) {
+                pairs.push((col.clone(), pos));
+            } else {
+                all_found = false;
+                break;
+            }
+        }
+        if all_found {
+            Some(pairs)
+        } else {
+            None
+        }
+    };
+    let pk_encoded_keys: Vec<String> = pk_indices
+        .as_ref()
+        .map(|pairs| {
+            pairs
+                .iter()
+                .enumerate()
+                .map(|(idx, (name, _))| {
+                    let mut k = String::with_capacity(name.len() + 4);
+                    if idx > 0 {
+                        k.push(',');
+                    }
+                    push_json_string(&mut k, name);
+                    k.push(':');
+                    k
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let display_columns = match header_columns {
+        Some(h) if !h.is_empty() => h,
+        _ => &cols,
+    };
+    let limit = cap.unwrap_or_else(super::execution::row_limit);
+    let mut out = String::with_capacity(64 + limit.min(1024) * cols.len().max(1) * 18);
+    write_columns_header(&mut out, display_columns);
+    let mut row_count: u64 = 0;
+    let mut truncated = false;
+    let mut ctid_buf = String::new();
+
+    while let Some(row) = result.next().await? {
+        if (row_count as usize) >= limit {
+            if cap.is_some() {
+                truncated = true;
+            }
+            continue;
+        }
+        if row_count > 0 {
+            out.push(',');
+        }
+        out.push('{');
+        for (index, key) in encoded_keys.iter().enumerate() {
+            out.push_str(key);
+            let value = row.as_ref(index).unwrap_or(&Value::NULL);
+            push_mysql_value_json(&mut out, value, &columns_meta[index]);
+        }
+        if let Some(ref pairs) = pk_indices {
+            ctid_buf.clear();
+            ctid_buf.push('{');
+            for (idx, (_, col_pos)) in pairs.iter().enumerate() {
+                ctid_buf.push_str(&pk_encoded_keys[idx]);
+                let value = row.as_ref(*col_pos).unwrap_or(&Value::NULL);
+                push_mysql_value_json(&mut ctid_buf, value, &columns_meta[*col_pos]);
+            }
+            ctid_buf.push('}');
+            if !cols.is_empty() {
+                out.push_str(",\"__ctid__\":");
+            } else {
+                out.push_str("\"__ctid__\":");
+            }
+            push_json_string(&mut out, &ctid_buf);
+        }
+        out.push('}');
+        row_count += 1;
+    }
+
+    let rows_affected = if cols.is_empty() {
+        Some(result.affected_rows())
+    } else {
+        None
+    };
+    let mut extra = 0usize;
+    while let Some(more) = result.columns() {
+        extra += usize::from(!more.is_empty());
+        while result.next().await?.is_some() {}
+    }
+    result.drop_result().await?;
+    if extra > 0 {
+        super::server_output::emit(super::server_output::ServerMessage {
+            level: "INFO".into(),
+            message: extra_results_note(extra),
+            detail: None,
+        });
+    }
+    if table_mode {
+        write_table_data_footer(&mut out);
+    } else {
+        write_query_result_footer(
+            &mut out,
+            rows_affected,
+            start.elapsed().as_millis() as u64,
+            truncated,
+        );
+    }
+    Ok(super::RawQueryResult {
+        json: out,
+        row_count,
+        rows_affected,
+        truncated,
+    })
+}
+
 async fn run_query(conn: &mut Conn, sql: &str) -> Result<QueryResult, String> {
     let kill = kill_query(conn.id(), conn.opts().clone(), sql);
     let outcome = killable(read_query(conn, sql), kill).await?;
@@ -1341,6 +1625,47 @@ impl DatabaseAdapter for MysqlAdapter {
         })
     }
 
+    async fn fetch_rows_json(
+        &self,
+        schema: &str,
+        table: &str,
+        filter: Option<&str>,
+        limit: i64,
+        offset: i64,
+        order_by: Option<&str>,
+        order_desc: bool,
+        _is_view: bool,
+        allow_raw_filter: bool,
+    ) -> Result<String, String> {
+        let where_sql = where_clause(filter, allow_raw_filter)?;
+        let detailed = self.list_table_columns_detailed(schema, table).await?;
+        let pk: Vec<String> = detailed
+            .iter()
+            .filter(|c| c.is_primary_key)
+            .map(|c| c.name.clone())
+            .collect();
+        let columns: Vec<String> = detailed.into_iter().map(|c| c.name).collect();
+        let order = order_by
+            .filter(|col| columns.iter().any(|c| c == col))
+            .map(|col| (col, order_desc));
+        let terms = super::stable_order_terms(order, &pk, quote);
+        let order_sql = super::order_clause(&where_sql, &terms);
+        let sql = format!(
+            "SELECT * FROM {}.{}{}{} LIMIT {} OFFSET {}",
+            quote(schema),
+            quote(table),
+            where_sql,
+            order_sql,
+            limit.max(0),
+            offset.max(0)
+        );
+        let mut conn = self.conn().await?;
+        let raw = run_query_json(&mut conn, &sql, None, Some(&columns), &pk, true)
+            .await
+            .map_err(|e| filter_error(filter, e))?;
+        Ok(raw.json)
+    }
+
     async fn count_rows(
         &self,
         schema: &str,
@@ -1417,6 +1742,28 @@ impl DatabaseAdapter for MysqlAdapter {
         }
         let mut conn = self.conn().await?;
         run_query(&mut conn, sql).await
+    }
+
+    async fn execute_query_json(
+        &self,
+        sql: &str,
+        cap: Option<usize>,
+    ) -> Result<super::RawQueryResult, String> {
+        if let Some(session) = super::execution::session_id() {
+            let result = match cap {
+                Some(cap) => {
+                    super::execution::with_row_limit(
+                        cap + 1,
+                        self.execute_in_session(&session, sql),
+                    )
+                    .await?
+                }
+                None => self.execute_in_session(&session, sql).await?,
+            };
+            return super::RawQueryResult::from_query_result(result, cap);
+        }
+        let mut conn = self.conn().await?;
+        run_query_json(&mut conn, sql, cap, None, &[], false).await
     }
 
     async fn list_views(&self, schema: Option<&str>) -> Result<Vec<TableInfo>, String> {
@@ -1624,19 +1971,16 @@ impl DatabaseAdapter for MysqlAdapter {
 
     async fn get_er_schema(&self, schema: Option<&str>) -> Result<super::ERSchema, String> {
         let owner = schema.map(lit).unwrap_or_else(|| "DATABASE()".to_string());
-        let columns = self
-            .rows(&format!(
-                "SELECT c.table_schema, c.table_name, c.column_name, c.column_type, c.is_nullable, c.column_key FROM information_schema.columns c \
-                 JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name \
-                 WHERE t.table_type IN {TABLE_TYPES} AND c.table_schema = {owner} ORDER BY c.table_schema, c.table_name, c.ordinal_position"
-            ))
-            .await?;
-        let keys = self
-            .rows(&format!(
-                "SELECT constraint_name, table_schema, table_name, column_name, referenced_table_schema, referenced_table_name, referenced_column_name FROM information_schema.key_column_usage \
-                 WHERE referenced_table_name IS NOT NULL AND table_schema = {owner} ORDER BY table_schema, table_name, constraint_name, ordinal_position"
-            ))
-            .await?;
+        let cols_sql = format!(
+            "SELECT c.table_schema, c.table_name, c.column_name, c.column_type, c.is_nullable, c.column_key FROM information_schema.columns c \
+             JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name \
+             WHERE t.table_type IN {TABLE_TYPES} AND c.table_schema = {owner} ORDER BY c.table_schema, c.table_name, c.ordinal_position"
+        );
+        let keys_sql = format!(
+            "SELECT constraint_name, table_schema, table_name, column_name, referenced_table_schema, referenced_table_name, referenced_column_name FROM information_schema.key_column_usage \
+             WHERE referenced_table_name IS NOT NULL AND table_schema = {owner} ORDER BY table_schema, table_name, constraint_name, ordinal_position"
+        );
+        let (columns, keys) = tokio::try_join!(self.rows(&cols_sql), self.rows(&keys_sql))?;
         let mut tables: Vec<super::ERTable> = Vec::new();
         for r in &columns {
             let (owner, name) = (cell(r, 0), cell(r, 1));
@@ -2324,17 +2668,20 @@ impl DatabaseAdapter for MysqlAdapter {
 
     async fn get_database_overview(&self) -> Result<DatabaseOverview, String> {
         let mut conn = self.conn().await?;
-        let database = self.current_database(&mut conn).await?;
         let rows: Vec<Row> = conn
-            .query("SELECT table_schema, COUNT(*), COALESCE(SUM(data_length + index_length), 0) FROM information_schema.tables WHERE table_schema NOT IN ('information_schema','performance_schema','mysql','sys') GROUP BY table_schema ORDER BY table_schema")
+            .query("SELECT DATABASE(), table_schema, COUNT(*), COALESCE(SUM(data_length + index_length), 0) FROM information_schema.tables WHERE table_schema NOT IN ('information_schema','performance_schema','mysql','sys') GROUP BY table_schema ORDER BY table_schema")
             .await
             .map_err(map_err)?;
+        let database = match rows.first() {
+            Some(r) => cell(r, 0),
+            None => self.current_database(&mut conn).await?,
+        };
         let schemas: Vec<SchemaSize> = rows
             .iter()
             .map(|r| SchemaSize {
-                schema: cell(r, 0),
-                table_count: cell_i64(r, 1),
-                size_bytes: cell_i64(r, 2),
+                schema: cell(r, 1),
+                table_count: cell_i64(r, 2),
+                size_bytes: cell_i64(r, 3),
             })
             .collect();
         let size_bytes = schemas

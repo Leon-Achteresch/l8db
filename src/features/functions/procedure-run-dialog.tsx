@@ -1,3 +1,4 @@
+import { CopyButton } from "@/components/copy-button";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -68,9 +69,12 @@ export function ProcedureRunDialog({
               </div>
             );
           })}
-          <code className="rounded bg-muted px-2 py-1.5 font-mono text-xs break-all select-text">
-            {statement}
-          </code>
+          <div className="flex items-start gap-1 rounded bg-muted px-2 py-1.5">
+            <code className="min-w-0 flex-1 font-mono text-xs break-all select-text">
+              {statement}
+            </code>
+            <CopyButton text={statement} label="Aufruf" className="-my-1 -mr-1" />
+          </div>
           {state.status === "success" && connection ? (
             <ProcedureRunResult key={state.runId} result={state.result} kind={connection.kind} />
           ) : null}

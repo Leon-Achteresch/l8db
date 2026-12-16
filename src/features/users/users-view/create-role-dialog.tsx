@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Loader, Plus } from "lucide";
 import { CheckIcon } from "lucide-react";
 import { MorphIcon } from "morphicons/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import { DateInput } from "@/components/date-input";
@@ -24,6 +25,7 @@ import type { CreateFormState } from "@/features/users/users-view/types";
 import { useActiveConnection } from "@/lib/connections";
 import { type CreateRoleOptions, createRole, type RoleInfo } from "@/lib/db";
 import { useActiveDatabase } from "@/lib/db-selection";
+import { presence } from "@/lib/motion-presets";
 import { effectiveConnectionString } from "@/lib/ssh";
 import { cn } from "@/lib/utils";
 
@@ -167,35 +169,37 @@ function CreateRoleDialogContent({
               />
             </div>
           </div>
-          {allRoles.length > 0 && (
-            <div className="space-y-1.5">
-              <Label className="text-xs">Mitglied von</Label>
-              <div className="flex flex-wrap gap-1.5">
-                {allRoles.map((r) => {
-                  const selected = form.member_of.includes(r.name);
-                  return (
-                    <button
-                      key={r.name}
-                      type="button"
-                      onClick={() =>
-                        setForm({
-                          ...form,
-                          member_of: selected
-                            ? form.member_of.filter((n) => n !== r.name)
-                            : [...form.member_of, r.name],
-                        })
-                      }
-                    >
-                      <Badge variant={selected ? "default" : "outline"}>
-                        {selected && <CheckIcon className="size-3" />}
-                        {r.name}
-                      </Badge>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {allRoles.length > 0 && (
+              <motion.div key="presence" {...presence("rise")} className="space-y-1.5">
+                <Label className="text-xs">Mitglied von</Label>
+                <div className="flex flex-wrap gap-1.5">
+                  {allRoles.map((r) => {
+                    const selected = form.member_of.includes(r.name);
+                    return (
+                      <button
+                        key={r.name}
+                        type="button"
+                        onClick={() =>
+                          setForm({
+                            ...form,
+                            member_of: selected
+                              ? form.member_of.filter((n) => n !== r.name)
+                              : [...form.member_of, r.name],
+                          })
+                        }
+                      >
+                        <Badge variant={selected ? "default" : "outline"}>
+                          {selected && <CheckIcon className="size-3" />}
+                          {r.name}
+                        </Badge>
+                      </button>
+                    );
+                  })}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
         <DialogFooter>
           <Button

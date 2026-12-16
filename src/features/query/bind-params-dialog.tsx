@@ -1,3 +1,5 @@
+import { AnimatePresence, motion } from "motion/react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -26,6 +28,7 @@ import {
   type BindParamValue,
   validateBindParams,
 } from "@/lib/bind-params";
+import { presence } from "@/lib/motion-presets";
 
 interface BindParamsDialogProps {
   open: boolean;
@@ -122,28 +125,37 @@ export function BindParamsDialog({
               })}
             </div>
           </ScrollArea>
-          {errors.length > 0 && (
-            <ul className="grid gap-1 text-xs text-destructive">
-              {errors.map((message) => (
-                <li key={message}>{message}</li>
-              ))}
-            </ul>
-          )}
+          <AnimatePresence initial={false}>
+            {errors.length > 0 && (
+              <motion.ul
+                key="presence"
+                {...presence("drop")}
+                className="grid gap-1 text-xs text-destructive"
+              >
+                {errors.map((message) => (
+                  <li key={message}>{message}</li>
+                ))}
+              </motion.ul>
+            )}
+          </AnimatePresence>
           <DialogFooter>
             <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
               Abbrechen
             </Button>
-            {onSkip && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                title="Doppelpunkte und $-Platzhalter unverändert an die Datenbank senden"
-                onClick={onSkip}
-              >
-                SQL unverändert senden
-              </Button>
-            )}
+            <AnimatePresence initial={false}>
+              {onSkip && (
+                <PresenceButton
+                  key="presence"
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  title="Doppelpunkte und $-Platzhalter unverändert an die Datenbank senden"
+                  onClick={onSkip}
+                >
+                  SQL unverändert senden
+                </PresenceButton>
+              )}
+            </AnimatePresence>
             <Button type="submit" size="sm" disabled={errors.length > 0}>
               Ausführen
             </Button>

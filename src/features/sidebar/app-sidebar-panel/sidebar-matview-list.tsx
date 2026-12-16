@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useMatchRoute, useNavigate } from "@tanstack/react-router";
 import { LayersIcon, PlusIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { CopyAsMenu } from "@/components/copy-as-menu";
@@ -31,9 +32,10 @@ import { CompareObjectMenuItem } from "@/features/sidebar/compare-object-menu-it
 import { SidebarWindow } from "@/features/sidebar/sidebar-window";
 import { copyNameActions } from "@/lib/clipboard";
 import { useActiveConnection } from "@/lib/connections";
-import { createMaterializedView } from "@/lib/db";
+import { createMaterializedView } from "@/lib/db/schema-objects";
 import { useActiveDatabase } from "@/lib/db-selection";
 import { formatMenuShortcut, MENU_KEYS, menuKeyHandler } from "@/lib/hotkeys";
+import { appear } from "@/lib/motion-presets";
 import { MATVIEW_TYPES } from "@/lib/object-times";
 import { usePaneTabTarget } from "@/lib/pane-tab-target";
 import { effectiveConnectionString } from "@/lib/ssh";
@@ -100,9 +102,17 @@ export function SidebarMatviewList({
           <PlusIcon className="size-3" />
         </button>
       </div>
-      {(!items || items.length === 0) && (
-        <p className="py-1 text-xs text-muted-foreground">Keine vorhanden.</p>
-      )}
+      <AnimatePresence initial={false}>
+        {(!items || items.length === 0) && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            className="py-1 text-xs text-muted-foreground"
+          >
+            Keine vorhanden.
+          </motion.p>
+        )}
+      </AnimatePresence>
       <SidebarWindow count={items?.length ?? 0}>
         {(index) => {
           const item = items![index];

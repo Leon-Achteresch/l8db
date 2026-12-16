@@ -13,7 +13,7 @@ import {
   saveAutomationSettings,
   syncAutomationConnections,
 } from "@/lib/db/automation";
-import { connectionEnvironment, isProductionLocked } from "@/lib/environments";
+import { connectionEnvironment, isProductionLocked } from "@/lib/environments-core";
 import { capabilitiesFor } from "@/lib/providers";
 import { useSettingsStore } from "@/lib/settings";
 import { proxyUserConnectionString, readOnlyConnectionString } from "@/lib/ssh/connection-string";

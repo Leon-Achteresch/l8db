@@ -21,6 +21,7 @@ export function FilterSqlField({
   onChange,
   onSubmit,
   onAi,
+  onTab,
 }: {
   value: string;
   json: boolean;
@@ -31,6 +32,7 @@ export function FilterSqlField({
   onChange: (value: string) => void;
   onSubmit: () => void;
   onAi?: () => void;
+  onTab?: () => boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const multiline = value.includes("\n");
@@ -81,6 +83,7 @@ export function FilterSqlField({
               }}
               onSubmit={onSubmit}
               onModSubmit={onAi}
+              onTab={onTab ? (shift) => !shift && onTab() : undefined}
               columns={columns}
               placeholder={placeholder}
               className="h-7 rounded-none border-0 bg-transparent py-0 shadow-none focus-within:ring-0 dark:bg-transparent"

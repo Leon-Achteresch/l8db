@@ -1,6 +1,6 @@
 import { AlertTriangleIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
-
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DefinitionDiffEditor } from "@/features/compare/definition-diff-editor";
@@ -11,6 +11,7 @@ import {
   planToText,
 } from "@/lib/explain-compare";
 import type { SavedExplainPlan } from "@/lib/explain-file";
+import { presence } from "@/lib/motion-presets";
 
 interface PlanComparisonPanelProps {
   left: SavedExplainPlan;
@@ -56,19 +57,25 @@ export function PlanComparisonPanel({
 
   return (
     <div className="flex flex-col gap-3">
-      {comparison.warnings.length > 0 && (
-        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2">
-          <p className="flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-400">
-            <AlertTriangleIcon className="size-3.5" />
-            Eingeschränkte Vergleichbarkeit
-          </p>
-          <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs text-amber-700 dark:text-amber-400">
-            {comparison.warnings.map((warning) => (
-              <li key={warning}>{warning}</li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {comparison.warnings.length > 0 && (
+          <motion.div
+            key="presence"
+            {...presence("rise")}
+            className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2"
+          >
+            <p className="flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-400">
+              <AlertTriangleIcon className="size-3.5" />
+              Eingeschränkte Vergleichbarkeit
+            </p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs text-amber-700 dark:text-amber-400">
+              {comparison.warnings.map((warning) => (
+                <li key={warning}>{warning}</li>
+              ))}
+            </ul>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <div className="overflow-x-auto rounded-lg border">
         <table className="w-full text-xs">
@@ -155,15 +162,17 @@ export function PlanComparisonPanel({
             {showTextDiff ? "Ausblenden" : "Anzeigen"}
           </Button>
         </div>
-        {showTextDiff && (
-          <div className="h-80">
-            <DefinitionDiffEditor
-              original={texts.left}
-              modified={texts.right}
-              onlyDifferences={false}
-            />
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {showTextDiff && (
+            <motion.div key="presence" {...presence("rise")} className="h-80">
+              <DefinitionDiffEditor
+                original={texts.left}
+                modified={texts.right}
+                onlyDifferences={false}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

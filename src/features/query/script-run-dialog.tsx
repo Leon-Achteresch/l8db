@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,6 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { presence } from "@/lib/motion-presets";
 import { statementCountLabel } from "@/lib/sql-statements";
 
 export type ScriptRunMode = "existing-transaction" | "new-transaction" | "autocommit";
@@ -127,11 +129,17 @@ export function ScriptRunDialog({
             />
             Bei Fehler stoppen
           </label>
-          {unterminated && (
-            <p className="text-amber-600 dark:text-amber-400">
-              Literal oder Kommentar nicht abgeschlossen.
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {unterminated && (
+              <motion.p
+                key="presence"
+                {...presence("rise")}
+                className="text-amber-600 dark:text-amber-400"
+              >
+                Literal oder Kommentar nicht abgeschlossen.
+              </motion.p>
+            )}
+          </AnimatePresence>
         </div>
         <DialogFooter>
           <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>

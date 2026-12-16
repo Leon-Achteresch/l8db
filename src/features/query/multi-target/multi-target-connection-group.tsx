@@ -1,13 +1,15 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRightIcon, LoaderIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
-
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { SavedConnection } from "@/lib/connections";
 import { listDatabases } from "@/lib/db/catalog";
 import { useConnectionEnvironment } from "@/lib/environments";
+import { appear } from "@/lib/motion-presets";
 import { type MultiTarget, multiTarget } from "@/lib/multi-target";
 import { prepareConnection } from "@/lib/prepare-connection";
 import { useCapabilities } from "@/lib/providers";
@@ -110,41 +112,47 @@ export function MultiTargetConnectionGroup({
           </Badge>
         )}
       </div>
-      {caps.databases && (
-        <Button
-          size="sm"
-          variant="link"
-          className="ml-6 h-5 px-0 text-[11px]"
-          disabled={selectingAll}
-          onClick={() => void selectAll()}
-        >
-          {selectingAll && <LoaderIcon className="size-3 animate-spin" />}
-          Alle Datenbanken dieses Servers
-        </Button>
-      )}
-      {open && caps.databases && (
-        <ul>
-          {databases.isLoading && (
-            <li className="flex items-center gap-1.5 py-1 pl-6 text-[11px] text-muted-foreground">
-              <LoaderIcon className="size-3 animate-spin" /> Datenbanken werden geladen…
-            </li>
-          )}
-          {databases.error && (
-            <li className="py-1 pl-6 text-[11px] text-destructive">{String(databases.error)}</li>
-          )}
-          {visible.map((database) => (
-            <MultiTargetDatabaseRow
-              key={database}
-              connection={connection}
-              database={database}
-              schemasSupported={caps.multi_target_schemas}
-              filter={nameMatches ? "" : filter}
-              selected={selected}
-              onToggle={onToggle}
-            />
-          ))}
-        </ul>
-      )}
+      <AnimatePresence initial={false}>
+        {caps.databases && (
+          <PresenceButton
+            key="presence"
+            exit={false}
+            size="sm"
+            variant="link"
+            className="ml-6 h-5 px-0 text-[11px]"
+            disabled={selectingAll}
+            onClick={() => void selectAll()}
+          >
+            {selectingAll && <LoaderIcon className="size-3 animate-spin" />}
+            Alle Datenbanken dieses Servers
+          </PresenceButton>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {open && caps.databases && (
+          <motion.ul key="presence" {...appear("rise")}>
+            {databases.isLoading && (
+              <li className="flex items-center gap-1.5 py-1 pl-6 text-[11px] text-muted-foreground">
+                <LoaderIcon className="size-3 animate-spin" /> Datenbanken werden geladen…
+              </li>
+            )}
+            {databases.error && (
+              <li className="py-1 pl-6 text-[11px] text-destructive">{String(databases.error)}</li>
+            )}
+            {visible.map((database) => (
+              <MultiTargetDatabaseRow
+                key={database}
+                connection={connection}
+                database={database}
+                schemasSupported={caps.multi_target_schemas}
+                filter={nameMatches ? "" : filter}
+                selected={selected}
+                onToggle={onToggle}
+              />
+            ))}
+          </motion.ul>
+        )}
+      </AnimatePresence>
     </li>
   );
 }

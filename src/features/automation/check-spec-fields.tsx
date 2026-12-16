@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -8,6 +9,7 @@ import {
 } from "@/components/ui/select";
 import { NUMERIC_COMPARATORS } from "@/lib/automation/labels";
 import type { CheckSpec } from "@/lib/db/automation";
+import { appear } from "@/lib/motion-presets";
 import { ChipsInput } from "./chips-input";
 import { ComparatorSelect } from "./comparator-select";
 import { FormRow } from "./form-row";
@@ -235,33 +237,35 @@ export function CheckSpecFields({ value, onChange }: Props) {
         </FormRow>
       )}
 
-      {value.type === "freshness" && (
-        <div className="grid grid-cols-2 gap-3">
-          <FormRow label="Warnung nach (Min.)">
-            <Input
-              type="number"
-              min={1}
-              inputMode="numeric"
-              placeholder="keine"
-              value={value.warnAfterMinutes ?? ""}
-              onChange={(event) =>
-                onChange({ ...value, warnAfterMinutes: optionalNumber(event.target.value) })
-              }
-            />
-          </FormRow>
-          <FormRow label="Fehler nach (Min.)" error={errorAfter}>
-            <Input
-              type="number"
-              min={1}
-              inputMode="numeric"
-              value={value.errorAfterMinutes}
-              onChange={(event) =>
-                onChange({ ...value, errorAfterMinutes: Number(event.target.value) || 0 })
-              }
-            />
-          </FormRow>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {value.type === "freshness" && (
+          <motion.div key="presence" {...appear("rise")} className="grid grid-cols-2 gap-3">
+            <FormRow label="Warnung nach (Min.)">
+              <Input
+                type="number"
+                min={1}
+                inputMode="numeric"
+                placeholder="keine"
+                value={value.warnAfterMinutes ?? ""}
+                onChange={(event) =>
+                  onChange({ ...value, warnAfterMinutes: optionalNumber(event.target.value) })
+                }
+              />
+            </FormRow>
+            <FormRow label="Fehler nach (Min.)" error={errorAfter}>
+              <Input
+                type="number"
+                min={1}
+                inputMode="numeric"
+                value={value.errorAfterMinutes}
+                onChange={(event) =>
+                  onChange({ ...value, errorAfterMinutes: Number(event.target.value) || 0 })
+                }
+              />
+            </FormRow>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {value.type === "query" && (
         <FormRow

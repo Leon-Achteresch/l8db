@@ -4,6 +4,7 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { writeTextFile } from "@tauri-apps/plugin-fs";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { copyWithToast } from "@/lib/clipboard";
 import type { useActiveConnection } from "@/lib/connections";
 import type { TableData } from "@/lib/db";
 import { hashFeatureValue, recordFeatureEvent } from "@/lib/discovery/events";
@@ -94,7 +95,7 @@ export function useTableExport({
     [schema, table, filter, filterRaw, sorting, isView, totalCount],
   );
 
-  const handleExport = async (format: "json" | "sql") => {
+  const handleExport = async (format: "json" | "sql", copy = false) => {
     if (!data) return;
     setExporting(true);
     try {
@@ -111,6 +112,10 @@ export function useTableExport({
           rows: exportRows,
           kind: connection?.kind,
         });
+      }
+      if (copy) {
+        await copyWithToast(content, format === "json" ? "JSON" : "INSERT-SQL");
+        return;
       }
       const filePath = await save({
         defaultPath: `${table}.${ext}`,

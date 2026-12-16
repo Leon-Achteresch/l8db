@@ -1,7 +1,8 @@
 import { memo } from "react";
 import type { ColumnWindowItem } from "@/lib/hooks/use-column-window";
+import type { NumberDisplayOptions } from "@/lib/number-display";
 import type { ResultRow } from "@/lib/result-grid";
-import { cn } from "@/lib/utils";
+import type { TimestampOptions } from "@/lib/timestamp-display";
 import { QueryResultCell } from "./query-result-cell";
 
 type QueryResultRowProps = {
@@ -19,9 +20,14 @@ type QueryResultRowProps = {
   columnWindow: ColumnWindowItem[];
   gridLayout: boolean;
   columns: string[];
+  timestamps?: TimestampOptions;
+  numbers?: NumberDisplayOptions;
   onInspect?: (column: string, value: unknown, row: number) => void;
   measureElement?: (element: HTMLTableRowElement | null) => void;
 };
+
+const ROW_BUTTON_BASE =
+  "block w-full cursor-pointer px-3 py-[calc(var(--ui-cell-padding)-0.125rem)] text-right tabular-nums focus-visible:outline-2 focus-visible:outline-ring";
 
 export const QueryResultRow = memo(function QueryResultRow({
   row,
@@ -38,9 +44,16 @@ export const QueryResultRow = memo(function QueryResultRow({
   columnWindow,
   gridLayout,
   columns,
+  timestamps,
+  numbers,
   onInspect,
   measureElement,
 }: QueryResultRowProps) {
+  const rowClassName = isMarked
+    ? "group bg-primary/10"
+    : stripedRows && rowIdx % 2 !== 0
+      ? "group bg-muted/20 grid-hover:bg-muted/50"
+      : "group bg-background grid-hover:bg-muted/50";
   return (
     <tr
       ref={measureElement}
@@ -50,14 +63,7 @@ export const QueryResultRow = memo(function QueryResultRow({
       style={{
         height: rowHeight,
       }}
-      className={cn(
-        "group",
-        isMarked
-          ? "bg-primary/10"
-          : stripedRows && rowIdx % 2 !== 0
-            ? "bg-muted/20 grid-hover:bg-muted/50"
-            : "bg-background grid-hover:bg-muted/50",
-      )}
+      className={rowClassName}
     >
       <td
         role={gridLayout ? "cell" : undefined}
@@ -74,10 +80,7 @@ export const QueryResultRow = memo(function QueryResultRow({
           }}
           title="Zeile markieren / Markierung aufheben"
           onClick={() => toggleRowMarker(row)}
-          className={cn(
-            "block w-full cursor-pointer px-3 py-[calc(var(--ui-cell-padding)-0.125rem)] text-right tabular-nums focus-visible:outline-2 focus-visible:outline-ring",
-            isMarked && "text-primary",
-          )}
+          className={isMarked ? `${ROW_BUTTON_BASE} text-primary` : ROW_BUTTON_BASE}
         >
           {rowIdx + 1}
         </button>
@@ -97,6 +100,8 @@ export const QueryResultRow = memo(function QueryResultRow({
             active={activeColumn === col}
             fontSize={fontSize}
             width={item.width * columnScale}
+            timestamps={timestamps}
+            numbers={numbers}
             onInspect={onInspect}
           />
         );

@@ -13,12 +13,15 @@ import {
   XCircleIcon,
   XIcon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { copyWithToast } from "@/lib/clipboard";
 import type { QueryResult } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 import { sqlPreviewLine } from "@/lib/sql-preview-line";
 import { scriptTranscript } from "@/lib/sqlplus-output";
 import { ScriptEntryOutput } from "./script-entry-output";
@@ -144,82 +147,110 @@ export function ScriptResultList({
           <XIcon className="size-3" />
         </Button>
       </div>
-      {(failed + warned > 0 || issuesOnly || lastPage > 0) && (
-        <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 py-1 text-xs">
-          {(failed + warned > 0 || issuesOnly) && (
-            <Button
-              ref={filter.ref}
-              size="xs"
-              variant={issuesOnly ? "secondary" : "ghost"}
-              aria-pressed={issuesOnly}
-              onClick={() => {
-                setIssuesOnly(!issuesOnly);
-                setPage(issuesOnly ? scriptPageForEntry(entries, activeIndex) : 0);
-              }}
-            >
-              <ListFilterIcon />
-              Nur Fehler und Warnungen
-              {filter.isNew && <NewBadge />}
-            </Button>
-          )}
-          {lastPage > 0 && (
-            <div className="ml-auto flex items-center gap-1">
-              <span className="text-muted-foreground tabular-nums">
-                {start + 1}–{end} von {count}
-              </span>
-              {lastPage > 1 && (
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label="Erste Statements"
-                  disabled={currentPage === 0}
-                  onClick={() => setPage(0)}
-                >
-                  <ChevronsLeftIcon />
-                </Button>
-              )}
+      <AnimatePresence initial={false}>
+        {(failed + warned > 0 || issuesOnly || lastPage > 0) && (
+          <motion.div
+            key="presence"
+            {...presence("rise")}
+            className="flex shrink-0 flex-wrap items-center gap-2 px-3 py-1 text-xs"
+          >
+            {(failed + warned > 0 || issuesOnly) && (
               <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label="Vorherige Statements"
-                disabled={currentPage === 0}
-                onClick={() => setPage(currentPage - 1)}
+                ref={filter.ref}
+                size="xs"
+                variant={issuesOnly ? "secondary" : "ghost"}
+                aria-pressed={issuesOnly}
+                onClick={() => {
+                  setIssuesOnly(!issuesOnly);
+                  setPage(issuesOnly ? scriptPageForEntry(entries, activeIndex) : 0);
+                }}
               >
-                <ChevronLeftIcon />
+                <ListFilterIcon />
+                Nur Fehler und Warnungen
+                {filter.isNew && <NewBadge />}
               </Button>
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label="Nächste Statements"
-                disabled={currentPage === lastPage}
-                onClick={() => setPage(currentPage + 1)}
-              >
-                <ChevronRightIcon />
-              </Button>
-              {lastPage > 1 && (
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label="Letzte Statements"
-                  disabled={currentPage === lastPage}
-                  onClick={() => setPage(lastPage)}
+            )}
+            <AnimatePresence initial={false}>
+              {lastPage > 0 && (
+                <motion.div
+                  key="presence"
+                  {...presence("rise")}
+                  className="ml-auto flex items-center gap-1"
                 >
-                  <ChevronsRightIcon />
-                </Button>
+                  <span className="text-muted-foreground tabular-nums">
+                    {start + 1}–{end} von {count}
+                  </span>
+                  <AnimatePresence initial={false}>
+                    {lastPage > 1 && (
+                      <PresenceButton
+                        key="presence"
+                        exit={false}
+                        size="icon-xs"
+                        variant="ghost"
+                        aria-label="Erste Statements"
+                        disabled={currentPage === 0}
+                        onClick={() => setPage(0)}
+                      >
+                        <ChevronsLeftIcon />
+                      </PresenceButton>
+                    )}
+                  </AnimatePresence>
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label="Vorherige Statements"
+                    disabled={currentPage === 0}
+                    onClick={() => setPage(currentPage - 1)}
+                  >
+                    <ChevronLeftIcon />
+                  </Button>
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label="Nächste Statements"
+                    disabled={currentPage === lastPage}
+                    onClick={() => setPage(currentPage + 1)}
+                  >
+                    <ChevronRightIcon />
+                  </Button>
+                  <AnimatePresence initial={false}>
+                    {lastPage > 1 && (
+                      <PresenceButton
+                        key="presence"
+                        exit={false}
+                        size="icon-xs"
+                        variant="ghost"
+                        aria-label="Letzte Statements"
+                        disabled={currentPage === lastPage}
+                        onClick={() => setPage(lastPage)}
+                      >
+                        <ChevronsRightIcon />
+                      </PresenceButton>
+                    )}
+                  </AnimatePresence>
+                </motion.div>
               )}
-            </div>
-          )}
-        </div>
-      )}
+            </AnimatePresence>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <section
         key={`${issuesOnly}-${currentPage}`}
         aria-label="Statement-Ergebnisse"
         className="min-h-0 overflow-y-auto overscroll-contain"
       >
         <div className="divide-y">
-          {issuesOnly && count === 0 && (
-            <p className="px-3 py-2 text-xs text-muted-foreground">Keine Fehler oder Warnungen.</p>
-          )}
+          <AnimatePresence initial={false}>
+            {issuesOnly && count === 0 && (
+              <motion.p
+                key="presence"
+                {...presence("rise")}
+                className="px-3 py-2 text-xs text-muted-foreground"
+              >
+                Keine Fehler oder Warnungen.
+              </motion.p>
+            )}
+          </AnimatePresence>
           {visible.map((entry) => (
             <button
               key={entry.index}

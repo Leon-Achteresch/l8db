@@ -1255,10 +1255,13 @@ pub fn enum_from_type(full_type: &str) -> Vec<String> {
 }
 
 pub fn enum_from_check(definition: &str, columns: &[String]) -> Option<(String, Vec<String>)> {
-    let re = regex::Regex::new(
-        r#"(?is)[\[`"(]?([A-Za-z_][\w$]*)[\]`"]?\)?\s*(?:::\s*\w+\s*)?(?:=\s*ANY\s*\(\s*\(?\s*ARRAY\s*\[(.*?)\]|IN\s*\((.*?)\))"#,
-    )
-    .ok()?;
+    static RE: std::sync::LazyLock<Option<regex::Regex>> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r#"(?is)[\[`"(]?([A-Za-z_][\w$]*)[\]`"]?\)?\s*(?:::\s*\w+\s*)?(?:=\s*ANY\s*\(\s*\(?\s*ARRAY\s*\[(.*?)\]|IN\s*\((.*?)\))"#,
+        )
+        .ok()
+    });
+    let re = RE.as_ref()?;
     let caps = re.captures(definition)?;
     let body = caps.get(2).or_else(|| caps.get(3))?.as_str();
     let values = quoted_values(body);

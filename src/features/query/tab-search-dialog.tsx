@@ -1,4 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { RegexSearchHelper } from "@/components/regex-search-helper";
 import { Button } from "@/components/ui/button";
@@ -7,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Switch } from "@/components/ui/switch";
+import { presence } from "@/lib/motion-presets";
 import { useQueryRevealStore } from "@/lib/query-reveal";
 import { describeRegexError, insertRegexPattern } from "@/lib/regex-search";
 import { useRegexEnabled, useRegexSearchPrefs } from "@/lib/regex-search-prefs";
@@ -134,9 +136,13 @@ export function TabSearchDialog({
             </span>
           </div>
 
-          {result.patternError && (
-            <p className="text-xs text-destructive">{describeRegexError(result.patternError)}</p>
-          )}
+          <AnimatePresence initial={false}>
+            {result.patternError && (
+              <motion.p key="presence" {...presence("drop")} className="text-xs text-destructive">
+                {describeRegexError(result.patternError)}
+              </motion.p>
+            )}
+          </AnimatePresence>
 
           <ScrollArea className="h-80 rounded-md border">
             {groups.length === 0 ? (

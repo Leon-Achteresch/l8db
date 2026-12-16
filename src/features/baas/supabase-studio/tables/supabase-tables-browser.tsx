@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Eye, Plus, RefreshCw, Table2 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +12,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { studioTablesList, studioTablesSchemas } from "@/lib/db/supabase-studio-tables";
+import { appear } from "@/lib/motion-presets";
 import { BaasEmptyState } from "../../baas-empty-state";
 import { BaasSidebarItem } from "../../baas-sidebar-item";
 import { SupabaseTableCreateDialog } from "./supabase-table-create-dialog";
@@ -150,31 +152,37 @@ export function SupabaseTablesBrowser({
           ))}
         </div>
       )}
-      {tables.data && (offset > 0 || tables.data.has_more) && (
-        <div className="flex items-center justify-between gap-2">
-          <Button
-            variant="outline"
-            size="icon-sm"
-            aria-label="Vorherige Tabellen"
-            disabled={offset === 0}
-            onClick={() => setOffset((value) => Math.max(0, value - TABLE_PAGE))}
+      <AnimatePresence initial={false}>
+        {tables.data && (offset > 0 || tables.data.has_more) && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="flex items-center justify-between gap-2"
           >
-            <ChevronLeft className="size-3.5" />
-          </Button>
-          <span className="text-[11px] text-muted-foreground">
-            {offset + 1}–{offset + tables.data.tables.length}
-          </span>
-          <Button
-            variant="outline"
-            size="icon-sm"
-            aria-label="Weitere Tabellen"
-            disabled={!tables.data.has_more}
-            onClick={() => setOffset((value) => value + TABLE_PAGE)}
-          >
-            <ChevronRight className="size-3.5" />
-          </Button>
-        </div>
-      )}
+            <Button
+              variant="outline"
+              size="icon-sm"
+              aria-label="Vorherige Tabellen"
+              disabled={offset === 0}
+              onClick={() => setOffset((value) => Math.max(0, value - TABLE_PAGE))}
+            >
+              <ChevronLeft className="size-3.5" />
+            </Button>
+            <span className="text-[11px] text-muted-foreground">
+              {offset + 1}–{offset + tables.data.tables.length}
+            </span>
+            <Button
+              variant="outline"
+              size="icon-sm"
+              aria-label="Weitere Tabellen"
+              disabled={!tables.data.has_more}
+              onClick={() => setOffset((value) => value + TABLE_PAGE)}
+            >
+              <ChevronRight className="size-3.5" />
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
       {creating && (
         <SupabaseTableCreateDialog
           reference={reference}

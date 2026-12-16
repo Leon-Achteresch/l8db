@@ -1,3 +1,5 @@
+import { AnimatePresence, motion } from "motion/react";
+import { presence } from "@/lib/motion-presets";
 export type TooltipEntry = {
   label: string;
   value: string;
@@ -27,7 +29,13 @@ export function ChartTooltip({
       className="pointer-events-none absolute z-10 min-w-36 -translate-y-1/2 rounded-lg border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-[0_8px_24px_rgb(0_0_0/0.12)]"
       style={flip ? { top: y, right: width - x + 14 } : { top: y, left: x + 14 }}
     >
-      {title && <div className="mb-1.5 font-medium">{title}</div>}
+      <AnimatePresence initial={false}>
+        {title && (
+          <motion.div key="presence" {...presence("rise")} className="mb-1.5 font-medium">
+            {title}
+          </motion.div>
+        )}
+      </AnimatePresence>
       <div className="space-y-1">
         {entries.map((entry) => (
           <div key={entry.label} className="flex items-center gap-2 whitespace-nowrap">
@@ -46,7 +54,17 @@ export function ChartTooltip({
           </div>
         ))}
       </div>
-      {footer && <div className="mt-1.5 border-t pt-1.5 text-muted-foreground">{footer}</div>}
+      <AnimatePresence initial={false}>
+        {footer && (
+          <motion.div
+            key="presence"
+            {...presence("rise")}
+            className="mt-1.5 border-t pt-1.5 text-muted-foreground"
+          >
+            {footer}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

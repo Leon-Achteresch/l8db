@@ -2,10 +2,10 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { ChevronDownIcon, KeyRoundIcon, type LucideIcon, PuzzleIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { type ComponentType, useState } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { readCommunityExtension } from "@/lib/db";
 import { SPRING_LAYOUT, SPRING_PANEL } from "@/lib/ease";
 import type { ExtensionDescriptor } from "@/lib/extensions/contracts";
@@ -109,11 +109,19 @@ export function CommunityExtensionCard({
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {!extension.enabled && !consent && (
-            <Button size="sm" disabled={blocked} onClick={activate}>
-              Aktivieren
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {!extension.enabled && !consent && (
+              <PresenceButton
+                key="presence"
+                exit={false}
+                size="sm"
+                disabled={blocked}
+                onClick={activate}
+              >
+                Aktivieren
+              </PresenceButton>
+            )}
+          </AnimatePresence>
           <ExtensionActionsMenu
             extension={extension}
             onDisable={() => run(() => host.disableExtension(id))}

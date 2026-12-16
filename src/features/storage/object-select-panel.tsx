@@ -1,8 +1,10 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { type QueryResult, s3SelectObject } from "@/lib/db";
+import { presence } from "@/lib/motion-presets";
 import { selectFormat } from "@/lib/storage/s3";
 import { SimpleResultTable } from "./simple-result-table";
 import { errorText, useStorageConnection } from "./use-storage-connection";
@@ -59,13 +61,29 @@ export function ObjectSelectPanel({ bucket, objectKey }: { bucket: string; objec
           {busy ? <Spinner className="size-4" /> : null}
           Ausführen
         </Button>
-        {result && (
-          <span className="text-xs text-muted-foreground">
-            {result.rows.length} Zeilen · {result.execution_time_ms} ms
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {result && (
+            <motion.span
+              key="presence"
+              {...presence("fade")}
+              className="text-xs text-muted-foreground"
+            >
+              {result.rows.length} Zeilen · {result.execution_time_ms} ms
+            </motion.span>
+          )}
+        </AnimatePresence>
       </div>
-      {error && <p className="text-xs break-words whitespace-pre-wrap text-destructive">{error}</p>}
+      <AnimatePresence initial={false}>
+        {error && (
+          <motion.p
+            key="presence"
+            {...presence("drop")}
+            className="text-xs break-words whitespace-pre-wrap text-destructive"
+          >
+            {error}
+          </motion.p>
+        )}
+      </AnimatePresence>
       {result && (
         <SimpleResultTable
           columns={result.columns}

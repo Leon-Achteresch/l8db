@@ -77,6 +77,7 @@ export interface SettingsState {
   setCrashReports: (value: boolean) => void;
   usageMetrics: boolean;
   usageMetricsConsent: number;
+  usageMetricsAsked: number;
   setUsageMetrics: (value: boolean) => void;
   localUsageStats: boolean;
   setLocalUsageStats: (value: boolean) => void;
@@ -151,6 +152,7 @@ export interface SettingsState {
   tableStyle: TableStyle;
   filterBarStyle: FilterBarStyle;
   filterBarSorting: boolean;
+  filterBarOrderBy: boolean;
   tableFilterMode: TableFilterMode;
   connectionTimeout: number;
   sslDefaultMode: SslDefaultMode;
@@ -235,6 +237,7 @@ export interface SettingsState {
   setTableStyle: (value: TableStyle) => void;
   setFilterBarStyle: (value: FilterBarStyle) => void;
   setFilterBarSorting: (value: boolean) => void;
+  setFilterBarOrderBy: (value: boolean) => void;
   setTableFilterMode: (value: TableFilterMode) => void;
   setConnectionTimeout: (v: number) => void;
   setSslDefaultMode: (v: SslDefaultMode) => void;
@@ -259,10 +262,11 @@ export const TABLE_APPEARANCE_DEFAULTS = {
   tableStyle: "classic",
   filterBarStyle: "classic",
   filterBarSorting: false,
+  filterBarOrderBy: false,
   tableFilterMode: "simple",
 } satisfies Partial<SettingsState>;
 
-export const USAGE_METRICS_CONSENT = 2;
+export const USAGE_METRICS_CONSENT = 3;
 
 export const UI_SCALE_MIN = 80;
 export const UI_SCALE_MAX = 150;
@@ -298,6 +302,7 @@ export const DEFAULT_SETTINGS = {
   crashReports: false,
   usageMetrics: false,
   usageMetricsConsent: 0,
+  usageMetricsAsked: 0,
   localUsageStats: false,
   autoUpdateInstall: false,
   updateChannel: "stable" as UpdateChannel,
@@ -376,6 +381,7 @@ export const DEFAULT_SETTINGS = {
   tableStyle: "classic" as TableStyle,
   filterBarStyle: "classic" as FilterBarStyle,
   filterBarSorting: false,
+  filterBarOrderBy: false,
   tableFilterMode: "simple" as TableFilterMode,
   connectionTimeout: 15,
   sslDefaultMode: "prefer" as SslDefaultMode,
@@ -416,7 +422,11 @@ export const useSettingsStore = create<SettingsState>()(
       setUpdateChannel: (updateChannel) => set({ updateChannel }),
       setCrashReports: (crashReports) => set({ crashReports }),
       setUsageMetrics: (usageMetrics) =>
-        set({ usageMetrics, usageMetricsConsent: usageMetrics ? USAGE_METRICS_CONSENT : 0 }),
+        set({
+          usageMetrics,
+          usageMetricsConsent: usageMetrics ? USAGE_METRICS_CONSENT : 0,
+          usageMetricsAsked: USAGE_METRICS_CONSENT,
+        }),
       setLocalUsageStats: (localUsageStats) => set({ localUsageStats }),
       setSkippedUpdateVersion: (skippedUpdateVersion) => set({ skippedUpdateVersion }),
       setTourFinished: (tourFinished) => set({ tourFinished }),
@@ -522,6 +532,7 @@ export const useSettingsStore = create<SettingsState>()(
       setFilterBarStyle: (filterBarStyle) =>
         set({ filterBarStyle: normalizeFilterBarStyle(filterBarStyle) }),
       setFilterBarSorting: (filterBarSorting) => set({ filterBarSorting }),
+      setFilterBarOrderBy: (filterBarOrderBy) => set({ filterBarOrderBy }),
       setTableFilterMode: (tableFilterMode) =>
         set({ tableFilterMode: tableFilterMode === "sql" ? "sql" : "simple" }),
       resetAppearance: () => set({ ...LAYOUT_APPEARANCE_DEFAULTS, ...TABLE_APPEARANCE_DEFAULTS }),
@@ -532,6 +543,7 @@ export const useSettingsStore = create<SettingsState>()(
           ...DEFAULT_SETTINGS,
           tourFinished: state.tourFinished,
           onboardingDone: state.onboardingDone,
+          usageMetricsAsked: state.usageMetricsAsked,
         })),
     })),
     {
@@ -561,6 +573,8 @@ export const useSettingsStore = create<SettingsState>()(
             saved?.usageMetrics === true && typeof saved.usageMetricsConsent === "number"
               ? saved.usageMetricsConsent
               : 0,
+          usageMetricsAsked:
+            typeof saved?.usageMetricsAsked === "number" ? saved.usageMetricsAsked : 0,
           localUsageStats: saved?.localUsageStats === true,
           translateFilterOperators: saved?.translateFilterOperators !== false,
           uiScale: normalizeUiScale(saved?.uiScale),
@@ -581,6 +595,7 @@ export const useSettingsStore = create<SettingsState>()(
           tableStyle: normalizeTableStyle(saved?.tableStyle),
           filterBarStyle: normalizeFilterBarStyle(saved?.filterBarStyle),
           filterBarSorting: saved?.filterBarSorting === true,
+          filterBarOrderBy: saved?.filterBarOrderBy === true,
           tableFilterMode: saved?.tableFilterMode === "sql" ? "sql" : "simple",
           editorKeymap: saved?.editorKeymap === "vim" ? "vim" : "default",
           dmlPreviewMode: normalizeDmlPreviewMode(saved?.dmlPreviewMode),

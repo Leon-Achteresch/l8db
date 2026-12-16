@@ -101,7 +101,14 @@ export function timestampCellText(
   kind?: DatabaseKind,
   dataType?: string,
 ): string | null {
-  if (typeof value !== "string" || value.length > 64) return null;
+  if (
+    typeof value !== "string" ||
+    value.length < 16 ||
+    value.length > 64 ||
+    value.charCodeAt(4) !== 45 ||
+    value.charCodeAt(7) !== 45
+  )
+    return null;
   const match = value.match(TIMESTAMP);
   if (!match) return null;
   if (options.mode === "raw" || !match[1]) return value;

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,6 +9,7 @@ import {
   supabaseEdgeSecretSet,
   supabaseEdgeSecrets,
 } from "@/lib/db/supabase-studio-edge";
+import { appear } from "@/lib/motion-presets";
 import { SupabaseFunctionConfirmDialog } from "./supabase-function-confirm-dialog";
 
 const SECRET_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,255}$/;
@@ -81,14 +83,25 @@ export function SupabaseFunctionSecrets({ reference }: { reference: string }) {
             </p>
           ),
       )}
-      {secrets.isError && (
-        <p role="alert" className="text-xs text-destructive">
-          {String(secrets.error)}
-        </p>
-      )}
-      {secrets.isLoading && (
-        <p className="text-xs text-muted-foreground">Secrets werden geladen…</p>
-      )}
+      <AnimatePresence initial={false}>
+        {secrets.isError && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="text-xs text-destructive"
+          >
+            {String(secrets.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {secrets.isLoading && (
+          <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+            Secrets werden geladen…
+          </motion.p>
+        )}
+      </AnimatePresence>
       {secrets.data && (
         <table className="w-full text-xs">
           <thead className="text-left text-muted-foreground">

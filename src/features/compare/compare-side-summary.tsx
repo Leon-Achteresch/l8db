@@ -1,10 +1,12 @@
 import { LoaderIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
 import { ProviderLogo } from "@/components/provider-logo";
 import { CompareObjectIcon } from "@/features/compare/compare-object-icon";
 import type { CompareSideSelection } from "@/lib/compare-types";
 import { providerFor } from "@/lib/connection-url";
 import { useConnectionsStore } from "@/lib/connections";
+import { appear } from "@/lib/motion-presets";
 
 interface CompareSideSummaryProps {
   label: string;
@@ -44,20 +46,33 @@ export function CompareSideSummary({
       <span className="shrink-0 truncate font-medium">
         {connection?.name ?? "Keine Verbindung"}
       </span>
-      {side.database && (
-        <span className="hidden shrink truncate text-muted-foreground xl:inline">
-          {side.database}
-        </span>
-      )}
+      <AnimatePresence initial={false}>
+        {side.database && (
+          <motion.span
+            key="presence"
+            {...appear("fade")}
+            className="hidden shrink truncate text-muted-foreground xl:inline"
+          >
+            {side.database}
+          </motion.span>
+        )}
+      </AnimatePresence>
       <span className="min-w-0 truncate font-mono text-muted-foreground">
         {object ?? "Kein Objekt gewählt"}
       </span>
       {loading && <LoaderIcon className="size-3 shrink-0 animate-spin text-muted-foreground" />}
-      {error && (
-        <span className="min-w-0 truncate text-destructive" title={error}>
-          {error}
-        </span>
-      )}
+      <AnimatePresence initial={false}>
+        {error && (
+          <motion.span
+            key="presence"
+            {...appear("drop")}
+            className="min-w-0 truncate text-destructive"
+            title={error}
+          >
+            {error}
+          </motion.span>
+        )}
+      </AnimatePresence>
       <span className="ml-auto flex shrink-0 items-center">{children}</span>
     </div>
   );

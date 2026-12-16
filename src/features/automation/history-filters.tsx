@@ -1,5 +1,6 @@
 import { save } from "@tauri-apps/plugin-dialog";
 import { DownloadIcon, SearchIcon, Trash2Icon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { DateInput } from "@/components/date-input";
 import {
@@ -32,6 +33,7 @@ import {
   type RunStatus,
   type TriggerKind,
 } from "@/lib/db/automation";
+import { presence } from "@/lib/motion-presets";
 import { TaskFilterChip } from "./task-filter-chip";
 
 type Range = "all" | "today" | "7d" | "30d" | "custom";
@@ -225,25 +227,31 @@ export function HistoryFilters() {
           </DropdownMenuCheckboxItem>
         ))}
       </TaskFilterChip>
-      {range === "custom" && (
-        <span className="flex items-center gap-1 text-xs text-muted-foreground">
-          <DateInput
-            type="date"
-            value={from}
-            onValueChange={setFrom}
-            aria-label="Von"
-            className="h-7 w-[8.5rem] text-xs"
-          />
-          –
-          <DateInput
-            type="date"
-            value={to}
-            onValueChange={setTo}
-            aria-label="Bis"
-            className="h-7 w-[8.5rem] text-xs"
-          />
-        </span>
-      )}
+      <AnimatePresence initial={false}>
+        {range === "custom" && (
+          <motion.span
+            key="presence"
+            {...presence("rise")}
+            className="flex items-center gap-1 text-xs text-muted-foreground"
+          >
+            <DateInput
+              type="date"
+              value={from}
+              onValueChange={setFrom}
+              aria-label="Von"
+              className="h-7 w-[8.5rem] text-xs"
+            />
+            –
+            <DateInput
+              type="date"
+              value={to}
+              onValueChange={setTo}
+              aria-label="Bis"
+              className="h-7 w-[8.5rem] text-xs"
+            />
+          </motion.span>
+        )}
+      </AnimatePresence>
       <div className="ml-auto flex items-center gap-1">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

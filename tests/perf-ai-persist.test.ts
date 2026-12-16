@@ -182,3 +182,79 @@ test("AI streaming saves re-sanitize only the message that changed", async () =>
     await Bun.sleep(200);
   }
 });
+
+test("AI startup migration to general chats writes each bound chat once", async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const stored = new Map<string, string>();
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => void stored.set(key, value),
+      removeItem: (key: string) => void stored.delete(key),
+    },
+  });
+  const put = IDBObjectStore.prototype.put;
+  let puts = 0;
+  const count = 200;
+  const ids = Array.from({ length: count }, (_, index) => `perf-general-${index}`);
+  try {
+    await aiSessionsLoaded;
+    const migrate: number[] = [];
+    const idle: number[] = [];
+    const migratedPuts: number[] = [];
+    const idlePuts: number[] = [];
+    for (let run = 0; run < 5; run++) {
+      await writeAiSessions(
+        ids.map((id, index) => ({
+          ...session(index, 100_000 * (run + 1) + index),
+          id,
+          connectionId: `connection-${index % 7}`,
+        })),
+      );
+      IDBObjectStore.prototype.put = function (...args: Parameters<IDBObjectStore["put"]>) {
+        puts++;
+        return put.apply(this, args);
+      };
+      try {
+        for (const [phase, durations, writes] of [
+          ["migrate", migrate, migratedPuts],
+          ["idle", idle, idlePuts],
+        ] as const) {
+          puts = 0;
+          const start = performance.now();
+          const fresh = (await import(
+            `@/lib/ai/store?general-${phase}-${run}`
+          )) as typeof import("@/lib/ai/store");
+          await fresh.aiSessionsLoaded;
+          durations.push(performance.now() - start);
+          writes.push(puts);
+        }
+      } finally {
+        IDBObjectStore.prototype.put = put;
+      }
+    }
+    const raw = await readAiSessions(ids);
+    expect(raw).toHaveLength(count);
+    expect(raw.some((entry) => "connectionId" in entry)).toBe(false);
+    expect(raw[0].connectionIds).toEqual(["connection-0"]);
+    expect(migratedPuts).toEqual(Array(5).fill(count));
+    expect(idlePuts).toEqual(Array(5).fill(0));
+    const migration = percentiles(migrate);
+    const startup = percentiles(idle);
+    expect(migration.p95Ms).toBeLessThan(600);
+    expect(startup.p95Ms).toBeLessThan(400);
+    await reportScenario("ai-general-chat-migration", {
+      sessions: count,
+      historyChars: JSON.stringify(raw).length,
+      putsPerMigration: count,
+      putsAfterMigration: 0,
+      migration,
+      startup,
+    });
+  } finally {
+    IDBObjectStore.prototype.put = put;
+    if (descriptor) Object.defineProperty(globalThis, "localStorage", descriptor);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  }
+}, 120_000);

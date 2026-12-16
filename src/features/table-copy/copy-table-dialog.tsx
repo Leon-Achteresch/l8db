@@ -1,4 +1,6 @@
 import { ChevronsUpDownIcon, LoaderIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { CopyButton } from "@/components/copy-button";
 import { ProviderLogo } from "@/components/provider-logo";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,7 +23,8 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { ConnectionPicker } from "@/features/connections/connection-picker";
 import { providerFor } from "@/lib/connection-url";
-import type { TableCopyMode } from "@/lib/db";
+import type { TableCopyMode } from "@/lib/db/transfer";
+import { appear, presence } from "@/lib/motion-presets";
 import { type TableCopySource, useTableCopy } from "./copy-table-dialog/use-table-copy";
 
 const DEFAULT_DATABASE = "__l8db_default_database__";
@@ -79,29 +82,31 @@ export function CopyTableDialog({
               }
             />
           </div>
-          {(copy.databases?.length ?? 0) > 1 && (
-            <div className="space-y-2">
-              <Label>Zieldatenbank</Label>
-              <Select
-                value={copy.targetDatabase ?? DEFAULT_DATABASE}
-                onValueChange={(value) =>
-                  copy.setTargetDatabase(value === DEFAULT_DATABASE ? null : value)
-                }
-              >
-                <SelectTrigger className="w-full min-w-0" aria-label="Zieldatenbank">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent searchable>
-                  <SelectItem value={DEFAULT_DATABASE}>Standard der Verbindung</SelectItem>
-                  {(copy.databases ?? []).map((entry) => (
-                    <SelectItem key={entry} value={entry}>
-                      {entry}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {(copy.databases?.length ?? 0) > 1 && (
+              <motion.div key="presence" {...presence("rise")} className="space-y-2">
+                <Label>Zieldatenbank</Label>
+                <Select
+                  value={copy.targetDatabase ?? DEFAULT_DATABASE}
+                  onValueChange={(value) =>
+                    copy.setTargetDatabase(value === DEFAULT_DATABASE ? null : value)
+                  }
+                >
+                  <SelectTrigger className="w-full min-w-0" aria-label="Zieldatenbank">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent searchable>
+                    <SelectItem value={DEFAULT_DATABASE}>Standard der Verbindung</SelectItem>
+                    {(copy.databases ?? []).map((entry) => (
+                      <SelectItem key={entry} value={entry}>
+                        {entry}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </motion.div>
+            )}
+          </AnimatePresence>
           <div className="space-y-2">
             <Label>Zielschema</Label>
             <Select
@@ -149,68 +154,107 @@ export function CopyTableDialog({
           </div>
         </div>
 
-        {copy.mode === "create" && (
-          <div className="flex flex-wrap gap-6">
-            <div className="flex items-center gap-2">
-              <Switch
-                id="table-copy-pk"
-                checked={copy.includePrimaryKey}
-                onCheckedChange={copy.setIncludePrimaryKey}
-              />
-              <Label htmlFor="table-copy-pk">Primärschlüssel übernehmen</Label>
-            </div>
-            <div className="flex items-center gap-2">
-              <Switch
-                id="table-copy-indexes"
-                checked={copy.includeIndexes}
-                onCheckedChange={copy.setIncludeIndexes}
-              />
-              <Label htmlFor="table-copy-indexes">Indizes übernehmen</Label>
-            </div>
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {copy.mode === "create" && (
+            <motion.div key="presence" {...appear("rise")} className="flex flex-wrap gap-6">
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="table-copy-pk"
+                  checked={copy.includePrimaryKey}
+                  onCheckedChange={copy.setIncludePrimaryKey}
+                />
+                <Label htmlFor="table-copy-pk">Primärschlüssel übernehmen</Label>
+              </div>
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="table-copy-indexes"
+                  checked={copy.includeIndexes}
+                  onCheckedChange={copy.setIncludeIndexes}
+                />
+                <Label htmlFor="table-copy-indexes">Indizes übernehmen</Label>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-        {copy.sameTable && (
-          <p className="text-sm text-destructive">Quelle und Ziel sind identisch.</p>
-        )}
-        {copy.readOnly && (
-          <p className="text-sm text-destructive">Die Zielverbindung ist schreibgeschützt.</p>
-        )}
-        {copy.unsupported && (
-          <p className="text-sm text-destructive">
-            Dieser Datenbanktyp wird als Ziel nicht unterstützt.
-          </p>
-        )}
-        {copy.schemasError && (
-          <p className="text-sm text-destructive">{String(copy.schemasError)}</p>
-        )}
+        <AnimatePresence initial={false}>
+          {copy.sameTable && (
+            <motion.p key="presence" {...appear("drop")} className="text-sm text-destructive">
+              Quelle und Ziel sind identisch.
+            </motion.p>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {copy.readOnly && (
+            <motion.p key="presence" {...appear("drop")} className="text-sm text-destructive">
+              Die Zielverbindung ist schreibgeschützt.
+            </motion.p>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {copy.unsupported && (
+            <motion.p key="presence" {...appear("drop")} className="text-sm text-destructive">
+              Dieser Datenbanktyp wird als Ziel nicht unterstützt.
+            </motion.p>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {copy.schemasError && (
+            <motion.p key="presence" {...appear("drop")} className="text-sm text-destructive">
+              {String(copy.schemasError)}
+            </motion.p>
+          )}
+        </AnimatePresence>
 
-        {preview && (
-          <div className="grid gap-2">
-            {preview.error && <p className="text-sm text-destructive">{preview.error}</p>}
-            {preview.warnings.map((warning) => (
-              <p key={warning} className="text-xs text-amber-600 dark:text-amber-400">
-                {warning}
-              </p>
-            ))}
-            {preview.statements.length > 0 && (
-              <pre className="max-h-60 overflow-auto rounded-md border bg-muted p-2 font-mono text-xs">
-                {preview.statements.join(";\n\n")}
-              </pre>
-            )}
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {preview && (
+            <motion.div key="presence" {...appear("rise")} className="grid gap-2">
+              <AnimatePresence initial={false}>
+                {preview.error && (
+                  <motion.p key="presence" {...appear("drop")} className="text-sm text-destructive">
+                    {preview.error}
+                  </motion.p>
+                )}
+              </AnimatePresence>
+              {preview.warnings.map((warning) => (
+                <p key={warning} className="text-xs text-amber-600 dark:text-amber-400">
+                  {warning}
+                </p>
+              ))}
+              <AnimatePresence initial={false}>
+                {preview.statements.length > 0 && (
+                  <motion.div key="presence" {...appear("rise")} className="relative">
+                    <pre className="max-h-60 overflow-auto rounded-md border bg-muted p-2 pr-9 font-mono text-xs">
+                      {preview.statements.join(";\n\n")}
+                    </pre>
+                    <CopyButton
+                      text={preview.statements.join(";\n\n")}
+                      label="SQL"
+                      className="absolute top-1 right-1"
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-        {busy && (
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-muted-foreground">
-              {copy.progressRows} Zeilen kopiert
-            </span>
-            <Button variant="outline" size="sm" onClick={copy.cancel}>
-              Abbrechen
-            </Button>
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {busy && (
+            <motion.div
+              key="presence"
+              {...appear("rise")}
+              className="flex items-center justify-between"
+            >
+              <span className="text-xs text-muted-foreground">
+                {copy.progressRows} Zeilen kopiert
+              </span>
+              <Button variant="outline" size="sm" onClick={copy.cancel}>
+                Abbrechen
+              </Button>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={busy}>

@@ -27,11 +27,17 @@ export interface BlockPair {
 }
 
 const CLOSE_QUOTE: Record<string, string> = { "[": "]", "(": ")", "{": "}", "<": ">" };
+const WORD = /[A-Za-z_$][\w$#]*/y;
+const PUNCT = /:=|=>|<>|!=|\^=|~=|<=|>=|\|\||\.\./y;
+const Q_QUOTE = /[nN]?[qQ]'(.)/y;
+
+function isWordStart(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95 || code === 36;
+}
 
 export function tokenize(src: string, findings: SqlMarker[]): Token[] {
   const tokens: Token[] = [];
-  const word = /[A-Za-z_$][\w$#]*/y;
-  const punct = /:=|=>|<>|!=|\^=|~=|<=|>=|\|\||\.\./y;
+  const len = src.length;
   let i = 0;
   const error = (start: number, message: string) =>
     findings.push({
@@ -40,46 +46,50 @@ export function tokenize(src: string, findings: SqlMarker[]): Token[] {
       message,
       severity: "error",
     });
-  while (i < src.length) {
-    const c = src[i];
-    if (/\s/.test(c)) {
+  while (i < len) {
+    const code = src.charCodeAt(i);
+    if (code <= 32 || (code >= 160 && /\s/.test(src[i]))) {
       i++;
       continue;
     }
-    if (src.startsWith("--", i)) {
+    if (code === 45 && src.charCodeAt(i + 1) === 45) {
       i = lineEnd(src, i);
       continue;
     }
-    if (src.startsWith("/*", i)) {
+    if (code === 47 && src.charCodeAt(i + 1) === 42) {
       const end = src.indexOf("*/", i + 2);
       if (end < 0) error(i, "Kommentar wird nicht geschlossen");
-      i = end < 0 ? src.length : end + 2;
+      i = end < 0 ? len : end + 2;
       continue;
     }
-    const q = /[nN]?[qQ]'(.)/y;
-    q.lastIndex = i;
-    const quoted = q.exec(src);
-    if (quoted) {
-      const close = `${CLOSE_QUOTE[quoted[1]] ?? quoted[1]}'`;
-      const end = src.indexOf(close, i + quoted[0].length);
-      if (end < 0) error(i, "Zeichenkette wird nicht geschlossen");
-      tokens.push({ upper: "'", start: i, end: end < 0 ? src.length : end + 2 });
-      i = end < 0 ? src.length : end + 2;
-      continue;
+    if (code === 113 || code === 81 || code === 110 || code === 78) {
+      Q_QUOTE.lastIndex = i;
+      const quoted = Q_QUOTE.exec(src);
+      if (quoted) {
+        const close = `${CLOSE_QUOTE[quoted[1]] ?? quoted[1]}'`;
+        const end = src.indexOf(close, i + quoted[0].length);
+        if (end < 0) error(i, "Zeichenkette wird nicht geschlossen");
+        tokens.push({ upper: "'", start: i, end: end < 0 ? len : end + 2 });
+        i = end < 0 ? len : end + 2;
+        continue;
+      }
     }
-    if (c === "'" || c === '"') {
+    if (code === 39 || code === 34) {
+      const c = code === 39 ? "'" : '"';
       let j = i + 1;
       for (;;) {
         const end = src.indexOf(c, j);
         if (end < 0) {
           error(
             i,
-            c === "'" ? "Zeichenkette wird nicht geschlossen" : "Bezeichner wird nicht geschlossen",
+            code === 39
+              ? "Zeichenkette wird nicht geschlossen"
+              : "Bezeichner wird nicht geschlossen",
           );
-          j = src.length;
+          j = len;
           break;
         }
-        if (src[end + 1] === c) j = end + 2;
+        if (src.charCodeAt(end + 1) === code) j = end + 2;
         else {
           j = end + 1;
           break;
@@ -89,10 +99,16 @@ export function tokenize(src: string, findings: SqlMarker[]): Token[] {
       i = j;
       continue;
     }
-    word.lastIndex = i;
-    punct.lastIndex = i;
-    const match = word.exec(src) ?? punct.exec(src);
-    const end = match ? i + match[0].length : i + 1;
+    let end: number;
+    if (isWordStart(code)) {
+      WORD.lastIndex = i;
+      const match = WORD.exec(src);
+      end = match ? i + match[0].length : i + 1;
+    } else {
+      PUNCT.lastIndex = i;
+      const match = PUNCT.exec(src);
+      end = match ? i + match[0].length : i + 1;
+    }
     tokens.push({ upper: src.slice(i, end).toUpperCase(), start: i, end });
     i = end;
   }

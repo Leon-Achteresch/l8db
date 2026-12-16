@@ -1,5 +1,7 @@
+import { AnimatePresence, motion } from "motion/react";
 import { SegmentedControl } from "@/components/motion/segmented-control";
 import { searchParam, withSearchParam } from "@/lib/connection-url";
+import { appear } from "@/lib/motion-presets";
 import { ConnectionField } from "../connection-field";
 import { ConnectionSecretArea } from "./secret-area";
 
@@ -77,12 +79,18 @@ export function ConnectionBigqueryFields({
         label="BigQuery-Anmeldung"
         options={AUTH_OPTIONS}
       />
-      {auth === "adc" && (
-        <p className="text-[11px] text-muted-foreground">
-          Nutzt GOOGLE_APPLICATION_CREDENTIALS oder die gcloud-Anmeldung (gcloud auth
-          application-default login).
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {auth === "adc" && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            className="text-[11px] text-muted-foreground"
+          >
+            Nutzt GOOGLE_APPLICATION_CREDENTIALS oder die gcloud-Anmeldung (gcloud auth
+            application-default login).
+          </motion.p>
+        )}
+      </AnimatePresence>
       {auth === "service_account" && (
         <>
           <ConnectionSecretArea
@@ -112,11 +120,17 @@ export function ConnectionBigqueryFields({
           onChange={(event) => setPassword(event.target.value)}
         />
       )}
-      {auth === "none" && (
-        <p className="text-[11px] text-muted-foreground">
-          Nur für Emulatoren ohne Anmeldung, z. B. bigquery-emulator.
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {auth === "none" && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            className="text-[11px] text-muted-foreground"
+          >
+            Nur für Emulatoren ohne Anmeldung, z. B. bigquery-emulator.
+          </motion.p>
+        )}
+      </AnimatePresence>
       <ConnectionField
         id="connection-bigquery-endpoint"
         label="API-Endpunkt (optional)"

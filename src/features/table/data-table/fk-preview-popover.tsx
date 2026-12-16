@@ -1,10 +1,12 @@
 import { ExternalLinkIcon, LinkIcon, Loader2Icon, PinIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { useActiveConnection } from "@/lib/connections";
 import { type ForeignKeyInfo, fetchTableRows } from "@/lib/db";
 import { useActiveDatabase } from "@/lib/db-selection";
 import { fkPreviewKey, useFkPreviewPrefs } from "@/lib/fk-preview-prefs";
+import { presence } from "@/lib/motion-presets";
 import { effectiveConnectionString } from "@/lib/ssh";
 import { tableCellPreview } from "@/lib/table-cell-preview";
 import { fkLinksFor, formatFkFilter } from "./fk-links";
@@ -167,17 +169,21 @@ export function FkPreviewPopover({
                       </div>
                     );
                   })}
-                  {orderedColumns.length > collapsedCount && (
-                    <button
-                      type="button"
-                      className="text-[10px] text-muted-foreground hover:text-foreground pt-1 cursor-pointer"
-                      onClick={() => setExpanded((v) => !v)}
-                    >
-                      {expanded
-                        ? "Weniger anzeigen"
-                        : `+${orderedColumns.length - collapsedCount} weitere Spalten`}
-                    </button>
-                  )}
+                  <AnimatePresence initial={false}>
+                    {orderedColumns.length > collapsedCount && (
+                      <motion.button
+                        key="presence"
+                        {...presence("pop")}
+                        type="button"
+                        className="text-[10px] text-muted-foreground hover:text-foreground pt-1 cursor-pointer"
+                        onClick={() => setExpanded((v) => !v)}
+                      >
+                        {expanded
+                          ? "Weniger anzeigen"
+                          : `+${orderedColumns.length - collapsedCount} weitere Spalten`}
+                      </motion.button>
+                    )}
+                  </AnimatePresence>
                 </div>
               ) : (
                 <span className="text-xs text-muted-foreground">Kein Eintrag gefunden.</span>

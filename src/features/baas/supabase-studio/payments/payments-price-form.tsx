@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +18,7 @@ import {
   paymentsList,
   toMinorUnits,
 } from "@/lib/db/payments";
+import { appear } from "@/lib/motion-presets";
 import { usePaymentMutation } from "./use-payment-mutation";
 
 const INTERVALS: { value: PaymentInterval | "once"; label: string }[] = [
@@ -108,21 +110,41 @@ export function PaymentsPriceForm({ reference }: { reference: string }) {
       <Button size="sm" type="submit" disabled={!valid || create.isPending}>
         {create.isPending ? "Wird angelegt…" : "Preis anlegen"}
       </Button>
-      {products.isError && (
-        <p role="alert" className="w-full text-xs text-destructive">
-          {String(products.error)}
-        </p>
-      )}
-      {products.data?.length === 0 && (
-        <p className="w-full text-[11px] text-muted-foreground">
-          Zuerst ein Produkt in diesem Projekt anlegen.
-        </p>
-      )}
-      {create.isError && (
-        <p role="alert" className="w-full text-xs text-destructive">
-          {String(create.error)}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {products.isError && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="w-full text-xs text-destructive"
+          >
+            {String(products.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {products.data?.length === 0 && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            className="w-full text-[11px] text-muted-foreground"
+          >
+            Zuerst ein Produkt in diesem Projekt anlegen.
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {create.isError && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="w-full text-xs text-destructive"
+          >
+            {String(create.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
     </form>
   );
 }

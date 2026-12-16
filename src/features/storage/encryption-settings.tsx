@@ -1,5 +1,6 @@
+import { AnimatePresence } from "motion/react";
 import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -61,21 +62,25 @@ export function EncryptionSettings({ bucket }: { bucket: string }) {
             onChange={(event) => setDraft({ ...draft, kmsKeyId: event.target.value })}
           />
         )}
-        {!config.readOnly && (
-          <Button
-            size="sm"
-            disabled={config.busy}
-            onClick={() =>
-              removing
-                ? setConfirming(true)
-                : void (draft.algorithm
-                    ? config.save(encryptionXml(draft), "Verschlüsselung gespeichert")
-                    : config.remove("Verschlüsselung entfernt"))
-            }
-          >
-            {removing ? "Verschlüsselung entfernen" : "Speichern"}
-          </Button>
-        )}
+        <AnimatePresence initial={false}>
+          {!config.readOnly && (
+            <PresenceButton
+              key="presence"
+              exit={false}
+              size="sm"
+              disabled={config.busy}
+              onClick={() =>
+                removing
+                  ? setConfirming(true)
+                  : void (draft.algorithm
+                      ? config.save(encryptionXml(draft), "Verschlüsselung gespeichert")
+                      : config.remove("Verschlüsselung entfernt"))
+              }
+            >
+              {removing ? "Verschlüsselung entfernen" : "Speichern"}
+            </PresenceButton>
+          )}
+        </AnimatePresence>
       </div>
       <ConfirmActionDialog
         open={confirming}

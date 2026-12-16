@@ -6,6 +6,7 @@ import {
   Undo2Icon,
   XIcon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { Popover as PopoverPrimitive } from "radix-ui";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ import {
   DefinitionDiffEditor,
   type DiffStats,
 } from "@/features/compare/definition-diff-editor";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { hasMergeMarkers } from "@/lib/versioning/conflicts";
 import type { DevelopmentState } from "./use-development";
@@ -75,20 +77,24 @@ export function VersioningFileDiff({
           {name}
           {path.endsWith(".pks") ? " · Spec" : path.endsWith(".pkb") ? " · Body" : ""}
         </span>
-        {letter && (
-          <span
-            className={cn(
-              "shrink-0 font-mono text-[11px] font-semibold",
-              letter === "A"
-                ? "text-emerald-600 dark:text-emerald-400"
-                : letter === "D"
-                  ? "text-destructive"
-                  : "text-amber-600 dark:text-amber-400",
-            )}
-          >
-            {letter}
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {letter && (
+            <motion.span
+              key="presence"
+              {...presence("drop")}
+              className={cn(
+                "shrink-0 font-mono text-[11px] font-semibold",
+                letter === "A"
+                  ? "text-emerald-600 dark:text-emerald-400"
+                  : letter === "D"
+                    ? "text-destructive"
+                    : "text-amber-600 dark:text-amber-400",
+              )}
+            >
+              {letter}
+            </motion.span>
+          )}
+        </AnimatePresence>
         {unsaved && (
           <span
             className="size-1.5 shrink-0 rounded-full bg-amber-500"
@@ -97,18 +103,30 @@ export function VersioningFileDiff({
             title="Ungespeichert"
           />
         )}
-        {fill && (
-          <span className="hidden min-w-0 truncate border-l border-border/60 pl-2 text-[11px] text-muted-foreground 2xl:inline">
-            {status?.branch ?? "HEAD"}{" "}
-            <span className="font-mono">{status?.head?.slice(0, 7) ?? ""}</span> → Arbeitskopie
-          </span>
-        )}
-        <div className="ml-auto flex shrink-0 items-center gap-0.5">
-          {stats && (
-            <span className="mr-1 text-[11px] text-muted-foreground tabular-nums">
-              {stats.changes} {stats.changes === 1 ? "Änderung" : "Änderungen"}
-            </span>
+        <AnimatePresence initial={false}>
+          {fill && (
+            <motion.span
+              key="presence"
+              {...presence("fade")}
+              className="hidden min-w-0 truncate border-l border-border/60 pl-2 text-[11px] text-muted-foreground 2xl:inline"
+            >
+              {status?.branch ?? "HEAD"}{" "}
+              <span className="font-mono">{status?.head?.slice(0, 7) ?? ""}</span> → Arbeitskopie
+            </motion.span>
           )}
+        </AnimatePresence>
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          <AnimatePresence initial={false}>
+            {stats && (
+              <motion.span
+                key="presence"
+                {...presence("fade")}
+                className="mr-1 text-[11px] text-muted-foreground tabular-nums"
+              >
+                {stats.changes} {stats.changes === 1 ? "Änderung" : "Änderungen"}
+              </motion.span>
+            )}
+          </AnimatePresence>
           <VersioningIconButton
             icon={ArrowUpIcon}
             label="Vorherige Änderung"
@@ -195,11 +213,17 @@ export function VersioningFileDiff({
           )}
         </div>
       </div>
-      {mergedFrom && unsaved && (
-        <p className={cn("text-[11px] text-muted-foreground", fill && "px-3 pt-2")}>
-          Entwurf mit {mergedFrom} zusammengeführt. Prüfe die Definition vor dem Commit.
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {mergedFrom && unsaved && (
+          <motion.p
+            key="presence"
+            {...presence("rise")}
+            className={cn("text-[11px] text-muted-foreground", fill && "px-3 pt-2")}
+          >
+            Entwurf mit {mergedFrom} zusammengeführt. Prüfe die Definition vor dem Commit.
+          </motion.p>
+        )}
+      </AnimatePresence>
       <div className={cn(fill && "px-3 pt-2 empty:hidden")}>
         <VersioningConflicts content={draft} onChange={setDraft} />
       </div>

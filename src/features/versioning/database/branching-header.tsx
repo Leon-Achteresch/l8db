@@ -6,9 +6,11 @@ import {
   RefreshCwIcon,
   ZapIcon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { PROTECTION_LABELS } from "@/lib/branching/model";
+import { appear, presence } from "@/lib/motion-presets";
 import { useHasNewFeatures } from "@/lib/new-features";
 import { VersioningIconButton } from "../versioning-icon-button";
 import type { BranchPreset } from "./branch-create-dialog";
@@ -45,17 +47,21 @@ export function BranchingHeader({
         <div className="min-w-0 flex-1">
           <h2 className="flex items-center gap-2 truncate text-base font-semibold tracking-tight">
             <span className="truncate">{overview?.root ?? workspace.database}</span>
-            {protection && (
-              <span
-                className={
-                  protection === "masked"
-                    ? "rounded-md bg-violet-500/10 px-1.5 py-0.5 text-[10px] font-medium text-violet-700 dark:text-violet-300"
-                    : "rounded-md bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300"
-                }
-              >
-                {PROTECTION_LABELS[protection]}
-              </span>
-            )}
+            <AnimatePresence initial={false}>
+              {protection && (
+                <motion.span
+                  key="presence"
+                  {...presence("fade")}
+                  className={
+                    protection === "masked"
+                      ? "rounded-md bg-violet-500/10 px-1.5 py-0.5 text-[10px] font-medium text-violet-700 dark:text-violet-300"
+                      : "rounded-md bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300"
+                  }
+                >
+                  {PROTECTION_LABELS[protection]}
+                </motion.span>
+              )}
+            </AnimatePresence>
           </h2>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
             <span>
@@ -63,21 +69,31 @@ export function BranchingHeader({
                 ? `PostgreSQL ${overview.server.version.split(" ")[0]} · ${overview.server.user}`
                 : workspace.connection.name}
             </span>
-            {overview?.server.instantClone && (
-              <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
-                <ZapIcon className="size-3" />
-                Sofort-Klon
-              </span>
-            )}
-            {overview?.vault.fingerprint && (
-              <span
-                className="inline-flex items-center gap-1 font-mono"
-                title="Fingerabdruck des Tresor-Schlüssels"
-              >
-                <KeyRoundIcon className="size-3" />
-                {overview.vault.fingerprint}
-              </span>
-            )}
+            <AnimatePresence initial={false}>
+              {overview?.server.instantClone && (
+                <motion.span
+                  key="presence"
+                  {...appear("rise")}
+                  className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400"
+                >
+                  <ZapIcon className="size-3" />
+                  Sofort-Klon
+                </motion.span>
+              )}
+            </AnimatePresence>
+            <AnimatePresence initial={false}>
+              {overview?.vault.fingerprint && (
+                <motion.span
+                  key="presence"
+                  {...appear("rise")}
+                  className="inline-flex items-center gap-1 font-mono"
+                  title="Fingerabdruck des Tresor-Schlüssels"
+                >
+                  <KeyRoundIcon className="size-3" />
+                  {overview.vault.fingerprint}
+                </motion.span>
+              )}
+            </AnimatePresence>
           </p>
         </div>
         <VersioningIconButton

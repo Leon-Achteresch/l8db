@@ -40,9 +40,15 @@ pub fn validate_seed(sql: &str, schema: &str, kind: DatabaseKind) -> Result<Vec<
     if sql.is_empty() || sql.len() > 1024 * 1024 || sql.contains('\0') {
         return Err("Seed-SQL fehlt oder ist zu groß.".into());
     }
-    let ident = r#"(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$#]*)"#;
-    let header = Regex::new(&format!(r"(?is)^\s*INSERT\s+INTO\s+({ident})\s*\.\s*({ident})\s*\((\s*{ident}(?:\s*,\s*{ident})*\s*)\)\s+VALUES\s+(.+?)\s*$")).map_err(|e| e.to_string())?;
-    let literal = Regex::new(r"(?is)^(?:NULL|TRUE|FALSE|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?|(?:DATE|TIMESTAMP)\s+'(?:[^']|'')*'|'(?:[^']|'')*')$").map_err(|e| e.to_string())?;
+    static HEADER: std::sync::LazyLock<Result<Regex, String>> = std::sync::LazyLock::new(|| {
+        let ident = r#"(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$#]*)"#;
+        Regex::new(&format!(r"(?is)^\s*INSERT\s+INTO\s+({ident})\s*\.\s*({ident})\s*\((\s*{ident}(?:\s*,\s*{ident})*\s*)\)\s+VALUES\s+(.+?)\s*$")).map_err(|e| e.to_string())
+    });
+    static LITERAL: std::sync::LazyLock<Result<Regex, String>> = std::sync::LazyLock::new(|| {
+        Regex::new(r"(?is)^(?:NULL|TRUE|FALSE|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?|(?:DATE|TIMESTAMP)\s+'(?:[^']|'')*'|'(?:[^']|'')*')$").map_err(|e| e.to_string())
+    });
+    let header = HEADER.as_ref().map_err(Clone::clone)?;
+    let literal = LITERAL.as_ref().map_err(Clone::clone)?;
     let statements = db::sql_script::split_for(kind, sql);
     if statements.is_empty() || statements.len() > 10000 {
         return Err("Ungültige Anzahl Seed-Anweisungen.".into());

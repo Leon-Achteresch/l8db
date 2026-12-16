@@ -1,4 +1,5 @@
 import { MousePointerClickIcon, PlusIcon, SigmaIcon, Table2Icon, XIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
@@ -12,6 +13,7 @@ import {
   suggestJoins,
 } from "@/lib/dashboards";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { useFieldDrop } from "../field-dnd";
 import { FieldDragButton } from "../field-drag-button";
@@ -374,66 +376,72 @@ export function DataModelCanvas({
                 )}
               </div>
             ))}
-            {pending && (
-              <div className="studio-pending-in flex flex-col gap-3">
-                <StudioTableCard
-                  ref={setCard("__pending")}
-                  nodeId="__pending"
-                  title={pending.table}
-                  subtitle="Noch nicht verbunden"
-                  columns={pendingCols}
-                  loading={pendingColumns?.isLoading}
-                  color={7}
-                  used={new Set()}
-                  selected={null}
-                  pending
-                  onSelect={() => undefined}
-                  onRemove={() => onPending(null)}
-                  onJoinDrop={(drag: JoinColumnDrag, column) =>
-                    connect(drag.node, drag.column, column)
-                  }
-                />
-                <div
-                  ref={joinsFeature.ref}
-                  className="w-64 space-y-2 rounded-xl border bg-card p-2.5 shadow-sm"
+            <AnimatePresence initial={false}>
+              {pending && (
+                <motion.div
+                  key="presence"
+                  {...appear("rise")}
+                  className="studio-pending-in flex flex-col gap-3"
                 >
-                  <p className="flex items-center gap-1.5 text-xs font-semibold">
-                    Wie gehören die Daten zusammen?
-                    {joinsFeature.isNew && <NewBadge />}
-                  </p>
-                  {suggestions.length > 0 ? (
-                    <div className="space-y-1.5">
-                      {suggestions.map((s, index) => (
-                        <JoinSuggestionChip
-                          key={`${s.node}:${s.fromColumn}:${s.toColumn}`}
-                          suggestion={s}
-                          measure={index < 3}
-                          onPick={() => connect(s.node, s.fromColumn, s.toColumn)}
-                        />
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-[11px] text-muted-foreground">
-                      {pendingColumns?.isLoading
-                        ? "Suche passende Spalten…"
-                        : "Kein automatischer Vorschlag gefunden."}
-                    </p>
-                  )}
-                  <p className="studio-drag-hint flex items-center gap-1.5 rounded-md bg-muted/60 px-2 py-1.5 text-[11px] text-muted-foreground">
-                    <span className="studio-drag-dot size-1.5 shrink-0 rounded-full bg-primary" />
-                    Oder ziehe eine Spalte aus einer Karte auf die passende Spalte hier.
-                  </p>
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    className="w-full"
-                    onClick={() => onPending(null)}
+                  <StudioTableCard
+                    ref={setCard("__pending")}
+                    nodeId="__pending"
+                    title={pending.table}
+                    subtitle="Noch nicht verbunden"
+                    columns={pendingCols}
+                    loading={pendingColumns?.isLoading}
+                    color={7}
+                    used={new Set()}
+                    selected={null}
+                    pending
+                    onSelect={() => undefined}
+                    onRemove={() => onPending(null)}
+                    onJoinDrop={(drag: JoinColumnDrag, column) =>
+                      connect(drag.node, drag.column, column)
+                    }
+                  />
+                  <div
+                    ref={joinsFeature.ref}
+                    className="w-64 space-y-2 rounded-xl border bg-card p-2.5 shadow-sm"
                   >
-                    <XIcon /> Abbrechen
-                  </Button>
-                </div>
-              </div>
-            )}
+                    <p className="flex items-center gap-1.5 text-xs font-semibold">
+                      Wie gehören die Daten zusammen?
+                      {joinsFeature.isNew && <NewBadge />}
+                    </p>
+                    {suggestions.length > 0 ? (
+                      <div className="space-y-1.5">
+                        {suggestions.map((s, index) => (
+                          <JoinSuggestionChip
+                            key={`${s.node}:${s.fromColumn}:${s.toColumn}`}
+                            suggestion={s}
+                            measure={index < 3}
+                            onPick={() => connect(s.node, s.fromColumn, s.toColumn)}
+                          />
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-muted-foreground">
+                        {pendingColumns?.isLoading
+                          ? "Suche passende Spalten…"
+                          : "Kein automatischer Vorschlag gefunden."}
+                      </p>
+                    )}
+                    <p className="studio-drag-hint flex items-center gap-1.5 rounded-md bg-muted/60 px-2 py-1.5 text-[11px] text-muted-foreground">
+                      <span className="studio-drag-dot size-1.5 shrink-0 rounded-full bg-primary" />
+                      Oder ziehe eine Spalte aus einer Karte auf die passende Spalte hier.
+                    </p>
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      className="w-full"
+                      onClick={() => onPending(null)}
+                    >
+                      <XIcon /> Abbrechen
+                    </Button>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
           {links.map((link) => {
             const node = nodes.find((n) => n.id === link.id);

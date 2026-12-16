@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,7 @@ import {
   s3HeadObject,
   s3UpdateObjectProperties,
 } from "@/lib/db";
+import { appear } from "@/lib/motion-presets";
 import { ConfirmActionDialog } from "./confirm-action-dialog";
 import { ObjectPropertiesFields } from "./object-properties-fields";
 import { ARCHIVE_CLASSES, storageClassLabel } from "./storage-risks";
@@ -111,21 +113,23 @@ export function ObjectPropertiesPanel({
         ))}
       </dl>
       <ObjectPropertiesFields value={draft} onChange={setDraft} disabled={readOnly} />
-      {!readOnly && (
-        <div className="flex items-center gap-2">
-          <Button
-            size="sm"
-            onClick={() => (archiving ? setConfirming(true) : void save())}
-            disabled={busy}
-          >
-            {busy ? <Spinner className="size-4" /> : null}
-            Speichern
-          </Button>
-          <span className="text-[11px] text-muted-foreground">
-            Schreibt das Objekt neu, bei Versionierung als neue Version.
-          </span>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {!readOnly && (
+          <motion.div key="presence" {...appear("rise")} className="flex items-center gap-2">
+            <Button
+              size="sm"
+              onClick={() => (archiving ? setConfirming(true) : void save())}
+              disabled={busy}
+            >
+              {busy ? <Spinner className="size-4" /> : null}
+              Speichern
+            </Button>
+            <span className="text-[11px] text-muted-foreground">
+              Schreibt das Objekt neu, bei Versionierung als neue Version.
+            </span>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <ConfirmActionDialog
         open={confirming}
         title="Objekt archivieren?"

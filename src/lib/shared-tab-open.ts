@@ -1,9 +1,9 @@
 import { toast } from "sonner";
-import { create } from "zustand";
 import { copyText, pasteText } from "@/lib/clipboard";
 import { type SavedConnection, visibleSchemas } from "@/lib/connections";
 import { useConnectionsStore } from "@/lib/connections/store";
-import { listSchemas, listTables, listViews } from "@/lib/db";
+import { listSchemas, listTables } from "@/lib/db/catalog";
+import { listViews } from "@/lib/db/rows";
 import {
   databaseFromConnectionString,
   defaultSchema,
@@ -11,6 +11,7 @@ import {
 } from "@/lib/db-selection";
 import { IS_MAC } from "@/lib/platform";
 import { capabilitiesFor } from "@/lib/providers";
+import { type PendingSharedTab, useSharedTabRequest } from "@/lib/shared-tab-request";
 import {
   connectionRef,
   containsSharedTabLink,
@@ -260,15 +261,7 @@ export async function copySharedTabLink(tab: SharedTab): Promise<void> {
   }
 }
 
-interface PendingSharedTab {
-  tab: SharedTab;
-  source: "link" | "saved";
-}
-
-export const useSharedTabRequest = create<{
-  pending: PendingSharedTab | null;
-  close: () => void;
-}>()((set) => ({ pending: null, close: () => set({ pending: null }) }));
+export { useSharedTabRequest };
 
 export function requestSharedTab(tab: SharedTab, source: PendingSharedTab["source"]): void {
   if (source === "saved") {

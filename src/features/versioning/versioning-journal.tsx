@@ -1,6 +1,8 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useConnectionsStore } from "@/lib/connections";
+import { appear } from "@/lib/motion-presets";
 import { control, type JournalEntry } from "@/lib/versioning/control";
 import type { DatabaseTarget } from "@/lib/versioning/types";
 import type { VersioningWorkspace } from "./use-versioning";
@@ -61,7 +63,13 @@ export function VersioningJournal({
         >
           Journal laden
         </Button>
-        {entries?.length === 0 && <p className="text-xs text-muted-foreground">Keine Einträge.</p>}
+        <AnimatePresence initial={false}>
+          {entries?.length === 0 && (
+            <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+              Keine Einträge.
+            </motion.p>
+          )}
+        </AnimatePresence>
         {entries?.map((entry) => (
           <details key={entry.ENTRY_ID} className="py-2 text-xs">
             <summary className="cursor-pointer">
@@ -94,11 +102,13 @@ export function VersioningJournal({
             )}
           </details>
         ))}
-        {entries?.length === 500 && (
-          <p className="text-xs text-muted-foreground">
-            Die neuesten 500 Einträge werden angezeigt.
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {entries?.length === 500 && (
+            <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+              Die neuesten 500 Einträge werden angezeigt.
+            </motion.p>
+          )}
+        </AnimatePresence>
       </div>
     </details>
   );

@@ -1,6 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Eye, EyeOff, KeyRound } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { copyWithToast } from "@/lib/clipboard";
@@ -10,6 +13,7 @@ import {
   supabaseStudioSettingsReplaceSelfHostedKey,
   supabaseStudioSettingsRevealKey,
 } from "@/lib/db/supabase-studio-settings";
+import { appear, presence } from "@/lib/motion-presets";
 import { SupabaseProjectKey } from "../../supabase-project-key";
 
 export function SupabaseSettingsApi({
@@ -91,46 +95,75 @@ export function SupabaseSettingsApi({
         <dt className="text-xs text-muted-foreground">Gespeicherter Key</dt>
         <dd className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-xs">{keyType}</span>
-          {capabilities.data_api && (
-            <Button variant="ghost" size="sm" onClick={() => setRevealed((value) => !value)}>
-              {revealed ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
-              {revealed ? "Verbergen" : "Anzeigen"}
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {capabilities.data_api && (
+              <PresenceButton
+                key="presence"
+                variant="ghost"
+                size="sm"
+                onClick={() => setRevealed((value) => !value)}
+              >
+                {revealed ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                {revealed ? "Verbergen" : "Anzeigen"}
+              </PresenceButton>
+            )}
+          </AnimatePresence>
         </dd>
       </dl>
-      {revealed && (
-        <div className="mt-3 flex items-center gap-2 rounded-lg bg-background/50 px-3 py-2">
-          <code className="min-w-0 flex-1 truncate text-xs">
-            {stored.isPending ? "…" : stored.isError ? String(stored.error) : stored.data}
-          </code>
-          {stored.data && !capabilities.service_key && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Key kopieren"
-              onClick={() => void copyWithToast(stored.data, "Key")}
-            >
-              <Copy className="size-3.5" />
-            </Button>
-          )}
-        </div>
-      )}
-      {capabilities.service_key && revealed && (
-        <p className="mt-2 text-[11px] text-destructive">
-          Secret Keys umgehen Row Level Security und gehören nie in Browser- oder App-Code.
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {revealed && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="mt-3 flex items-center gap-2 rounded-lg bg-background/50 px-3 py-2"
+          >
+            <code className="min-w-0 flex-1 truncate text-xs">
+              {stored.isPending ? "…" : stored.isError ? String(stored.error) : stored.data}
+            </code>
+            <AnimatePresence initial={false}>
+              {stored.data && !capabilities.service_key && (
+                <PresenceButton
+                  key="presence"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Key kopieren"
+                  onClick={() => void copyWithToast(stored.data, "Key")}
+                >
+                  <Copy className="size-3.5" />
+                </PresenceButton>
+              )}
+            </AnimatePresence>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {capabilities.service_key && revealed && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            className="mt-2 text-[11px] text-destructive"
+          >
+            Secret Keys umgehen Row Level Security und gehören nie in Browser- oder App-Code.
+          </motion.p>
+        )}
+      </AnimatePresence>
 
       <div className="mt-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-xs font-semibold">Verbindung für Apps</h4>
           <div className="flex gap-1">
-            {canInsertPublic && (
-              <Button variant="ghost" size="sm" onClick={() => setUsePublic((value) => !value)}>
-                {usePublic ? "Platzhalter verwenden" : "Publishable Key einsetzen"}
-              </Button>
-            )}
+            <AnimatePresence initial={false}>
+              {canInsertPublic && (
+                <PresenceButton
+                  key="presence"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setUsePublic((value) => !value)}
+                >
+                  {usePublic ? "Platzhalter verwenden" : "Publishable Key einsetzen"}
+                </PresenceButton>
+              )}
+            </AnimatePresence>
             <Button
               variant="ghost"
               size="sm"
@@ -143,11 +176,18 @@ export function SupabaseSettingsApi({
         <pre className="mt-2 overflow-x-auto rounded-lg bg-background/50 p-3 font-mono text-xs">
           {snippet}
         </pre>
-        {usePublic && keys.isError && (
-          <p role="alert" className="mt-2 text-xs text-destructive">
-            {String(keys.error)}
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {usePublic && keys.isError && (
+            <motion.p
+              key="presence"
+              {...presence("drop")}
+              role="alert"
+              className="mt-2 text-xs text-destructive"
+            >
+              {String(keys.error)}
+            </motion.p>
+          )}
+        </AnimatePresence>
       </div>
 
       {project.self_hosted ? (
@@ -182,11 +222,7 @@ export function SupabaseSettingsApi({
           <p className="text-[11px] text-muted-foreground">
             Der neue Key wird gegen /auth/v1/settings geprüft und ersetzt danach den gespeicherten.
           </p>
-          {error && (
-            <p role="alert" className="text-xs text-destructive">
-              {error}
-            </p>
-          )}
+          <InlineError className="text-xs text-destructive">{error}</InlineError>
         </form>
       ) : (
         <div className="mt-5">

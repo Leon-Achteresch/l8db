@@ -1,5 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { RotateCcwIcon, TableIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -20,6 +21,7 @@ import { QueryBuilderOrders } from "@/features/query-builder/query-builder-order
 import { QueryBuilderSection } from "@/features/query-builder/query-builder-section";
 import { QueryBuilderSqlPanel } from "@/features/query-builder/query-builder-sql-panel";
 import { useActiveConnection } from "@/lib/connections";
+import { presence } from "@/lib/motion-presets";
 import { supports } from "@/lib/providers";
 import { isBuilderReady } from "@/lib/query-builder";
 import { tabStateKey, useTabState } from "@/lib/tab-state";
@@ -132,12 +134,18 @@ export function QueryBuilderView() {
             ))}
           </SelectContent>
         </Select>
-        {ready && (
-          <span className="text-xs text-muted-foreground tabular-nums">
-            {tableCount} {tableCount === 1 ? "Tabelle" : "Tabellen"}, {state.join ? 1 : 0}{" "}
-            {state.join ? "Join" : "Joins"}
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {ready && (
+            <motion.span
+              key="presence"
+              {...presence("fade")}
+              className="text-xs text-muted-foreground tabular-nums"
+            >
+              {tableCount} {tableCount === 1 ? "Tabelle" : "Tabellen"}, {state.join ? 1 : 0}{" "}
+              {state.join ? "Join" : "Joins"}
+            </motion.span>
+          )}
+        </AnimatePresence>
         <div className="ml-auto flex items-center gap-1">
           <UndoRedoControls canUndo={canUndo} canRedo={canRedo} onUndo={undo} onRedo={redo} />
           <Separator orientation="vertical" className="mx-1 h-5" />

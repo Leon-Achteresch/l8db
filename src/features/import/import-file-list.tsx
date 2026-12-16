@@ -6,11 +6,13 @@ import {
   FileTextIcon,
   UploadCloudIcon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { Fragment, type ReactNode } from "react";
 import { IconMenu, IconMenuContent, IconMenuItem } from "@/components/icon-menu";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { SqlImportDraft } from "@/lib/import-workspace";
+import { presence } from "@/lib/motion-presets";
 import { isTaskActive, useTasksStore } from "@/lib/tasks";
 import { cn } from "@/lib/utils";
 import type { CsvImportState } from "./csv-import-panel/use-csv-import";
@@ -161,7 +163,17 @@ export function ImportFileList({
             )}
           </span>
         </button>
-        {error && <p className="mt-2 text-xs break-words text-destructive">{error}</p>}
+        <AnimatePresence initial={false}>
+          {error && (
+            <motion.p
+              key="presence"
+              {...presence("drop")}
+              className="mt-2 text-xs break-words text-destructive"
+            >
+              {error}
+            </motion.p>
+          )}
+        </AnimatePresence>
       </div>
       <div className="flex items-center justify-between px-4 pt-1 pb-1.5">
         <span className="text-xs font-semibold">Dateien</span>

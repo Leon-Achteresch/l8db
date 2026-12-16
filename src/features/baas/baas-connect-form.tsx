@@ -1,7 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLink } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +17,7 @@ import {
   supabaseConnectSelfHosted,
 } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 import type { BaasProvider } from "./baas-providers";
 
 type Field = {
@@ -266,20 +269,20 @@ export function BaasConnectForm({
         <p className="text-[11px] text-muted-foreground">
           Zugangsdaten werden im OS-Schlüsselbund gespeichert.
         </p>
-        {onDirectDatabase && (
-          <button
-            type="button"
-            onClick={onDirectDatabase}
-            className="self-start text-xs text-primary underline"
-          >
-            Stattdessen nur die Postgres-Datenbank per URL verbinden
-          </button>
-        )}
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {onDirectDatabase && (
+            <motion.button
+              key="presence"
+              {...presence("pop")}
+              type="button"
+              onClick={onDirectDatabase}
+              className="self-start text-xs text-primary underline"
+            >
+              Stattdessen nur die Postgres-Datenbank per URL verbinden
+            </motion.button>
+          )}
+        </AnimatePresence>
+        <InlineError className="text-sm text-destructive">{error}</InlineError>
       </div>
       <footer className="flex shrink-0 items-center justify-between gap-2 border-t bg-card/50 px-4 py-3">
         <Button type="button" variant="ghost" disabled={busy} onClick={onBack}>

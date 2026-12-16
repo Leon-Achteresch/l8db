@@ -1,8 +1,10 @@
 import { CheckCircle2Icon, CopyIcon, TriangleAlertIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { copyText } from "@/lib/clipboard";
+import { presence } from "@/lib/motion-presets";
 import { formatXml, parseXml } from "@/lib/value-viewers/xml";
 import { showCopiedMessage } from "@/lib/workspace-status";
 import { XmlTreeNode } from "./xml-tree-node";
@@ -52,11 +54,18 @@ export function XmlValueViewer({ text }: { text: string }) {
           Formatiert kopieren
         </Button>
       </div>
-      {parsed.error && (
-        <p className="line-clamp-3 font-mono text-xs text-destructive" data-testid="xml-error">
-          {parsed.error}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {parsed.error && (
+          <motion.p
+            key="presence"
+            {...presence("drop")}
+            className="line-clamp-3 font-mono text-xs text-destructive"
+            data-testid="xml-error"
+          >
+            {parsed.error}
+          </motion.p>
+        )}
+      </AnimatePresence>
       <div className="h-[45vh] overflow-auto rounded-lg border border-border/80 bg-muted/45 p-3 font-mono text-xs leading-relaxed shadow-inner">
         {mode === "tree" && parsed.document ? (
           <XmlTreeNode node={parsed.document.documentElement} depth={0} />

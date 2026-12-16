@@ -1,8 +1,11 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useConnectionsStore } from "@/lib/connections";
 import { errorMessageOf } from "@/lib/error-details";
+import { appear } from "@/lib/motion-presets";
 import { control, type PolicyRecord } from "@/lib/versioning/control";
 import { identifier, releaseTrack } from "@/lib/versioning/model";
 import { readTargets, saveTargets } from "@/lib/versioning/repository";
@@ -202,22 +205,24 @@ export function VersioningTargetPolicy({
               Gemeinsam in der Datenbank · Revision {record?.revision ?? "—"}. Freigaben benötigen
               einen anderen Datenbankbenutzer.
             </p>
-            {loadError && (
-              <p role="alert" className="text-destructive">
-                {loadError}
-              </p>
-            )}
+            <InlineError className="text-destructive">{loadError}</InlineError>
           </>
         )}
         <Button size="sm" onClick={() => void workspace.run(save, "Update-Regeln gespeichert")}>
           Regeln speichern
         </Button>
-        {target.binding && (
-          <p className="break-words text-[10px] text-muted-foreground">
-            {target.binding.label}
-            {target.binding.edition ? ` · ${target.binding.edition}` : ""}
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {target.binding && (
+            <motion.p
+              key="presence"
+              {...appear("rise")}
+              className="break-words text-[10px] text-muted-foreground"
+            >
+              {target.binding.label}
+              {target.binding.edition ? ` · ${target.binding.edition}` : ""}
+            </motion.p>
+          )}
+        </AnimatePresence>
       </div>
     </details>
   );

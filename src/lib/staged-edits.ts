@@ -10,8 +10,8 @@ import {
   type RowChange,
   type RowChangeSql,
   rollbackTransaction,
-} from "@/lib/db";
-import { isProduction } from "@/lib/environments";
+} from "@/lib/db/transactions";
+import { isProduction } from "@/lib/environments-core";
 import { confirmProductionCommit } from "@/lib/managed-transactions";
 import { supports } from "@/lib/providers";
 import { useSettingsStore } from "@/lib/settings";

@@ -14,7 +14,7 @@ import {
   TableTabsSortableTab,
 } from "@/features/shell/table-tabs-sortable-tab";
 import { useConnectionsStore } from "@/lib/connections";
-import { connectionEnvironment } from "@/lib/environments";
+import { connectionEnvironment } from "@/lib/environments-core";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { useTabOverflow } from "@/lib/hooks/use-tab-overflow";
 import { MAX_SPLIT_PANES, paneConnectionId, usePaneTabList, useSplitView } from "@/lib/split-view";

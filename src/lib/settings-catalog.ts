@@ -352,6 +352,15 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     key: "filterBarSorting",
   },
   {
+    id: "filter-bar-order-by",
+    tabId: "appearance",
+    title: "ORDER BY neben dem Filter",
+    description:
+      "Ein ORDER BY-Feld direkt neben dem Filter, erreichbar mit Tab. Es setzt dieselbe Sortierung wie ein Klick auf den Spaltenkopf; ein ORDER BY im SQL-Filter wandert beim Anwenden dorthin.",
+    keywords: ["order by", "sortierung", "sortieren", "sort", "tab", "filter", "datagrip"],
+    key: "filterBarOrderBy",
+  },
+  {
     id: "table-filter-mode",
     tabId: "appearance",
     title: "Standardmodus für Tabellenfilter",
@@ -577,9 +586,11 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "about",
     title: "Nutzungs- und Leistungsdaten an Sentry senden",
     description:
-      "Bereiche, Bedienwege, aktive Vordergrundzeit, Sitzungen, Startzeit, Erfolg, Fehler, Abbrüche und Dauer von Datenbankbefehlen je DB-Typ (auch als Traces mit Ladezeiten) sowie alle 5 Minuten RAM- und CPU-Verbrauch von l8db mit Betriebssystem und grober Geräteklasse (RAM, Kerne) an Sentry (EU) senden. Nie SQL, Ergebnisdaten, Namen oder Verbindungsdaten.",
+      "Startphasen, geöffnete Bereiche mit Ladezeit, Bedienwege, aktive Zeit, Sitzungen, Dauer und Ergebnis von Datenbankbefehlen je DB-Typ (auch als Traces), Ruckler und Reaktionszeit der Oberfläche sowie regelmäßig RAM und CPU von l8db mit Betriebssystem und grober Geräteklasse an Sentry (EU) senden. Nie SQL, Tabellennamen, Verbindungsdaten oder Ergebnisse.",
     keywords: [
       "metriken",
+      "beispiel",
+      "einwilligung",
       "metrics",
       "nutzung",
       "leistung",

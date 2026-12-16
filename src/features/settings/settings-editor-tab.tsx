@@ -1,6 +1,8 @@
+import { AnimatePresence, motion } from "motion/react";
 import { EditorSettingsControls } from "@/features/settings/editor-settings-controls";
 import { SettingsSqlPreview } from "@/features/settings/settings-sql-preview";
 import { useActiveConnection } from "@/lib/connections";
+import { appear } from "@/lib/motion-presets";
 import { capabilitiesFor } from "@/lib/providers";
 import { useSettingsStore } from "@/lib/settings";
 import { sqlDialectForKind, supportsSqlFormatting } from "@/lib/sql-format-options";
@@ -24,12 +26,18 @@ export function SettingsEditorTab() {
         </p>
       </div>
 
-      {!formattingAvailable && (
-        <p className="rounded-2xl border border-border/80 bg-muted/40 px-4 py-3 text-xs text-muted-foreground">
-          Der aktive Provider nutzt keine SQL-Syntax — die Formatierungsregeln greifen erst bei
-          einer SQL-Verbindung.
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {!formattingAvailable && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            className="rounded-2xl border border-border/80 bg-muted/40 px-4 py-3 text-xs text-muted-foreground"
+          >
+            Der aktive Provider nutzt keine SQL-Syntax — die Formatierungsregeln greifen erst bei
+            einer SQL-Verbindung.
+          </motion.p>
+        )}
+      </AnimatePresence>
 
       <EditorSettingsControls store={store} />
 

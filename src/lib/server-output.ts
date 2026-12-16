@@ -1,7 +1,8 @@
 import { toast } from "sonner";
 import { create } from "zustand";
 
-import { type DatabaseKind, type ServerMessage, setServerOutput, takeServerOutput } from "./db";
+import { type ServerMessage, setServerOutput, takeServerOutput } from "./db/admin";
+import type { DatabaseKind } from "./db/providers";
 
 export interface ServerOutputEntry {
   id: string;

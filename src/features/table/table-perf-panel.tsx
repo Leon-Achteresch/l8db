@@ -1,5 +1,5 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
-
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PerfModeHint } from "@/features/explain/perf-mode-hint";
@@ -8,6 +8,7 @@ import { PerfRunsReport } from "@/features/explain/perf-runs-report";
 import { useActiveConnection } from "@/lib/connections";
 import { useActiveCapabilities } from "@/lib/db-selection";
 import { usePerfRunner } from "@/lib/hooks/use-perf-runner";
+import { appear, presence } from "@/lib/motion-presets";
 import {
   buildPerfTestSql,
   isReadOnlyFor,
@@ -116,9 +117,17 @@ export function TablePerfPanel({ schema, table, filter, isView }: TablePerfPanel
         <pre className="overflow-x-auto rounded-md bg-muted/50 px-3 py-2 font-mono text-[11px] md:col-span-2">
           {`${planPrefix(connection?.kind, timed)}${sql}`}
         </pre>
-        {!readOnly && (
-          <p className="text-xs text-destructive md:col-span-2">{readOnlyRequirement(language)}</p>
-        )}
+        <AnimatePresence initial={false}>
+          {!readOnly && (
+            <motion.p
+              key="presence"
+              {...appear("drop")}
+              className="text-xs text-destructive md:col-span-2"
+            >
+              {readOnlyRequirement(language)}
+            </motion.p>
+          )}
+        </AnimatePresence>
         <div className="md:col-span-2">
           <PerfRunControls
             idPrefix="perf"
@@ -141,7 +150,13 @@ export function TablePerfPanel({ schema, table, filter, isView }: TablePerfPanel
         </div>
       </div>
 
-      {runner.error && <p className="text-xs text-destructive">{runner.error}</p>}
+      <AnimatePresence initial={false}>
+        {runner.error && (
+          <motion.p key="presence" {...presence("drop")} className="text-xs text-destructive">
+            {runner.error}
+          </motion.p>
+        )}
+      </AnimatePresence>
 
       <PerfRunsReport
         current={runner.current}

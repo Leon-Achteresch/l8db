@@ -1,6 +1,8 @@
 import { ArrowUp, ListPlus, LoaderCircle, Square } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { IconButton } from "@/components/icon-button";
+import { presence } from "@/lib/motion-presets";
 
 export function T3Composer({
   placeholder,
@@ -91,7 +93,17 @@ export function T3Composer({
           </IconButton>
         </div>
       </div>
-      {error && <p className="mt-1 px-1 text-xs text-destructive">{error}</p>}
+      <AnimatePresence initial={false}>
+        {error && (
+          <motion.p
+            key="presence"
+            {...presence("drop")}
+            className="mt-1 px-1 text-xs text-destructive"
+          >
+            {error}
+          </motion.p>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { writeTextFile } from "@tauri-apps/plugin-fs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { copyWithToast } from "@/lib/clipboard";
 import { useActiveConnection } from "@/lib/connections";
 import { cancelTableExport, exportTableCsv, type TableExportProgress } from "@/lib/db";
 import { useActiveCapabilities, useActiveDatabase } from "@/lib/db-selection";
@@ -55,12 +56,11 @@ export function useCsvExport({
   const totalRows = fullExport?.totalRows ?? null;
   const needsConfirm = fullMode && (totalRows === null || totalRows > CONFIRM_ROWS);
 
-  const maskedRows = useMemo(() => applyMasks(columns, rows, masks), [columns, rows, masks]);
-
   const preview = useMemo(() => {
-    if (optionError) return "";
-    return csvPreview(columns, maskedRows, options, PREVIEW_ROWS);
-  }, [columns, maskedRows, options, optionError]);
+    if (!open || optionError) return "";
+    const sample = applyMasks(columns, rows.slice(0, PREVIEW_ROWS), masks);
+    return csvPreview(columns, sample, options, PREVIEW_ROWS);
+  }, [open, columns, rows, masks, options, optionError]);
 
   const { active: ruleMasks } = useActiveMasks(columns);
 
@@ -193,7 +193,7 @@ export function useCsvExport({
       if (fullMode && fullSupported) {
         await handleFullExport(filePath);
       } else {
-        await writeTextFile(filePath, serializeCsv(columns, maskedRows, options));
+        await writeTextFile(filePath, serializeCsv(columns, rows, options, masks));
         toast.success(`Exportiert nach ${filePath.split("/").pop()}`);
       }
       onOpenChange(false);
@@ -206,6 +206,11 @@ export function useCsvExport({
     }
   };
 
+  const handleCopy = () => {
+    if (optionError) return;
+    void copyWithToast(serializeCsv(columns, rows, options, masks), "CSV");
+  };
+
   return {
     applyTemplate,
     busy,
@@ -214,6 +219,7 @@ export function useCsvExport({
     fullSupported,
     handleCancelExport,
     handleDeleteTemplate,
+    handleCopy,
     handleExport,
     handleSaveTemplate,
     limitValid,

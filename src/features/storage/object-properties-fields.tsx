@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -8,6 +9,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { ObjectProperties } from "@/lib/db";
+import { presence } from "@/lib/motion-presets";
 import { KeyValueEditor } from "./key-value-editor";
 import { storageClassLabel } from "./storage-risks";
 
@@ -104,20 +106,22 @@ export function ObjectPropertiesFields({
             </SelectContent>
           </Select>
         </div>
-        {value.server_side_encryption === "aws:kms" && (
-          <div className="col-span-2 grid gap-1">
-            <Label htmlFor="prop-kms" className="text-xs text-muted-foreground">
-              KMS-Schlüssel
-            </Label>
-            <Input
-              id="prop-kms"
-              className="h-8 text-xs"
-              disabled={disabled}
-              value={value.kms_key_id ?? ""}
-              onChange={(event) => onChange({ ...value, kms_key_id: event.target.value })}
-            />
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {value.server_side_encryption === "aws:kms" && (
+            <motion.div key="presence" {...presence("rise")} className="col-span-2 grid gap-1">
+              <Label htmlFor="prop-kms" className="text-xs text-muted-foreground">
+                KMS-Schlüssel
+              </Label>
+              <Input
+                id="prop-kms"
+                className="h-8 text-xs"
+                disabled={disabled}
+                value={value.kms_key_id ?? ""}
+                onChange={(event) => onChange({ ...value, kms_key_id: event.target.value })}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
       <div className="grid gap-1.5">
         <Label

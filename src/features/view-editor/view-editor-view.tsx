@@ -9,7 +9,9 @@ import {
   TableIcon,
 } from "lucide-react";
 import { MorphIcon } from "morphicons/react";
+import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -22,6 +24,7 @@ import { TableFilterBar } from "@/features/table/table-filter-bar";
 import { TableGrantsPanel } from "@/features/table/table-grants-panel";
 import { TableUsedByPanel } from "@/features/table/table-used-by-panel";
 import { TableViewsPanel } from "@/features/table/table-views-panel";
+import { presence } from "@/lib/motion-presets";
 import { tableColumnPrefKey, useTableColumnPrefs } from "@/lib/table-column-prefs";
 import { useTableViewStateStore } from "@/lib/table-view-state";
 import { savedViewPatch } from "@/lib/views";
@@ -245,18 +248,21 @@ export function ViewEditorView({ schema, view }: ViewEditorViewProps) {
                 Kopieren
               </Button>
               <OpenInQueryEditorButton sql={ddl} title={`${schema}.${view}`} />
-              {isDirty && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 gap-1.5 px-3 text-xs"
-                  onClick={handleReset}
-                  disabled={busy}
-                >
-                  <RotateCcwIcon className="size-3" />
-                  Zurücksetzen
-                </Button>
-              )}
+              <AnimatePresence initial={false}>
+                {isDirty && (
+                  <PresenceButton
+                    key="presence"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 gap-1.5 px-3 text-xs"
+                    onClick={handleReset}
+                    disabled={busy}
+                  >
+                    <RotateCcwIcon className="size-3" />
+                    Zurücksetzen
+                  </PresenceButton>
+                )}
+              </AnimatePresence>
               <span className="ml-auto text-xs text-muted-foreground">
                 {schema}.{view}
               </span>
@@ -281,16 +287,28 @@ export function ViewEditorView({ schema, view }: ViewEditorViewProps) {
               </Suspense>
             </div>
 
-            {compileError && (
-              <div className="shrink-0 border-t border-destructive/20 bg-destructive/5 px-3 py-2 text-xs font-mono text-destructive select-text">
-                {compileError}
-              </div>
-            )}
-            {compileStatus === "ok" && (
-              <div className="shrink-0 border-t border-emerald-500/20 bg-emerald-500/5 px-3 py-2 text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                Validierung erfolgreich.
-              </div>
-            )}
+            <AnimatePresence initial={false}>
+              {compileError && (
+                <motion.div
+                  key="presence"
+                  {...presence("drop")}
+                  className="shrink-0 border-t border-destructive/20 bg-destructive/5 px-3 py-2 text-xs font-mono text-destructive select-text"
+                >
+                  {compileError}
+                </motion.div>
+              )}
+            </AnimatePresence>
+            <AnimatePresence initial={false}>
+              {compileStatus === "ok" && (
+                <motion.div
+                  key="presence"
+                  {...presence("rise")}
+                  className="shrink-0 border-t border-emerald-500/20 bg-emerald-500/5 px-3 py-2 text-xs font-medium text-emerald-600 dark:text-emerald-400"
+                >
+                  Validierung erfolgreich.
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         )}
       </TabsContent>

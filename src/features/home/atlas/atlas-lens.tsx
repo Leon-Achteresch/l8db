@@ -1,8 +1,10 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, SquareTerminal, Star, Table2, Workflow, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
 import { IconButton } from "@/components/icon-button";
 import { Button } from "@/components/ui/button";
+import { appear, presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { describeAtlasTable } from "./atlas-format";
 import {
@@ -59,26 +61,41 @@ export function AtlasLens({
                   ? "Keine Größen lesbar (Statistiken oder Leserechte fehlen), Fläche zeigt die Fremdschlüssel"
                   : "Keine Größen lesbar (Statistiken oder Leserechte fehlen), alle Tabellen sind gleich groß"}
         </span>
-        {notice && (
-          <span title={notice} className="max-w-full truncate text-amber-600 dark:text-amber-400">
-            Katalog nur teilweise lesbar: {notice}
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {notice && (
+            <motion.span
+              key="presence"
+              {...presence("fade")}
+              title={notice}
+              className="max-w-full truncate text-amber-600 dark:text-amber-400"
+            >
+              Katalog nur teilweise lesbar: {notice}
+            </motion.span>
+          )}
+        </AnimatePresence>
         <span className="flex items-center gap-1.5">
           <span className="size-1.5 rounded-full bg-primary" /> geöffnet
         </span>
         <span className="flex items-center gap-1.5">
           <Star className="size-2.5 fill-current text-primary" /> Favorit
         </span>
-        {hidden > 0 && (
-          <span>
-            {metric === "bytes" || metric === "rows"
-              ? `Zeigt die ${matching - hidden} größten`
-              : `Zeigt ${matching - hidden}`}{" "}
-            von {matching.toLocaleString("de-DE")} Tabellen, die Suche grenzt ein
-          </span>
-        )}
-        {showRelations && <span>Fahre über eine Tabelle, um ihre Beziehungen zu sehen</span>}
+        <AnimatePresence initial={false}>
+          {hidden > 0 && (
+            <motion.span key="presence" {...presence("fade")}>
+              {metric === "bytes" || metric === "rows"
+                ? `Zeigt die ${matching - hidden} größten`
+                : `Zeigt ${matching - hidden}`}{" "}
+              von {matching.toLocaleString("de-DE")} Tabellen, die Suche grenzt ein
+            </motion.span>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {showRelations && (
+            <motion.span key="presence" {...presence("fade")}>
+              Fahre über eine Tabelle, um ihre Beziehungen zu sehen
+            </motion.span>
+          )}
+        </AnimatePresence>
       </p>
     );
 
@@ -102,11 +119,17 @@ export function AtlasLens({
           </button>
         );
       })}
-      {keys.length > CHIP_LIMIT && (
-        <span className="shrink-0 text-[11px] text-muted-foreground">
-          +{keys.length - CHIP_LIMIT}
-        </span>
-      )}
+      <AnimatePresence initial={false}>
+        {keys.length > CHIP_LIMIT && (
+          <motion.span
+            key="presence"
+            {...presence("fade")}
+            className="shrink-0 text-[11px] text-muted-foreground"
+          >
+            +{keys.length - CHIP_LIMIT}
+          </motion.span>
+        )}
+      </AnimatePresence>
     </>
   );
 
@@ -133,14 +156,29 @@ export function AtlasLens({
           <span className="max-w-[60%] shrink-0 truncate font-mono text-sm font-semibold">
             {table.name}
           </span>
-          {facts && (
-            <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{facts}</span>
-          )}
-          {table.comment && (
-            <span title={table.comment} className="min-w-0 truncate text-xs text-muted-foreground">
-              {table.comment}
-            </span>
-          )}
+          <AnimatePresence initial={false}>
+            {facts && (
+              <motion.span
+                key="presence"
+                {...presence("fade")}
+                className="shrink-0 text-[11px] tabular-nums text-muted-foreground"
+              >
+                {facts}
+              </motion.span>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {table.comment && (
+              <motion.span
+                key="presence"
+                {...presence("fade")}
+                title={table.comment}
+                className="min-w-0 truncate text-xs text-muted-foreground"
+              >
+                {table.comment}
+              </motion.span>
+            )}
+          </AnimatePresence>
         </p>
         <div className="mt-1.5 flex max-h-[2.875rem] flex-wrap items-center gap-0.5 overflow-hidden">
           {relation(<ArrowRight className="size-3" />, "verweist auf", outgoing)}
@@ -150,9 +188,17 @@ export function AtlasLens({
             incoming,
             outgoing.length > 0,
           )}
-          {showRelations && outgoing.length + incoming.length === 0 && (
-            <span className="text-[11px] text-muted-foreground">Keine Fremdschlüssel</span>
-          )}
+          <AnimatePresence initial={false}>
+            {showRelations && outgoing.length + incoming.length === 0 && (
+              <motion.span
+                key="presence"
+                {...appear("fade")}
+                className="text-[11px] text-muted-foreground"
+              >
+                Keine Fremdschlüssel
+              </motion.span>
+            )}
+          </AnimatePresence>
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1.5">

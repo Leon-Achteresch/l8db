@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { CircleAlertIcon, ScanEyeIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -25,6 +27,7 @@ import {
   type MaskRule,
   type MaskStrategy,
 } from "@/lib/db";
+import { appear, presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { VersioningSelect } from "../versioning-select";
 import type { BranchingWorkspace } from "./use-branching";
@@ -114,16 +117,25 @@ export function MaskingEditor({ workspace }: { workspace: BranchingWorkspace }) 
           : "Eigene Regeln gelten nur auf diesem Rechner und ergänzen die Team-Regeln für weitere Spalten."}
         {strict && " Die Datenbank ist maskiert geschützt: es gelten ausschließlich Team-Regeln."}
       </p>
-      {query.error && (
-        <p role="alert" className="rounded-lg bg-destructive/5 p-3 text-xs text-destructive">
-          {query.error instanceof Error ? query.error.message : String(query.error)}
-        </p>
-      )}
-      {!root.canConnect && (
-        <p className="text-xs text-muted-foreground">
-          Keine Verbindung zu „{root.name}“ möglich (CONNECT-Recht fehlt).
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {query.error && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="rounded-lg bg-destructive/5 p-3 text-xs text-destructive"
+          >
+            {query.error instanceof Error ? query.error.message : String(query.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {!root.canConnect && (
+          <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+            Keine Verbindung zu „{root.name}“ möglich (CONNECT-Recht fehlt).
+          </motion.p>
+        )}
+      </AnimatePresence>
       {query.isLoading && <Skeleton className="h-40 rounded-xl" />}
       {query.data && (
         <>
@@ -144,19 +156,25 @@ export function MaskingEditor({ workspace }: { workspace: BranchingWorkspace }) 
                   .map((column) => `${column.table}.${column.column}`)
                   .join(", ")}${manual.length > 3 ? " …" : ""}`}
             </span>
-            {open.length > manual.length && editable && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-7 gap-1.5 text-[11px]"
-                onClick={() =>
-                  update([...rules, ...suggestedRules(columns, effective).slice(effective.length)])
-                }
-              >
-                <ScanEyeIcon className="size-3" />
-                Vorschläge übernehmen
-              </Button>
-            )}
+            <AnimatePresence initial={false}>
+              {open.length > manual.length && editable && (
+                <PresenceButton
+                  key="presence"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 gap-1.5 text-[11px]"
+                  onClick={() =>
+                    update([
+                      ...rules,
+                      ...suggestedRules(columns, effective).slice(effective.length),
+                    ])
+                  }
+                >
+                  <ScanEyeIcon className="size-3" />
+                  Vorschläge übernehmen
+                </PresenceButton>
+              )}
+            </AnimatePresence>
           </div>
           <div className="flex items-center gap-3">
             <Input
@@ -251,27 +269,36 @@ export function MaskingEditor({ workspace }: { workspace: BranchingWorkspace }) 
               </li>
             )}
           </ul>
-          {errors.length > 0 && (
-            <ul className="space-y-1 rounded-lg bg-destructive/5 p-3 text-[11px] text-destructive">
-              {errors.slice(0, 8).map((error) => (
-                <li key={error} className="flex gap-1.5">
-                  <CircleAlertIcon className="mt-0.5 size-3 shrink-0" />
-                  {error}
-                </li>
-              ))}
-            </ul>
-          )}
-          <div className="flex items-center justify-end gap-2">
-            {dirty && (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-8 text-xs"
-                onClick={() => setDraft((current) => ({ ...current, [scope]: null }))}
+          <AnimatePresence initial={false}>
+            {errors.length > 0 && (
+              <motion.ul
+                key="presence"
+                {...presence("drop")}
+                className="space-y-1 rounded-lg bg-destructive/5 p-3 text-[11px] text-destructive"
               >
-                Verwerfen
-              </Button>
+                {errors.slice(0, 8).map((error) => (
+                  <li key={error} className="flex gap-1.5">
+                    <CircleAlertIcon className="mt-0.5 size-3 shrink-0" />
+                    {error}
+                  </li>
+                ))}
+              </motion.ul>
             )}
+          </AnimatePresence>
+          <div className="flex items-center justify-end gap-2">
+            <AnimatePresence initial={false}>
+              {dirty && (
+                <PresenceButton
+                  key="presence"
+                  size="sm"
+                  variant="ghost"
+                  className="h-8 text-xs"
+                  onClick={() => setDraft((current) => ({ ...current, [scope]: null }))}
+                >
+                  Verwerfen
+                </PresenceButton>
+              )}
+            </AnimatePresence>
             <Button
               size="sm"
               className="h-8 text-xs"

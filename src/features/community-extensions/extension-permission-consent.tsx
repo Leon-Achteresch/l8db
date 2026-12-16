@@ -1,4 +1,6 @@
+import { AnimatePresence } from "motion/react";
 import { useState } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { ExtensionDescriptor, Permission } from "@/lib/extensions/contracts";
@@ -60,11 +62,13 @@ export function ExtensionPermissionConsent({
         ))}
       </ul>
       <div className="flex flex-wrap justify-end gap-2">
-        {onCancel && (
-          <Button size="sm" variant="ghost" onClick={onCancel}>
-            Abbrechen
-          </Button>
-        )}
+        <AnimatePresence initial={false}>
+          {onCancel && (
+            <PresenceButton key="presence" size="sm" variant="ghost" onClick={onCancel}>
+              Abbrechen
+            </PresenceButton>
+          )}
+        </AnimatePresence>
         <Button size="sm" onClick={() => onConfirm(grants)}>
           {confirmLabel}
         </Button>

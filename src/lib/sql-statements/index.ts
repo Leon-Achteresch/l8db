@@ -15,4 +15,5 @@ export {
   splitSqlStatements,
   sqlToRun,
   statementAtOffset,
+  statementAtOffsetDetailed,
 } from "./split";

@@ -3,13 +3,13 @@ import { aiEnabled, isAiFeatureId, useAiEnabled } from "@/lib/ai/access";
 import { useSettingsStore } from "@/lib/settings";
 import { version as appVersion } from "../../package.json";
 
-export const NEXT_FEATURE_VERSION = "0.22.0";
+export const NEXT_FEATURE_VERSION = "0.23.0";
 
 export const NEW_FEATURES = {
-  "workspace.tab-popout": NEXT_FEATURE_VERSION,
-  "baas.supabase.database-temp-role": NEXT_FEATURE_VERSION,
-  "ai.t3": NEXT_FEATURE_VERSION,
-  "ai.t3.handoff": NEXT_FEATURE_VERSION,
+  "workspace.tab-popout": "0.22.0",
+  "baas.supabase.database-temp-role": "0.22.0",
+  "ai.t3": "0.22.0",
+  "ai.t3.handoff": "0.22.0",
   "storage.objects.image-preview": "0.20.0",
   "storage.objects.retry-read": "0.20.0",
   "functions.editor.git-blame": "0.19.0",
@@ -46,7 +46,7 @@ export const NEW_FEATURES = {
   "table.structure.columns.on-update": "0.19.0",
   "table.structure.columns.oracle-text-limit": "0.19.0",
   "table.structure.indexes.mongo-form": "0.19.0",
-  "import.csv.decimal-separator": NEXT_FEATURE_VERSION,
+  "import.csv.decimal-separator": "0.22.0",
   "import.csv.unmapped-filter": "0.20.0",
   "import.sql.sqlplus": "0.20.0",
   "import.sql.result-issues": "0.20.0",
@@ -86,7 +86,7 @@ export const NEW_FEATURES = {
   "discover.palette-features": "0.18.0",
   "settings.discovery": "0.18.0",
   "settings.reports.auto": "0.21.0",
-  "settings.about.report-issue": NEXT_FEATURE_VERSION,
+  "settings.about.report-issue": "0.22.0",
   "settings.hotkeys.focus-regions": "0.18.0",
   "settings.general.workspaces": "0.17.0",
   "connections.search.host-groups": "0.20.0",
@@ -111,8 +111,8 @@ export const NEW_FEATURES = {
   "settings.general.workspace-tab": "0.9.1",
   "settings.general.sync": "0.14.0",
   "settings.general.team": "0.16.0",
-  "settings.cloud.team-server": NEXT_FEATURE_VERSION,
-  "settings.cloud.team-server-admin": NEXT_FEATURE_VERSION,
+  "settings.cloud.team-server": "0.22.0",
+  "settings.cloud.team-server-admin": "0.22.0",
   "settings.general.organization": "0.17.0",
   "connections.team.help": "0.17.0",
   "onboarding.team-workflow": "0.17.0",
@@ -182,7 +182,7 @@ export const NEW_FEATURES = {
   "mcp.scripts": "0.14.0",
   "mcp.sandbox": "0.20.0",
   "mcp.auto-issues": "0.21.0",
-  "mcp.auto-improvements": NEXT_FEATURE_VERSION,
+  "mcp.auto-improvements": "0.22.0",
   "health.advisor": "0.10.0",
   "health.advisor.index-observation": "0.19.0",
   "monitor.live": "0.14.0",
@@ -198,7 +198,7 @@ export const NEW_FEATURES = {
   "dashboard.filters": "0.13.0",
   "dashboard.design.css": "0.14.0",
   "dashboard.database-sharing": "0.14.0",
-  "dashboard.team-server": NEXT_FEATURE_VERSION,
+  "dashboard.team-server": "0.22.0",
   "dashboard.pages": "0.14.0",
   "dashboard.blocks": "0.14.0",
   "dashboard.studio.appearance": "0.21.0",
@@ -338,14 +338,15 @@ export const NEW_FEATURES = {
   "settings.appearance.filter-bar": "0.16.0",
   "settings.appearance.filter-mode": "0.19.0",
   "settings.appearance.filter-sorting": "0.20.0",
+  "settings.appearance.filter-order-by": NEXT_FEATURE_VERSION,
   "settings.appearance.seasonal": "0.15.0",
   "settings.appearance.themes": "0.17.0",
   "settings.appearance.themes.custom": "0.20.0",
   "settings.appearance.db-themes": "0.17.0",
   "query.transaction.changes": "0.7.0",
   "query.transaction.database-diff": "0.14.0",
-  "query.transaction.fullscreen": NEXT_FEATURE_VERSION,
-  "query.transaction.dock": NEXT_FEATURE_VERSION,
+  "query.transaction.fullscreen": "0.22.0",
+  "query.transaction.dock": "0.22.0",
   "settings.editor.parameter-hints": "0.14.0",
   "settings.editor.plsql-warnings": "0.16.0",
   "settings.editor.plsql-warning-rules": "0.19.0",
@@ -533,12 +534,19 @@ export function useSeenNewFeatures(): ReadonlySet<NewFeatureId> {
 }
 
 export function useHasNewFeatures(scope: string | undefined): boolean {
-  return hasNewFeatures(scope, useSeenNewFeatures());
+  useAiEnabled();
+  useNewFeatureBadgesEnabled();
+  const get = () => hasNewFeatures(scope, store.getSnapshot());
+  return useSyncExternalStore(store.subscribe, get, get);
 }
 
 export function useHasAnyNewFeatures(): boolean {
-  const seen = useSeenNewFeatures();
-  const ai = aiEnabled();
-  if (!newFeatureBadgesEnabled()) return false;
-  return currentFeatureIds(appVersion).some((id) => !seen.has(id) && (ai || !isAiFeatureId(id)));
+  const ai = useAiEnabled();
+  const enabled = useNewFeatureBadgesEnabled();
+  const get = () => {
+    if (!enabled) return false;
+    const seen = store.getSnapshot();
+    return currentFeatureIds(appVersion).some((id) => !seen.has(id) && (ai || !isAiFeatureId(id)));
+  };
+  return useSyncExternalStore(store.subscribe, get, get);
 }

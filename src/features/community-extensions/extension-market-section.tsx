@@ -1,7 +1,9 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLinkIcon, RefreshCwIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useId, useState } from "react";
 import { toast } from "sonner";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { useExtensionSources } from "@/lib/extensions/management";
@@ -16,6 +18,7 @@ import {
 } from "@/lib/extensions/market";
 import { useExtensionHost, useExtensionSnapshot } from "@/lib/extensions/react-context";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { ExtensionMarketCard } from "./extension-market-card";
 
 export function ExtensionMarketSection({ community = false }: { community?: boolean }) {
@@ -82,16 +85,19 @@ export function ExtensionMarketSection({ community = false }: { community?: bool
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {community && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => void openUrl(COMMUNITY_MARKET_REPOSITORY)}
-            >
-              Einreichen
-              <ExternalLinkIcon />
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {community && (
+              <PresenceButton
+                key="presence"
+                size="sm"
+                variant="ghost"
+                onClick={() => void openUrl(COMMUNITY_MARKET_REPOSITORY)}
+              >
+                Einreichen
+                <ExternalLinkIcon />
+              </PresenceButton>
+            )}
+          </AnimatePresence>
           <Button
             size="icon-sm"
             variant="ghost"
@@ -103,33 +109,52 @@ export function ExtensionMarketSection({ community = false }: { community?: bool
           </Button>
         </div>
       </div>
-      {loading && !catalog && (
-        <p className="text-xs text-muted-foreground">Katalog wird geladen …</p>
-      )}
-      {error && (
-        <p role="alert" className="text-xs text-destructive">
-          Katalog nicht verfügbar: {error}
-        </p>
-      )}
-      {catalog && (
-        <div className="space-y-3">
-          {catalog.extensions.map((entry) => (
-            <ExtensionMarketCard
-              key={entry.id}
-              entry={entry}
-              community={community}
-              installed={installed.find((item) => item.archive.manifest.id === entry.id)}
-              pending={pending === entry.id}
-              onInstall={() => void install(entry)}
-            />
-          ))}
-          {catalog.extensions.length === 0 && (
-            <p className="text-xs text-muted-foreground">
-              Der Katalog enthält noch keine Erweiterungen.
-            </p>
-          )}
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {loading && !catalog && (
+          <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+            Katalog wird geladen …
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {error && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="text-xs text-destructive"
+          >
+            Katalog nicht verfügbar: {error}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {catalog && (
+          <motion.div key="presence" {...appear("rise")} className="space-y-3">
+            {catalog.extensions.map((entry) => (
+              <ExtensionMarketCard
+                key={entry.id}
+                entry={entry}
+                community={community}
+                installed={installed.find((item) => item.archive.manifest.id === entry.id)}
+                pending={pending === entry.id}
+                onInstall={() => void install(entry)}
+              />
+            ))}
+            <AnimatePresence initial={false}>
+              {catalog.extensions.length === 0 && (
+                <motion.p
+                  key="presence"
+                  {...appear("rise")}
+                  className="text-xs text-muted-foreground"
+                >
+                  Der Katalog enthält noch keine Erweiterungen.
+                </motion.p>
+              )}
+            </AnimatePresence>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   );
 }

@@ -1,9 +1,12 @@
 import { RefreshCw, ScanSearch } from "lucide";
 import { MorphIcon } from "morphicons/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { presence } from "@/lib/motion-presets";
 
 interface Props {
   selected: string[];
@@ -68,81 +71,91 @@ export function SchemaPicker({
               : "Alle sichtbar"
             : `${selected.length} von ${all.length} ausgewählt`}
         </span>
-        {userSchema && (
-          <button
-            type="button"
-            className="text-xs text-muted-foreground underline"
-            onClick={() => onChange([userSchema])}
-          >
-            Nur Schema „{userSchema}“
-          </button>
-        )}
-        {selected.length > 0 && (
-          <button
-            type="button"
-            className="text-xs text-muted-foreground underline"
-            onClick={() => onChange([])}
-          >
-            Auswahl aufheben
-          </button>
-        )}
+        <AnimatePresence initial={false}>
+          {userSchema && (
+            <motion.button
+              key="presence"
+              {...presence("pop")}
+              type="button"
+              className="text-xs text-muted-foreground underline"
+              onClick={() => onChange([userSchema])}
+            >
+              Nur Schema „{userSchema}“
+            </motion.button>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {selected.length > 0 && (
+            <motion.button
+              key="clear"
+              type="button"
+              className="text-xs text-muted-foreground underline"
+              onClick={() => onChange([])}
+              {...presence("rise")}
+            >
+              Auswahl aufheben
+            </motion.button>
+          )}
+        </AnimatePresence>
       </div>
-      {error && (
-        <p role="alert" className="text-xs text-destructive">
-          {error}
-        </p>
-      )}
-      {all.length > 0 && (
-        <div className="flex flex-col gap-2 rounded-xl border p-2">
-          <div className="flex items-center gap-2">
-            <Input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder={`${all.length} Schemas durchsuchen…`}
-              aria-label="Schemas durchsuchen"
-              className="h-8 text-xs"
-            />
-            <button
-              type="button"
-              className="shrink-0 text-xs text-muted-foreground underline"
-              disabled={visible.length === 0}
-              onClick={() => setVisible(true)}
-            >
-              Alle
-            </button>
-            <button
-              type="button"
-              className="shrink-0 text-xs text-muted-foreground underline"
-              disabled={visible.length === 0}
-              onClick={() => setVisible(false)}
-            >
-              Keine
-            </button>
-          </div>
-          <ul className="max-h-56 overflow-y-auto pr-1">
-            {visible.map((name) => (
-              <li key={name}>
-                <label className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-xs hover:bg-muted">
-                  <Checkbox
-                    checked={selectedSet.has(name)}
-                    onCheckedChange={(checked) => toggle(name, checked === true)}
-                    aria-label={name}
-                  />
-                  <span className="truncate font-mono">{name}</span>
-                  {missing.includes(name) && (
-                    <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">
-                      nicht gefunden
-                    </span>
-                  )}
-                </label>
-              </li>
-            ))}
-            {visible.length === 0 && (
-              <li className="px-1 py-2 text-xs text-muted-foreground">Keine Treffer.</li>
-            )}
-          </ul>
-        </div>
-      )}
+      <InlineError className="text-xs text-destructive">{error}</InlineError>
+      <AnimatePresence initial={false}>
+        {all.length > 0 && (
+          <motion.div
+            key="presence"
+            {...presence("rise")}
+            className="flex flex-col gap-2 rounded-xl border p-2"
+          >
+            <div className="flex items-center gap-2">
+              <Input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder={`${all.length} Schemas durchsuchen…`}
+                aria-label="Schemas durchsuchen"
+                className="h-8 text-xs"
+              />
+              <button
+                type="button"
+                className="shrink-0 text-xs text-muted-foreground underline"
+                disabled={visible.length === 0}
+                onClick={() => setVisible(true)}
+              >
+                Alle
+              </button>
+              <button
+                type="button"
+                className="shrink-0 text-xs text-muted-foreground underline"
+                disabled={visible.length === 0}
+                onClick={() => setVisible(false)}
+              >
+                Keine
+              </button>
+            </div>
+            <ul className="max-h-56 overflow-y-auto pr-1">
+              {visible.map((name) => (
+                <li key={name}>
+                  <label className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-xs hover:bg-muted">
+                    <Checkbox
+                      checked={selectedSet.has(name)}
+                      onCheckedChange={(checked) => toggle(name, checked === true)}
+                      aria-label={name}
+                    />
+                    <span className="truncate font-mono">{name}</span>
+                    {missing.includes(name) && (
+                      <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">
+                        nicht gefunden
+                      </span>
+                    )}
+                  </label>
+                </li>
+              ))}
+              {visible.length === 0 && (
+                <li className="px-1 py-2 text-xs text-muted-foreground">Keine Treffer.</li>
+              )}
+            </ul>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </fieldset>
   );
 }

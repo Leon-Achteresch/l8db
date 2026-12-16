@@ -1,5 +1,7 @@
+import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { SettingsRow } from "@/features/settings/settings-row";
+import { appear } from "@/lib/motion-presets";
 import { initOrganization } from "@/lib/organization";
 import { useOrganizationStore } from "@/lib/organization-state";
 
@@ -31,13 +33,25 @@ export function OrganizationPanel() {
           <>
             <p>{policy?.organization || "Dieser Arbeitsplatz wird von deiner IT verwaltet."}</p>
             <p className="break-all text-muted-foreground">{policy?.path}</p>
-            {policy?.support && <p>Support: {policy.support}</p>}
+            <AnimatePresence initial={false}>
+              {policy?.support && (
+                <motion.p key="presence" {...appear("rise")}>
+                  Support: {policy.support}
+                </motion.p>
+              )}
+            </AnimatePresence>
             {policy?.serverKeys?.length ? (
               <p>
                 {policy.serverKeys.length} Vorgaben vom Team-Server ({policy.serverSource})
               </p>
             ) : null}
-            {disabled.length > 0 && <p>Durch die IT gesperrt: {disabled.join(", ")}</p>}
+            <AnimatePresence initial={false}>
+              {disabled.length > 0 && (
+                <motion.p key="presence" {...appear("rise")}>
+                  Durch die IT gesperrt: {disabled.join(", ")}
+                </motion.p>
+              )}
+            </AnimatePresence>
           </>
         )}
         <Button

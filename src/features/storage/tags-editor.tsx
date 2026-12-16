@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence } from "motion/react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Spinner } from "@/components/ui/spinner";
 import { type ConfigTarget, s3DeleteConfig, s3GetConfig, s3PutConfig } from "@/lib/db";
 import { parseTags, type S3Tag, tagsXml } from "@/lib/storage/s3";
@@ -69,17 +70,21 @@ export function TagsEditor({ target, readOnly }: { target: ConfigTarget; readOnl
         disabled={readOnly}
         addLabel="Tag hinzufügen"
       />
-      {!readOnly && (
-        <Button
-          size="sm"
-          className="justify-self-start"
-          onClick={() => (removingAll ? setConfirming(true) : void save())}
-          disabled={busy}
-        >
-          {busy ? <Spinner className="size-4" /> : null}
-          {removingAll ? "Alle Tags entfernen" : "Tags speichern"}
-        </Button>
-      )}
+      <AnimatePresence initial={false}>
+        {!readOnly && (
+          <PresenceButton
+            key="presence"
+            exit={false}
+            size="sm"
+            className="justify-self-start"
+            onClick={() => (removingAll ? setConfirming(true) : void save())}
+            disabled={busy}
+          >
+            {busy ? <Spinner className="size-4" /> : null}
+            {removingAll ? "Alle Tags entfernen" : "Tags speichern"}
+          </PresenceButton>
+        )}
+      </AnimatePresence>
       <ConfirmActionDialog
         open={confirming}
         title="Alle Tags entfernen?"

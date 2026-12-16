@@ -1,7 +1,9 @@
 import { History, Table2 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { presence } from "@/lib/motion-presets";
 import { BaasSidebarItem } from "../../baas-sidebar-item";
 import { parseTableName, type StudioTableRef } from "./supabase-tables-utils";
 
@@ -42,25 +44,27 @@ export function SupabaseTablesOpener({
           Öffnen
         </Button>
       </form>
-      {recent.length > 0 && (
-        <div className="grid gap-1">
-          <p className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
-            <History className="size-3" /> Zuletzt geöffnet
-          </p>
-          <div className="grid gap-0.5">
-            {recent.map((entry) => (
-              <BaasSidebarItem
-                key={`${entry.schema}.${entry.name}`}
-                icon={Table2}
-                active={selected?.schema === entry.schema && selected.name === entry.name}
-                onClick={() => onSelect(entry)}
-              >
-                {entry.schema === "public" ? entry.name : `${entry.schema}.${entry.name}`}
-              </BaasSidebarItem>
-            ))}
-          </div>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {recent.length > 0 && (
+          <motion.div key="presence" {...presence("rise")} className="grid gap-1">
+            <p className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+              <History className="size-3" /> Zuletzt geöffnet
+            </p>
+            <div className="grid gap-0.5">
+              {recent.map((entry) => (
+                <BaasSidebarItem
+                  key={`${entry.schema}.${entry.name}`}
+                  icon={Table2}
+                  active={selected?.schema === entry.schema && selected.name === entry.name}
+                  onClick={() => onSelect(entry)}
+                >
+                  {entry.schema === "public" ? entry.name : `${entry.schema}.${entry.name}`}
+                </BaasSidebarItem>
+              ))}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

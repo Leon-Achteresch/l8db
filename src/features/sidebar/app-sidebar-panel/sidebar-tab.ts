@@ -1,4 +1,4 @@
-import type { Terms } from "@/lib/db";
+import type { Terms } from "@/lib/db/providers";
 
 export type SidebarTabValue =
   | "tables"

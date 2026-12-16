@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -12,6 +13,7 @@ import {
 import { useActiveConnection } from "@/lib/connections";
 import { executeQuery } from "@/lib/db";
 import { useActiveCapabilities, useActiveDatabase } from "@/lib/db-selection";
+import { presence } from "@/lib/motion-presets";
 import { effectiveConnectionString } from "@/lib/ssh";
 import { MongoIndexForm } from "./mongo-index-form";
 
@@ -84,11 +86,17 @@ function CreateIndexDialogContent({
             spellCheck={false}
             className="w-full resize-none rounded-md border border-input bg-muted/30 px-3 py-2 font-mono text-xs text-foreground outline-none focus:border-ring focus:ring-1 focus:ring-ring"
           />
-          {error && (
-            <pre className="whitespace-pre-wrap break-all rounded-md bg-destructive/5 px-3 py-2 font-mono text-[11px] text-destructive select-text">
-              {error}
-            </pre>
-          )}
+          <AnimatePresence initial={false}>
+            {error && (
+              <motion.pre
+                key="presence"
+                {...presence("drop")}
+                className="whitespace-pre-wrap break-all rounded-md bg-destructive/5 px-3 py-2 font-mono text-[11px] text-destructive select-text"
+              >
+                {error}
+              </motion.pre>
+            )}
+          </AnimatePresence>
         </div>
         <DialogFooter>
           <Button

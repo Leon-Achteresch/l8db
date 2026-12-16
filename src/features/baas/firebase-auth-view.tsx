@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronLeft, ChevronRight, RefreshCw, Users } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { firebaseAuthUsers } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear, presence } from "@/lib/motion-presets";
 
 function formatMillis(value: string | null): string {
   if (!value) return "Nicht angegeben";
@@ -31,9 +33,17 @@ export function FirebaseAuthView({ projectId }: { projectId: string }) {
           <Users className="size-4 text-muted-foreground" />
           <h3 className="text-sm font-semibold">Auth-Benutzer</h3>
           {feature.isNew && <NewBadge />}
-          {users.data && (
-            <span className="text-xs text-muted-foreground">Seite {pages.length}</span>
-          )}
+          <AnimatePresence initial={false}>
+            {users.data && (
+              <motion.span
+                key="presence"
+                {...presence("fade")}
+                className="text-xs text-muted-foreground"
+              >
+                Seite {pages.length}
+              </motion.span>
+            )}
+          </AnimatePresence>
         </div>
         <Button
           variant="ghost"
@@ -133,35 +143,41 @@ export function FirebaseAuthView({ projectId }: { projectId: string }) {
               ))}
             </div>
           )}
-          {(pages.length > 1 || users.data.nextPageToken) && (
-            <div className="mt-3 flex justify-end gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={pages.length === 1}
-                onClick={() => {
-                  setPages((current) => current.slice(0, -1));
-                  setExpandedId(null);
-                }}
+          <AnimatePresence initial={false}>
+            {(pages.length > 1 || users.data.nextPageToken) && (
+              <motion.div
+                key="presence"
+                {...appear("rise")}
+                className="mt-3 flex justify-end gap-2"
               >
-                <ChevronLeft className="size-3.5" /> Zurück
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!users.data.nextPageToken}
-                onClick={() => {
-                  const nextPageToken = users.data.nextPageToken;
-                  if (nextPageToken) {
-                    setPages((current) => [...current, nextPageToken]);
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={pages.length === 1}
+                  onClick={() => {
+                    setPages((current) => current.slice(0, -1));
                     setExpandedId(null);
-                  }
-                }}
-              >
-                Weiter <ChevronRight className="size-3.5" />
-              </Button>
-            </div>
-          )}
+                  }}
+                >
+                  <ChevronLeft className="size-3.5" /> Zurück
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!users.data.nextPageToken}
+                  onClick={() => {
+                    const nextPageToken = users.data.nextPageToken;
+                    if (nextPageToken) {
+                      setPages((current) => [...current, nextPageToken]);
+                      setExpandedId(null);
+                    }
+                  }}
+                >
+                  Weiter <ChevronRight className="size-3.5" />
+                </Button>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </>
       )}
     </section>

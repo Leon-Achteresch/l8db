@@ -1,5 +1,5 @@
 import { SquareTerminalIcon, TableIcon } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -16,24 +16,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { pasteText } from "@/lib/clipboard";
 import { useConnectionsStore } from "@/lib/connections";
-import {
-  openSharedTabWithToast,
-  requestSharedTab,
-  useSharedTabRequest,
-} from "@/lib/shared-tab-open";
+import { openSharedTabWithToast, useSharedTabRequest } from "@/lib/shared-tab-open";
 import {
   effectiveSharedView,
-  parseSharedTabLink,
   resolveSharedConnection,
   type SharedTab,
   sharedTabLabel,
   sharedTabSource,
 } from "@/lib/shared-tabs";
 
-const EDITABLE =
-  'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .monaco-editor, .cm-editor';
 const PREVIEW_LIMIT = 20_000;
 
 function preview(tab: SharedTab): string {
@@ -54,23 +46,6 @@ export function SharedTabDialog() {
   const connections = useConnectionsStore((state) => state.connections);
   const activeId = useConnectionsStore((state) => state.activeId);
   const [picked, setPicked] = useState<string | null>(null);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() !== "v" || !(event.metaKey || event.ctrlKey)) return;
-      if (event.altKey || event.shiftKey || useSharedTabRequest.getState().pending) return;
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest(EDITABLE) || target?.closest('[role="dialog"]')) return;
-      void pasteText()
-        .then(parseSharedTabLink)
-        .then((shared) => {
-          if (shared) requestSharedTab(shared, "link");
-        })
-        .catch(() => undefined);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
 
   const tab = pending?.tab ?? null;
   const suggested = useMemo(

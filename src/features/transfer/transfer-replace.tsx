@@ -1,8 +1,10 @@
+import { AnimatePresence, motion } from "motion/react";
 import { NewBadge } from "@/components/new-badge";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import type { TransferContent, TransferPlan } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear, presence } from "@/lib/motion-presets";
 
 export function TransferReplace({
   plan,
@@ -41,30 +43,40 @@ export function TransferReplace({
         </Label>
         {feature.isNew && <NewBadge />}
       </div>
-      {plan && !plan.atomic && replace && (
-        <p className="mt-2 text-muted-foreground">
-          {plan.secured
-            ? "Alter Stand wird bis zum Erfolg gesichert."
-            : "Lässt sich nicht zurückrollen."}
-        </p>
-      )}
-      {replace && plan?.replace && (
-        <div className="mt-2">
-          <p className="font-medium text-destructive">
-            {replaced.length
-              ? `${replaced.length} Objekte im Ziel werden gelöscht`
-              : "Das Zielschema ist leer"}
-          </p>
-          {replaced.length > 0 && (
-            <ul className="mt-1.5 max-h-40 overflow-y-auto font-mono break-all text-muted-foreground">
-              {replaced.slice(0, 200).map((object) => (
-                <li key={object}>{object}</li>
-              ))}
-              {replaced.length > 200 && <li>… und {replaced.length - 200} weitere</li>}
-            </ul>
-          )}
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {plan && !plan.atomic && replace && (
+          <motion.p key="presence" {...appear("rise")} className="mt-2 text-muted-foreground">
+            {plan.secured
+              ? "Alter Stand wird bis zum Erfolg gesichert."
+              : "Lässt sich nicht zurückrollen."}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {replace && plan?.replace && (
+          <motion.div key="presence" {...appear("rise")} className="mt-2">
+            <p className="font-medium text-destructive">
+              {replaced.length
+                ? `${replaced.length} Objekte im Ziel werden gelöscht`
+                : "Das Zielschema ist leer"}
+            </p>
+            <AnimatePresence initial={false}>
+              {replaced.length > 0 && (
+                <motion.ul
+                  key="presence"
+                  {...presence("rise")}
+                  className="mt-1.5 max-h-40 overflow-y-auto font-mono break-all text-muted-foreground"
+                >
+                  {replaced.slice(0, 200).map((object) => (
+                    <li key={object}>{object}</li>
+                  ))}
+                  {replaced.length > 200 && <li>… und {replaced.length - 200} weitere</li>}
+                </motion.ul>
+              )}
+            </AnimatePresence>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   );
 }

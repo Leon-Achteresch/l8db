@@ -1,20 +1,24 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ResizableDrawer } from "@/components/resizable-drawer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { copyWithToast } from "@/lib/clipboard";
 import {
   confirmExpertSql,
   fileLabel,
   pickDashboardFile,
   pickDashboardTarget,
   readDashboardFile,
+  serializeDashboard,
   writeDashboardFile,
 } from "@/lib/dashboard-file";
 import { useDashboardWorkspaceStore } from "@/lib/dashboard-workspace";
 import { type Dashboard, useDashboardsStore } from "@/lib/dashboards";
 import { useDbSelectionStore } from "@/lib/db-selection";
 import { useListAnimation } from "@/lib/hooks/use-list-animation";
+import { appear, presence } from "@/lib/motion-presets";
 import { DashboardSharedSection } from "./dashboard-shared-section";
 import { DashboardTeamSection } from "./dashboard-team-section";
 
@@ -112,6 +116,16 @@ export function DashboardLibraryDrawer({
             <Button
               size="sm"
               variant="outline"
+              disabled={!dashboard || busy}
+              onClick={() =>
+                dashboard && void copyWithToast(serializeDashboard(dashboard), "Dashboard")
+              }
+            >
+              Kopieren
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
               disabled={busy}
               onClick={() =>
                 void task(async () => {
@@ -137,9 +151,17 @@ export function DashboardLibraryDrawer({
               Aus Datei laden
             </Button>
           </div>
-          {dashboard?.filePath && (
-            <p className="break-all text-xs text-muted-foreground">Datei: {dashboard.filePath}</p>
-          )}
+          <AnimatePresence initial={false}>
+            {dashboard?.filePath && (
+              <motion.p
+                key="presence"
+                {...presence("rise")}
+                className="break-all text-xs text-muted-foreground"
+              >
+                Datei: {dashboard.filePath}
+              </motion.p>
+            )}
+          </AnimatePresence>
         </section>
         <DashboardTeamSection
           dashboard={dashboard}
@@ -222,9 +244,17 @@ export function DashboardLibraryDrawer({
                 </div>
               </article>
             ))}
-          {!dashboards.some((d) => d.name.toLowerCase().includes(search.toLowerCase())) && (
-            <p className="text-sm text-muted-foreground">Keine passenden Dashboards.</p>
-          )}
+          <AnimatePresence initial={false}>
+            {!dashboards.some((d) => d.name.toLowerCase().includes(search.toLowerCase())) && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="text-sm text-muted-foreground"
+              >
+                Keine passenden Dashboards.
+              </motion.p>
+            )}
+          </AnimatePresence>
         </div>
       </div>
     </ResizableDrawer>

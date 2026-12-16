@@ -1,5 +1,6 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { useMemo, useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import { CsvFileCheck } from "@/features/import/csv-file-check";
 import { useCsvFileCheck } from "@/features/import/csv-import-panel/use-csv-file-check";
@@ -82,11 +83,7 @@ export function CsvCheckDevelopment({ directory }: { directory: string }) {
         Secrets oder Hintergrunddienste.
       </p>
       <p className="break-all px-4 py-2 font-mono text-xs">{path ?? `${directory}/samples`}</p>
-      {error && (
-        <p role="alert" className="px-4 py-2 text-destructive">
-          {error}
-        </p>
-      )}
+      <InlineError className="px-4 py-2 text-destructive">{error}</InlineError>
       <CsvFileCheck check={check} importing={false} onPickFile={() => void pick()} />
       <pre className="overflow-auto px-4 py-3 text-xs">{preview}</pre>
     </main>

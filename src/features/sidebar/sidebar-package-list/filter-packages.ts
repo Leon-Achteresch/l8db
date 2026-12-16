@@ -1,4 +1,4 @@
-import type { PackageMemberInfo } from "@/lib/db";
+import type { PackageMemberInfo } from "@/lib/db/types";
 import { type SearchPatternCompileResult, searchMatcher } from "@/lib/regex-search";
 
 export interface PackageMatch {

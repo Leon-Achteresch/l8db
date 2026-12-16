@@ -3,21 +3,18 @@ import type { SortingState } from "@tanstack/react-table";
 import { useCallback, useState } from "react";
 import { type SavedConnection, useActiveConnection, visibleSchemas } from "@/lib/connections";
 import {
-  cancelExecution,
   type DatabaseCatalog,
-  getSchemaMap,
-  getViewDefinition,
   listAllColumns,
   listDatabaseCatalog,
-  listFunctions,
-  listProcedures,
   listSchemas,
   listTables,
-  listViews,
   searchColumns,
   searchSource,
-  type TableRowSort,
-} from "@/lib/db";
+} from "@/lib/db/catalog";
+import { cancelExecution } from "@/lib/db/core";
+import { getViewDefinition, listViews, type TableRowSort } from "@/lib/db/rows";
+import { getSchemaMap } from "@/lib/db/schema-map";
+import { listFunctions, listProcedures } from "@/lib/db/transactions";
 import { useActiveDatabase, useActiveSchema } from "@/lib/db-selection";
 import { supports } from "@/lib/providers";
 import { isConnectionQuery } from "@/lib/query-client";

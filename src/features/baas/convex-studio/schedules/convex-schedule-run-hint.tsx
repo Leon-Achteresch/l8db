@@ -1,4 +1,5 @@
 import { CalendarPlus, Copy } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -12,6 +13,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { ConvexSchedulableFunction } from "@/lib/db/convex-studio-schedules";
+import { presence } from "@/lib/motion-presets";
 
 function reference(fn: ConvexSchedulableFunction) {
   const [module, name = "default"] = fn.function.split(":");
@@ -68,23 +70,25 @@ export function ConvexScheduleRunHint({ functions }: { functions: ConvexSchedula
             aria-label="Argumente als JSON"
           />
         </div>
-        {snippet && (
-          <div className="flex items-start gap-2">
-            <pre className="flex-1 overflow-auto rounded-md bg-muted/40 p-2 font-mono">
-              {snippet}
-            </pre>
-            <Button
-              size="icon-xs"
-              variant="outline"
-              aria-label="Kopieren"
-              onClick={() =>
-                navigator.clipboard.writeText(snippet).then(() => toast.success("Kopiert"))
-              }
-            >
-              <Copy />
-            </Button>
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {snippet && (
+            <motion.div key="presence" {...presence("rise")} className="flex items-start gap-2">
+              <pre className="flex-1 overflow-auto rounded-md bg-muted/40 p-2 font-mono">
+                {snippet}
+              </pre>
+              <Button
+                size="icon-xs"
+                variant="outline"
+                aria-label="Kopieren"
+                onClick={() =>
+                  navigator.clipboard.writeText(snippet).then(() => toast.success("Kopiert"))
+                }
+              >
+                <Copy />
+              </Button>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </CollapsibleContent>
     </Collapsible>
   );

@@ -1,7 +1,12 @@
 import type { DatabaseKind } from "@/lib/db";
 import { identifierStyleForKind, quoteIdentifier, type SqlIdentifierStyle } from "@/lib/export";
-import { compileConditionExpression, operatorNeedsList, parseFilterList } from "@/lib/sql-filter";
-import { quoteString } from "@/lib/sql-filter/quote";
+import {
+  compileConditionExpression,
+  filterOperatorsForKind,
+  operatorNeedsList,
+  parseFilterList,
+} from "@/lib/sql-filter";
+import { quoteLiteral, quoteString } from "@/lib/sql-filter/quote";
 import { aliasOf, calcOf, datasetJoins, joinRef, parseRef, replaceFieldTokens } from "./joins";
 import {
   type Agg,
@@ -391,6 +396,68 @@ function boundRef(ds: SimpleDataset, bound: VariableColumn): string | null {
   return join ? joinRef(join.id ?? "", bound.column) : null;
 }
 
+const compiledScopeLists = new WeakMap<
+  VariableScope,
+  Map<string, { raw: string; chunks: string[] | null }>
+>();
+
+function compiledVariableInChunks(
+  scope: VariableScope,
+  variable: { name: string; multiple?: boolean; defaultValue?: string; column?: VariableColumn },
+  raw: string,
+  kind: DatabaseKind | null,
+  dataType?: string,
+): string[] | null {
+  if (kind === "mongodb" || kind === "redis") return null;
+  let perScope = compiledScopeLists.get(scope);
+  if (!perScope) {
+    perScope = new Map();
+    compiledScopeLists.set(scope, perScope);
+  }
+  const cacheKey = `${variable.name}\0${kind ?? ""}\0${dataType ?? ""}`;
+  const cached = perScope.get(cacheKey);
+  if (cached && cached.raw === raw) return cached.chunks;
+  const ops = filterOperatorsForKind(kind ?? undefined);
+  let supportsIn = false;
+  for (let i = 0; i < ops.length; i++) {
+    if (ops[i].key === "in") {
+      supportsIn = true;
+      break;
+    }
+  }
+  if (!supportsIn) {
+    perScope.set(cacheKey, { raw, chunks: null });
+    return null;
+  }
+  const list = variableList(variable as Parameters<typeof variableList>[0], raw);
+  if (list.length === 0) {
+    perScope.set(cacheKey, { raw, chunks: null });
+    return null;
+  }
+  const chunkSize = kind === "oracle" ? 1000 : list.length;
+  const chunks: string[] = [];
+  const filterKind = kind ?? undefined;
+  const isOdbc = kind === "odbc";
+  for (let offset = 0; offset < list.length; offset += chunkSize) {
+    const end = Math.min(list.length, offset + chunkSize);
+    const literals = new Array<string>(end - offset);
+    for (let i = offset; i < end; i++) {
+      const item = isOdbc ? neutralBackslashes(list[i], kind) : list[i];
+      literals[i - offset] = quoteLiteral(item, filterKind, dataType);
+    }
+    chunks.push(literals.join(", "));
+  }
+  perScope.set(cacheKey, { raw, chunks });
+  return chunks;
+}
+
+function formatInChunks(expr: string, chunks: string[]): string {
+  if (chunks.length === 1) return `${expr} IN (${chunks[0]})`;
+  const clauses = new Array<string>(chunks.length);
+  for (let i = 0; i < chunks.length; i++) clauses[i] = `${expr} IN (${chunks[i]})`;
+  return `(${clauses.join(" OR ")})`;
+}
+
 export function buildSimpleSql(
   ds: SimpleDataset,
   kind: DatabaseKind | null,
@@ -471,16 +538,12 @@ export function buildSimpleSql(
   for (const variable of scope.variables) {
     if (!variable.column || coupled.has(variable.name)) continue;
     const ref = boundRef(ds, variable.column);
-    const list = ref ? variableList(variable, scopeValue(scope, variable.name) ?? "") : [];
-    if (!ref || list.length === 0) continue;
-    const condition = compileConditionExpression(
-      refExpr(ref, ds, style),
-      "in",
-      neutralFilterValue("in", JSON.stringify(list), kind),
-      kind,
-      variable.column.dataType,
-    );
-    if (condition) where.push(condition);
+    if (!ref) continue;
+    const raw = scope.values[variable.name] ?? variable.defaultValue ?? "";
+    if (!raw) continue;
+    const chunks = compiledVariableInChunks(scope, variable, raw, kind, variable.column.dataType);
+    if (!chunks || chunks.length === 0) continue;
+    where.push(formatInChunks(refExpr(ref, ds, style), chunks));
   }
   for (const cross of ds[CROSS_WHERE] ?? [])
     where.push(

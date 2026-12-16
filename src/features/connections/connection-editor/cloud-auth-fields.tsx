@@ -1,9 +1,11 @@
 import { Cloud } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { SegmentedControl } from "@/components/motion/segmented-control";
 import { NewBadge } from "@/components/new-badge";
 import { type CloudAuthMode, cloudAuthModes } from "@/lib/connections";
 import type { DatabaseKind } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { ConnectionField } from "../connection-field";
 import type { CloudAuthDraft } from "./use-cloud-auth-draft";
 
@@ -45,24 +47,26 @@ export function ConnectionCloudAuthFields({
         label="Anmeldeverfahren"
         options={modes.map((value) => ({ value, label: LABELS[value], title: TITLES[value] }))}
       />
-      {mode === "aws_iam" && (
-        <div className="grid grid-cols-2 gap-3">
-          <ConnectionField
-            id="connection-aws-profile"
-            label="AWS-Profil (optional)"
-            placeholder="default"
-            value={draft.awsProfile}
-            onChange={(event) => draft.setAwsProfile(event.target.value)}
-          />
-          <ConnectionField
-            id="connection-aws-region"
-            label="Region (optional)"
-            placeholder="aus Host oder Profil"
-            value={draft.awsRegion}
-            onChange={(event) => draft.setAwsRegion(event.target.value)}
-          />
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {mode === "aws_iam" && (
+          <motion.div key="presence" {...appear("rise")} className="grid grid-cols-2 gap-3">
+            <ConnectionField
+              id="connection-aws-profile"
+              label="AWS-Profil (optional)"
+              placeholder="default"
+              value={draft.awsProfile}
+              onChange={(event) => draft.setAwsProfile(event.target.value)}
+            />
+            <ConnectionField
+              id="connection-aws-region"
+              label="Region (optional)"
+              placeholder="aus Host oder Profil"
+              value={draft.awsRegion}
+              onChange={(event) => draft.setAwsRegion(event.target.value)}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
       {mode === "entra" && (
         <ConnectionField
           id="connection-entra-tenant"
@@ -72,15 +76,21 @@ export function ConnectionCloudAuthFields({
           onChange={(event) => draft.setTenant(event.target.value)}
         />
       )}
-      {mode !== "password" && (
-        <p className="text-[11px] text-muted-foreground">
-          {mode === "aws_iam"
-            ? "Erzeugt bei jedem Verbindungsaufbau ein RDS-Token (15 Min.) aus deinen AWS-Anmeldedaten. TLS ist dabei Pflicht."
-            : mode === "supabase"
-              ? "Holt bei jedem Verbindungsaufbau eine temporäre Rolle über deinen Supabase-Zugang. TLS ist dabei Pflicht."
-              : "Holt ein Zugriffstoken über die Azure CLI (az login erforderlich). TLS ist dabei Pflicht."}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {mode !== "password" && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            className="text-[11px] text-muted-foreground"
+          >
+            {mode === "aws_iam"
+              ? "Erzeugt bei jedem Verbindungsaufbau ein RDS-Token (15 Min.) aus deinen AWS-Anmeldedaten. TLS ist dabei Pflicht."
+              : mode === "supabase"
+                ? "Holt bei jedem Verbindungsaufbau eine temporäre Rolle über deinen Supabase-Zugang. TLS ist dabei Pflicht."
+                : "Holt ein Zugriffstoken über die Azure CLI (az login erforderlich). TLS ist dabei Pflicht."}
+          </motion.p>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

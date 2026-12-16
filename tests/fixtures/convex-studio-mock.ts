@@ -409,7 +409,10 @@ export async function seedConvexStudio(page: Page): Promise<void> {
     });
     localStorage.setItem(
       "l8db.settings",
-      JSON.stringify({ state: { tourFinished: true, onboardingDone: true }, version: 1 }),
+      JSON.stringify({
+        state: { tourFinished: true, onboardingDone: true, usageMetricsAsked: 3 },
+        version: 1,
+      }),
     );
   });
   await page.route("**/blog/feed.json", (route) =>

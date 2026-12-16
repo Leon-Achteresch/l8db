@@ -1,10 +1,12 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { RefreshCwIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useBackupToolPaths } from "@/lib/backup-runner";
 import type { BackupProbe } from "@/lib/db";
+import { appear } from "@/lib/motion-presets";
 
 interface BackupToolsPanelProps {
   probe: BackupProbe | undefined;
@@ -42,11 +44,13 @@ export function BackupToolsPanel({ probe, loading, onRefresh, actions }: BackupT
           </Button>,
           actions,
         )}
-      {probe.installHint && (
-        <span className="text-xs text-muted-foreground">
-          Installation: <code className="font-mono">{probe.installHint}</code>
-        </span>
-      )}
+      <AnimatePresence initial={false}>
+        {probe.installHint && (
+          <motion.span key="presence" {...appear("fade")} className="text-xs text-muted-foreground">
+            Installation: <code className="font-mono">{probe.installHint}</code>
+          </motion.span>
+        )}
+      </AnimatePresence>
       {probe.tools.map((tool) => (
         <section key={tool.name} className="grid gap-2 rounded-lg border p-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2">

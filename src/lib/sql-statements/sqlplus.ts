@@ -17,27 +17,53 @@ export function createSubstitutionState(): SubstitutionState {
 const NAME_CHAR = /[A-Za-z0-9_$#]/;
 const Q_CLOSE: Record<string, string> = { "[": "]", "{": "}", "(": ")", "<": ">" };
 
+function isNameCode(code: number): boolean {
+  return (
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    (code >= 48 && code <= 57) ||
+    code === 95 ||
+    code === 36 ||
+    code === 35
+  );
+}
+
+function isSpaceCode(code: number): boolean {
+  return code === 32 || (code >= 9 && code <= 13);
+}
+
 function quoteEnd(text: string, index: number): { open: number; close: string } | null {
-  const ch = text[index];
-  const quote = /[nN]/.test(ch) && /[qQ]/.test(text[index + 1] ?? "") ? index + 1 : index;
-  if (
-    /[qQ]/.test(text[quote]) &&
-    text[quote + 1] === "'" &&
-    text[quote + 2] &&
-    !/\s/.test(text[quote + 2]) &&
-    !NAME_CHAR.test(text[index - 1] ?? "")
-  )
-    return { open: quote + 3, close: `${Q_CLOSE[text[quote + 2]] ?? text[quote + 2]}'` };
-  if (ch === "'" || ch === '"') return { open: index + 1, close: ch };
+  const code = text.charCodeAt(index);
+  if (code === 39) return { open: index + 1, close: "'" };
+  if (code === 34) return { open: index + 1, close: '"' };
+  if (code === 113 || code === 81 || code === 110 || code === 78) {
+    const quote =
+      (code === 110 || code === 78) &&
+      (text.charCodeAt(index + 1) === 113 || text.charCodeAt(index + 1) === 81)
+        ? index + 1
+        : index;
+    const qc = text.charCodeAt(quote);
+    if (
+      (qc === 113 || qc === 81) &&
+      text.charCodeAt(quote + 1) === 39 &&
+      quote + 2 < text.length &&
+      !isSpaceCode(text.charCodeAt(quote + 2)) &&
+      (index === 0 || !isNameCode(text.charCodeAt(index - 1)))
+    ) {
+      const delim = text[quote + 2];
+      return { open: quote + 3, close: `${Q_CLOSE[delim] ?? delim}'` };
+    }
+  }
   return null;
 }
 
 function commentEnd(text: string, index: number): number {
-  if (text[index] === "-" && text[index + 1] === "-") {
+  const code = text.charCodeAt(index);
+  if (code === 45 && text.charCodeAt(index + 1) === 45) {
     const newline = text.indexOf("\n", index);
     return newline < 0 ? text.length : newline;
   }
-  if (text[index] === "/" && text[index + 1] === "*") {
+  if (code === 47 && text.charCodeAt(index + 1) === 42) {
     const found = text.indexOf("*/", index + 2);
     return found < 0 ? text.length : found + 2;
   }
@@ -52,64 +78,79 @@ export function substitute(
   const { marker, escape: escapeChar } = state;
   const concat = state.concat === undefined ? "." : state.concat;
   const missing: string[] = [];
-  if (!marker || !text.includes(marker)) return { text, missing };
+  if (!marker || text.indexOf(marker) < 0) return { text, missing };
+  const markerCode = marker.charCodeAt(0);
+  const escapeCode = escapeChar ? escapeChar.charCodeAt(0) : -1;
+  const concatCode = concat ? concat.charCodeAt(0) : -1;
   let out = "";
+  let spanStart = 0;
   let index = 0;
   let close: string | null = null;
   const length = text.length;
   while (index < length) {
-    const ch = text[index];
+    const code = text.charCodeAt(index);
     if (close === null) {
-      const comment = commentEnd(text, index);
-      if (comment > index) {
-        out += text.slice(index, comment);
-        index = comment;
-        continue;
+      if (code === 45 || code === 47) {
+        const comment = commentEnd(text, index);
+        if (comment > index) {
+          index = comment;
+          continue;
+        }
+      } else if (
+        code === 39 ||
+        code === 34 ||
+        code === 113 ||
+        code === 81 ||
+        code === 110 ||
+        code === 78
+      ) {
+        const quoted = quoteEnd(text, index);
+        if (quoted) {
+          close = quoted.close;
+          index = quoted.open;
+          continue;
+        }
       }
-      const quoted = quoteEnd(text, index);
-      if (quoted) {
-        close = quoted.close;
-        out += text.slice(index, quoted.open);
-        index = quoted.open;
-        continue;
-      }
-    } else if (text.startsWith(close, index)) {
-      out += close;
+    } else if (
+      code === close.charCodeAt(0) &&
+      (close.length === 1 || text.startsWith(close, index))
+    ) {
       index += close.length;
       close = null;
       continue;
     }
-    if (escapeChar && ch === escapeChar && text[index + 1] === marker) {
-      out += marker;
+    if (escapeCode >= 0 && code === escapeCode && text.charCodeAt(index + 1) === markerCode) {
+      out += text.slice(spanStart, index) + marker;
       index += 2;
+      spanStart = index;
       continue;
     }
-    if (ch !== marker) {
-      out += ch;
+    if (code !== markerCode) {
       index += 1;
       continue;
     }
-    const permanent = text[index + 1] === marker;
+    const permanent = text.charCodeAt(index + 1) === markerCode;
     const nameStart = index + (permanent ? 2 : 1);
     let nameEnd = nameStart;
-    while (nameEnd < length && NAME_CHAR.test(text[nameEnd])) nameEnd += 1;
+    while (nameEnd < length && isNameCode(text.charCodeAt(nameEnd))) nameEnd += 1;
     if (nameEnd === nameStart) {
-      out += text.slice(index, nameStart);
       index = nameStart;
       continue;
     }
     const key = text.slice(nameStart, nameEnd).toUpperCase();
-    const end = concat && text[nameEnd] === concat ? nameEnd + 1 : nameEnd;
+    const end = concatCode >= 0 && text.charCodeAt(nameEnd) === concatCode ? nameEnd + 1 : nameEnd;
     const value = state.defines[key] ?? values[key];
     if (value === undefined) {
       if (!missing.includes(key)) missing.push(key);
-      out += text.slice(index, end);
     } else {
       if (permanent) state.defines[key] = value;
-      out += value;
+      out += text.slice(spanStart, index) + value;
+      spanStart = end;
     }
     index = end;
   }
+  if (spanStart === 0) return { text, missing };
+  if (spanStart < length) out += text.slice(spanStart);
   return { text: out, missing };
 }
 

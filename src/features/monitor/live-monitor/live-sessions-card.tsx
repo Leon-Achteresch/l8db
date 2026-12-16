@@ -1,5 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { MoreHorizontalIcon, RefreshCwIcon, SearchIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -18,6 +19,7 @@ import {
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { copyWithToast } from "@/lib/clipboard";
+import { appear } from "@/lib/motion-presets";
 import { LiveSessionRow } from "./live-session-row";
 import { clientAddress } from "./session-state";
 import {
@@ -142,25 +144,37 @@ export function LiveSessionsCard({ m }: { m: LiveMonitorState }) {
                     selected={m.highlightedPid === session.pid}
                     acting={m.actingPid === session.pid}
                     onSelect={m.selectSession}
-                    onStop={(pid) => void m.stopQuery(pid)}
-                    onTerminate={(pid) => void m.terminate(pid)}
+                    onStop={m.stopQuery}
+                    onTerminate={m.terminate}
                     onCopy={m.copyQuery}
                     onOpen={m.openInEditor}
                   />
                 ))}
               </tbody>
             </table>
-            {filteredSessions.length === 0 && (
-              <p className="p-8 text-center text-xs text-muted-foreground">
-                Keine Sessions für diese Filter.
-              </p>
-            )}
-            {filteredSessions.length > visible.length && (
-              <p className="border-t px-3 py-2 text-center text-[11px] text-muted-foreground">
-                {filteredSessions.length - visible.length} weitere Sessions ausgeblendet. Filter
-                verwenden, um sie zu finden.
-              </p>
-            )}
+            <AnimatePresence initial={false}>
+              {filteredSessions.length === 0 && (
+                <motion.p
+                  key="presence"
+                  {...appear("rise")}
+                  className="p-8 text-center text-xs text-muted-foreground"
+                >
+                  Keine Sessions für diese Filter.
+                </motion.p>
+              )}
+            </AnimatePresence>
+            <AnimatePresence initial={false}>
+              {filteredSessions.length > visible.length && (
+                <motion.p
+                  key="presence"
+                  {...appear("fade")}
+                  className="border-t px-3 py-2 text-center text-[11px] text-muted-foreground"
+                >
+                  {filteredSessions.length - visible.length} weitere Sessions ausgeblendet. Filter
+                  verwenden, um sie zu finden.
+                </motion.p>
+              )}
+            </AnimatePresence>
           </div>
         )}
       </CardContent>

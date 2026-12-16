@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useId } from "react";
 import { SegmentedControl } from "@/components/motion/segmented-control";
 import { Input } from "@/components/ui/input";
@@ -6,6 +7,7 @@ import { awsEnvConnections } from "@/lib/automation/aws-env";
 import { fieldIssue } from "@/lib/automation/validation";
 import { useConnectionsStore } from "@/lib/connections";
 import type { MissedRunPolicy, Task, TaskSummary, ValidationIssue } from "@/lib/db/automation";
+import { presence } from "@/lib/motion-presets";
 import { ChipsInput } from "./chips-input";
 import { FormRow } from "./form-row";
 import { FormSection } from "./form-section";
@@ -144,15 +146,19 @@ export function TaskGeneralTab({ task, tasks, issues, onChange }: Props) {
           checked={task.background}
           onCheckedChange={(background) => onChange({ background })}
         />
-        {awsEnv.length > 0 && (
-          <p
-            data-testid="automation-aws-env-hint"
-            className="ml-11 rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-pretty text-amber-800 dark:text-amber-300"
-          >
-            Im Hintergrund stehen Umgebungsvariablen der Shell nicht zur Verfügung. Nutze ein
-            AWS-Profil für {awsEnv.map((name) => `„${name}“`).join(", ")}.
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {awsEnv.length > 0 && (
+            <motion.p
+              key="presence"
+              {...presence("rise")}
+              data-testid="automation-aws-env-hint"
+              className="ml-11 rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-pretty text-amber-800 dark:text-amber-300"
+            >
+              Im Hintergrund stehen Umgebungsvariablen der Shell nicht zur Verfügung. Nutze ein
+              AWS-Profil für {awsEnv.map((name) => `„${name}“`).join(", ")}.
+            </motion.p>
+          )}
+        </AnimatePresence>
       </FormSection>
 
       <FormSection

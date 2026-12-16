@@ -327,7 +327,33 @@ pub(crate) enum Hit {
 }
 
 pub(crate) fn words(name: &str) -> String {
-    let mut out = String::with_capacity(name.len());
+    let mut out = String::with_capacity(name.len() + 4);
+    if name.is_ascii() {
+        let mut previous: Option<u8> = None;
+        for b in name.bytes() {
+            if !b.is_ascii_alphanumeric() {
+                previous = None;
+                if !out.is_empty() && !out.ends_with('_') {
+                    out.push('_');
+                }
+                continue;
+            }
+            if let Some(p) = previous {
+                let split = (p.is_ascii_lowercase() && b.is_ascii_uppercase())
+                    || (p.is_ascii_alphabetic() && b.is_ascii_digit())
+                    || (p.is_ascii_digit() && b.is_ascii_alphabetic());
+                if split && !out.ends_with('_') {
+                    out.push('_');
+                }
+            }
+            out.push(b.to_ascii_lowercase() as char);
+            previous = Some(b);
+        }
+        while out.ends_with('_') {
+            out.pop();
+        }
+        return out;
+    }
     let mut previous: Option<char> = None;
     for c in name.chars() {
         if !c.is_alphanumeric() {
@@ -356,9 +382,14 @@ pub(crate) fn words(name: &str) -> String {
 
 impl Name {
     pub fn new(original: &str) -> Self {
+        let lower = if original.is_ascii() {
+            original.to_ascii_lowercase()
+        } else {
+            original.to_lowercase()
+        };
         Self {
             original: original.to_string(),
-            lower: original.to_lowercase(),
+            lower,
             words: words(original),
         }
     }
@@ -372,16 +403,33 @@ impl Name {
             };
         }
         if self.words == needle.words || self.lower == needle.lower {
-            Hit::Exact
-        } else if self.words.starts_with(&needle.words) {
-            Hit::Prefix
-        } else if self
-            .words
-            .match_indices(&needle.words)
-            .any(|(at, _)| self.words.as_bytes()[at - 1] == b'_')
+            return Hit::Exact;
+        }
+        if self.words.starts_with(&needle.words) {
+            return Hit::Prefix;
+        }
+        if let Some(first) = self.words.find(&needle.words) {
+            let bytes = self.words.as_bytes();
+            let mut offset = first;
+            loop {
+                if offset > 0 && bytes[offset - 1] == b'_' {
+                    return Hit::WordStart;
+                }
+                let next_start = offset + 1;
+                if next_start + needle.words.len() > self.words.len() {
+                    break;
+                }
+                match self.words[next_start..].find(&needle.words) {
+                    Some(rel) => offset = next_start + rel,
+                    None => break,
+                }
+            }
+            return Hit::Contains;
+        }
+        if (self.lower.as_bytes() != self.words.as_bytes()
+            || needle.lower.as_bytes() != needle.words.as_bytes())
+            && self.lower.contains(&needle.lower)
         {
-            Hit::WordStart
-        } else if self.lower.contains(&needle.lower) || self.words.contains(&needle.words) {
             Hit::Contains
         } else {
             Hit::None
@@ -390,18 +438,22 @@ impl Name {
 }
 
 fn dictionary<'a>(names: &mut Vec<Name>, seen: &mut HashMap<&'a str, u32>, name: &'a str) -> u32 {
-    *seen.entry(name).or_insert_with(|| {
-        names.push(Name::new(name));
-        (names.len() - 1) as u32
-    })
+    if let Some(&id) = seen.get(name) {
+        return id;
+    }
+    let id = names.len() as u32;
+    names.push(Name::new(name));
+    seen.insert(name, id);
+    id
 }
 
 impl Tables {
     fn build(columns: &[ColumnInfo]) -> Self {
-        let mut grouped: HashMap<(&str, &str), Vec<u32>> = HashMap::new();
+        let est_tables = (columns.len() / 8).max(16);
+        let mut grouped: HashMap<(&str, &str), Vec<u32>> = HashMap::with_capacity(est_tables);
         let mut run: Option<((&str, &str), Vec<u32>)> = None;
-        let mut column_names = Vec::new();
-        let mut seen = HashMap::new();
+        let mut column_names = Vec::with_capacity((columns.len() / 4).max(16));
+        let mut seen = HashMap::with_capacity((columns.len() / 4).max(16));
         let mut column_name = Vec::with_capacity(columns.len());
         for (index, column) in columns.iter().enumerate() {
             let key = (column.schema.as_str(), column.table.as_str());
@@ -409,21 +461,35 @@ impl Tables {
                 Some((current, list)) if *current == key => list.push(index as u32),
                 _ => {
                     if let Some((done, list)) = run.replace((key, vec![index as u32])) {
-                        grouped.entry(done).or_default().extend(list);
+                        match grouped.entry(done) {
+                            std::collections::hash_map::Entry::Vacant(slot) => {
+                                slot.insert(list);
+                            }
+                            std::collections::hash_map::Entry::Occupied(mut slot) => {
+                                slot.get_mut().extend(list);
+                            }
+                        }
                     }
                 }
             }
             column_name.push(dictionary(&mut column_names, &mut seen, &column.name));
         }
         if let Some((done, list)) = run {
-            grouped.entry(done).or_default().extend(list);
+            match grouped.entry(done) {
+                std::collections::hash_map::Entry::Vacant(slot) => {
+                    slot.insert(list);
+                }
+                std::collections::hash_map::Entry::Occupied(mut slot) => {
+                    slot.get_mut().extend(list);
+                }
+            }
         }
         let mut keys: Vec<_> = grouped.into_iter().collect();
         keys.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         let mut schemas = Vec::new();
         let mut schema_ids = HashMap::new();
-        let mut table_names = Vec::new();
-        let mut table_ids = HashMap::new();
+        let mut table_names = Vec::with_capacity(keys.len());
+        let mut table_ids = HashMap::with_capacity(keys.len());
         let list: Vec<Table> = keys
             .into_iter()
             .map(|((schema, table), columns)| Table {
@@ -441,7 +507,7 @@ impl Tables {
             }
             shapes[table.schema as usize].push((table.name, hasher.finish()));
         }
-        let mut families: HashMap<&[(u32, u64)], u32> = HashMap::new();
+        let mut families: HashMap<&[(u32, u64)], u32> = HashMap::with_capacity(schemas.len());
         let family = shapes
             .iter()
             .enumerate()

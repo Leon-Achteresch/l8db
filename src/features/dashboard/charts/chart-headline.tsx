@@ -1,6 +1,8 @@
 import type { Format } from "@number-flow/react";
+import { AnimatePresence, motion } from "motion/react";
 import { AnimatedNumber } from "@/components/animated-number";
 import type { WidgetOptions } from "@/lib/dashboards";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import type { Summary } from "./chart-summary";
 import { thresholdColor } from "./chart-utils";
@@ -48,7 +50,17 @@ export function ChartHeadline({
       {options.showDelta && summary.delta !== null && (
         <DeltaBadge delta={summary.delta} good={summary.good} points={summary.percent} chip />
       )}
-      {note && <span className="truncate text-xs text-muted-foreground">{note}</span>}
+      <AnimatePresence initial={false}>
+        {note && (
+          <motion.span
+            key="presence"
+            {...presence("fade")}
+            className="truncate text-xs text-muted-foreground"
+          >
+            {note}
+          </motion.span>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

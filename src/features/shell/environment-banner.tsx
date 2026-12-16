@@ -6,7 +6,7 @@ import {
   useWriteModeRemaining,
   useWriteModeStore,
   WRITE_MODE_MINUTES,
-} from "@/lib/environments";
+} from "@/lib/environments-core";
 import { useSettingsStore } from "@/lib/settings";
 
 function formatRemaining(ms: number): string {

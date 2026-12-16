@@ -44,6 +44,8 @@ interface Execution {
 
 const literal = (text: string) => `'${text.replaceAll("'", "''")}'`;
 
+const settledCollator = new Intl.Collator();
+
 export async function scriptLedger(
   plan: ScriptPlan,
   project: VersioningProject,
@@ -66,23 +68,33 @@ export async function scriptLedger(
   const guard = oracle
     ? `DECLARE n NUMBER; BEGIN SELECT COUNT(*) INTO n FROM ${state} WHERE ${ready}; IF n <> 1 THEN RAISE_APPLICATION_ERROR(-20001, ${mismatch}); END IF; END;`
     : `DO $l8db$ BEGIN IF (SELECT COUNT(*) FROM ${state} WHERE ${ready}) <> 1 THEN RAISE EXCEPTION ${mismatch}; END IF; END $l8db$`;
-  const definitions = new Map(execution.objects.map((entry) => [entry.id, entry.definition]));
-  const variances = new Set(execution.variances.map((entry) => entry.id));
+  const definitions = new Map<string, string>();
+  for (let i = 0; i < execution.objects.length; i++) {
+    const entry = execution.objects[i];
+    definitions.set(entry.id, entry.definition);
+  }
+  const variances = new Set<string>();
+  for (let i = 0; i < execution.variances.length; i++) variances.add(execution.variances[i].id);
   const statements: string[] = [];
-  const settled = new Map<string, string>();
+  const settled = new Set<string>();
   for (const step of execution.releases) {
+    const stepId = single ? "NULL" : literal(step.id);
     for (const change of step.changes) {
       statements.push(
-        `INSERT INTO ${changes} ("PROJECT_ID", "CHANGE_ID", "CHECKSUM", "KIND", "SOURCE", "RELEASE_ID", "RUN_ID", "APPLIED_AT", "APPLIED_BY") VALUES (${id}, ${literal(change.id)}, ${literal(change.checksum)}, ${literal(change.kind)}, 'script', ${single ? "NULL" : literal(step.id)}, NULL, ${now}, ${actor})`,
+        `INSERT INTO ${changes} ("PROJECT_ID", "CHANGE_ID", "CHECKSUM", "KIND", "SOURCE", "RELEASE_ID", "RUN_ID", "APPLIED_AT", "APPLIED_BY") VALUES (${id}, ${literal(change.id)}, ${literal(change.checksum)}, ${literal(change.kind)}, 'script', ${stepId}, NULL, ${now}, ${actor})`,
       );
       if (!single)
         for (const touch of change.touches)
-          if (!variances.has(touch.id) && definitions.has(touch.id))
-            settled.set(touch.id, change.id);
+          if (!variances.has(touch.id) && definitions.has(touch.id)) settled.add(touch.id);
     }
   }
-  for (const [object] of [...settled].sort(([a], [b]) => a.localeCompare(b))) {
-    const hash = literal(await checksum(definitions.get(object) ?? ""));
+  const settledIds = [...settled].sort((a, b) => settledCollator.compare(a, b));
+  const hashes = await Promise.all(
+    settledIds.map((object) => checksum(definitions.get(object) ?? "")),
+  );
+  for (let i = 0; i < settledIds.length; i++) {
+    const object = settledIds[i];
+    const hash = literal(hashes[i]);
     statements.push(
       oracle
         ? `MERGE INTO ${objects} t USING (SELECT ${id} AS p, ${literal(object)} AS o, ${hash} AS h FROM dual) s ON (t."PROJECT_ID" = s.p AND t."OBJECT_ID" = s.o) WHEN MATCHED THEN UPDATE SET t."APPLIED_HASH" = s.h, t."CHANGE_ID" = NULL, t."APPLIED_AT" = ${now} WHEN NOT MATCHED THEN INSERT ("PROJECT_ID", "OBJECT_ID", "APPLIED_HASH", "CHANGE_ID", "APPLIED_AT") VALUES (s.p, s.o, s.h, NULL, ${now})`
@@ -109,14 +121,26 @@ const PLSQL =
   /^(?:CREATE\s+(?:OR\s+REPLACE\s+)?(?:EDITIONABLE\s+|NONEDITIONABLE\s+)?(?:PACKAGE|PROCEDURE|FUNCTION|TRIGGER|TYPE|LIBRARY)\b|DECLARE\b|BEGIN\b)/i;
 
 export function terminate(kind: DeployKind, statement: string) {
-  const body = statement
-    .trimEnd()
-    .replace(/\n[ \t]*\/$/, "")
-    .trimEnd();
-  if (kind === "oracle" && PLSQL.test(body.replace(LEADING_COMMENTS, "")))
-    return `${body.replace(/;?$/, ";")}\n/`;
-  const tail = COMMENT_TAIL.exec(body);
-  if (tail) return tail[1].trimEnd().endsWith(";") ? body : `${body}\n;`;
+  let body = statement.trimEnd();
+  if (body.endsWith("/")) {
+    body = body.replace(/\n[ \t]*\/$/, "").trimEnd();
+  }
+  if (kind === "oracle") {
+    const first = body.charCodeAt(0);
+    const maybeLeading = first <= 32 || first === 45 || first === 47;
+    const head = maybeLeading ? body.replace(LEADING_COMMENTS, "") : body;
+    const h0 = head.charCodeAt(0);
+    if (
+      (h0 === 67 || h0 === 99 || h0 === 68 || h0 === 100 || h0 === 66 || h0 === 98) &&
+      PLSQL.test(head)
+    ) {
+      return `${body.endsWith(";") ? body : `${body};`}\n/`;
+    }
+  }
+  if (body.indexOf("--") >= 0) {
+    const tail = COMMENT_TAIL.exec(body);
+    if (tail) return tail[1].trimEnd().endsWith(";") ? body : `${body}\n;`;
+  }
   return body.endsWith(";") ? body : `${body};`;
 }
 
@@ -187,6 +211,10 @@ export function scriptNames(plans: ScriptPlan[]) {
     used.set(name, count);
     return count === 1 ? name : name.replace(/\.sql$/, `-${count}.sql`);
   });
+}
+
+export async function migrationScriptText(plan: ScriptPlan, project: VersioningProject) {
+  return migrationScript({ ...plan, ledger: await scriptLedger(plan, project) }, project.name);
 }
 
 export async function saveMigrationScripts(source: ScriptPlan[], project: VersioningProject) {

@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import {
   type WorkspaceLog,
@@ -6,6 +7,7 @@ import {
   type WorkspaceProfile,
   workspaceRequest,
 } from "@/lib/db/workspaces";
+import { appear } from "@/lib/motion-presets";
 import { WorkspacePagination } from "./workspace-pagination";
 
 export function WorkspaceAudit({ profile }: { profile: WorkspaceProfile }) {
@@ -23,12 +25,25 @@ export function WorkspaceAudit({ profile }: { profile: WorkspaceProfile }) {
         Bis zu 50.000 serverseitige Ereignisse. SQL-Inhalte und Datenbank-Zugangsdaten werden hier
         nicht gespeichert.
       </p>
-      {logs.isPending && <p role="status">Ereignisse werden geladen…</p>}
-      {logs.isError && (
-        <p role="alert" className="text-sm text-destructive">
-          {String(logs.error)}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {logs.isPending && (
+          <motion.p key="presence" {...appear("rise")} role="status">
+            Ereignisse werden geladen…
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {logs.isError && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="text-sm text-destructive"
+          >
+            {String(logs.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
       <div className="overflow-auto rounded-xl border">
         <table className="w-full text-left text-sm">
           <thead className="bg-muted">

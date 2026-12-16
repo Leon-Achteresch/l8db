@@ -3,7 +3,9 @@ import { AnimatePresence, motion } from "motion/react";
 import { useTheme } from "next-themes";
 import { useCallback, useState } from "react";
 import { AppLogo } from "@/components/app-logo";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
+import { finishOnboarding } from "@/features/onboarding/finish-onboarding";
 import { OnboardingChoice } from "@/features/onboarding/onboarding-choice";
 import { OnboardingDrivers } from "@/features/onboarding/onboarding-drivers";
 import { OnboardingExtensions } from "@/features/onboarding/onboarding-extensions";
@@ -12,6 +14,7 @@ import { OnboardingThemePreview } from "@/features/onboarding/onboarding-theme-p
 import { SettingsAppearance } from "@/features/settings/settings-appearance";
 import { SettingsTableAppearance } from "@/features/settings/settings-table-appearance";
 import { TeamGettingStarted } from "@/features/settings/team-getting-started";
+import { TelemetryExample } from "@/features/usage-consent/telemetry-example";
 import { EASE_OUT } from "@/lib/ease";
 import {
   LAYOUT_APPEARANCE_DEFAULTS,
@@ -23,7 +26,6 @@ import { websiteUrl } from "@/lib/website";
 
 export function Onboarding() {
   const done = useSettingsStore((s) => s.onboardingDone);
-  const setDone = useSettingsStore((s) => s.setOnboardingDone);
   const easyMode = useSettingsStore((s) => s.easyMode);
   const setEasyMode = useSettingsStore((s) => s.setEasyMode);
   const crashReports = useSettingsStore((s) => s.crashReports);
@@ -169,7 +171,7 @@ export function Onboarding() {
           value: "all",
           label: "Abstürze und Nutzung",
           description:
-            "Zusätzlich Startzeit, Ladezeiten, Dauer von Datenbankbefehlen, geöffnete Bereiche sowie RAM- und CPU-Verbrauch von l8db mit Betriebssystem und grober Geräteklasse. Nie SQL, Tabellennamen oder Verbindungsdaten.",
+            "Zusätzlich Start- und Ladezeiten, geöffnete Bereiche, Bedienwege und Sitzungen, Dauer von Datenbankbefehlen, Ruckler sowie RAM und CPU von l8db mit Betriebssystem und grober Geräteklasse. Nie SQL, Tabellennamen oder Verbindungsdaten.",
           preview: (
             <div className="flex h-28 items-center justify-center rounded-lg bg-muted">
               <ChartNoAxesColumn className="size-9 text-primary" />
@@ -199,6 +201,14 @@ export function Onboarding() {
           ),
         },
       ],
+      example: (
+        <div className="mt-8 space-y-2">
+          <p className="text-[11px] uppercase tracking-[0.25em] text-muted-foreground">
+            So sehen die Nutzungsdaten aus
+          </p>
+          <TelemetryExample />
+        </div>
+      ),
     },
     {
       id: "extensions",
@@ -210,6 +220,8 @@ export function Onboarding() {
   ];
   const current = steps[Math.max(step, 1) - 1];
   const last = step === steps.length;
+  const finish = () =>
+    finishOnboarding(step > steps.findIndex((s) => s.id === "crash-reports") + 1);
   const skipAppearance = () => {
     useSettingsStore.setState(
       current.id === "tables" ? TABLE_APPEARANCE_DEFAULTS : LAYOUT_APPEARANCE_DEFAULTS,
@@ -251,16 +263,20 @@ export function Onboarding() {
                         Schritt {step} von {steps.length}
                       </p>
                     </div>
-                    {!last && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="ml-auto text-muted-foreground"
-                        onClick={() => setDone(true)}
-                      >
-                        Alle überspringen
-                      </Button>
-                    )}
+                    <AnimatePresence initial={false}>
+                      {!last && (
+                        <PresenceButton
+                          key="presence"
+                          exit={false}
+                          variant="ghost"
+                          size="sm"
+                          className="ml-auto text-muted-foreground"
+                          onClick={finish}
+                        >
+                          Alle überspringen
+                        </PresenceButton>
+                      )}
+                    </AnimatePresence>
                   </div>
 
                   <AnimatePresence mode="wait" initial={false}>
@@ -297,6 +313,7 @@ export function Onboarding() {
                           ))}
                         </div>
                       )}
+                      {"example" in current && current.example}
                     </motion.div>
                   </AnimatePresence>
 
@@ -314,17 +331,25 @@ export function Onboarding() {
                       ))}
                     </div>
                     <div className="flex gap-2">
-                      {"skippable" in current && (
-                        <Button variant="ghost" onClick={skipAppearance}>
-                          Standard behalten
-                        </Button>
-                      )}
-                      {step > 1 && (
-                        <Button variant="ghost" onClick={() => setStep(step - 1)}>
-                          Zurück
-                        </Button>
-                      )}
-                      <Button onClick={() => (last ? setDone(true) : setStep(step + 1))}>
+                      <AnimatePresence initial={false}>
+                        {"skippable" in current && (
+                          <PresenceButton key="presence" variant="ghost" onClick={skipAppearance}>
+                            Standard behalten
+                          </PresenceButton>
+                        )}
+                      </AnimatePresence>
+                      <AnimatePresence initial={false}>
+                        {step > 1 && (
+                          <PresenceButton
+                            key="presence"
+                            variant="ghost"
+                            onClick={() => setStep(step - 1)}
+                          >
+                            Zurück
+                          </PresenceButton>
+                        )}
+                      </AnimatePresence>
+                      <Button onClick={() => (last ? finish() : setStep(step + 1))}>
                         {last ? "Los geht's" : "Weiter"}
                       </Button>
                     </div>

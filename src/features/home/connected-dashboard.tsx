@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { Check, Plus, RefreshCw, SlidersHorizontal } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { lazy, Suspense, useState } from "react";
 import { AnimatedBadge } from "@/components/motion/animated-badge";
 import { NewBadge } from "@/components/new-badge";
@@ -11,13 +11,18 @@ import type { SavedConnection } from "@/lib/connections";
 import { useActiveDatabase, useActiveSchema } from "@/lib/db-selection";
 import { useHomeLayoutStore } from "@/lib/home-layout";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear, presence } from "@/lib/motion-presets";
 import { useRefreshConnection, useTablesQuery } from "@/lib/queries";
 import { useTableTabs } from "@/lib/table-tabs";
 import { HomeAtlas } from "./atlas/home-atlas";
-import { HomeAddWidgetMenu } from "./home-add-widget-menu";
 import { InventoryLine } from "./inventory-line";
 
 const HomeGrid = lazy(() => import("./home-grid").then(({ HomeGrid }) => ({ default: HomeGrid })));
+const HomeAddWidgetMenu = lazy(() =>
+  import("./home-add-widget-menu").then(({ HomeAddWidgetMenu }) => ({
+    default: HomeAddWidgetMenu,
+  })),
+);
 
 export function ConnectedDashboard({ connection }: { connection: SavedConnection }) {
   const database = useActiveDatabase();
@@ -57,16 +62,18 @@ export function ConnectedDashboard({ connection }: { connection: SavedConnection
               <span className="eyebrow">{provider.name}</span>
               <span className="text-muted-foreground">/</span>
               <span className="max-w-72 truncate font-mono">{endpoint.host}</span>
-              {(caps.ssl || connection.ssh?.host) && (
-                <span>
-                  <span className="mr-2 text-muted-foreground">·</span>
-                  {connection.ssh?.host ? "SSH-Tunnel" : ""}
-                  {connection.ssh?.host && caps.ssl ? " · " : ""}
-                  {caps.ssl
-                    ? `TLS ${connection.sslMode === "disable" ? "deaktiviert" : connection.sslMode}`
-                    : ""}
-                </span>
-              )}
+              <AnimatePresence initial={false}>
+                {(caps.ssl || connection.ssh?.host) && (
+                  <motion.span key="presence" {...presence("fade")}>
+                    <span className="mr-2 text-muted-foreground">·</span>
+                    {connection.ssh?.host ? "SSH-Tunnel" : ""}
+                    {connection.ssh?.host && caps.ssl ? " · " : ""}
+                    {caps.ssl
+                      ? `TLS ${connection.sslMode === "disable" ? "deaktiviert" : connection.sslMode}`
+                      : ""}
+                  </motion.span>
+                )}
+              </AnimatePresence>
               <AnimatedBadge
                 size="sm"
                 className="ml-1"
@@ -143,7 +150,9 @@ export function ConnectedDashboard({ connection }: { connection: SavedConnection
                 >
                   Leeren
                 </Button>
-                <HomeAddWidgetMenu connectionId={connection.id} />
+                <Suspense fallback={null}>
+                  <HomeAddWidgetMenu connectionId={connection.id} />
+                </Suspense>
                 <Button variant="outline" size="sm" onClick={() => setEditing(false)}>
                   <Check className="size-3.5" />
                   Fertig
@@ -156,12 +165,18 @@ export function ConnectedDashboard({ connection }: { connection: SavedConnection
               <HomeGrid connectionId={connection.id} editing={editing} />
             </Suspense>
           )}
-          {!hasWidgets && (
-            <p className="rounded-2xl border border-dashed px-5 py-12 text-center text-sm text-muted-foreground">
-              Über „Anpassen“ heftest du Abfrage-Ergebnisse, Dashboard-Charts, Notizen oder die
-              Performance-Übersicht dieser Verbindung hier an.
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {!hasWidgets && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="rounded-2xl border border-dashed px-5 py-12 text-center text-sm text-muted-foreground"
+              >
+                Über „Anpassen“ heftest du Abfrage-Ergebnisse, Dashboard-Charts, Notizen oder die
+                Performance-Übersicht dieser Verbindung hier an.
+              </motion.p>
+            )}
+          </AnimatePresence>
         </section>
       </motion.div>
     </main>

@@ -1,5 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Database, GitBranch, KeyRound } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,7 @@ import {
   planetScaleDatabases,
   planetScaleOrganizations,
 } from "@/lib/db/cloud-accounts";
+import { appear } from "@/lib/motion-presets";
 import { CloudLoadMore } from "./cloud-load-more";
 import { CloudSectionError } from "./cloud-section-error";
 import { PlanetScaleCredentialDialog } from "./planetscale-credential-dialog";
@@ -89,9 +91,17 @@ export function PlanetScaleAccountExplorer({ accountId }: { accountId: string })
         </section>
         <section className="flex flex-col gap-2">
           <h3 className="text-xs font-medium uppercase text-muted-foreground">Datenbanken</h3>
-          {!organization && (
-            <p className="text-sm text-muted-foreground">Organisation auswählen.</p>
-          )}
+          <AnimatePresence initial={false}>
+            {!organization && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="text-sm text-muted-foreground"
+              >
+                Organisation auswählen.
+              </motion.p>
+            )}
+          </AnimatePresence>
           {databases.isError && (
             <CloudSectionError error={databases.error} onRetry={() => void databases.refetch()} />
           )}
@@ -121,7 +131,17 @@ export function PlanetScaleAccountExplorer({ accountId }: { accountId: string })
         </section>
         <section className="flex flex-col gap-2">
           <h3 className="text-xs font-medium uppercase text-muted-foreground">Branches</h3>
-          {!database && <p className="text-sm text-muted-foreground">Datenbank auswählen.</p>}
+          <AnimatePresence initial={false}>
+            {!database && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="text-sm text-muted-foreground"
+              >
+                Datenbank auswählen.
+              </motion.p>
+            )}
+          </AnimatePresence>
           {branches.isError && (
             <CloudSectionError error={branches.error} onRetry={() => void branches.refetch()} />
           )}
@@ -143,21 +163,23 @@ export function PlanetScaleAccountExplorer({ accountId }: { accountId: string })
             loading={branches.isFetchingNextPage}
             onLoad={() => void branches.fetchNextPage()}
           />
-          {organization && database && branch && (
-            <div className="flex flex-col gap-2 pt-2">
-              {SUPPORTED.has(database.kind) ? (
-                <Button size="sm" className="self-start" onClick={() => setDialog(true)}>
-                  <KeyRound className="size-3.5" />
-                  Lesende Zugangsdaten anlegen
-                </Button>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  Datenbanktyp „{database.kind}“ wird für automatische Zugangsdaten noch nicht
-                  unterstützt.
-                </p>
-              )}
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {organization && database && branch && (
+              <motion.div key="presence" {...appear("rise")} className="flex flex-col gap-2 pt-2">
+                {SUPPORTED.has(database.kind) ? (
+                  <Button size="sm" className="self-start" onClick={() => setDialog(true)}>
+                    <KeyRound className="size-3.5" />
+                    Lesende Zugangsdaten anlegen
+                  </Button>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    Datenbanktyp „{database.kind}“ wird für automatische Zugangsdaten noch nicht
+                    unterstützt.
+                  </p>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </section>
       </div>
       <PlanetScaleIssuedList accountId={accountId} />

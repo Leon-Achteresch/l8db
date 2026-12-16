@@ -1,8 +1,10 @@
 import { ChevronDownIcon, CopyIcon, FileCodeIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { IconButton } from "@/components/icon-button";
 import { Button } from "@/components/ui/button";
 import { SqlCodeView } from "@/features/query-builder/sql-code-view";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 
 interface CreateTableSqlPreviewProps {
@@ -34,11 +36,17 @@ export function CreateTableSqlPreview({
           <ChevronDownIcon className={cn("size-3.5 transition-transform", !open && "-rotate-90")} />
           SQL-Vorschau
         </button>
-        {lines > 0 && (
-          <span className="text-xs text-muted-foreground tabular-nums">
-            {lines} {lines === 1 ? "Zeile" : "Zeilen"}
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {lines > 0 && (
+            <motion.span
+              key="presence"
+              {...presence("fade")}
+              className="text-xs text-muted-foreground tabular-nums"
+            >
+              {lines} {lines === 1 ? "Zeile" : "Zeilen"}
+            </motion.span>
+          )}
+        </AnimatePresence>
         <div className="ml-auto flex items-center gap-1">
           <Button
             size="sm"

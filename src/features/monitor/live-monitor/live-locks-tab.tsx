@@ -1,9 +1,11 @@
 import { LockIcon, LockOpenIcon, OctagonAlertIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { TabsContent } from "@/components/ui/tabs";
 import { formatCount } from "@/features/monitor/monitor-view/format";
 import { LocksTable } from "@/features/sessions/sessions-view/locks-table";
+import { presence } from "@/lib/motion-presets";
 import { LiveStatTile } from "./live-stat-tile";
 import type { LiveMonitorState } from "./use-live-monitor";
 
@@ -79,11 +81,17 @@ export function LiveLocksTab({
           ) : (
             <>
               <LocksTable locks={sorted.slice(0, LOCK_RENDER_LIMIT)} />
-              {sorted.length > LOCK_RENDER_LIMIT && (
-                <p className="border-t px-3 py-2 text-center text-[11px] text-muted-foreground">
-                  {sorted.length - LOCK_RENDER_LIMIT} weitere Locks ausgeblendet.
-                </p>
-              )}
+              <AnimatePresence initial={false}>
+                {sorted.length > LOCK_RENDER_LIMIT && (
+                  <motion.p
+                    key="presence"
+                    {...presence("rise")}
+                    className="border-t px-3 py-2 text-center text-[11px] text-muted-foreground"
+                  >
+                    {sorted.length - LOCK_RENDER_LIMIT} weitere Locks ausgeblendet.
+                  </motion.p>
+                )}
+              </AnimatePresence>
             </>
           )}
         </CardContent>

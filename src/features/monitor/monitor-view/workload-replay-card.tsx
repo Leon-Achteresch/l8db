@@ -1,5 +1,7 @@
 import { FileJsonIcon, PlayIcon, RepeatIcon, SaveIcon, SquareIcon, XIcon } from "lucide-react";
-
+import { AnimatePresence, motion } from "motion/react";
+import { CopyButton } from "@/components/copy-button";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -16,6 +18,7 @@ import type { WorkloadReplayState } from "@/features/monitor/monitor-view/use-wo
 import { WorkloadComparisonTable } from "@/features/monitor/monitor-view/workload-comparison-table";
 import { WorkloadParams } from "@/features/monitor/monitor-view/workload-params";
 import { WorkloadResultTable } from "@/features/monitor/monitor-view/workload-result-table";
+import { appear, presence } from "@/lib/motion-presets";
 import {
   isReadOnlyStatement,
   PERF_MAX_CONCURRENCY,
@@ -23,7 +26,7 @@ import {
   stripSqlNoise,
 } from "@/lib/perf-test";
 import { supports } from "@/lib/providers";
-import { detectPlaceholders, skipReason } from "@/lib/workload";
+import { detectPlaceholders, serializeWorkload, skipReason } from "@/lib/workload";
 
 export function WorkloadReplayCard({ replay }: { replay: WorkloadReplayState }) {
   const { workload, target, result, baseline } = replay;
@@ -68,12 +71,19 @@ export function WorkloadReplayCard({ replay }: { replay: WorkloadReplayState }) 
             <SaveIcon className="size-3.5" />
             Workload speichern…
           </Button>
-          {workload && (
-            <span className="text-xs text-muted-foreground">
-              {replay.workloadName ?? "Aus Top-Statements"} · {workload.statements.length}{" "}
-              Statements aus {workload.connectionName || "unbekannter Quelle"}
-            </span>
-          )}
+          <CopyButton text={workload && (() => serializeWorkload(workload))} label="Workload" />
+          <AnimatePresence initial={false}>
+            {workload && (
+              <motion.span
+                key="presence"
+                {...presence("fade")}
+                className="text-xs text-muted-foreground"
+              >
+                {replay.workloadName ?? "Aus Top-Statements"} · {workload.statements.length}{" "}
+                Statements aus {workload.connectionName || "unbekannter Quelle"}
+              </motion.span>
+            )}
+          </AnimatePresence>
         </div>
 
         {!workload ? (
@@ -169,68 +179,87 @@ export function WorkloadReplayCard({ replay }: { replay: WorkloadReplayState }) 
             <PlayIcon className="size-3.5" />
             Abspielen
           </Button>
-          {replay.running && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-8 gap-1.5 text-xs"
-              onClick={replay.cancel}
-            >
-              <SquareIcon className="size-3.5" />
-              Abbrechen
-            </Button>
-          )}
-          {replay.progress && workload && (
-            <span className="text-xs text-muted-foreground">
-              Statement {replay.progress.statement + 1} von {workload.statements.length} ·{" "}
-              {replay.progress.done}/{replay.progress.total} Läufe
-            </span>
-          )}
+          <AnimatePresence initial={false}>
+            {replay.running && (
+              <PresenceButton
+                key="presence"
+                exit={false}
+                size="sm"
+                variant="outline"
+                className="h-8 gap-1.5 text-xs"
+                onClick={replay.cancel}
+              >
+                <SquareIcon className="size-3.5" />
+                Abbrechen
+              </PresenceButton>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {replay.progress && workload && (
+              <motion.span
+                key="presence"
+                {...appear("fade")}
+                className="text-xs text-muted-foreground"
+              >
+                Statement {replay.progress.statement + 1} von {workload.statements.length} ·{" "}
+                {replay.progress.done}/{replay.progress.total} Läufe
+              </motion.span>
+            )}
+          </AnimatePresence>
         </div>
 
-        {replay.error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2">
-            <p className="min-w-0 flex-1 text-xs break-words text-destructive">{replay.error}</p>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-5 px-1.5"
-              onClick={() => replay.setError(null)}
-              aria-label="Fehler ausblenden"
+        <AnimatePresence initial={false}>
+          {replay.error && (
+            <motion.div
+              key="presence"
+              {...appear("drop")}
+              className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2"
             >
-              <XIcon className="size-3" />
-            </Button>
-          </div>
-        )}
+              <p className="min-w-0 flex-1 text-xs break-words text-destructive">{replay.error}</p>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-5 px-1.5"
+                onClick={() => replay.setError(null)}
+                aria-label="Fehler ausblenden"
+              >
+                <XIcon className="size-3" />
+              </Button>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-        {result && (
-          <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-semibold">
-                Ergebnis gegen {result.connectionName} · {result.repeats} Läufe ·{" "}
-                {result.concurrency} parallel
-              </span>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-7 gap-1.5 text-xs"
-                onClick={() => void replay.saveResult()}
-              >
-                <SaveIcon className="size-3.5" />
-                Ergebnis speichern…
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-7 text-xs"
-                onClick={replay.takeResultAsBaseline}
-              >
-                Als Vergleichsbasis merken
-              </Button>
-            </div>
-            <WorkloadResultTable result={result} />
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {result && (
+            <motion.div key="presence" {...appear("rise")} className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold">
+                  Ergebnis gegen {result.connectionName} · {result.repeats} Läufe ·{" "}
+                  {result.concurrency} parallel
+                </span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 gap-1.5 text-xs"
+                  onClick={() => void replay.saveResult()}
+                >
+                  <SaveIcon className="size-3.5" />
+                  Ergebnis speichern…
+                </Button>
+                <CopyButton text={() => serializeWorkload(result)} label="Ergebnis" />
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 text-xs"
+                  onClick={replay.takeResultAsBaseline}
+                >
+                  Als Vergleichsbasis merken
+                </Button>
+              </div>
+              <WorkloadResultTable result={result} />
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">

@@ -1,8 +1,10 @@
 import { PlusIcon, XIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { SegmentedControl } from "@/components/motion/segmented-control";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { LoopSource } from "@/lib/db/automation";
+import { appear } from "@/lib/motion-presets";
 import { ConnectionFields } from "../connection-fields";
 import { ConnectionPicker } from "../connection-picker";
 import { FormRow } from "../form-row";
@@ -159,26 +161,32 @@ export function LoopStepForm({ action, onChange }: StepFormProps<"loop">) {
             />
           </FormRow>
         )}
-        {over.type === "files" && (
-          <div className="grid gap-4 @lg/step:grid-cols-[minmax(0,3fr)_minmax(0,1fr)]">
-            <FormRow label="Ordner" error={dirError}>
-              <PathInput
-                mode="directory"
-                value={over.dir}
-                placeholder="/import/eingang"
-                onChange={(dir) => setOver({ ...over, dir })}
-              />
-            </FormRow>
-            <FormRow label="Muster">
-              <TemplateInput
-                value={over.pattern}
-                placeholder="*.csv"
-                mono
-                onChange={(pattern) => setOver({ ...over, pattern })}
-              />
-            </FormRow>
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {over.type === "files" && (
+            <motion.div
+              key="presence"
+              {...appear("rise")}
+              className="grid gap-4 @lg/step:grid-cols-[minmax(0,3fr)_minmax(0,1fr)]"
+            >
+              <FormRow label="Ordner" error={dirError}>
+                <PathInput
+                  mode="directory"
+                  value={over.dir}
+                  placeholder="/import/eingang"
+                  onChange={(dir) => setOver({ ...over, dir })}
+                />
+              </FormRow>
+              <FormRow label="Muster">
+                <TemplateInput
+                  value={over.pattern}
+                  placeholder="*.csv"
+                  mono
+                  onChange={(pattern) => setOver({ ...over, pattern })}
+                />
+              </FormRow>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </FormSection>
       <FormSection
         title="Element"

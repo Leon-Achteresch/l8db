@@ -38,7 +38,12 @@ test.skipIf(!process.env.L8DB_PERF_BROWSER)(
     expect([...visited].some((name) => name.startsWith("ai-view-"))).toBe(false);
     expect([...visited].some((name) => name.startsWith("iconsAndAliases-"))).toBe(false);
     const files = await readdir(assets);
-    for (const feature of ["home-grid", "transaction-panel", "split-workspace"]) {
+    for (const feature of [
+      "home-grid",
+      "transaction-panel",
+      "split-workspace",
+      "usage-consent-dialog",
+    ]) {
       const file = files.find((name) => name.startsWith(`${feature}-`) && name.endsWith(".js"));
       expect(file).toBeDefined();
       expect([...visited]).not.toContain(file);

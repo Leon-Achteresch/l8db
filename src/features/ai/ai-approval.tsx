@@ -1,4 +1,5 @@
 import { MessageCircleQuestion, ShieldAlert, TriangleAlert } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { type ApprovalAnswers, ApprovalCard } from "@/components/primitives/approval-card";
@@ -9,6 +10,7 @@ import { type AiEvent, aiApprove, aiRespond } from "@/lib/db/ai";
 import { pickElement } from "@/lib/dom-picker";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { captureRedactedScreenshot } from "@/lib/issue-screenshot";
+import { appear, presence } from "@/lib/motion-presets";
 import { AiIssueCard } from "./ai-issue-card";
 import { AiSchemaField } from "./ai-schema-field";
 
@@ -209,7 +211,13 @@ export function AiApproval({ event, runId, onResolved, onError }: Props) {
           detailsLabel="Details"
           actions={actions}
         >
-          {description && <p className="whitespace-pre-wrap">{description}</p>}
+          <AnimatePresence initial={false}>
+            {description && (
+              <motion.p key="presence" {...presence("rise")} className="whitespace-pre-wrap">
+                {description}
+              </motion.p>
+            )}
+          </AnimatePresence>
           {preview && (
             <img
               src={preview}
@@ -218,42 +226,44 @@ export function AiApproval({ event, runId, onResolved, onError }: Props) {
               className="mt-2 max-h-64 w-full rounded-xl bg-muted object-contain"
             />
           )}
-          {summary.length > 0 && (
-            <dl className="mt-2 space-y-2">
-              {summary
-                .filter((entry) => entry.label !== "Verbindung")
-                .map((entry) =>
-                  entry.label === "Auswirkung" ? (
-                    <div
-                      key={`${entry.label}-${entry.value}`}
-                      ref={impact.ref}
-                      className="flex items-start gap-2 rounded-xl bg-amber-500/10 px-3 py-2 text-foreground"
-                    >
-                      <dt className="sr-only">{entry.label}</dt>
-                      <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-                      <dd className="min-w-0 flex-1 whitespace-pre-wrap break-words">
-                        {entry.value}
-                      </dd>
-                      {impact.isNew && <NewBadge />}
-                    </div>
-                  ) : /^(SQL|Anweisungen|Befehl)$/.test(entry.label) ? (
-                    <div key={`${entry.label}-${entry.value}`}>
-                      <dt className="sr-only">{entry.label}</dt>
-                      <dd className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-muted/70 px-3 py-2 font-mono text-[11.5px] leading-relaxed text-foreground/90">
-                        {entry.value}
-                      </dd>
-                    </div>
-                  ) : (
-                    <div key={`${entry.label}-${entry.value}`} className="flex gap-3">
-                      <dt className="w-20 shrink-0 text-muted-foreground">{entry.label}</dt>
-                      <dd className="min-w-0 flex-1 whitespace-pre-wrap break-words text-foreground/90">
-                        {entry.value}
-                      </dd>
-                    </div>
-                  ),
-                )}
-            </dl>
-          )}
+          <AnimatePresence initial={false}>
+            {summary.length > 0 && (
+              <motion.dl key="presence" {...appear("rise")} className="mt-2 space-y-2">
+                {summary
+                  .filter((entry) => entry.label !== "Verbindung")
+                  .map((entry) =>
+                    entry.label === "Auswirkung" ? (
+                      <div
+                        key={`${entry.label}-${entry.value}`}
+                        ref={impact.ref}
+                        className="flex items-start gap-2 rounded-xl bg-amber-500/10 px-3 py-2 text-foreground"
+                      >
+                        <dt className="sr-only">{entry.label}</dt>
+                        <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                        <dd className="min-w-0 flex-1 whitespace-pre-wrap break-words">
+                          {entry.value}
+                        </dd>
+                        {impact.isNew && <NewBadge />}
+                      </div>
+                    ) : /^(SQL|Anweisungen|Befehl)$/.test(entry.label) ? (
+                      <div key={`${entry.label}-${entry.value}`}>
+                        <dt className="sr-only">{entry.label}</dt>
+                        <dd className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-muted/70 px-3 py-2 font-mono text-[11.5px] leading-relaxed text-foreground/90">
+                          {entry.value}
+                        </dd>
+                      </div>
+                    ) : (
+                      <div key={`${entry.label}-${entry.value}`} className="flex gap-3">
+                        <dt className="w-20 shrink-0 text-muted-foreground">{entry.label}</dt>
+                        <dd className="min-w-0 flex-1 whitespace-pre-wrap break-words text-foreground/90">
+                          {entry.value}
+                        </dd>
+                      </div>
+                    ),
+                  )}
+              </motion.dl>
+            )}
+          </AnimatePresence>
           {Object.entries(properties).map(([key, property]) => (
             <AiSchemaField
               key={key}
@@ -278,7 +288,17 @@ export function AiApproval({ event, runId, onResolved, onError }: Props) {
                 aria-invalid={invalidJson}
                 className="mt-2 min-h-20 w-full rounded-xl bg-muted/60 p-2.5 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
-              {invalidJson && <p className="text-xs text-destructive">Kein gültiges JSON.</p>}
+              <AnimatePresence initial={false}>
+                {invalidJson && (
+                  <motion.p
+                    key="presence"
+                    {...presence("drop")}
+                    className="text-xs text-destructive"
+                  >
+                    Kein gültiges JSON.
+                  </motion.p>
+                )}
+              </AnimatePresence>
             </details>
           )}
         </RecommendationCard>

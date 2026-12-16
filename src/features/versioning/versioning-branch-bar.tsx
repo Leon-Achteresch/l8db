@@ -8,10 +8,12 @@ import {
   PlusIcon,
   RefreshCwIcon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { versioningRepository } from "@/lib/db";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { remoteStatus } from "@/lib/versioning/delivery";
 import type { VersioningWorkspace } from "./use-versioning";
@@ -99,22 +101,30 @@ export function VersioningBranchBar({
           {status.head?.slice(0, 8) ?? "Noch kein Commit"}
         </span>
       </VersioningPopover>
-      {info && (
-        <span
-          className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums"
-          title={`${info.ahead ?? 0} lokale Commits nicht im Remote · ${info.behind ?? 0} Commits nicht abgeholt`}
-        >
-          ↑{info.ahead ?? 0} ↓{info.behind ?? 0}
-        </span>
-      )}
-      {label && (
-        <span
-          title={label}
-          className="min-w-0 flex-1 truncate text-right text-[11px] text-muted-foreground"
-        >
-          {label}
-        </span>
-      )}
+      <AnimatePresence initial={false}>
+        {info && (
+          <motion.span
+            key="presence"
+            {...presence("fade")}
+            className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums"
+            title={`${info.ahead ?? 0} lokale Commits nicht im Remote · ${info.behind ?? 0} Commits nicht abgeholt`}
+          >
+            ↑{info.ahead ?? 0} ↓{info.behind ?? 0}
+          </motion.span>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {label && (
+          <motion.span
+            key="presence"
+            {...presence("rise")}
+            title={label}
+            className="min-w-0 flex-1 truncate text-right text-[11px] text-muted-foreground"
+          >
+            {label}
+          </motion.span>
+        )}
+      </AnimatePresence>
       <VersioningPopover icon={ArrowDownUpIcon} label="Git synchronisieren" disabled={busy}>
         {SYNC.map(({ action, label, description, icon: Icon }) => (
           <button

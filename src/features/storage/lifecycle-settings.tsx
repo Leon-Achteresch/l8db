@@ -1,6 +1,8 @@
 import { PlusIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { appear } from "@/lib/motion-presets";
 import {
   emptyLifecycleRule,
   type LifecycleRule,
@@ -36,7 +38,13 @@ export function LifecycleSettings({ bucket }: { bucket: string }) {
       error={config.error}
       unsupported={config.unsupported}
     >
-      {rules.length === 0 && <p className="text-xs text-muted-foreground">Keine Regeln.</p>}
+      <AnimatePresence initial={false}>
+        {rules.length === 0 && (
+          <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+            Keine Regeln.
+          </motion.p>
+        )}
+      </AnimatePresence>
       {rules.map((rule, index) => (
         <LifecycleRuleEditor
           key={index}
@@ -46,24 +54,26 @@ export function LifecycleSettings({ bucket }: { bucket: string }) {
           onRemove={() => setRules(rules.filter((_, i) => i !== index))}
         />
       ))}
-      {!config.readOnly && (
-        <div className="flex gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setRules([...rules, emptyLifecycleRule(rules.length)])}
-          >
-            <PlusIcon /> Regel
-          </Button>
-          <Button
-            size="sm"
-            disabled={config.busy}
-            onClick={() => (deletions.length || removingAll ? setConfirming(true) : void save())}
-          >
-            {removingAll ? "Alle Regeln entfernen" : "Speichern"}
-          </Button>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {!config.readOnly && (
+          <motion.div key="presence" {...appear("rise")} className="flex gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setRules([...rules, emptyLifecycleRule(rules.length)])}
+            >
+              <PlusIcon /> Regel
+            </Button>
+            <Button
+              size="sm"
+              disabled={config.busy}
+              onClick={() => (deletions.length || removingAll ? setConfirming(true) : void save())}
+            >
+              {removingAll ? "Alle Regeln entfernen" : "Speichern"}
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <ConfirmActionDialog
         open={confirming}
         title={removingAll ? "Alle Regeln entfernen?" : "Automatisch löschen?"}

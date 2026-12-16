@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -9,6 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import type { ActivePrompt } from "@/lib/extensions/prompts";
+import { presence } from "@/lib/motion-presets";
 
 export function InputBoxDialog({
   prompt,
@@ -24,7 +26,17 @@ export function InputBoxDialog({
         <DialogHeader>
           <DialogTitle className="text-sm">{prompt.title ?? "Eingabe"}</DialogTitle>
         </DialogHeader>
-        {prompt.message && <p className="text-sm text-muted-foreground">{prompt.message}</p>}
+        <AnimatePresence initial={false}>
+          {prompt.message && (
+            <motion.p
+              key="presence"
+              {...presence("rise")}
+              className="text-sm text-muted-foreground"
+            >
+              {prompt.message}
+            </motion.p>
+          )}
+        </AnimatePresence>
         <form
           onSubmit={(event) => {
             event.preventDefault();

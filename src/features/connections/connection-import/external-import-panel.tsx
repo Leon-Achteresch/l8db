@@ -1,7 +1,9 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { AlertTriangle, FilePlus, FileSearch, FolderSearch, Info } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import type { DuplicateStrategy } from "@/lib/connection-export";
@@ -17,6 +19,7 @@ import {
 } from "@/lib/connection-import";
 import { useConnectionsStore } from "@/lib/connections";
 import { resolveConnectionEndpoints } from "@/lib/db";
+import { appear, presence } from "@/lib/motion-presets";
 import { storeSecret } from "@/lib/secrets";
 import { proxySecretAccount, sshSecretAccount } from "@/lib/ssh";
 import { DuplicateStrategyField } from "./duplicate-strategy-field";
@@ -154,22 +157,26 @@ export function ExternalImportPanel({ source, onClose }: Props) {
     <>
       <div className="flex min-w-0 flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          {source === "dbeaver" && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={busy}
-              onClick={() =>
-                void run(
-                  detectDbeaverImport,
-                  "Kein DBeaver-Workspace am Standardpfad gefunden. Bitte data-sources.json manuell wählen.",
-                )
-              }
-            >
-              <FolderSearch className="size-4" />
-              Standardpfad erkennen
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {source === "dbeaver" && (
+              <PresenceButton
+                key="presence"
+                exit={false}
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  void run(
+                    detectDbeaverImport,
+                    "Kein DBeaver-Workspace am Standardpfad gefunden. Bitte data-sources.json manuell wählen.",
+                  )
+                }
+              >
+                <FolderSearch className="size-4" />
+                Standardpfad erkennen
+              </PresenceButton>
+            )}
+          </AnimatePresence>
           <Button
             variant="outline"
             size="sm"
@@ -179,41 +186,65 @@ export function ExternalImportPanel({ source, onClose }: Props) {
             <FileSearch className="size-4" />
             {PICK_LABEL[source]}
           </Button>
-          {source === "datagrip" && needsSshConfigs && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={busy}
-              onClick={() => void run(() => addDataGripSshConfigs(dataGripFiles))}
-            >
-              <FilePlus className="size-4" />
-              sshConfigs.xml hinzufügen
-            </Button>
-          )}
-          {files.length > 0 && (
-            <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">
-              {files.join(", ")}
-            </span>
-          )}
+          <AnimatePresence initial={false}>
+            {source === "datagrip" && needsSshConfigs && (
+              <PresenceButton
+                key="presence"
+                exit={false}
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => void run(() => addDataGripSshConfigs(dataGripFiles))}
+              >
+                <FilePlus className="size-4" />
+                sshConfigs.xml hinzufügen
+              </PresenceButton>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {files.length > 0 && (
+              <motion.span
+                key="presence"
+                {...presence("fade")}
+                className="min-w-0 truncate font-mono text-xs text-muted-foreground"
+              >
+                {files.join(", ")}
+              </motion.span>
+            )}
+          </AnimatePresence>
         </div>
-        {error && (
-          <p
-            role="alert"
-            className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive"
-          >
-            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-            {error}
-          </p>
-        )}
-        {notice && (
-          <p className="flex items-start gap-2 rounded-md border px-3 py-2 text-xs text-muted-foreground">
-            <Info className="mt-0.5 size-3.5 shrink-0" />
-            {notice}
-          </p>
-        )}
-        {candidates && candidates.length === 0 && (
-          <p className="text-xs text-muted-foreground">Die Datei enthält keine Verbindungen.</p>
-        )}
+        <AnimatePresence initial={false}>
+          {error && (
+            <motion.p
+              key="presence"
+              {...appear("drop")}
+              role="alert"
+              className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+            >
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+              {error}
+            </motion.p>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {notice && (
+            <motion.p
+              key="presence"
+              {...appear("rise")}
+              className="flex items-start gap-2 rounded-md border px-3 py-2 text-xs text-muted-foreground"
+            >
+              <Info className="mt-0.5 size-3.5 shrink-0" />
+              {notice}
+            </motion.p>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {candidates && candidates.length === 0 && (
+            <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+              Die Datei enthält keine Verbindungen.
+            </motion.p>
+          )}
+        </AnimatePresence>
         {candidates && candidates.length > 0 && (
           <div
             ref={scrollRef}
@@ -249,13 +280,19 @@ export function ExternalImportPanel({ source, onClose }: Props) {
             onChange={setStrategy}
           />
         )}
-        {stats.skipped > 0 && (
-          <p className="text-[11px] text-muted-foreground">
-            {stats.skipped === 1
-              ? "1 Eintrag wird übersprungen (nicht unterstützt oder unvollständig)."
-              : `${stats.skipped} Einträge werden übersprungen (nicht unterstützt oder unvollständig).`}
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {stats.skipped > 0 && (
+            <motion.p
+              key="presence"
+              {...appear("rise")}
+              className="text-[11px] text-muted-foreground"
+            >
+              {stats.skipped === 1
+                ? "1 Eintrag wird übersprungen (nicht unterstützt oder unvollständig)."
+                : `${stats.skipped} Einträge werden übersprungen (nicht unterstützt oder unvollständig).`}
+            </motion.p>
+          )}
+        </AnimatePresence>
       </div>
       <DialogFooter>
         <Button variant="outline" onClick={onClose} disabled={busy}>

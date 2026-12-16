@@ -15,46 +15,125 @@ const areas = {
   "CI / tooling": "area:ci",
 };
 
-const fileRules = [
-  ["area:frontend", /^(src\/|package\.json$|bun\.lock$|index\.html$|vite\.config\.|tsconfig)/],
-  ["area:backend", /^src-tauri\//],
-  ["area:tables", /^src\/features\/(table|tables|table-copy|filters)\//],
+export const tiers = ["low", "medium", "high", "critical"];
+
+const pathRules = [
   [
-    "area:query",
-    /^src\/(features\/(query|query-builder|explain|notebook)\/|lib\/(queries\/|sql-|query-|notebook\/))/,
+    "critical",
+    "Secrets, SSH, policy, or team sign-in",
+    /^(src-tauri\/src\/(secrets|group_policy|team)[^/]*|src-tauri\/src\/(team_server|db\/ssh)\/|src\/lib\/(secrets|secret-|ssh\/|team\/))/,
   ],
   [
-    "area:connections",
-    /^(src\/(features\/connections\/|lib\/(connections\/|connection-|ssh\/|secrets\.))|src-tauri\/src\/(db\/ssh\/|secrets\.rs$))/,
+    "critical",
+    "Updater, signing, or release pipeline",
+    /^(src-tauri\/src\/updates\.rs$|src-tauri\/tauri\.conf\.json$|src-tauri\/capabilities\/|packaging\/|\.github\/(workflows\/(release|nightly-release)\.yml$|scripts\/(release|set-version|verify-release|package-release|nightly-release)))/,
   ],
+  ["critical", "MCP permissions", /^src-tauri\/src\/mcp\//],
   [
-    "area:providers",
-    /^(src-tauri\/src\/db\/|src\/lib\/(db\/|providers\.ts$|drivers\.ts$)|src\/features\/drivers\/)/,
+    "high",
+    "Database adapters or transfer",
+    /^(src-tauri\/src\/db\/|src\/lib\/(db\/|transfer\/|schema-compare\/))/,
   ],
+  ["high", "Persisted app storage", /^src\/lib\/(app-storage|connection-snapshot|window-sync)\./],
   [
-    "area:storage",
-    /^(src-tauri\/src\/db\/s3\/|src\/(features\/storage\/|lib\/(storage\/|db\/storage\.)))/,
+    "high",
+    "Dependencies or build configuration",
+    /(^|\/)(package\.json|bun\.lock|Cargo\.toml|Cargo\.lock|vite\.config\.[^/]+|build\.rs)$/,
   ],
-  [
-    "area:extensions",
-    /^(extention\/|examples\/.*extension\/|packages\/extension-|src\/(features\/(extensions|community-extensions)\/|lib\/extensions\/)|src-tauri\/src\/extensions)/,
-  ],
-  [
-    "area:releases",
-    /^(packaging\/|\.github\/(RELEASING\.md$|workflows\/release\.yml$|scripts\/(release[^/]*|set-version|verify-release|generate-changelog)\.)|src\/(features\/updates\/|lib\/(auto-updater|updater)\.))/,
-  ],
-  [
-    "area:ui",
-    /^src\/(components\/|routes\/|styles\/|features\/(shell|sidebar|settings|onboarding|home)\/|.*\.css$)/,
-  ],
-  ["area:docs", /(^docs\/|\.md$)/],
-  ["area:ci", /^(\.github\/|scripts\/|biome\.json$)/],
-  ["area:tests", /(^tests\/|(^|\/)[^/]*(_tests|\.test|\.spec)\.[^/]+$)/],
-  ["dependencies", /(^|\/)(package\.json|bun\.lock|Cargo\.toml|Cargo\.lock)$/],
-  ["github_actions", /^\.github\/workflows\//],
-  ["rust", /^src-tauri\/.*\.rs$/],
-  ["javascript", /\.(js|jsx|mjs|cjs|ts|tsx)$/],
+  ["high", "CI workflows", /^\.github\/(workflows|actions)\//],
+  ["medium", "Rust backend", /^src-tauri\//],
+  ["medium", "Frontend logic", /^src\/.*\.tsx?$/],
+  ["medium", "Extensions or tooling", /^(packages\/|scripts\/|services\/|raycast\/|\.github\/)/],
 ];
+
+const contentRules = [
+  ["critical", "unsafe Rust", /\bunsafe\s*(\{|fn\b|impl\b)/, /\.rs$/],
+  [
+    "critical",
+    "Possible committed secret",
+    /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(ghp|gho|github_pat)_[A-Za-z0-9_]{20,}|\bAKIA[0-9A-Z]{16}\b/,
+  ],
+  [
+    "high",
+    "Destructive SQL",
+    /\b(DROP\s+(TABLE|DATABASE|SCHEMA|USER)|TRUNCATE\s+TABLE|DELETE\s+FROM)\b/i,
+  ],
+  ["high", "Process spawning", /\b(Command::new|std_command)\s*\(|\bchild_process\b/],
+  ["high", "Raw HTML or eval", /dangerouslySetInnerHTML|\beval\s*\(|new\s+Function\s*\(/],
+  ["high", "Panicking Rust", /\.unwrap\(\)|\.expect\(|\bpanic!\(/, /\.rs$/],
+  ["medium", "Tauri command surface", /#\[tauri::command\]|\binvoke\s*\(/],
+];
+
+const lowRisk =
+  /(^docs\/|\.md$|^tests\/|(_tests|\.test|\.spec)\.[^/]+$|\.css$|^src\/routeTree\.gen\.ts$)/;
+
+const raise = (tier, steps = 1) => tiers[Math.min(tiers.length - 1, tiers.indexOf(tier) + steps)];
+
+function addedLines(patch = "") {
+  return patch
+    .split("\n")
+    .filter((line) => line.startsWith("+") && !line.startsWith("+++"))
+    .join("\n");
+}
+
+export function riskAnalysis(pr, files) {
+  const findings = new Map();
+  const note = (tier, reason, path) => {
+    const entry = findings.get(reason) ?? { tier, reason, files: [] };
+    if (path && !entry.files.includes(path)) entry.files.push(path);
+    findings.set(reason, entry);
+  };
+  for (const file of files) {
+    const paths = [file.filename, file.previous_filename].filter(Boolean);
+    if (paths.every((path) => lowRisk.test(path))) continue;
+    const rule = pathRules.find(([, , pattern]) => paths.some((path) => pattern.test(path)));
+    if (rule) note(rule[0], rule[1], file.filename);
+    const added = addedLines(file.patch);
+    for (const [tier, reason, pattern, only] of contentRules) {
+      if ((!only || only.test(file.filename)) && pattern.test(added))
+        note(tier, reason, file.filename);
+    }
+  }
+  const changes = files
+    .filter((file) => !/(^|\/)(bun\.lock|Cargo\.lock|routeTree\.gen\.ts)$/.test(file.filename))
+    .reduce((total, file) => total + file.additions + file.deletions, 0);
+  let tier = [...findings.values()].reduce(
+    (max, entry) => (tiers.indexOf(entry.tier) > tiers.indexOf(max) ? entry.tier : max),
+    "low",
+  );
+  if (changes >= 1000) {
+    tier = raise(tier);
+    note(tier, `Large change (${changes} lines)`);
+  }
+  if (/^\w+(\([^\r\n)]*\))?!:/.test(pr.title ?? "")) {
+    if (tiers.indexOf(tier) < tiers.indexOf("high")) tier = "high";
+    note("high", "Breaking change declared in the title");
+  }
+  const order = (entry) => -tiers.indexOf(entry.tier);
+  return {
+    tier,
+    changes,
+    findings: [...findings.values()].sort((a, b) => order(a) - order(b)),
+  };
+}
+
+export const riskMarker = "<!-- l8db-risk -->";
+
+export function riskComment({ tier, changes, findings }) {
+  const rows = findings.slice(0, 10).map((entry) => {
+    const shown = entry.files.slice(0, 3).map((path) => `\`${path}\``);
+    const more = entry.files.length > 3 ? ` +${entry.files.length - 3}` : "";
+    return `| ${entry.tier} | ${entry.reason} | ${shown.join(", ")}${more} |`;
+  });
+  return [
+    riskMarker,
+    `**Risk: ${tier}** · ${changes} changed lines`,
+    "",
+    ...(rows.length
+      ? ["| Tier | Reason | Files |", "| --- | --- | --- |", ...rows]
+      : ["Docs, tests, or styles only."]),
+  ].join("\n");
+}
 
 const types = {
   fix: "bug",
@@ -105,22 +184,16 @@ export function issueLabels(issue) {
 export function pullRequestLabels(pr, files) {
   const result = titleLabels(pr.title);
   if (pr.user?.login === "dependabot[bot]") result.add("dependencies");
-  for (const file of files) {
-    for (const [label, pattern] of fileRules) {
-      if ([file.filename, file.previous_filename].some((path) => path && pattern.test(path))) {
-        result.add(label);
-      }
-    }
-  }
-  const changes = files
-    .filter((file) => !/(^|\/)(bun\.lock|Cargo\.lock|routeTree\.gen\.ts)$/.test(file.filename))
-    .reduce((total, file) => total + file.additions + file.deletions, 0);
-  const size =
-    changes < 10 ? "XS" : changes < 100 ? "S" : changes < 500 ? "M" : changes < 1000 ? "L" : "XL";
-  result.add(`size:${size}`);
-  if (pr.state === "open") result.add(pr.draft ? "status:draft" : "status:ready-for-review");
+  result.add(`risk:${riskAnalysis(pr, files).tier}`);
   return result;
 }
+
+const legacyPullRequestLabel = (label) =>
+  label.startsWith("area:") ||
+  label.startsWith("size:") ||
+  ["status:draft", "status:ready-for-review", "rust", "javascript", "github_actions"].includes(
+    label,
+  );
 
 export function labelChanges(current, desired, managed) {
   const existing = new Set(current.map((label) => label.name));
@@ -205,12 +278,28 @@ async function labelPullRequest(github, repo, number, core) {
     repo,
     pr,
     pullRequestLabels(pr, files),
-    (label) =>
-      label.startsWith("area:") ||
-      label.startsWith("size:") ||
-      label === "status:draft" ||
-      label === "status:ready-for-review",
+    (label) => label.startsWith("risk:") || legacyPullRequestLabel(label),
   );
+  if (pr.state === "open")
+    await upsertRiskComment(github, repo, pr.number, riskAnalysis(pr, files));
+}
+
+async function upsertRiskComment(github, repo, number, analysis) {
+  const body = riskComment(analysis);
+  const comments = await github.paginate(github.rest.issues.listComments, {
+    ...repo,
+    issue_number: number,
+    per_page: 100,
+  });
+  const existing = comments.find(
+    (comment) => comment.user?.type === "Bot" && comment.body?.startsWith(riskMarker),
+  );
+  if (existing?.body === body) return;
+  if (existing) {
+    await github.rest.issues.updateComment({ ...repo, comment_id: existing.id, body });
+  } else {
+    await github.rest.issues.createComment({ ...repo, issue_number: number, body });
+  }
 }
 
 export async function run({ github, context, core }) {

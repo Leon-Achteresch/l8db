@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArchiveRestore, RefreshCw } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { supabaseBackups } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 
 function formatDate(value: string | null): string {
   if (!value) return "Nicht angegeben";
@@ -32,9 +34,17 @@ export function SupabaseBackupsView({ reference }: { reference: string }) {
           <ArchiveRestore className="size-4 text-muted-foreground" />
           <h3 className="text-sm font-semibold">Datenbank-Backups</h3>
           {feature.isNew && <NewBadge />}
-          {backups.data && (
-            <span className="text-xs text-muted-foreground">{backups.data.backups.length}</span>
-          )}
+          <AnimatePresence initial={false}>
+            {backups.data && (
+              <motion.span
+                key="presence"
+                {...presence("fade")}
+                className="text-xs text-muted-foreground"
+              >
+                {backups.data.backups.length}
+              </motion.span>
+            )}
+          </AnimatePresence>
         </div>
         <Button
           variant="ghost"
@@ -68,15 +78,21 @@ export function SupabaseBackupsView({ reference }: { reference: string }) {
                     : "Inaktiv"}
               </span>
             </div>
-            {recovery && (
-              <div className="rounded-lg bg-background/50 px-3 py-2">
-                <span className="text-muted-foreground">Wiederherstellungszeitraum: </span>
-                <span className="font-medium">
-                  {formatUnixDate(recovery.earliest_physical_backup_date_unix)} –{" "}
-                  {formatUnixDate(recovery.latest_physical_backup_date_unix)}
-                </span>
-              </div>
-            )}
+            <AnimatePresence initial={false}>
+              {recovery && (
+                <motion.div
+                  key="presence"
+                  {...presence("rise")}
+                  className="rounded-lg bg-background/50 px-3 py-2"
+                >
+                  <span className="text-muted-foreground">Wiederherstellungszeitraum: </span>
+                  <span className="font-medium">
+                    {formatUnixDate(recovery.earliest_physical_backup_date_unix)} –{" "}
+                    {formatUnixDate(recovery.latest_physical_backup_date_unix)}
+                  </span>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
           {backups.data.backups.length === 0 ? (
             <p className="mt-4 text-xs text-muted-foreground">Keine Backups verfügbar.</p>

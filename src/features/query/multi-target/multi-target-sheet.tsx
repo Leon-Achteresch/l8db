@@ -1,6 +1,7 @@
 import { PlayIcon, SquareIcon } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import { useMemo, useState } from "react";
-
+import { PresenceButton } from "@/components/motion/presence-button";
 import { SegmentedControl } from "@/components/motion/segmented-control";
 import { Button } from "@/components/ui/button";
 import {
@@ -138,17 +139,21 @@ export function MultiTargetSheet({
                 <PlayIcon className="size-3" />
                 Auf {selected.length} Zielen ausführen
               </Button>
-              {run.running && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-7 gap-1.5 px-3 text-xs"
-                  onClick={run.cancelAll}
-                >
-                  <SquareIcon className="size-3" />
-                  Alle abbrechen
-                </Button>
-              )}
+              <AnimatePresence initial={false}>
+                {run.running && (
+                  <PresenceButton
+                    key="presence"
+                    exit={false}
+                    size="sm"
+                    variant="outline"
+                    className="h-7 gap-1.5 px-3 text-xs"
+                    onClick={run.cancelAll}
+                  >
+                    <SquareIcon className="size-3" />
+                    Alle abbrechen
+                  </PresenceButton>
+                )}
+              </AnimatePresence>
               <span className="text-xs text-muted-foreground" aria-live="polite">
                 {ids.length > 0 && statuses.length > 0
                   ? `${finished} von ${ids.length} fertig${failed ? `, ${failed} Fehler` : ""}${

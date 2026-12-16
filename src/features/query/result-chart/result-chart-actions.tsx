@@ -97,6 +97,14 @@ export function ResultChartActions({
         >
           Als Chart-Datei speichern…
         </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={!canPersist}
+          onSelect={() =>
+            void run(() => copyText(JSON.stringify(chartFile(), null, 2)), "Chart-Datei kopiert")
+          }
+        >
+          Als Chart-Datei kopieren
+        </DropdownMenuItem>
         <DropdownMenuSub>
           <DropdownMenuSubTrigger disabled={!canPersist || !binding.connectionId}>
             Zum Dashboard hinzufügen

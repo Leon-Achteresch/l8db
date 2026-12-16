@@ -1,6 +1,8 @@
 import { ImageUpIcon, RotateCcwIcon, Trash2Icon } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import { useRef } from "react";
 import { toast } from "sonner";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -120,11 +122,19 @@ export function DashboardThemeEditor({
           <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()}>
             <ImageUpIcon /> {theme.logo ? "Logo ersetzen" : "Logo hochladen"}
           </Button>
-          {theme.logo && (
-            <Button variant="ghost" size="sm" onClick={() => patch({ logo: undefined })}>
-              <Trash2Icon /> Entfernen
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {theme.logo && (
+              <PresenceButton
+                key="presence"
+                exit={false}
+                variant="ghost"
+                size="sm"
+                onClick={() => patch({ logo: undefined })}
+              >
+                <Trash2Icon /> Entfernen
+              </PresenceButton>
+            )}
+          </AnimatePresence>
           <input
             ref={fileRef}
             type="file"
@@ -181,11 +191,18 @@ export function DashboardThemeEditor({
               className="size-7 cursor-pointer rounded-md border bg-transparent p-0.5 disabled:cursor-not-allowed disabled:opacity-30"
             />
           ))}
-          {palette.length > 0 && (
-            <Button variant="ghost" size="sm" onClick={() => patch({ palette: undefined })}>
-              Zurücksetzen
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {palette.length > 0 && (
+              <PresenceButton
+                key="presence"
+                variant="ghost"
+                size="sm"
+                onClick={() => patch({ palette: undefined })}
+              >
+                Zurücksetzen
+              </PresenceButton>
+            )}
+          </AnimatePresence>
         </div>
       </div>
       <div className={SECTION}>

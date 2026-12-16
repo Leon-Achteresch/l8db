@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { CopyButton } from "@/components/copy-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -12,6 +14,7 @@ import {
   paymentsSetup,
   paymentsSetupPreview,
 } from "@/lib/db/payments";
+import { appear } from "@/lib/motion-presets";
 import { SupabaseFunctionConfirmDialog } from "../functions/supabase-function-confirm-dialog";
 
 const ORIGIN = /^(https:\/\/[^/\s?#@]+|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)\/?$/;
@@ -52,7 +55,13 @@ export function PaymentsSetupPanel({
         ) : (
           <Badge variant="outline">Einrichtung nötig</Badge>
         )}
-        {status.webhook_id && <span className="font-mono text-[11px]">{status.webhook_id}</span>}
+        <AnimatePresence initial={false}>
+          {status.webhook_id && (
+            <motion.span key="presence" {...appear("fade")} className="font-mono text-[11px]">
+              {status.webhook_id}
+            </motion.span>
+          )}
+        </AnimatePresence>
       </div>
       <div className="max-w-xl space-y-1.5">
         <Label htmlFor="payments-origin" className="text-xs">
@@ -71,66 +80,93 @@ export function PaymentsSetupPanel({
           zurück.
         </p>
       </div>
-      {preview.isError && (
-        <p role="alert" className="text-xs text-destructive">
-          {String(preview.error)}
-        </p>
-      )}
-      {preview.data && (
-        <div className="space-y-3 rounded-lg border p-3 text-xs">
-          <p className="font-medium">Vorschau der Änderungen</p>
-          <ol className="list-decimal space-y-1 pl-4 text-muted-foreground">
-            <li>
-              Privates Schema <span className="font-mono">{preview.data.schema}</span> mit RLS und
-              zwei RPC-Funktionen nur für service_role anlegen oder aktualisieren.
-            </li>
-            <li>
-              Stripe-Webhook an <span className="font-mono">{preview.data.webhook_url}</span> (API{" "}
-              {preview.data.api_version}, {preview.data.events.length} Ereignisse) anlegen oder
-              wiederverwenden.
-            </li>
-            <li>
-              Function-Secrets setzen:{" "}
-              <span className="font-mono">{preview.data.secrets.join(", ")}</span>
-            </li>
-            <li>
-              Edge Functions bereitstellen:{" "}
-              {preview.data.functions.map((fn) => (
-                <span key={fn.slug} className="mr-2 font-mono">
-                  {fn.url}
-                </span>
-              ))}
-              (JWT-Prüfung im Funktionscode, Stripe-Signatur im Webhook)
-            </li>
-          </ol>
-          <details>
-            <summary className="cursor-pointer text-muted-foreground">SQL anzeigen</summary>
-            <pre className="mt-2 max-h-72 overflow-auto rounded bg-muted/40 p-2 font-mono text-[11px]">
-              {preview.data.sql}
-            </pre>
-          </details>
-          {preview.data.functions.map((fn) => (
-            <details key={fn.slug}>
-              <summary className="cursor-pointer text-muted-foreground">
-                Quelltext {fn.slug}
-              </summary>
-              <pre className="mt-2 max-h-72 overflow-auto rounded bg-muted/40 p-2 font-mono text-[11px]">
-                {fn.source}
-              </pre>
+      <AnimatePresence initial={false}>
+        {preview.isError && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="text-xs text-destructive"
+          >
+            {String(preview.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {preview.data && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="space-y-3 rounded-lg border p-3 text-xs"
+          >
+            <p className="font-medium">Vorschau der Änderungen</p>
+            <ol className="list-decimal space-y-1 pl-4 text-muted-foreground">
+              <li>
+                Privates Schema <span className="font-mono">{preview.data.schema}</span> mit RLS und
+                zwei RPC-Funktionen nur für service_role anlegen oder aktualisieren.
+              </li>
+              <li>
+                Stripe-Webhook an <span className="font-mono">{preview.data.webhook_url}</span> (API{" "}
+                {preview.data.api_version}, {preview.data.events.length} Ereignisse) anlegen oder
+                wiederverwenden.
+              </li>
+              <li>
+                Function-Secrets setzen:{" "}
+                <span className="font-mono">{preview.data.secrets.join(", ")}</span>
+              </li>
+              <li>
+                Edge Functions bereitstellen:{" "}
+                {preview.data.functions.map((fn) => (
+                  <span key={fn.slug} className="mr-2 font-mono">
+                    {fn.url}
+                  </span>
+                ))}
+                (JWT-Prüfung im Funktionscode, Stripe-Signatur im Webhook)
+              </li>
+            </ol>
+            <details>
+              <summary className="cursor-pointer text-muted-foreground">SQL anzeigen</summary>
+              <div className="relative mt-2">
+                <pre className="max-h-72 overflow-auto rounded bg-muted/40 p-2 pr-9 font-mono text-[11px]">
+                  {preview.data.sql}
+                </pre>
+                <CopyButton
+                  text={preview.data.sql}
+                  label="SQL"
+                  className="absolute top-1 right-1"
+                />
+              </div>
             </details>
-          ))}
-          <div className="flex items-center gap-2">
-            <Checkbox
-              id="payments-reviewed"
-              checked={reviewed}
-              onCheckedChange={(checked) => setReviewed(checked === true)}
-            />
-            <Label htmlFor="payments-reviewed" className="text-xs">
-              Ich habe die Vorschau geprüft.
-            </Label>
-          </div>
-        </div>
-      )}
+            {preview.data.functions.map((fn) => (
+              <details key={fn.slug}>
+                <summary className="cursor-pointer text-muted-foreground">
+                  Quelltext {fn.slug}
+                </summary>
+                <div className="relative mt-2">
+                  <pre className="max-h-72 overflow-auto rounded bg-muted/40 p-2 pr-9 font-mono text-[11px]">
+                    {fn.source}
+                  </pre>
+                  <CopyButton
+                    text={fn.source}
+                    label="Quelltext"
+                    className="absolute top-1 right-1"
+                  />
+                </div>
+              </details>
+            ))}
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="payments-reviewed"
+                checked={reviewed}
+                onCheckedChange={(checked) => setReviewed(checked === true)}
+              />
+              <Label htmlFor="payments-reviewed" className="text-xs">
+                Ich habe die Vorschau geprüft.
+              </Label>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <Button size="sm" disabled={!valid || setup.isPending} onClick={() => setConfirming(true)}>
         {status.setup_current ? "Einrichtung erneut ausführen" : "Einrichten"}
       </Button>
@@ -138,18 +174,24 @@ export function PaymentsSetupPanel({
         Jeder Schritt ist wiederholbar. Bricht die Einrichtung ab, setzt der nächste Lauf dort fort,
         ohne einen zweiten Webhook anzulegen.
       </p>
-      {setup.data && (
-        <div className="space-y-1 rounded-lg border p-3 text-xs">
-          <p className="font-medium">Eingerichtet</p>
-          <p>
-            Checkout und Portal: <span className="font-mono">{setup.data.checkout_url}</span>
-          </p>
-          <p className="text-muted-foreground">
-            Aufruf aus der App per POST mit Supabase-Session: {"{"} action: "checkout", price,
-            requestId {"}"} oder {"{"} action: "portal", requestId {"}"}.
-          </p>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {setup.data && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="space-y-1 rounded-lg border p-3 text-xs"
+          >
+            <p className="font-medium">Eingerichtet</p>
+            <p>
+              Checkout und Portal: <span className="font-mono">{setup.data.checkout_url}</span>
+            </p>
+            <p className="text-muted-foreground">
+              Aufruf aus der App per POST mit Supabase-Session: {"{"} action: "checkout", price,
+              requestId {"}"} oder {"{"} action: "portal", requestId {"}"}.
+            </p>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <SupabaseFunctionConfirmDialog
         open={confirming}
         title={status.test_mode ? "Zahlungen einrichten?" : "Zahlungen im LIVE-Modus einrichten?"}

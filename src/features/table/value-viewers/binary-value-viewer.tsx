@@ -1,4 +1,5 @@
 import { CopyIcon, DownloadIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { NewBadge } from "@/components/new-badge";
@@ -6,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { copyText } from "@/lib/clipboard";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 import {
   BINARY_UTF8_MAX_BYTES,
   bytesToBase64,
@@ -140,11 +142,17 @@ export function BinaryValueViewer({ binary, image, fileName }: BinaryValueViewer
       ) : (
         <pre className="h-[45vh] overflow-auto rounded-lg border border-border/80 bg-muted/45 p-4 font-mono text-xs whitespace-pre-wrap break-all shadow-inner">
           {base64Preview}
-          {bytes.length > BASE64_PREVIEW_BYTES && (
-            <span className="block pt-2 text-muted-foreground italic">
-              … gekürzt, vollständiger Wert über „Base64“ kopieren
-            </span>
-          )}
+          <AnimatePresence initial={false}>
+            {bytes.length > BASE64_PREVIEW_BYTES && (
+              <motion.span
+                key="presence"
+                {...presence("rise")}
+                className="block pt-2 text-muted-foreground italic"
+              >
+                … gekürzt, vollständiger Wert über „Base64“ kopieren
+              </motion.span>
+            )}
+          </AnimatePresence>
         </pre>
       )}
     </div>

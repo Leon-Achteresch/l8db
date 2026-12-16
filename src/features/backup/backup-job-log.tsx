@@ -1,9 +1,11 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Progress } from "@/components/ui/progress";
 import { formatBytes } from "@/lib/backup";
 import { useBackupJobs } from "@/lib/backup-runner";
+import { appear, presence } from "@/lib/motion-presets";
 import { cancelTask, isTaskActive, useTasksStore } from "@/lib/tasks";
 
 interface BackupJobLogProps {
@@ -41,30 +43,48 @@ export function BackupJobLog({ jobId }: BackupJobLogProps) {
                   ? "Fehlgeschlagen"
                   : "Protokoll"}
         </span>
-        {task?.cancellable && active && (
-          <Button
-            variant="outline"
-            size="xs"
-            disabled={task.status === "cancelling"}
-            onClick={() => void cancelTask(jobId).catch((error) => toast.error(String(error)))}
-          >
-            Abbrechen
-          </Button>
-        )}
+        <AnimatePresence initial={false}>
+          {task?.cancellable && active && (
+            <PresenceButton
+              key="presence"
+              variant="outline"
+              size="xs"
+              disabled={task.status === "cancelling"}
+              onClick={() => void cancelTask(jobId).catch((error) => toast.error(String(error)))}
+            >
+              Abbrechen
+            </PresenceButton>
+          )}
+        </AnimatePresence>
       </div>
       {active && progress !== null && <Progress value={progress} />}
-      {outcome && (
-        <p className="text-xs text-muted-foreground">
-          {outcome.path && <span className="font-mono">{outcome.path}</span>}
-          {outcome.bytes != null && ` · ${formatBytes(outcome.bytes)}`} ·{" "}
-          {(outcome.durationMs / 1000).toFixed(1)} s
-        </p>
-      )}
-      {task?.error && (
-        <p role="alert" className="whitespace-pre-wrap break-words text-xs text-destructive">
-          {task.error}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {outcome && (
+          <motion.p key="presence" {...presence("rise")} className="text-xs text-muted-foreground">
+            <AnimatePresence initial={false}>
+              {outcome.path && (
+                <motion.span key="presence" {...appear("fade")} className="font-mono">
+                  {outcome.path}
+                </motion.span>
+              )}
+            </AnimatePresence>
+            {outcome.bytes != null && ` · ${formatBytes(outcome.bytes)}`} ·{" "}
+            {(outcome.durationMs / 1000).toFixed(1)} s
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {task?.error && (
+          <motion.p
+            key="presence"
+            {...presence("drop")}
+            role="alert"
+            className="whitespace-pre-wrap break-words text-xs text-destructive"
+          >
+            {task.error}
+          </motion.p>
+        )}
+      </AnimatePresence>
       <pre
         ref={logRef}
         className="max-h-72 min-h-24 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/40 p-2 font-mono text-[11px]"

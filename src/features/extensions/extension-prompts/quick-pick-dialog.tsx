@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -9,6 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import type { ActivePrompt } from "@/lib/extensions/prompts";
+import { appear } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 
 export function QuickPickDialog({
@@ -124,9 +126,17 @@ export function QuickPickDialog({
               </div>
             );
           })}
-          {visible.length === 0 && (
-            <p className="px-3 py-4 text-sm text-muted-foreground">Keine Treffer.</p>
-          )}
+          <AnimatePresence initial={false}>
+            {visible.length === 0 && (
+              <motion.p
+                key="presence"
+                {...appear("fade")}
+                className="px-3 py-4 text-sm text-muted-foreground"
+              >
+                Keine Treffer.
+              </motion.p>
+            )}
+          </AnimatePresence>
         </div>
         {prompt.canPickMany && (
           <DialogFooter>

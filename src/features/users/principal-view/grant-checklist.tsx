@@ -1,10 +1,12 @@
 import { SearchIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { MAX_GRANT_ROWS } from "@/features/users/principal-view/object-privileges";
 import type { GrantFlags } from "@/features/users/principal-view/principal-draft";
+import { appear, presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 
 interface GrantChecklistProps {
@@ -77,7 +79,13 @@ export function GrantChecklist({
       <div className="flex h-6 items-center gap-2.5 px-2 font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
         <span className="flex-1" />
         <span className="w-14 text-center">Admin</span>
-        {withDefault && <span className="w-14 text-center">Default</span>}
+        <AnimatePresence initial={false}>
+          {withDefault && (
+            <motion.span key="presence" {...presence("fade")} className="w-14 text-center">
+              Default
+            </motion.span>
+          )}
+        </AnimatePresence>
       </div>
       <div className="flex flex-col">
         {visible.slice(0, MAX_GRANT_ROWS).map(({ name, system }) => {
@@ -132,14 +140,28 @@ export function GrantChecklist({
             </div>
           );
         })}
-        {visible.length === 0 && (
-          <p className="px-2 py-3 text-[13px] text-muted-foreground">Keine Treffer.</p>
-        )}
-        {visible.length > MAX_GRANT_ROWS && (
-          <p className="px-2 py-2 text-xs text-muted-foreground tabular-nums">
-            {MAX_GRANT_ROWS} von {visible.length}
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {visible.length === 0 && (
+            <motion.p
+              key="presence"
+              {...appear("rise")}
+              className="px-2 py-3 text-[13px] text-muted-foreground"
+            >
+              Keine Treffer.
+            </motion.p>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {visible.length > MAX_GRANT_ROWS && (
+            <motion.p
+              key="presence"
+              {...appear("rise")}
+              className="px-2 py-2 text-xs text-muted-foreground tabular-nums"
+            >
+              {MAX_GRANT_ROWS} von {visible.length}
+            </motion.p>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

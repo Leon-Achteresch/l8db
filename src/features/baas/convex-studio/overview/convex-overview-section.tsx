@@ -2,6 +2,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLink, RefreshCw } from "lucide-react";
+import { AnimatePresence } from "motion/react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { convexDataTables } from "@/lib/db/convex-studio-data";
 import { convexStudioSettingsStats } from "@/lib/db/convex-studio-settings";
@@ -90,11 +92,18 @@ export function ConvexOverviewSection({ deployment }: ConvexStudioSectionProps) 
         ]}
         actions={
           <>
-            {dashboard && (
-              <Button variant="outline" size="sm" onClick={() => void openUrl(dashboard)}>
-                Convex-Dashboard <ExternalLink className="size-3.5" />
-              </Button>
-            )}
+            <AnimatePresence initial={false}>
+              {dashboard && (
+                <PresenceButton
+                  key="presence"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void openUrl(dashboard)}
+                >
+                  Convex-Dashboard <ExternalLink className="size-3.5" />
+                </PresenceButton>
+              )}
+            </AnimatePresence>
             <Button
               variant="outline"
               size="sm"

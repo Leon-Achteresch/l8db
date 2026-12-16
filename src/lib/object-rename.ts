@@ -1,4 +1,4 @@
-import type { ObjectAdminType } from "@/lib/db";
+import type { ObjectAdminType } from "@/lib/db/admin";
 import type { Tab } from "@/lib/table-tabs";
 
 export function renameObjectTab(

@@ -20,6 +20,7 @@ const PASSWORD_KEYS = new Set(["password", "pwd", "pass"]);
 const DATABASE_KEYS = new Set(["databasename", "database", "dbname", "initialcatalog"]);
 
 function decode(value: string): string {
+  if (value.indexOf("%") < 0) return value;
   try {
     return decodeURIComponent(value);
   } catch {
@@ -189,10 +190,26 @@ function parseAuthorityUrl(rest: string, target: JdbcTarget): JdbcTarget | null 
   target.host = decode(host);
   target.port = port;
   target.database = decode(path.split("/")[0] ?? "");
-  for (const pair of query.split(/[&;]/)) {
-    const equals = pair.indexOf("=");
-    if (equals > 0)
-      absorbParam(target, decode(pair.slice(0, equals)), decode(pair.slice(equals + 1)));
+  if (query.length > 0) {
+    let start = 0;
+    const qlen = query.length;
+    while (start <= qlen) {
+      let end = qlen;
+      for (let i = start; i < qlen; i++) {
+        const c = query.charCodeAt(i);
+        if (c === 38 || c === 59) {
+          end = i;
+          break;
+        }
+      }
+      if (end > start) {
+        const eq = query.indexOf("=", start);
+        if (eq > start && eq < end) {
+          absorbParam(target, decode(query.slice(start, eq)), decode(query.slice(eq + 1, end)));
+        }
+      }
+      start = end + 1;
+    }
   }
   return target;
 }

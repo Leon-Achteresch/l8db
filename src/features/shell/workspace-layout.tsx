@@ -20,7 +20,7 @@ import { TableTabs } from "@/features/shell/table-tabs";
 import { WorkspacePendingView } from "@/features/shell/workspace-pending-view";
 import { useActiveConnection } from "@/lib/connections";
 import { isEasyModeTabVisible } from "@/lib/easy-mode";
-import { useConnectionEnvironment } from "@/lib/environments";
+import { useConnectionEnvironment } from "@/lib/environments-core";
 import { useFkDrawerStack } from "@/lib/fk-drawer-stack";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { useRouterSelect } from "@/lib/hooks/use-router-select";
@@ -151,6 +151,10 @@ export function WorkspaceLayout() {
   const selectionKey = usePaneSourceKey(routeKey || null);
   const previousKey = useRef("");
   const dropped = useRef(false);
+  const previewFrame = useRef<number | null>(null);
+  const pendingPreview = useRef<{ operation: Operation; to?: { x: number; y: number } } | null>(
+    null,
+  );
   useTabContentFocus(routeKey, !switchingTab);
 
   useEffect(() => {
@@ -170,8 +174,24 @@ export function WorkspaceLayout() {
       active: routeKey || null,
     });
   };
-  const preview = (operation: Operation, to?: { x: number; y: number }) =>
-    showDropPreview(resolve(operation, to)?.preview ?? null);
+  const cancelScheduledPreview = () => {
+    if (previewFrame.current !== null) {
+      cancelAnimationFrame(previewFrame.current);
+      previewFrame.current = null;
+    }
+    pendingPreview.current = null;
+  };
+  const preview = (operation: Operation, to?: { x: number; y: number }) => {
+    pendingPreview.current = { operation, to };
+    if (previewFrame.current !== null) return;
+    previewFrame.current = requestAnimationFrame(() => {
+      previewFrame.current = null;
+      const next = pendingPreview.current;
+      pendingPreview.current = null;
+      if (!next || dropped.current) return;
+      showDropPreview(resolve(next.operation, next.to)?.preview ?? null);
+    });
+  };
   const masterKeys = () =>
     standaloneTabs(
       useTableTabs.getState().tabs.filter((tab) => isEasyModeTabVisible(tab, easyMode)),
@@ -191,6 +211,7 @@ export function WorkspaceLayout() {
       plugins={plugins}
       onDragStart={() => {
         dropped.current = false;
+        cancelScheduledPreview();
       }}
       onDragOver={(event) => {
         if (dropped.current) event.preventDefault();
@@ -199,6 +220,7 @@ export function WorkspaceLayout() {
       onDragMove={({ operation, to }) => preview(operation, to)}
       onDragEnd={({ operation, canceled, nativeEvent }, manager) => {
         dropped.current = true;
+        cancelScheduledPreview();
         const point =
           nativeEvent instanceof MouseEvent
             ? { x: nativeEvent.clientX, y: nativeEvent.clientY }

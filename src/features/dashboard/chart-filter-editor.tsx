@@ -1,4 +1,6 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -22,6 +24,7 @@ import {
   toLabel,
   variableToken,
 } from "@/lib/dashboards";
+import { appear } from "@/lib/motion-presets";
 import { filterOperatorLabel, operatorNeedsValue, parseFilterList } from "@/lib/sql-filter";
 import { ChartFilterConditionInputs } from "./chart-filter-editor/condition-inputs";
 import { ChartFilterRangeInputs } from "./chart-filter-editor/range-inputs";
@@ -158,63 +161,71 @@ export function ChartFilterEditor({
           Dieser Filter gilt nur für diesen Chart. Die Originaldaten bleiben unverändert.
         </p>
       </div>
-      {categorical && (
-        <div className="flex gap-2">
-          <Button
+      <AnimatePresence initial={false}>
+        {categorical && (
+          <motion.div key="presence" {...appear("rise")} className="flex gap-2">
+            <Button
+              size="xs"
+              variant={mode === "values" ? "secondary" : "ghost"}
+              onClick={() => {
+                setMode("values");
+                setOperator("in");
+                setValue("[]");
+              }}
+            >
+              Werte auswählen
+            </Button>
+            <Button
+              size="xs"
+              variant={mode === "condition" ? "secondary" : "ghost"}
+              onClick={() => {
+                setMode("condition");
+                setOperator("contains");
+                setValue("");
+              }}
+            >
+              Bedingung festlegen
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {!categorical && (
+          <motion.div key="presence" {...appear("rise")} className="flex gap-2">
+            <Button
+              size="xs"
+              variant={mode === "range" ? "secondary" : "ghost"}
+              onClick={() => setMode("range")}
+            >
+              Bereich wählen
+            </Button>
+            <Button
+              size="xs"
+              variant={mode === "condition" ? "secondary" : "ghost"}
+              onClick={() => setMode("condition")}
+            >
+              Bedingung festlegen
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {variables.length > 0 && (
+          <PresenceButton
+            key="presence"
+            exit={false}
             size="xs"
-            variant={mode === "values" ? "secondary" : "ghost"}
+            variant={mode === "variable" ? "secondary" : "ghost"}
             onClick={() => {
-              setMode("values");
-              setOperator("in");
-              setValue("[]");
+              setMode("variable");
+              setOperator(categorical ? "eq" : "lte");
+              setValue(variableToken(variables[0].name));
             }}
           >
-            Werte auswählen
-          </Button>
-          <Button
-            size="xs"
-            variant={mode === "condition" ? "secondary" : "ghost"}
-            onClick={() => {
-              setMode("condition");
-              setOperator("contains");
-              setValue("");
-            }}
-          >
-            Bedingung festlegen
-          </Button>
-        </div>
-      )}
-      {!categorical && (
-        <div className="flex gap-2">
-          <Button
-            size="xs"
-            variant={mode === "range" ? "secondary" : "ghost"}
-            onClick={() => setMode("range")}
-          >
-            Bereich wählen
-          </Button>
-          <Button
-            size="xs"
-            variant={mode === "condition" ? "secondary" : "ghost"}
-            onClick={() => setMode("condition")}
-          >
-            Bedingung festlegen
-          </Button>
-        </div>
-      )}
-      {variables.length > 0 && (
-        <Button
-          size="xs"
-          variant={mode === "variable" ? "secondary" : "ghost"}
-          onClick={() => {
-            setMode("variable");
-            setOperator(categorical ? "eq" : "lte");
-            setValue(variableToken(variables[0].name));
-          }}
-        >
-          An Dashboard-Filter koppeln
-        </Button>
-      )}
+            An Dashboard-Filter koppeln
+          </PresenceButton>
+        )}
+      </AnimatePresence>
       {mode === "variable" ? (
         <div className="space-y-2">
           <div className="flex flex-wrap gap-2">
@@ -281,16 +292,30 @@ export function ChartFilterEditor({
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
-          {query.isFetching && (
-            <p role="status" className="text-xs text-muted-foreground">
-              Verfügbare Werte werden geladen…
-            </p>
-          )}
-          {query.isError && (
-            <p role="alert" className="text-xs text-destructive">
-              {queryErrorMessage(query.error)} · Du kannst stattdessen eine Bedingung festlegen.
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {query.isFetching && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                role="status"
+                className="text-xs text-muted-foreground"
+              >
+                Verfügbare Werte werden geladen…
+              </motion.p>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {query.isError && (
+              <motion.p
+                key="presence"
+                {...appear("drop")}
+                role="alert"
+                className="text-xs text-destructive"
+              >
+                {queryErrorMessage(query.error)} · Du kannst stattdessen eine Bedingung festlegen.
+              </motion.p>
+            )}
+          </AnimatePresence>
           <div className="grid max-h-40 grid-cols-2 gap-2 overflow-y-auto">
             {[...new Set([...chosen, ...values])]
               .filter((v) => v.toLowerCase().includes(search.toLowerCase()))

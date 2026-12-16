@@ -11,6 +11,7 @@ import {
   Rows3Icon,
   WorkflowIcon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useId, useState } from "react";
 import { DateInput } from "@/components/date-input";
 import { SegmentedControl } from "@/components/motion/segmented-control";
@@ -35,6 +36,7 @@ import type {
   Trigger,
   ValidationIssue,
 } from "@/lib/db/automation";
+import { appear } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { ChipsInput } from "./chips-input";
 import { FormRow } from "./form-row";
@@ -313,37 +315,43 @@ export function ScheduleEditor({ schedule, task, tasks, issues, onChange }: Prop
             />
           </FormRow>
         )}
-        {trigger.type === "after_task" && (
-          <div className="flex flex-wrap items-start gap-4">
-            <FormRow label="Nach" error={error("taskId")} className="w-72">
-              <Select
-                value={trigger.taskId}
-                onValueChange={(taskId) => setTrigger({ ...trigger, taskId })}
-              >
-                <SelectTrigger className="w-full rounded-lg">
-                  <SelectValue placeholder="Task wählen" />
-                </SelectTrigger>
-                <SelectContent searchable>
-                  {tasks
-                    .filter((entry) => entry.task.id !== task.id)
-                    .map((entry) => (
-                      <SelectItem key={entry.task.id} value={entry.task.id}>
-                        {entry.task.name}
-                      </SelectItem>
-                    ))}
-                </SelectContent>
-              </Select>
-            </FormRow>
-            <FormRow label="Wenn" bind={false} className="w-72">
-              <SegmentedControl
-                label="Wenn"
-                value={trigger.on}
-                options={OUTCOMES}
-                onChange={(on) => setTrigger({ ...trigger, on })}
-              />
-            </FormRow>
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {trigger.type === "after_task" && (
+            <motion.div
+              key="presence"
+              {...appear("rise")}
+              className="flex flex-wrap items-start gap-4"
+            >
+              <FormRow label="Nach" error={error("taskId")} className="w-72">
+                <Select
+                  value={trigger.taskId}
+                  onValueChange={(taskId) => setTrigger({ ...trigger, taskId })}
+                >
+                  <SelectTrigger className="w-full rounded-lg">
+                    <SelectValue placeholder="Task wählen" />
+                  </SelectTrigger>
+                  <SelectContent searchable>
+                    {tasks
+                      .filter((entry) => entry.task.id !== task.id)
+                      .map((entry) => (
+                        <SelectItem key={entry.task.id} value={entry.task.id}>
+                          {entry.task.name}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </FormRow>
+              <FormRow label="Wenn" bind={false} className="w-72">
+                <SegmentedControl
+                  label="Wenn"
+                  value={trigger.on}
+                  options={OUTCOMES}
+                  onChange={(on) => setTrigger({ ...trigger, on })}
+                />
+              </FormRow>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       <SchedulePreview schedule={schedule} taskNames={taskNames} blocked={firstError} />

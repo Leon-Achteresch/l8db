@@ -3,10 +3,11 @@ import { writeTextFile } from "@tauri-apps/plugin-fs";
 import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { copyWithToast } from "@/lib/clipboard";
 import type { QueryResult } from "@/lib/db";
 import type { DataExportFormat } from "@/lib/export-formats";
 import { useActiveMasks } from "@/lib/masking-display";
-import { resultJsonRows } from "../query-result-masking";
+import { serializeResultJson } from "../query-result-masking";
 import { MAX_RESULT_ROWS } from "./constants";
 import { type FullResultLoader, loadFullResult } from "./load-full-result";
 
@@ -24,12 +25,7 @@ export function useResultExport(result: QueryResult | null, loadAll?: FullResult
   const { active: masks } = useActiveMasks(result?.columns ?? []);
 
   const exportOpen = csvExportOpen || xlsxExportOpen || dataExportFormat !== null;
-  const [exportSource, setExportSource] = useState<QueryResult | null>(null);
-  if (exportSource !== source && (exportOpen || exportSource)) {
-    setExportSource(exportOpen ? source : null);
-  }
-
-  const exportRows = exportSource?.rows ?? NO_ROWS;
+  const exportRows = exportOpen ? (source?.rows ?? NO_ROWS) : NO_ROWS;
 
   const needsFull = Boolean(result?.autoLimit) && source === result;
   const partial =
@@ -37,9 +33,15 @@ export function useResultExport(result: QueryResult | null, loadAll?: FullResult
     ((needsFull && !loadAll) || Boolean(source.truncated && source.rows.length >= MAX_RESULT_ROWS));
 
   const startExport = useCallback(
-    async (format: "json" | "csv" | "xlsx" | DataExportFormat) => {
+    async (format: "json" | "copy-json" | "csv" | "xlsx" | DataExportFormat) => {
       if (!result || !source || exportPending.current) return;
-      if (format === "json" && !result.columns.length) return;
+      if ((format === "json" || format === "copy-json") && !result.columns.length) return;
+      if ((!needsFull || !loadAll) && format !== "json" && format !== "copy-json") {
+        if (format === "csv") setCsvExportOpen(true);
+        else if (format === "xlsx") setXlsxExportOpen(true);
+        else setDataExportFormat(format);
+        return;
+      }
       exportPending.current = true;
       setExporting(true);
       const readResult = async () => {
@@ -49,6 +51,11 @@ export function useResultExport(result: QueryResult | null, loadAll?: FullResult
         return loaded;
       };
       try {
+        if (format === "copy-json") {
+          const current = await readResult();
+          if (current) await copyWithToast(serializeResultJson(current, masks), "JSON");
+          return;
+        }
         if (format === "json") {
           const path = await save({
             defaultPath: "query-result.json",
@@ -56,8 +63,7 @@ export function useResultExport(result: QueryResult | null, loadAll?: FullResult
           });
           if (!path) return;
           const current = await readResult();
-          if (current)
-            await writeTextFile(path, JSON.stringify(resultJsonRows(current, masks), null, 2));
+          if (current) await writeTextFile(path, serializeResultJson(current, masks));
           return;
         }
         if (!(await readResult())) return;
@@ -78,6 +84,7 @@ export function useResultExport(result: QueryResult | null, loadAll?: FullResult
   const openXlsxExport = () => void startExport("xlsx");
   const openDataExport = (format: DataExportFormat) => void startExport(format);
   const handleExportJson = () => startExport("json");
+  const handleCopyJson = () => startExport("copy-json");
 
   return {
     exporting,
@@ -94,6 +101,7 @@ export function useResultExport(result: QueryResult | null, loadAll?: FullResult
     openDataExport,
     exportRows,
     handleExportJson,
+    handleCopyJson,
   };
 }
 

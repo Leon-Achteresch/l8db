@@ -2,14 +2,19 @@ use serde::Serialize;
 use std::collections::HashSet;
 use std::sync::Mutex;
 use sysinfo::{MemoryRefreshKind, Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+use tauri::{Manager, Runtime};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessStats {
     pub memory_bytes: u64,
+    pub host_memory_bytes: u64,
     pub footprint_bytes: Option<u64>,
+    pub host_footprint_bytes: Option<u64>,
     pub cpu_percent: Option<f32>,
+    pub host_cpu_percent: Option<f32>,
     pub processes: u32,
+    pub windows: u32,
     pub total_memory_bytes: u64,
     pub cores: u32,
 }
@@ -17,10 +22,12 @@ pub struct ProcessStats {
 static SYSTEM: Mutex<Option<System>> = Mutex::new(None);
 
 #[tauri::command]
-pub async fn process_stats() -> Result<ProcessStats, String> {
-    tauri::async_runtime::spawn_blocking(sample)
+pub async fn process_stats<R: Runtime>(app: tauri::AppHandle<R>) -> Result<ProcessStats, String> {
+    let windows = u32::try_from(app.webview_windows().len()).unwrap_or(u32::MAX);
+    let stats = tauri::async_runtime::spawn_blocking(sample)
         .await
-        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())??;
+    Ok(ProcessStats { windows, ..stats })
 }
 
 pub fn sample() -> Result<ProcessStats, String> {
@@ -44,7 +51,9 @@ pub fn sample() -> Result<ProcessStats, String> {
     );
     system.refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
     let own = Pid::from_u32(std::process::id());
+    let own_u32 = own.as_u32();
     let mut members = HashSet::from([own]);
+    let mut first_pass = true;
     loop {
         let before = members.len();
         for (pid, process) in system.processes() {
@@ -57,33 +66,45 @@ pub fn sample() -> Result<ProcessStats, String> {
                         .process(parent)
                         .is_some_and(|parent| process.start_time() >= parent.start_time())
             });
-            if child || responsible_for(pid.as_u32()) == Some(own.as_u32()) {
+            if child || (first_pass && responsible_for(pid.as_u32()) == Some(own_u32)) {
                 members.insert(*pid);
             }
         }
+        first_pass = false;
         if members.len() == before {
             break;
         }
     }
     let mut memory_bytes = 0;
+    let mut host_memory_bytes = 0;
     let mut footprint_bytes = Some(0);
+    let mut host_footprint_bytes = None;
     let mut cpu = 0.0;
+    let mut host_cpu = 0.0;
     let mut processes = 0;
     for pid in &members {
         if let Some(process) = system.process(*pid) {
+            let bytes = footprint(pid.as_u32());
+            if *pid == own {
+                host_memory_bytes = process.memory();
+                host_footprint_bytes = bytes;
+                host_cpu = process.cpu_usage();
+            }
             memory_bytes += process.memory();
-            footprint_bytes = footprint_bytes
-                .zip(footprint(pid.as_u32()))
-                .map(|(sum, bytes)| sum + bytes);
+            footprint_bytes = footprint_bytes.zip(bytes).map(|(sum, bytes)| sum + bytes);
             cpu += process.cpu_usage();
             processes += 1;
         }
     }
     Ok(ProcessStats {
         memory_bytes,
+        host_memory_bytes,
         footprint_bytes,
+        host_footprint_bytes,
         cpu_percent: (!first).then_some(cpu),
+        host_cpu_percent: (!first).then_some(host_cpu),
         processes,
+        windows: 0,
         total_memory_bytes: system.total_memory(),
         cores: std::thread::available_parallelism()
             .map(|count| count.get() as u32)
@@ -160,7 +181,15 @@ mod tests {
         #[cfg(not(target_os = "macos"))]
         assert!(first.footprint_bytes.is_none());
         assert!(first.processes >= 1);
+        assert!(first.host_memory_bytes > 0 && first.host_memory_bytes <= first.memory_bytes);
+        #[cfg(target_os = "macos")]
+        assert!(first
+            .host_footprint_bytes
+            .zip(first.footprint_bytes)
+            .is_some_and(|(host, total)| host > 0 && host <= total));
         assert!(first.cpu_percent.is_none());
+        assert!(first.host_cpu_percent.is_none());
+        assert_eq!(first.windows, 0);
         assert!(first.total_memory_bytes >= first.memory_bytes);
         assert!(first.cores >= 1);
         let mut timings = Vec::new();
@@ -169,6 +198,10 @@ mod tests {
             let next = sample().unwrap();
             timings.push(started.elapsed().as_secs_f64() * 1000.0);
             assert!(next.cpu_percent.is_some_and(|cpu| cpu >= 0.0));
+            assert!(next
+                .host_cpu_percent
+                .zip(next.cpu_percent)
+                .is_some_and(|(host, total)| host >= 0.0 && host <= total));
         }
         timings.sort_by(f64::total_cmp);
         let median = timings[timings.len() / 2];

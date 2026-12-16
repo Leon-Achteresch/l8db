@@ -15,25 +15,23 @@ export function fileKey(path: string): string {
   return `file|${path.trim().replace(/^(sqlite|duckdb|file):(\/\/)?/i, "")}`;
 }
 
+const paramCollator = new Intl.Collator();
+
 export function identityKey(
   kind: DatabaseKind,
   identity: EndpointIdentity,
   ssh?: SshIdentity | null,
   proxy?: NetworkProxy | null,
 ): string {
-  const params = [...identity.params]
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([key, value]) => `${key}=${value}`)
-    .join(",");
-  return [
-    kind,
-    identity.transport,
-    identity.host,
-    identity.port ?? "",
-    identity.database,
-    identity.schema,
-    identity.user,
-    networkKey(ssh, proxy),
-    params,
-  ].join("|");
+  const rawParams = identity.params;
+  let params = "";
+  if (rawParams.length === 1) {
+    params = `${rawParams[0][0]}=${rawParams[0][1]}`;
+  } else if (rawParams.length > 1) {
+    const sorted = rawParams.slice().sort(([left], [right]) => paramCollator.compare(left, right));
+    const parts = new Array<string>(sorted.length);
+    for (let i = 0; i < sorted.length; i++) parts[i] = `${sorted[i][0]}=${sorted[i][1]}`;
+    params = parts.join(",");
+  }
+  return `${kind}|${identity.transport}|${identity.host}|${identity.port ?? ""}|${identity.database}|${identity.schema}|${identity.user}|${networkKey(ssh, proxy)}|${params}`;
 }

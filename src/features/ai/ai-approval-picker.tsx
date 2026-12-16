@@ -1,4 +1,5 @@
 import { ShieldCheck } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { NewBadge } from "@/components/new-badge";
 import {
   DropdownMenu,
@@ -11,6 +12,7 @@ import {
 import { useAiStore } from "@/lib/ai/store";
 import type { AiProfile } from "@/lib/db/ai";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 
 const MODES = [
@@ -47,7 +49,13 @@ export function AiApprovalPicker({ profile, disabled }: Props) {
           )}
         >
           <ShieldCheck className="size-3.5 shrink-0" />
-          {current.id && <span className="truncate">{current.name}</span>}
+          <AnimatePresence initial={false}>
+            {current.id && (
+              <motion.span key="presence" {...presence("fade")} className="truncate">
+                {current.name}
+              </motion.span>
+            )}
+          </AnimatePresence>
           {feature.isNew && <NewBadge />}
         </button>
       </DropdownMenuTrigger>

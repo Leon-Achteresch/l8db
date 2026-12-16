@@ -1,9 +1,12 @@
 import { CheckCircle2Icon, RotateCcwIcon, UploadIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { type ComponentProps, type ComponentType, useId } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import type { useCsvFileCheck } from "./csv-import-panel/use-csv-file-check";
 
@@ -116,24 +119,34 @@ export function CsvFileCheck({
           )}
           <span className="min-w-0">
             {status.title}
-            {check.checking && (
-              <span className="tabular-nums">
-                {" "}
-                ·{" "}
-                {check.checkedRows === null
-                  ? "Datensätze unbekannt"
-                  : `${count(check.checkedRows)} Datensätze gelesen`}
-              </span>
-            )}
+            <AnimatePresence initial={false}>
+              {check.checking && (
+                <motion.span key="presence" {...presence("fade")} className="tabular-nums">
+                  {" "}
+                  ·{" "}
+                  {check.checkedRows === null
+                    ? "Datensätze unbekannt"
+                    : `${count(check.checkedRows)} Datensätze gelesen`}
+                </motion.span>
+              )}
+            </AnimatePresence>
           </span>
         </p>
         <div className="ml-auto flex items-center gap-1.5">
-          {status.repick && onPickFile && (
-            <Button size="sm" variant="outline" disabled={importing} onClick={onPickFile}>
-              <UploadIcon />
-              Datei neu wählen
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {status.repick && onPickFile && (
+              <PresenceButton
+                key="presence"
+                size="sm"
+                variant="outline"
+                disabled={importing}
+                onClick={onPickFile}
+              >
+                <UploadIcon />
+                Datei neu wählen
+              </PresenceButton>
+            )}
+          </AnimatePresence>
           <Button
             ref={feature.ref}
             size="sm"
@@ -149,75 +162,102 @@ export function CsvFileCheck({
           </Button>
         </div>
       </div>
-      {check.error && (
-        <p className="mx-4 mb-2 break-words rounded-md bg-destructive/5 px-3 py-1.5 font-mono text-destructive">
-          {check.error}
-        </p>
-      )}
-      {read && (
-        <p className="px-4 pb-2 text-muted-foreground tabular-nums">
-          {count(report.checked_rows)} Datensätze gelesen · Dateistand{" "}
-          {report.source_modified_ms === null
-            ? "unbekannt"
-            : new Date(report.source_modified_ms).toLocaleString("de-DE")}
-          {report.status === "complete" &&
-            " · Nicht geprüft: Datentypen, Unique, Fremdschlüssel, Trigger, Serverimport"}
-        </p>
-      )}
-      {status.issues && report && report.issues.length > 0 && (
-        <div className="mx-4 mb-2 overflow-x-auto rounded-md bg-muted/40 px-3 py-1.5">
-          <table className="w-full text-left tabular-nums">
-            <caption className="sr-only">
-              Erste {report.issues.length} von {count(report.error_count)} Befunden
-            </caption>
-            <thead className="text-[11px] text-muted-foreground">
-              <tr>
-                <th scope="col" className="py-1 pr-3 font-medium whitespace-nowrap">
-                  Datensatz
-                </th>
-                <th scope="col" className="py-1 pr-3 font-medium whitespace-nowrap">
-                  Dateizeile
-                </th>
-                <th scope="col" className="w-full min-w-40 py-1 font-medium">
-                  Befund
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {report.issues.map((issue) => (
-                <tr key={`${issue.row}:${issue.kind}:${issue.column ?? ""}`} className="align-top">
-                  <td className="py-0.5 pr-3 whitespace-nowrap">
-                    {issue.row === 0 ? "Kopfzeile" : count(issue.row)}
-                  </td>
-                  <td className="py-0.5 pr-3 whitespace-nowrap">
-                    {issue.line > 0 ? (
-                      count(issue.line)
-                    ) : (
-                      <>
-                        <span aria-hidden className="text-muted-foreground">
-                          –
-                        </span>
-                        <span className="sr-only">unbekannt</span>
-                      </>
-                    )}
-                  </td>
-                  <td className="py-0.5">
-                    {issue.column && (
-                      <span className="mr-1 font-mono break-all">{issue.column}</span>
-                    )}{" "}
-                    {issue.message}
-                  </td>
+      <AnimatePresence initial={false}>
+        {check.error && (
+          <motion.p
+            key="presence"
+            {...presence("drop")}
+            className="mx-4 mb-2 break-words rounded-md bg-destructive/5 px-3 py-1.5 font-mono text-destructive"
+          >
+            {check.error}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {read && (
+          <motion.p
+            key="presence"
+            {...presence("rise")}
+            className="px-4 pb-2 text-muted-foreground tabular-nums"
+          >
+            {count(report.checked_rows)} Datensätze gelesen · Dateistand{" "}
+            {report.source_modified_ms === null
+              ? "unbekannt"
+              : new Date(report.source_modified_ms).toLocaleString("de-DE")}
+            {report.status === "complete" &&
+              " · Nicht geprüft: Datentypen, Unique, Fremdschlüssel, Trigger, Serverimport"}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {status.issues && report && report.issues.length > 0 && (
+          <motion.div
+            key="presence"
+            {...presence("rise")}
+            className="mx-4 mb-2 overflow-x-auto rounded-md bg-muted/40 px-3 py-1.5"
+          >
+            <table className="w-full text-left tabular-nums">
+              <caption className="sr-only">
+                Erste {report.issues.length} von {count(report.error_count)} Befunden
+              </caption>
+              <thead className="text-[11px] text-muted-foreground">
+                <tr>
+                  <th scope="col" className="py-1 pr-3 font-medium whitespace-nowrap">
+                    Datensatz
+                  </th>
+                  <th scope="col" className="py-1 pr-3 font-medium whitespace-nowrap">
+                    Dateizeile
+                  </th>
+                  <th scope="col" className="w-full min-w-40 py-1 font-medium">
+                    Befund
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          {rest > 0 && (
-            <p className="py-1 text-muted-foreground tabular-nums">
-              +{count(rest)} weitere {rest === 1 ? "Befund" : "Befunde"}
-            </p>
-          )}
-        </div>
-      )}
+              </thead>
+              <tbody>
+                {report.issues.map((issue) => (
+                  <tr
+                    key={`${issue.row}:${issue.kind}:${issue.column ?? ""}`}
+                    className="align-top"
+                  >
+                    <td className="py-0.5 pr-3 whitespace-nowrap">
+                      {issue.row === 0 ? "Kopfzeile" : count(issue.row)}
+                    </td>
+                    <td className="py-0.5 pr-3 whitespace-nowrap">
+                      {issue.line > 0 ? (
+                        count(issue.line)
+                      ) : (
+                        <>
+                          <span aria-hidden className="text-muted-foreground">
+                            –
+                          </span>
+                          <span className="sr-only">unbekannt</span>
+                        </>
+                      )}
+                    </td>
+                    <td className="py-0.5">
+                      {issue.column && (
+                        <span className="mr-1 font-mono break-all">{issue.column}</span>
+                      )}{" "}
+                      {issue.message}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <AnimatePresence initial={false}>
+              {rest > 0 && (
+                <motion.p
+                  key="presence"
+                  {...presence("rise")}
+                  className="py-1 text-muted-foreground tabular-nums"
+                >
+                  +{count(rest)} weitere {rest === 1 ? "Befund" : "Befunde"}
+                </motion.p>
+              )}
+            </AnimatePresence>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   );
 }

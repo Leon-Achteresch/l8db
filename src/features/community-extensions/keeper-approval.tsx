@@ -1,7 +1,9 @@
+import { AnimatePresence, motion } from "motion/react";
 import { type FormEvent, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import type { Json } from "@/lib/extensions/contracts";
+import { appear, presence } from "@/lib/motion-presets";
 import type { VaultStatus } from "./password-manager";
 import { VaultField } from "./vault-field";
 
@@ -56,7 +58,13 @@ export function KeeperApproval({
             </Button>
           ))}
         </div>
-        {status.detail && <p className="text-xs text-destructive">{status.detail}</p>}
+        <AnimatePresence initial={false}>
+          {status.detail && (
+            <motion.p key="presence" {...presence("drop")} className="text-xs text-destructive">
+              {status.detail}
+            </motion.p>
+          )}
+        </AnimatePresence>
         <Button size="sm" variant="ghost" disabled={busy} onClick={onCancel}>
           Abbrechen
         </Button>
@@ -73,26 +81,34 @@ export function KeeperApproval({
           ? "Keeper möchte dieses Gerät bestätigen. Wähle, wie du die Anmeldung freigibst."
           : "Gib den Code aus deiner Authenticator-App oder SMS ein."}
       </p>
-      {device && (
-        <div className="flex flex-wrap gap-2">
-          {METHODS.map((method) => (
-            <Button
-              key={method.id}
-              type="button"
-              size="sm"
-              variant={sent === method.id ? "secondary" : "outline"}
-              disabled={busy}
-              onClick={() => {
-                setSent(method.id);
-                onAnswer({ method: method.id });
-              }}
-            >
-              {method.label}
-            </Button>
-          ))}
-        </div>
-      )}
-      {device && sent && <p className="text-xs text-muted-foreground">{SENT[sent]}</p>}
+      <AnimatePresence initial={false}>
+        {device && (
+          <motion.div key="presence" {...appear("rise")} className="flex flex-wrap gap-2">
+            {METHODS.map((method) => (
+              <Button
+                key={method.id}
+                type="button"
+                size="sm"
+                variant={sent === method.id ? "secondary" : "outline"}
+                disabled={busy}
+                onClick={() => {
+                  setSent(method.id);
+                  onAnswer({ method: method.id });
+                }}
+              >
+                {method.label}
+              </Button>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {device && sent && (
+          <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+            {SENT[sent]}
+          </motion.p>
+        )}
+      </AnimatePresence>
       <VaultField
         label={device ? "Bestätigungscode (optional)" : "Bestätigungscode"}
         inputMode="numeric"
@@ -101,7 +117,13 @@ export function KeeperApproval({
         value={code}
         onChange={(event) => setCode(event.target.value)}
       />
-      {status.detail && <p className="text-xs text-destructive">{status.detail}</p>}
+      <AnimatePresence initial={false}>
+        {status.detail && (
+          <motion.p key="presence" {...presence("drop")} className="text-xs text-destructive">
+            {status.detail}
+          </motion.p>
+        )}
+      </AnimatePresence>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" size="sm" disabled={busy || (!device && !code.trim())}>
           {busy && <Spinner />}

@@ -1,4 +1,5 @@
 import { CheckIcon, PlugZapIcon, TriangleAlertIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { type KeyboardEvent, useState } from "react";
 import { toast } from "sonner";
 import { SegmentedControl } from "@/components/motion/segmented-control";
@@ -15,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { SyncSecretField } from "@/features/settings/sync-secret-field";
 import { SYNC_GITHUB_ACCOUNT, SYNC_WEBDAV_ACCOUNT, syncTest } from "@/lib/db/sync";
+import { appear, presence } from "@/lib/motion-presets";
 import { resultToast } from "@/lib/result-toast";
 import { errorMessage } from "@/lib/sync/controller";
 import {
@@ -82,105 +84,127 @@ export function SyncProviderForm() {
           ]}
         />
       </div>
-      {draft.provider === "webdav" && (
-        <div className="grid gap-2 @min-[38rem]:grid-cols-2">
-          <Input
-            aria-label="WebDAV-URL"
-            placeholder="https://cloud.example.com/remote.php/dav/files/benutzer"
-            value={draft.webdavUrl}
-            onChange={(event) => edit({ webdavUrl: event.target.value })}
-            onKeyDown={onEnter}
-            className="h-8 text-xs @min-[38rem]:col-span-2"
-          />
-          <Input
-            aria-label="WebDAV-Benutzer"
-            placeholder="Benutzername"
-            value={state.webdavUser}
-            onChange={(event) => state.configure({ webdavUser: event.target.value })}
-            className="h-8 text-xs"
-          />
-          <Input
-            aria-label="Dateipfad auf dem Server"
-            placeholder="/l8db/l8db-sync.json"
-            value={draft.webdavPath}
-            onChange={(event) => edit({ webdavPath: event.target.value })}
-            onKeyDown={onEnter}
-            className="h-8 text-xs"
-          />
-          <div className="@min-[38rem]:col-span-2">
-            <SyncSecretField
-              kind="webdav"
-              account={SYNC_WEBDAV_ACCOUNT}
-              label="WebDAV-Passwort"
-              placeholder="Passwort oder App-Passwort"
-            />
-          </div>
-          {insecure && (
-            <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-2 text-xs @min-[38rem]:col-span-2">
-              <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0 text-destructive" />
-              <div className="flex-1 space-y-2">
-                <p>
-                  Die URL nutzt unverschlüsseltes HTTP. Passwort und Sync-Daten wären im Netzwerk
-                  lesbar. Nutzen Sie nach Möglichkeit HTTPS.
-                </p>
-                <div className="flex items-center gap-2">
-                  <Switch
-                    checked={state.webdavAllowInsecure}
-                    onCheckedChange={(checked) => state.configure({ webdavAllowInsecure: checked })}
-                    aria-label="Unverschlüsseltes HTTP erlauben"
-                  />
-                  <span>Unverschlüsseltes HTTP trotzdem erlauben</span>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-      {draft.provider === "gist" && (
-        <div className="space-y-2">
-          <SyncSecretField
-            kind="github"
-            account={SYNC_GITHUB_ACCOUNT}
-            label="GitHub-Token"
-            placeholder="Personal Access Token mit Scope „gist“"
-          />
-          <Input
-            aria-label="Gist-ID"
-            placeholder="Bestehende Gist-ID (leer lassen für neuen Secret Gist)"
-            value={draft.gistId}
-            onChange={(event) => edit({ gistId: event.target.value })}
-            onKeyDown={onEnter}
-            className="h-8 w-full max-w-sm text-xs"
-          />
-          <p className="text-xs text-muted-foreground">
-            Secret Gists sind nur nicht gelistet, aber nicht privat: Wer die Adresse kennt, kann sie
-            lesen. Aktivieren Sie deshalb die vollständige Verschlüsselung, wenn die Daten
-            vertraulich sind. GitHub bietet für Gists keine atomaren Schreibbedingungen: l8db prüft
-            die Gist-Version direkt vor dem Speichern, ein Schreibzugriff eines anderen Rechners in
-            den Millisekunden dazwischen kann trotzdem überschrieben werden. Ältere Stände bleiben
-            in der Revisionshistorie des Gists erhalten.
-          </p>
-        </div>
-      )}
-      {draft.provider && (
-        <div className="flex flex-wrap gap-2">
-          {dirty && (
-            <Button size="sm" onClick={() => commit(draft)}>
-              <CheckIcon className="size-3.5" />
-              Übernehmen
-            </Button>
-          )}
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={dirty || !target || testing || (insecure && !state.webdavAllowInsecure)}
-            onClick={() => void test()}
+      <AnimatePresence initial={false}>
+        {draft.provider === "webdav" && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="grid gap-2 @min-[38rem]:grid-cols-2"
           >
-            <PlugZapIcon className="size-3.5" />
-            Verbindung testen
-          </Button>
-        </div>
-      )}
+            <Input
+              aria-label="WebDAV-URL"
+              placeholder="https://cloud.example.com/remote.php/dav/files/benutzer"
+              value={draft.webdavUrl}
+              onChange={(event) => edit({ webdavUrl: event.target.value })}
+              onKeyDown={onEnter}
+              className="h-8 text-xs @min-[38rem]:col-span-2"
+            />
+            <Input
+              aria-label="WebDAV-Benutzer"
+              placeholder="Benutzername"
+              value={state.webdavUser}
+              onChange={(event) => state.configure({ webdavUser: event.target.value })}
+              className="h-8 text-xs"
+            />
+            <Input
+              aria-label="Dateipfad auf dem Server"
+              placeholder="/l8db/l8db-sync.json"
+              value={draft.webdavPath}
+              onChange={(event) => edit({ webdavPath: event.target.value })}
+              onKeyDown={onEnter}
+              className="h-8 text-xs"
+            />
+            <div className="@min-[38rem]:col-span-2">
+              <SyncSecretField
+                kind="webdav"
+                account={SYNC_WEBDAV_ACCOUNT}
+                label="WebDAV-Passwort"
+                placeholder="Passwort oder App-Passwort"
+              />
+            </div>
+            <AnimatePresence initial={false}>
+              {insecure && (
+                <motion.div
+                  key="presence"
+                  {...presence("drop")}
+                  className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-2 text-xs @min-[38rem]:col-span-2"
+                >
+                  <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0 text-destructive" />
+                  <div className="flex-1 space-y-2">
+                    <p>
+                      Die URL nutzt unverschlüsseltes HTTP. Passwort und Sync-Daten wären im
+                      Netzwerk lesbar. Nutzen Sie nach Möglichkeit HTTPS.
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <Switch
+                        checked={state.webdavAllowInsecure}
+                        onCheckedChange={(checked) =>
+                          state.configure({ webdavAllowInsecure: checked })
+                        }
+                        aria-label="Unverschlüsseltes HTTP erlauben"
+                      />
+                      <span>Unverschlüsseltes HTTP trotzdem erlauben</span>
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {draft.provider === "gist" && (
+          <motion.div key="presence" {...appear("rise")} className="space-y-2">
+            <SyncSecretField
+              kind="github"
+              account={SYNC_GITHUB_ACCOUNT}
+              label="GitHub-Token"
+              placeholder="Personal Access Token mit Scope „gist“"
+            />
+            <Input
+              aria-label="Gist-ID"
+              placeholder="Bestehende Gist-ID (leer lassen für neuen Secret Gist)"
+              value={draft.gistId}
+              onChange={(event) => edit({ gistId: event.target.value })}
+              onKeyDown={onEnter}
+              className="h-8 w-full max-w-sm text-xs"
+            />
+            <p className="text-xs text-muted-foreground">
+              Secret Gists sind nur nicht gelistet, aber nicht privat: Wer die Adresse kennt, kann
+              sie lesen. Aktivieren Sie deshalb die vollständige Verschlüsselung, wenn die Daten
+              vertraulich sind. GitHub bietet für Gists keine atomaren Schreibbedingungen: l8db
+              prüft die Gist-Version direkt vor dem Speichern, ein Schreibzugriff eines anderen
+              Rechners in den Millisekunden dazwischen kann trotzdem überschrieben werden. Ältere
+              Stände bleiben in der Revisionshistorie des Gists erhalten.
+            </p>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {draft.provider && (
+          <motion.div key="presence" {...appear("rise")} className="flex flex-wrap gap-2">
+            <AnimatePresence initial={false}>
+              {dirty && (
+                <motion.div key="commit" {...presence("pop")}>
+                  <Button size="sm" onClick={() => commit(draft)}>
+                    <CheckIcon className="size-3.5" />
+                    Übernehmen
+                  </Button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={dirty || !target || testing || (insecure && !state.webdavAllowInsecure)}
+              onClick={() => void test()}
+            >
+              <PlugZapIcon className="size-3.5" />
+              Verbindung testen
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <Dialog
         open={pending !== null}
         onOpenChange={(open) => {

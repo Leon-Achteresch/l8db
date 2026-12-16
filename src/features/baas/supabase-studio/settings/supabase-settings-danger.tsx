@@ -1,10 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Pause, Play, TriangleAlert, Unplug } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import { NameConfirmDialog } from "@/features/versioning/database/name-confirm-dialog";
 import type { SupabaseProject, SupabaseStudioCapabilities } from "@/lib/db";
 import { supabaseStudioSettingsSetPaused } from "@/lib/db/supabase-studio-settings";
+import { presence } from "@/lib/motion-presets";
 import { disconnectSupabase } from "../../disconnect-baas";
 
 type Action = "pause" | "restore" | "disconnect";
@@ -48,29 +51,35 @@ export function SupabaseSettingsDanger({
         <h3 className="text-sm font-semibold">Gefahrenzone</h3>
       </div>
       <div className="mt-4 space-y-3">
-        {capabilities.management && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-background/50 p-3">
-            <div>
-              <p className="text-xs font-medium">
-                {paused ? "Projekt wiederherstellen" : "Projekt pausieren"}
-              </p>
-              <p className="text-[11px] text-muted-foreground">
-                {paused
-                  ? "Startet das pausierte Projekt wieder. Das kann einige Minuten dauern."
-                  : "Stoppt Datenbank und Dienste. Apps können das Projekt bis zur Wiederherstellung nicht nutzen."}
-              </p>
-            </div>
-            <Button
-              variant={paused ? "outline" : "destructive"}
-              size="sm"
-              disabled={busy}
-              onClick={() => setAction(paused ? "restore" : "pause")}
+        <AnimatePresence initial={false}>
+          {capabilities.management && (
+            <motion.div
+              key="presence"
+              {...presence("rise")}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-background/50 p-3"
             >
-              {paused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}
-              {paused ? "Wiederherstellen" : "Pausieren"}
-            </Button>
-          </div>
-        )}
+              <div>
+                <p className="text-xs font-medium">
+                  {paused ? "Projekt wiederherstellen" : "Projekt pausieren"}
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  {paused
+                    ? "Startet das pausierte Projekt wieder. Das kann einige Minuten dauern."
+                    : "Stoppt Datenbank und Dienste. Apps können das Projekt bis zur Wiederherstellung nicht nutzen."}
+                </p>
+              </div>
+              <Button
+                variant={paused ? "outline" : "destructive"}
+                size="sm"
+                disabled={busy}
+                onClick={() => setAction(paused ? "restore" : "pause")}
+              >
+                {paused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}
+                {paused ? "Wiederherstellen" : "Pausieren"}
+              </Button>
+            </motion.div>
+          )}
+        </AnimatePresence>
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-background/50 p-3">
           <div>
             <p className="text-xs font-medium">Von l8db trennen</p>
@@ -89,11 +98,7 @@ export function SupabaseSettingsDanger({
             <Unplug className="size-3.5" /> Trennen
           </Button>
         </div>
-        {error && (
-          <p role="alert" className="text-xs text-destructive">
-            {error}
-          </p>
-        )}
+        <InlineError className="text-xs text-destructive">{error}</InlineError>
       </div>
       {action && (
         <NameConfirmDialog

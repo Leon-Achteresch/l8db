@@ -1,7 +1,8 @@
 import { CornerDownLeft, X } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
 import { connectionError } from "@/lib/connection-url";
-import type { DatabaseKind, ProxyUserInfo } from "@/lib/db";
+import type { DatabaseKind } from "@/lib/db/providers";
+import type { ProxyUserInfo } from "@/lib/db/types";
 import { cn } from "@/lib/utils";
 
 const GROUP_LABELS: Record<string, Record<ProxyUserInfo["category"], string>> = {

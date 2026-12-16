@@ -1,4 +1,5 @@
 import { FolderOpenIcon, Trash2Icon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -17,6 +18,7 @@ import {
   useAnalysisWorkspaces,
 } from "@/lib/analysis-workspaces";
 import { useConnectionsStore } from "@/lib/connections";
+import { presence } from "@/lib/motion-presets";
 
 export function AnalysisWorkspaceDrawer({
   value,
@@ -86,11 +88,17 @@ export function AnalysisWorkspaceDrawer({
           <Button type="submit" size="sm" disabled={!name.trim()} className="w-full">
             Speichern
           </Button>
-          {saved.some((entry) => entry.name === name.trim()) && (
-            <p className="text-xs text-muted-foreground">
-              Der gleichnamige Arbeitsstand wird ersetzt.
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {saved.some((entry) => entry.name === name.trim()) && (
+              <motion.p
+                key="presence"
+                {...presence("rise")}
+                className="text-xs text-muted-foreground"
+              >
+                Der gleichnamige Arbeitsstand wird ersetzt.
+              </motion.p>
+            )}
+          </AnimatePresence>
         </form>
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           {saved.length === 0 ? (

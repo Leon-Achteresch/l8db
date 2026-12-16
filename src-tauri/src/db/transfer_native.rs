@@ -21,7 +21,7 @@ pub(super) struct Script {
     pub warnings: Vec<String>,
 }
 
-fn evaluate(function: &str, argument: String) -> Result<String, String> {
+fn evaluate_batch(calls: Vec<(&'static str, String)>) -> Result<Vec<String>, String> {
     let failed = |error: rquickjs::Error| format!("Strukturskript: {error}");
     let runtime = Runtime::new().map_err(failed)?;
     runtime.set_memory_limit(MEMORY);
@@ -29,24 +29,43 @@ fn evaluate(function: &str, argument: String) -> Result<String, String> {
     let context = Context::full(&runtime).map_err(failed)?;
     context.with(|ctx| {
         ctx.eval::<(), _>(BUNDLE)
-            .and_then(|_| ctx.globals().get::<_, Function>(function))
-            .and_then(|function| function.call::<_, String>((argument,)))
             .catch(&ctx)
-            .map_err(|error| format!("Strukturskript: {error}"))
+            .map_err(|error| format!("Strukturskript: {error}"))?;
+        let mut results = Vec::with_capacity(calls.len());
+        for (name, argument) in calls {
+            let output = ctx
+                .globals()
+                .get::<_, Function>(name)
+                .and_then(|function| function.call::<_, String>((argument,)))
+                .catch(&ctx)
+                .map_err(|error| format!("Strukturskript: {error}"))?;
+            results.push(output);
+        }
+        Ok(results)
     })
 }
 
-async fn call(function: &'static str, argument: String) -> Result<String, String> {
+async fn call_batch(calls: Vec<(&'static str, String)>) -> Result<Vec<String>, String> {
+    if calls.is_empty() {
+        return Ok(Vec::new());
+    }
     let (send, receive) = tokio::sync::oneshot::channel();
     std::thread::Builder::new()
         .stack_size(THREAD_STACK)
         .spawn(move || {
-            let _ = send.send(evaluate(function, argument));
+            let _ = send.send(evaluate_batch(calls));
         })
         .map_err(|error| format!("Strukturskript: {error}"))?;
     receive
         .await
         .map_err(|_| "Strukturskript abgebrochen.".to_string())?
+}
+
+async fn call(function: &'static str, argument: String) -> Result<String, String> {
+    let mut results = call_batch(vec![(function, argument)]).await?;
+    results
+        .pop()
+        .ok_or_else(|| "Strukturskript lieferte kein Ergebnis.".to_string())
 }
 
 fn kind_name(kind: DatabaseKind) -> String {
@@ -60,15 +79,15 @@ pub(super) async fn types(kind: DatabaseKind) -> Result<Vec<String>, String> {
     serde_json::from_str(&call("nativeTypes", kind_name(kind)).await?).map_err(|e| e.to_string())
 }
 
-pub(super) async fn script(
+fn script_input(
     kind: DatabaseKind,
     source_schema: &str,
     target_schema: &str,
     objects: &[CatalogObject],
     tables: Option<&[String]>,
     picked: &[String],
-) -> Result<Script, String> {
-    let input = json!({
+) -> String {
+    json!({
         "kind": kind_name(kind),
         "sourceSchema": source_schema,
         "targetSchema": target_schema,
@@ -76,8 +95,7 @@ pub(super) async fn script(
         "tables": tables,
         "picked": picked,
     })
-    .to_string();
-    serde_json::from_str(&call("nativeStructure", input).await?).map_err(|e| e.to_string())
+    .to_string()
 }
 
 pub(super) async fn structure(
@@ -89,6 +107,7 @@ pub(super) async fn structure(
     let types = types(kind).await?;
     plan.pre_data.clear();
     plan.post_data.clear();
+    let mut inputs: Vec<(&'static str, String)> = Vec::with_capacity(plan.schemas.len());
     for pair in plan.schemas.clone() {
         let mut objects = source.schema_catalog(&pair.source, &types).await?;
         let tables: Option<Vec<String>> = pair.tables.as_ref().map(|_| {
@@ -125,15 +144,20 @@ pub(super) async fn structure(
             .get(&pair.source)
             .map(Vec::as_slice)
             .unwrap_or_default();
-        let script = script(
-            kind,
-            &pair.source,
-            &pair.target,
-            &objects,
-            tables.as_deref(),
-            extra,
-        )
-        .await?;
+        inputs.push((
+            "nativeStructure",
+            script_input(
+                kind,
+                &pair.source,
+                &pair.target,
+                &objects,
+                tables.as_deref(),
+                extra,
+            ),
+        ));
+    }
+    for raw in call_batch(inputs).await? {
+        let script: Script = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
         plan.pre_data.extend(script.pre_data);
         plan.post_data.extend(script.post_data);
         plan.warnings.extend(script.warnings);

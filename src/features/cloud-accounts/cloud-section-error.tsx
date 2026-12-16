@@ -1,5 +1,6 @@
 import { AlertTriangle } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AnimatePresence } from "motion/react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { cloudErrorText } from "./add-cloud-connection";
 
 export function CloudSectionError({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
@@ -10,11 +11,13 @@ export function CloudSectionError({ error, onRetry }: { error: unknown; onRetry?
     >
       <AlertTriangle className="mt-0.5 size-4 shrink-0" />
       <p className="flex-1 break-words">{cloudErrorText(error)}</p>
-      {onRetry && (
-        <Button variant="ghost" size="sm" onClick={onRetry}>
-          Erneut
-        </Button>
-      )}
+      <AnimatePresence initial={false}>
+        {onRetry && (
+          <PresenceButton key="presence" variant="ghost" size="sm" onClick={onRetry}>
+            Erneut
+          </PresenceButton>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

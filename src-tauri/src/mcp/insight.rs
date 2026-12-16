@@ -623,14 +623,14 @@ pub(super) fn edges_from(keys: Vec<ForeignKeyInfo>) -> Vec<Edge> {
 
 pub(super) fn text_cell(row: &Value, column: &str, index: usize) -> String {
     let value = match row {
-        Value::Object(map) => map.get(column).cloned().unwrap_or(Value::Null),
-        Value::Array(list) => list.get(index).cloned().unwrap_or(Value::Null),
-        _ => Value::Null,
+        Value::Object(map) => map.get(column),
+        Value::Array(list) => list.get(index),
+        _ => None,
     };
     match value {
-        Value::String(text) => text,
-        Value::Null => String::new(),
-        other => other.to_string(),
+        Some(Value::String(text)) => text.clone(),
+        None | Some(Value::Null) => String::new(),
+        Some(other) => other.to_string(),
     }
 }
 

@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { presence } from "@/lib/motion-presets";
 import { useQueryQolSettings } from "@/lib/query-qol-settings";
 import { normalizeBusinessTimeZone } from "@/lib/timestamp-display";
 
@@ -67,11 +69,19 @@ export function BusinessTimeZoneDialog({
               aria-describedby={error ? `${id}-error` : undefined}
               onChange={() => setError(false)}
             />
-            {error && (
-              <p id={`${id}-error`} role="alert" className="text-xs text-destructive">
-                IANA-Zeitzone nicht erkannt. Verwende einen Namen wie America/New_York.
-              </p>
-            )}
+            <AnimatePresence initial={false}>
+              {error && (
+                <motion.p
+                  key="presence"
+                  {...presence("drop")}
+                  id={`${id}-error`}
+                  role="alert"
+                  className="text-xs text-destructive"
+                >
+                  IANA-Zeitzone nicht erkannt. Verwende einen Namen wie America/New_York.
+                </motion.p>
+              )}
+            </AnimatePresence>
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>

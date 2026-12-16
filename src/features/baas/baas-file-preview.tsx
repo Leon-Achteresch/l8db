@@ -1,10 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { Download, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
+import { CopyButton } from "@/components/copy-button";
+import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import type { BaasFilePreview as BaasFilePreviewData } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear, presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { base64ToBytes } from "@/lib/value-viewers/binary";
 
@@ -61,20 +65,29 @@ export function BaasFilePreview({
             <span className="truncate">{name}</span>
             {feature.isNew && <NewBadge />}
           </p>
-          {preview.data && (
-            <p className="mt-1 text-[11px] text-muted-foreground">
-              {mime} · {preview.data.size.toLocaleString("de-DE")} Bytes
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {preview.data && (
+              <motion.p
+                key="presence"
+                {...presence("rise")}
+                className="mt-1 text-[11px] text-muted-foreground"
+              >
+                {mime} · {preview.data.size.toLocaleString("de-DE")} Bytes
+              </motion.p>
+            )}
+          </AnimatePresence>
         </div>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Dateivorschau schließen"
-          onClick={onClose}
-        >
-          <X className="size-3.5" />
-        </Button>
+        <div className="flex shrink-0 items-center gap-1">
+          {text !== null && <CopyButton text={text} label="Inhalt" />}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Dateivorschau schließen"
+            onClick={onClose}
+          >
+            <X className="size-3.5" />
+          </Button>
+        </div>
       </div>
       {preview.isPending ? (
         <p className="mt-4 text-xs text-muted-foreground">Datei wird geladen…</p>
@@ -111,16 +124,19 @@ export function BaasFilePreview({
       >
         <Download className="size-3.5" /> {saving ? "Speichere…" : "Datei speichern"}
       </Button>
-      {saved && (
-        <p role="status" className="mt-2 text-xs text-primary">
-          Datei gespeichert.
-        </p>
-      )}
-      {saveError && (
-        <p role="alert" className="mt-2 text-xs text-destructive">
-          {saveError}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {saved && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            role="status"
+            className="mt-2 text-xs text-primary"
+          >
+            Datei gespeichert.
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <InlineError className="mt-2 text-xs text-destructive">{saveError}</InlineError>
     </div>
   );
 }

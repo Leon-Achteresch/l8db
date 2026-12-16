@@ -2,6 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Hammer, Loader } from "lucide";
 import { CircleCheckIcon, CircleXIcon, RefreshCwIcon, SearchIcon } from "lucide-react";
 import { MorphIcon } from "morphicons/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,7 @@ import {
   invalidOpenTarget,
   invalidTypeLabels,
 } from "@/lib/invalid-objects";
+import { presence } from "@/lib/motion-presets";
 import {
   useCompileErrorsQuery,
   useCompileInvalidObjectsMutation,
@@ -309,7 +311,13 @@ export function InvalidObjectsView() {
         <span className="tabular-nums">
           {invalid.length} {invalid.length === 1 ? "Objekt" : "Objekte"}
         </span>
-        {errorsQuery.isError && <span className="text-destructive">Meldungen nicht geladen</span>}
+        <AnimatePresence initial={false}>
+          {errorsQuery.isError && (
+            <motion.span key="presence" {...presence("drop")} className="text-destructive">
+              Meldungen nicht geladen
+            </motion.span>
+          )}
+        </AnimatePresence>
         <span className="flex-1" />
         <span>Quelle: ALL_ERRORS</span>
       </div>

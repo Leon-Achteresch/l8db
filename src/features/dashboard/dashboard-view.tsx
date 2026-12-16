@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { DatabaseIcon } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ErrorBoundary } from "react-error-boundary";
 import { Button } from "@/components/ui/button";
 import { useActiveConnection } from "@/lib/connections";
@@ -19,9 +19,15 @@ export function DashboardView() {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const connection = useActiveConnection();
   const database = useActiveDatabase();
-  const store = useDashboardsStore();
-  const mine = store.dashboards.filter((d) => d.connectionId === connection?.id);
-  const activeId = connection ? store.active[connection.id] : undefined;
+  const dashboards = useDashboardsStore((s) => s.dashboards);
+  const activeId = useDashboardsStore((s) => (connection ? s.active[connection.id] : undefined));
+  const addDashboard = useDashboardsStore((s) => s.add);
+  const removeDashboard = useDashboardsStore((s) => s.remove);
+  const setActiveDashboard = useDashboardsStore((s) => s.setActive);
+  const mine = useMemo(
+    () => dashboards.filter((d) => d.connectionId === connection?.id),
+    [dashboards, connection?.id],
+  );
   const dashboard = mine.find((d) => d.id === activeId) ?? mine[0] ?? null;
   const switching = useDashboardDatabase(connection?.id ?? null, dashboard, database);
 
@@ -38,7 +44,7 @@ export function DashboardView() {
       </div>
     );
 
-  const library = (
+  const library = libraryOpen ? (
     <DashboardLibraryDrawer
       open={libraryOpen}
       onOpenChange={setLibraryOpen}
@@ -47,7 +53,7 @@ export function DashboardView() {
       connectionId={connection.id}
       database={database}
     />
-  );
+  ) : null;
 
   if (!dashboard)
     return (
@@ -55,7 +61,7 @@ export function DashboardView() {
         {library}
         <DashboardWelcome
           connectionName={connection.name}
-          onCreate={() => store.add(connection.id, database)}
+          onCreate={() => addDashboard(connection.id, database)}
           onOpen={() => setLibraryOpen(true)}
         />
       </>
@@ -82,10 +88,10 @@ export function DashboardView() {
               const target = mine.find((item) => item.id === id);
               if (target?.database)
                 useDbSelectionStore.getState().setDatabase(connection.id, target.database);
-              store.setActive(connection.id, id);
+              setActiveDashboard(connection.id, id);
             }}
-            onCreate={() => store.add(connection.id, database)}
-            onDelete={() => store.remove(dashboard.id)}
+            onCreate={() => addDashboard(connection.id, database)}
+            onDelete={() => removeDashboard(dashboard.id)}
             onOpenLibrary={() => setLibraryOpen(true)}
           />
         </>

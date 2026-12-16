@@ -1,7 +1,7 @@
+import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useState } from "react";
-
 import { Collapse } from "@/components/motion/collapse";
-import { Button } from "@/components/ui/button";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { ResultError } from "@/features/query/query-result-table/result-error";
 import { QueryResultView } from "@/features/query/query-result-view/query-result-view";
 import { QueryResultWorkbench } from "@/features/query/query-result-workbench";
@@ -10,6 +10,7 @@ import { ResultCompareView } from "@/features/query/result-compare/result-compar
 import { ResultSnapshots } from "@/features/query/result-snapshots";
 import { ResultSnapshotsItem } from "@/features/query/result-snapshots-item";
 import type { DatabaseKind, TableInfo } from "@/lib/db";
+import { appear, presence } from "@/lib/motion-presets";
 import { queryTimingDescription } from "@/lib/query-result-timing";
 import type { SqlMarker } from "@/lib/sql-diagnostics";
 import { tabStateKey, useTabState } from "@/lib/tab-state";
@@ -130,42 +131,58 @@ export function QueryResultsContent({
       )}
 
       <Collapse open={Boolean(statementError)} className="shrink-0">
-        {statementError && (
-          <p className="border-b px-3 py-1.5 text-xs text-amber-600 dark:text-amber-400">
-            {statementError}
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {statementError && (
+            <motion.p
+              key="presence"
+              {...presence("rise")}
+              className="border-b px-3 py-1.5 text-xs text-amber-600 dark:text-amber-400"
+            >
+              {statementError}
+            </motion.p>
+          )}
+        </AnimatePresence>
       </Collapse>
 
-      {error && !isRunning && previousResult && (
-        <div className="max-h-48 shrink-0 overflow-auto border-b">
-          <ResultError
-            error={error}
-            kind={kind}
-            source={exec.editorError}
-            sql={sql}
-            columns={names?.columns}
-            tables={names?.tables}
-            onReveal={onRevealError}
-            onReplace={onReplaceSql}
-            onFixWithAi={onFixWithAi}
-          />
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {error && !isRunning && previousResult && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="max-h-48 shrink-0 overflow-auto border-b"
+          >
+            <ResultError
+              error={error}
+              kind={kind}
+              source={exec.editorError}
+              sql={sql}
+              columns={names?.columns}
+              tables={names?.tables}
+              onReveal={onRevealError}
+              onReplace={onReplaceSql}
+              onFixWithAi={onFixWithAi}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
       {previousResult && !isRunning && (
         <PreviousResultNotice sql={exec.executedSql} at={exec.resultOrigin?.at ?? null} />
       )}
-      {snapshotCompare && !isRunning && !error && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 shrink-0 self-start text-xs"
-          aria-label="Ergebnisstand-Vergleich schließen"
-          onClick={() => setSnapshotCompare(null)}
-        >
-          Vergleich „{snapshotCompare}“ schließen
-        </Button>
-      )}
+      <AnimatePresence initial={false}>
+        {snapshotCompare && !isRunning && !error && (
+          <PresenceButton
+            key="presence"
+            exit={false}
+            variant="ghost"
+            size="sm"
+            className="h-7 shrink-0 self-start text-xs"
+            aria-label="Ergebnisstand-Vergleich schließen"
+            onClick={() => setSnapshotCompare(null)}
+          >
+            Vergleich „{snapshotCompare}“ schließen
+          </PresenceButton>
+        )}
+      </AnimatePresence>
       <div className="min-h-0 flex-1">
         {error && !isRunning && !previousResult ? (
           <ResultError

@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Link2, Mail, Plus, Search, Users } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,6 +18,7 @@ import {
   type SupabaseAuthUserSort,
   supabaseStudioAuthUsers,
 } from "@/lib/db/supabase-studio-auth";
+import { appear } from "@/lib/motion-presets";
 import { BaasEmptyState } from "../../baas-empty-state";
 import { SupabaseAuthCreateDialog } from "./supabase-auth-create-dialog";
 import { formatAuthDate, isAuthBanned } from "./supabase-auth-format";
@@ -136,11 +138,13 @@ export function SupabaseAuthUsers({ reference, capabilities }: Props) {
           <Link2 className="size-3.5" /> Link erzeugen
         </Button>
       </div>
-      {pageOnly && (
-        <p className="text-xs text-muted-foreground">
-          Ohne SQL-Zugriff gelten Filter und Sortierung nur für die geladene Seite.
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {pageOnly && (
+          <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+            Ohne SQL-Zugriff gelten Filter und Sortierung nur für die geladene Seite.
+          </motion.p>
+        )}
+      </AnimatePresence>
       {users.isPending ? (
         <p className="text-xs text-muted-foreground">Benutzer werden geladen…</p>
       ) : users.isError ? (

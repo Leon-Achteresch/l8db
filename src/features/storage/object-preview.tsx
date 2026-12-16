@@ -1,11 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
+import { CopyButton } from "@/components/copy-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { formatBytes } from "@/lib/backup";
 import { s3PreviewObject } from "@/lib/db";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import {
   IMAGE_PREVIEW_LIMIT,
   initialPreviewLimit,
@@ -93,21 +96,32 @@ export function ObjectPreview({
       ) : content.kind === "csv" ? (
         <SimpleResultTable columns={content.columns} rows={content.rows} />
       ) : (
-        <pre
-          className={
-            hex
-              ? "overflow-auto rounded bg-muted p-2 font-mono text-[10px] leading-4"
-              : "overflow-auto rounded bg-muted p-2 font-mono text-xs whitespace-pre-wrap break-all"
-          }
-        >
-          {content.text}
-        </pre>
+        <div className="relative">
+          <pre
+            className={
+              hex
+                ? "overflow-auto rounded bg-muted p-2 font-mono text-[10px] leading-4"
+                : "overflow-auto rounded bg-muted p-2 pr-9 font-mono text-xs whitespace-pre-wrap break-all"
+            }
+          >
+            {content.text}
+          </pre>
+          {!hex && (
+            <CopyButton text={content.text} label="Inhalt" className="absolute top-1 right-1" />
+          )}
+        </div>
       )}
-      {content.kind === "pdf" && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          PDF über „Im Browser öffnen“ im Kontextmenü anzeigen.
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {content.kind === "pdf" && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            className="mt-2 text-xs text-muted-foreground"
+          >
+            PDF über „Im Browser öffnen“ im Kontextmenü anzeigen.
+          </motion.p>
+        )}
+      </AnimatePresence>
       {next !== null && (
         <Button
           ref={content.kind === "image" ? imageFeature.ref : undefined}

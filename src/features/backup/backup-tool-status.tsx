@@ -1,5 +1,7 @@
 import { CircleCheckIcon, CircleXIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import type { BackupProbe } from "@/lib/db";
+import { presence } from "@/lib/motion-presets";
 
 interface BackupToolStatusProps {
   probe: BackupProbe | undefined;
@@ -31,11 +33,17 @@ export function BackupToolStatus({ probe, onOpen }: BackupToolStatusProps) {
           {!tool.path && <span className="text-destructive">nicht gefunden</span>}
         </span>
       ))}
-      {probe.serverVersion && (
-        <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
-          Server {probe.serverVersion}
-        </span>
-      )}
+      <AnimatePresence initial={false}>
+        {probe.serverVersion && (
+          <motion.span
+            key="presence"
+            {...presence("fade")}
+            className="ml-auto shrink-0 text-muted-foreground tabular-nums"
+          >
+            Server {probe.serverVersion}
+          </motion.span>
+        )}
+      </AnimatePresence>
     </button>
   );
 }

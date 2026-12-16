@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,6 +23,7 @@ import {
 } from "@/features/shell/workbench-dialog";
 import type { SavedConnection } from "@/lib/connections";
 import type { DatagenLocale } from "@/lib/db";
+import { appear } from "@/lib/motion-presets";
 import { useCapabilities } from "@/lib/providers";
 import { DatagenColumnRow } from "./datagen-column-row";
 import { DatagenMaskRow } from "./datagen-mask-row";
@@ -84,30 +86,32 @@ function TestDataDialogContent({
               </TabsTrigger>
             </TabsList>
           </Tabs>
-          {state.mode === "copy" && (
-            <div className="grid grid-cols-2 gap-3">
-              <div className="grid gap-1">
-                <Label htmlFor="datagen-target-schema" className="text-xs">
-                  Zielschema
-                </Label>
-                <Input
-                  id="datagen-target-schema"
-                  value={state.targetSchema}
-                  onChange={(event) => state.setTargetSchema(event.target.value)}
-                />
-              </div>
-              <div className="grid gap-1">
-                <Label htmlFor="datagen-target-table" className="text-xs">
-                  Zieltabelle (gleiche Spaltennamen)
-                </Label>
-                <Input
-                  id="datagen-target-table"
-                  value={state.targetTable}
-                  onChange={(event) => state.setTargetTable(event.target.value)}
-                />
-              </div>
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {state.mode === "copy" && (
+              <motion.div key="presence" {...appear("rise")} className="grid grid-cols-2 gap-3">
+                <div className="grid gap-1">
+                  <Label htmlFor="datagen-target-schema" className="text-xs">
+                    Zielschema
+                  </Label>
+                  <Input
+                    id="datagen-target-schema"
+                    value={state.targetSchema}
+                    onChange={(event) => state.setTargetSchema(event.target.value)}
+                  />
+                </div>
+                <div className="grid gap-1">
+                  <Label htmlFor="datagen-target-table" className="text-xs">
+                    Zieltabelle (gleiche Spaltennamen)
+                  </Label>
+                  <Input
+                    id="datagen-target-table"
+                    value={state.targetTable}
+                    onChange={(event) => state.setTargetTable(event.target.value)}
+                  />
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             <div className="grid gap-1">
               <Label htmlFor="datagen-rows" className="text-xs">
@@ -192,9 +196,17 @@ function TestDataDialogContent({
                 <span title="Anteil der Zeilen, die NULL erhalten">Leer (NULL)</span>
               </div>
             )}
-            {state.loading && (
-              <p className="py-6 text-center text-xs text-muted-foreground">Lade Spalten…</p>
-            )}
+            <AnimatePresence initial={false}>
+              {state.loading && (
+                <motion.p
+                  key="presence"
+                  {...appear("rise")}
+                  className="py-6 text-center text-xs text-muted-foreground"
+                >
+                  Lade Spalten…
+                </motion.p>
+              )}
+            </AnimatePresence>
             {!state.loading &&
               state.columns.map((column) =>
                 state.mode === "copy" ? (
@@ -215,20 +227,24 @@ function TestDataDialogContent({
               )}
           </div>
           {state.preview && <DatagenPreviewTable preview={state.preview} />}
-          {state.running && (
-            <div className="space-y-1">
-              <Progress value={Math.min(100, (state.progress / Math.max(1, state.rows)) * 100)} />
-              <p className="text-xs text-muted-foreground tabular-nums">
-                {state.progress.toLocaleString("de-DE")} / {state.rows.toLocaleString("de-DE")}{" "}
-                Zeilen
-              </p>
-            </div>
-          )}
-          {readOnly && (
-            <p className="text-xs text-amber-600">
-              Verbindung ist schreibgeschützt – nur Vorschau möglich.
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {state.running && (
+              <motion.div key="presence" {...appear("rise")} className="space-y-1">
+                <Progress value={Math.min(100, (state.progress / Math.max(1, state.rows)) * 100)} />
+                <p className="text-xs text-muted-foreground tabular-nums">
+                  {state.progress.toLocaleString("de-DE")} / {state.rows.toLocaleString("de-DE")}{" "}
+                  Zeilen
+                </p>
+              </motion.div>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {readOnly && (
+              <motion.p key="presence" {...appear("rise")} className="text-xs text-amber-600">
+                Verbindung ist schreibgeschützt – nur Vorschau möglich.
+              </motion.p>
+            )}
+          </AnimatePresence>
           {[...state.issues, ...(state.error ? [state.error] : [])].map((issue) => (
             <p key={issue} className="text-xs text-destructive">
               {issue}

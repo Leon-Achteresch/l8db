@@ -1,7 +1,9 @@
 import { useSearch } from "@tanstack/react-router";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { useWorkbenchTabs } from "@/lib/workbench-tabs";
 
 export function WorkbenchView({ tabId }: { tabId?: string } = {}) {
@@ -31,11 +33,17 @@ export function WorkbenchView({ tabId }: { tabId?: string } = {}) {
         </div>
       )}
       <div ref={slot} className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {!entry && (
-          <p className="p-6 text-sm text-muted-foreground">
-            Dieser Arbeitsbereich ist geschlossen. Öffne ihn erneut über die zugehörige Aktion.
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {!entry && (
+            <motion.p
+              key="presence"
+              {...appear("rise")}
+              className="p-6 text-sm text-muted-foreground"
+            >
+              Dieser Arbeitsbereich ist geschlossen. Öffne ihn erneut über die zugehörige Aktion.
+            </motion.p>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

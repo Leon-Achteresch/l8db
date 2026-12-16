@@ -1,11 +1,13 @@
 import { PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { IconButton } from "@/components/icon-button";
-import { Button } from "@/components/ui/button";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CONSTRAINT_KIND_LABEL, type ConstraintKind } from "@/lib/constraint-designer";
 import type { TableConstraintSpec } from "@/lib/db";
+import { appear } from "@/lib/motion-presets";
 
 type Tab = ConstraintKind | "options";
 
@@ -79,17 +81,20 @@ export function CreateTableConstraints({
             Optionen
           </TabsTrigger>
         </TabsList>
-        {active !== "options" && (
-          <Button
-            size="sm"
-            variant="ghost"
-            className="ml-auto h-7 text-xs"
-            onClick={() => onAdd(active)}
-          >
-            <PlusIcon className="size-3.5" />
-            {active === "check" ? "Check" : CONSTRAINT_KIND_LABEL[active]}
-          </Button>
-        )}
+        <AnimatePresence initial={false}>
+          {active !== "options" && (
+            <PresenceButton
+              key="presence"
+              size="sm"
+              variant="ghost"
+              className="ml-auto h-7 text-xs"
+              onClick={() => onAdd(active)}
+            >
+              <PlusIcon className="size-3.5" />
+              {active === "check" ? "Check" : CONSTRAINT_KIND_LABEL[active]}
+            </PresenceButton>
+          )}
+        </AnimatePresence>
       </div>
       {kinds.map((kind) => {
         const rows = indexed.filter(({ spec }) => spec.kind === kind);
@@ -179,33 +184,41 @@ export function CreateTableConstraints({
         );
       })}
       <TabsContent value="options" className="min-h-0 space-y-3 overflow-auto px-3 py-3 text-xs">
-        {supported && hasPrimaryKeyColumn && (
-          <div className="flex items-center gap-3">
-            <label htmlFor="create-table-pk-name" className="w-36 text-muted-foreground">
-              Name des Primärschlüssels
-            </label>
-            <Input
-              id="create-table-pk-name"
-              value={primaryKeyName}
-              onChange={(e) => onPrimaryKeyNameChange(e.target.value)}
-              placeholder={primaryKeyPlaceholder}
-              className="h-7 w-56 font-mono text-xs"
-            />
-          </div>
-        )}
-        {templateNotes.length > 0 && (
-          <div className="space-y-1">
-            <div className="text-muted-foreground">Hinweise zur Vorlage</div>
-            <ul className="list-disc space-y-0.5 pl-4">
-              {templateNotes.map((note) => (
-                <li key={note}>{note}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-        {!(supported && hasPrimaryKeyColumn) && templateNotes.length === 0 && (
-          <p className="text-muted-foreground">Keine weiteren Optionen</p>
-        )}
+        <AnimatePresence initial={false}>
+          {supported && hasPrimaryKeyColumn && (
+            <motion.div key="presence" {...appear("rise")} className="flex items-center gap-3">
+              <label htmlFor="create-table-pk-name" className="w-36 text-muted-foreground">
+                Name des Primärschlüssels
+              </label>
+              <Input
+                id="create-table-pk-name"
+                value={primaryKeyName}
+                onChange={(e) => onPrimaryKeyNameChange(e.target.value)}
+                placeholder={primaryKeyPlaceholder}
+                className="h-7 w-56 font-mono text-xs"
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {templateNotes.length > 0 && (
+            <motion.div key="presence" {...appear("rise")} className="space-y-1">
+              <div className="text-muted-foreground">Hinweise zur Vorlage</div>
+              <ul className="list-disc space-y-0.5 pl-4">
+                {templateNotes.map((note) => (
+                  <li key={note}>{note}</li>
+                ))}
+              </ul>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {!(supported && hasPrimaryKeyColumn) && templateNotes.length === 0 && (
+            <motion.p key="presence" {...appear("rise")} className="text-muted-foreground">
+              Keine weiteren Optionen
+            </motion.p>
+          )}
+        </AnimatePresence>
       </TabsContent>
     </Tabs>
   );

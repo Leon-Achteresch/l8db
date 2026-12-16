@@ -52,7 +52,48 @@ function withoutComments(sql: string, kind: SavedConnection["kind"]): string | n
   return out + sql.slice(cursor);
 }
 
+const INSERT_PG_RE = new RegExp(
+  `^INSERT\\s+INTO\\s+${TARGET}\\s*(?:\\([^)]*\\)\\s*)?(?:VALUES\\s*\\(|DEFAULT\\s+VALUES\\s*$)`,
+  "i",
+);
+const INSERT_OTHER_RE = new RegExp(
+  `^INSERT\\s+(?:IGNORE\\s+)?INTO\\s+${TARGET}\\s*[\\s\\S]+$`,
+  "i",
+);
+const DELETE_RE = new RegExp(
+  `^DELETE\\s+(?:FROM\\s+)?${TARGET}(?:\\s+WHERE\\s+([\\s\\S]+))?$`,
+  "i",
+);
+const UPDATE_RE = new RegExp(
+  `^UPDATE\\s+${TARGET}\\s+SET\\s+([\\s\\S]+?)(?:\\s+WHERE\\s+([\\s\\S]+))?$`,
+  "i",
+);
+
+function mayBeDml(sql: string): boolean {
+  const len = sql.length;
+  let i = 0;
+  while (i < len) {
+    const c = sql.charCodeAt(i);
+    if (c === 32 || c === 9 || c === 10 || c === 13 || c === 12) i += 1;
+    else {
+      return (
+        c === 73 ||
+        c === 105 ||
+        c === 68 ||
+        c === 100 ||
+        c === 85 ||
+        c === 117 ||
+        c === 45 ||
+        c === 47 ||
+        c === 35
+      );
+    }
+  }
+  return false;
+}
+
 function plan(sql: string, kind: SavedConnection["kind"]) {
+  if (!mayBeDml(sql)) return null;
   const split = splitSqlStatements(sql, kind);
   if (split.unterminated || split.statements.length !== 1) return null;
   const text = withoutComments(split.statements[0].text, kind);
@@ -64,12 +105,7 @@ function plan(sql: string, kind: SavedConnection["kind"]) {
     (kind === "postgres" && /\bRETURNING\b/i.test(clean))
   )
     return null;
-  const insert = new RegExp(
-    kind === "postgres"
-      ? `^INSERT\\s+INTO\\s+${TARGET}\\s*(?:\\([^)]*\\)\\s*)?(?:VALUES\\s*\\(|DEFAULT\\s+VALUES\\s*$)`
-      : `^INSERT\\s+(?:IGNORE\\s+)?INTO\\s+${TARGET}\\s*[\\s\\S]+$`,
-    "i",
-  ).exec(clean);
+  const insert = (kind === "postgres" ? INSERT_PG_RE : INSERT_OTHER_RE).exec(clean);
   if (insert)
     return {
       type: "insert" as const,
@@ -77,10 +113,7 @@ function plan(sql: string, kind: SavedConnection["kind"]) {
       target: `${insert[1]}${insert[2] ? `.${insert[2]}` : ""}`,
       clean,
     };
-  const remove = new RegExp(
-    `^DELETE\\s+(?:FROM\\s+)?${TARGET}(?:\\s+WHERE\\s+([\\s\\S]+))?$`,
-    "i",
-  ).exec(clean);
+  const remove = DELETE_RE.exec(clean);
   if (remove) {
     if (remove[3] && /\b(ORDER\s+BY|LIMIT|ROWNUM)\b/i.test(remove[3])) return null;
     return {
@@ -91,10 +124,7 @@ function plan(sql: string, kind: SavedConnection["kind"]) {
       where: remove[3] ?? null,
     };
   }
-  const update = new RegExp(
-    `^UPDATE\\s+${TARGET}\\s+SET\\s+([\\s\\S]+?)(?:\\s+WHERE\\s+([\\s\\S]+))?$`,
-    "i",
-  ).exec(clean);
+  const update = UPDATE_RE.exec(clean);
   if (!update || /\b(FROM|ORDER\s+BY|LIMIT)\b/i.test(update[3])) return null;
   if (!/^[\s\S]+?=[\s\S]+/.test(update[3])) return null;
   return {
@@ -107,12 +137,26 @@ function plan(sql: string, kind: SavedConnection["kind"]) {
   };
 }
 
+function valuesSame(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || a === undefined || b === undefined) {
+    return a === b;
+  }
+  const ta = typeof a;
+  if (ta !== typeof b) return false;
+  if (ta !== "object") return false;
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
 function changedColumns(before: Record<string, unknown>, after: Record<string, unknown>) {
   const oldValues: Record<string, unknown> = {};
   const newValues: Record<string, string | null> = {};
-  for (const [key, value] of Object.entries(after)) {
-    if (JSON.stringify(before[key]) === JSON.stringify(value)) continue;
-    oldValues[key] = before[key];
+  for (const key in after) {
+    if (!Object.hasOwn(after, key)) continue;
+    const value = after[key];
+    const prev = before[key];
+    if (valuesSame(prev, value)) continue;
+    oldValues[key] = prev;
     newValues[key] =
       value == null ? null : typeof value === "string" ? value : JSON.stringify(value);
   }
@@ -128,13 +172,31 @@ function quoteColumn(kind: SavedConnection["kind"], column: string): string {
 }
 
 function rowValue(row: Record<string, unknown>, column: string): unknown {
-  const actual = Object.keys(row).find((key) => key.toLowerCase() === column.toLowerCase());
-  return actual === undefined ? undefined : row[actual];
+  if (Object.hasOwn(row, column)) return row[column];
+  const lower = column.toLowerCase();
+  for (const key in row) {
+    if (Object.hasOwn(row, key) && key.toLowerCase() === lower) return row[key];
+  }
+  return undefined;
 }
 
 function keyOf(row: Record<string, unknown>, columns: string[]): string | null {
-  const values = columns.map((column) => rowValue(row, column));
-  return values.some((value) => value == null) ? null : JSON.stringify(values);
+  const len = columns.length;
+  if (len === 1) {
+    const val = rowValue(row, columns[0]);
+    if (val == null) return null;
+    if (typeof val === "number") return `[${Number.isFinite(val) ? val : "null"}]`;
+    if (typeof val === "boolean") return `[${val}]`;
+    if (typeof val === "string") return `[${JSON.stringify(val)}]`;
+    return JSON.stringify([val]);
+  }
+  const values = new Array<unknown>(len);
+  for (let i = 0; i < len; i++) {
+    const val = rowValue(row, columns[i]);
+    if (val == null) return null;
+    values[i] = val;
+  }
+  return JSON.stringify(values);
 }
 
 function sqlLiteral(value: unknown, kind: SavedConnection["kind"]): string {
@@ -584,28 +646,57 @@ export async function executeWithTransactionChanges(
 export function databaseChangesFrom(tables: TransactionTableChanges[]) {
   const changes: Change[] = [];
   const notes: string[] = [];
-  for (const table of tables) {
-    const target = { schema: table.schema, table: table.table, fromSql: true };
+  for (let t = 0; t < tables.length; t++) {
+    const table = tables[t];
+    const keyCols = table.key_columns;
+    const hasKeys = keyCols.length > 0;
+    const singleKeyCol = keyCols.length === 1 ? keyCols[0] : null;
     if (table.note) notes.push(`${table.schema}.${table.table}: ${table.note}`);
-    const rowKey = (row: Record<string, unknown>) =>
-      (table.key_columns.length && keyOf(row, table.key_columns)) || crypto.randomUUID();
-    const removed = new Map(table.removed.map((row) => [rowKey(row), row]));
-    for (const row of table.added) {
-      const key = rowKey(row);
+    const removed = new Map<string, Record<string, unknown>>();
+    for (let i = 0; i < table.removed.length; i++) {
+      const row = table.removed[i];
+      const key = (hasKeys && keyOf(row, keyCols)) || crypto.randomUUID();
+      removed.set(key, row);
+    }
+    for (let i = 0; i < table.added.length; i++) {
+      const row = table.added[i];
+      const key = (hasKeys && keyOf(row, keyCols)) || crypto.randomUUID();
       const old = removed.get(key);
       if (!old) {
-        changes.push({ type: "insert", ...target, rowValues: row });
+        changes.push({
+          type: "insert",
+          schema: table.schema,
+          table: table.table,
+          fromSql: true,
+          rowValues: row,
+        });
         continue;
       }
       removed.delete(key);
+      const rowKeyText =
+        singleKeyCol !== null
+          ? `${singleKeyCol} ${rowValue(row, singleKeyCol)}`
+          : keyCols.map((column) => `${column} ${rowValue(row, column)}`).join(", ");
+      const diff = changedColumns(old, row);
       changes.push({
         type: "update",
-        ...target,
-        rowKey: table.key_columns.map((column) => `${column} ${rowValue(row, column)}`).join(", "),
-        ...changedColumns(old, row),
+        schema: table.schema,
+        table: table.table,
+        fromSql: true,
+        rowKey: rowKeyText,
+        oldValues: diff.oldValues,
+        newValues: diff.newValues,
       });
     }
-    for (const row of removed.values()) changes.push({ type: "delete", ...target, oldValues: row });
+    for (const row of removed.values()) {
+      changes.push({
+        type: "delete",
+        schema: table.schema,
+        table: table.table,
+        fromSql: true,
+        oldValues: row,
+      });
+    }
   }
   return { changes, notes };
 }

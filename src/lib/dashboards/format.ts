@@ -48,9 +48,16 @@ function withUnit(text: string, unit: string, prefix = ""): string {
 }
 
 export function fmtNumber(value: number, decimals: number | null = null): string {
-  return decimals === null
-    ? numberFormat(0, 2).format(value)
-    : numberFormat(decimals, decimals).format(value);
+  if (decimals === null) {
+    if (Number.isInteger(value) && value > -1000 && value < 1000) {
+      return value === 0 && Object.is(value, -0) ? "-0" : String(value);
+    }
+    return numberFormat(0, 2).format(value);
+  }
+  if (decimals === 0 && Number.isInteger(value) && value > -1000 && value < 1000) {
+    return value === 0 && Object.is(value, -0) ? "-0" : String(value);
+  }
+  return numberFormat(decimals, decimals).format(value);
 }
 
 export function fmtCompact(value: number): string {

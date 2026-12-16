@@ -1,6 +1,8 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useId, useMemo } from "react";
 import { dashboardPages, themeCss, useDashboardsStore } from "@/lib/dashboards";
 import { useElementSize } from "@/lib/hooks/use-element-size";
+import { appear } from "@/lib/motion-presets";
 import { DashboardCanvas } from "./dashboard-canvas";
 import { DashboardDesignStyle } from "./dashboard-design-style";
 import { DashboardInteractionContext } from "./dashboard-interaction";
@@ -25,11 +27,17 @@ export function DashboardChoicePreview({ mcpId }: { mcpId: string }) {
   );
   return (
     <div ref={ref} className="h-full overflow-y-auto overflow-x-hidden">
-      {!dashboard && (
-        <div className="grid h-full place-items-center text-xs text-muted-foreground">
-          Wird geladen…
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {!dashboard && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="grid h-full place-items-center text-xs text-muted-foreground"
+          >
+            Wird geladen…
+          </motion.div>
+        )}
+      </AnimatePresence>
       {dashboard && width > 0 && (
         <DashboardInteractionContext.Provider value={interaction}>
           <DashboardDesignStyle scopeId={scopeId} design={design} onError={NO_ERROR} />

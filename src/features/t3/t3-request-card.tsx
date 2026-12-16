@@ -1,7 +1,9 @@
 import { CircleHelp, LoaderCircle, ShieldQuestion } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { type T3Decision, type T3Item, t3Respond } from "@/lib/db/t3";
+import { appear, presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 
 const FALLBACK: { decision: T3Decision; label: string }[] = [
@@ -43,12 +45,24 @@ export function T3RequestCard({ threadId, item }: { threadId: string; item: T3It
           <ShieldQuestion className="size-4 text-amber-600 dark:text-amber-400" />
           {item.title}
         </p>
-        {item.text && (
-          <pre className="max-h-40 overflow-auto rounded-lg bg-background/70 p-2 font-mono text-[12px] whitespace-pre-wrap">
-            {item.text}
-          </pre>
-        )}
-        {item.detail && <p className="text-xs text-muted-foreground">{item.detail}</p>}
+        <AnimatePresence initial={false}>
+          {item.text && (
+            <motion.pre
+              key="presence"
+              {...appear("rise")}
+              className="max-h-40 overflow-auto rounded-lg bg-background/70 p-2 font-mono text-[12px] whitespace-pre-wrap"
+            >
+              {item.text}
+            </motion.pre>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {item.detail && (
+            <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+              {item.detail}
+            </motion.p>
+          )}
+        </AnimatePresence>
         <div className="flex flex-wrap gap-1.5">
           {options.map((option) => (
             <Button
@@ -66,7 +80,13 @@ export function T3RequestCard({ threadId, item }: { threadId: string; item: T3It
             </Button>
           ))}
         </div>
-        {error && <p className="text-xs text-destructive">{error}</p>}
+        <AnimatePresence initial={false}>
+          {error && (
+            <motion.p key="presence" {...presence("drop")} className="text-xs text-destructive">
+              {error}
+            </motion.p>
+          )}
+        </AnimatePresence>
       </fieldset>
     );
   }
@@ -159,7 +179,13 @@ export function T3RequestCard({ threadId, item }: { threadId: string; item: T3It
           Überspringen
         </Button>
       </div>
-      {error && <p className="text-xs text-destructive">{error}</p>}
+      <AnimatePresence initial={false}>
+        {error && (
+          <motion.p key="presence" {...presence("drop")} className="text-xs text-destructive">
+            {error}
+          </motion.p>
+        )}
+      </AnimatePresence>
     </fieldset>
   );
 }

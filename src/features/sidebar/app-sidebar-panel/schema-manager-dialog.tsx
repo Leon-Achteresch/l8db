@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useActiveConnection } from "@/lib/connections";
-import { createSchema, dropSchema } from "@/lib/db";
+import { createSchema, dropSchema } from "@/lib/db/replication";
 import { useActiveDatabase, useActiveSchema, useDbSelectionStore } from "@/lib/db-selection";
 import { effectiveConnectionString } from "@/lib/ssh";
 

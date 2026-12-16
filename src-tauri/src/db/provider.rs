@@ -1249,7 +1249,41 @@ pub(super) fn oracle_hints() -> Vec<InstallHint> {
     ]
 }
 
+struct DriverProbeCache {
+    oracle_found: Option<bool>,
+    odbc_status: Option<Result<Vec<String>, String>>,
+}
+
+impl DriverProbeCache {
+    fn new() -> Self {
+        Self {
+            oracle_found: None,
+            odbc_status: None,
+        }
+    }
+
+    fn oracle_available(&mut self) -> bool {
+        *self
+            .oracle_found
+            .get_or_insert_with(|| super::oracle::find_client_lib_dir().is_some())
+    }
+
+    fn odbc_status(&mut self) -> &Result<Vec<String>, String> {
+        self.odbc_status.get_or_insert_with(odbc_environment_status)
+    }
+}
+
 fn driver_status(id: &str, kind: DatabaseKind, driver: Driver) -> DriverStatus {
+    let mut cache = DriverProbeCache::new();
+    driver_status_cached(id, kind, driver, &mut cache)
+}
+
+fn driver_status_cached(
+    id: &str,
+    kind: DatabaseKind,
+    driver: Driver,
+    cache: &mut DriverProbeCache,
+) -> DriverStatus {
     if kind == DatabaseKind::Jdbc {
         return DriverStatus {
             available: false,
@@ -1266,30 +1300,32 @@ fn driver_status(id: &str, kind: DatabaseKind, driver: Driver) -> DriverStatus {
             install: vec![],
             install_command,
         },
-        Driver::RuntimeLibrary { .. } => match super::oracle::find_client_lib_dir() {
-            Some(_) => DriverStatus {
-                available: true,
-                detail: "Oracle Instant Client gefunden; Prüfung beim Verbindungsaufbau"
-                    .to_string(),
-                install: vec![],
-                install_command,
-            },
-            None => DriverStatus {
-                available: false,
-                detail: "Oracle Instant Client nicht gefunden".to_string(),
-                install: oracle_hints(),
-                install_command,
-            },
-        },
+        Driver::RuntimeLibrary { .. } => {
+            if cache.oracle_available() {
+                DriverStatus {
+                    available: true,
+                    detail: "Oracle Instant Client gefunden; Prüfung beim Verbindungsaufbau"
+                        .to_string(),
+                    install: vec![],
+                    install_command,
+                }
+            } else {
+                DriverStatus {
+                    available: false,
+                    detail: "Oracle Instant Client nicht gefunden".to_string(),
+                    install: oracle_hints(),
+                    install_command,
+                }
+            }
+        }
         Driver::Odbc { driver } => {
             let install_command = if driver.is_empty() {
                 install_command
             } else {
                 product_install_command(id).map(str::to_string)
             };
-            let status = odbc_environment_status();
             let mut install = odbc_driver_hints(driver);
-            match status {
+            match cache.odbc_status() {
                 Ok(drivers) => {
                     if driver.is_empty() || drivers.iter().any(|d| d == driver) {
                         DriverStatus {
@@ -1324,7 +1360,7 @@ fn driver_status(id: &str, kind: DatabaseKind, driver: Driver) -> DriverStatus {
                 }
                 Err(detail) => DriverStatus {
                     available: false,
-                    detail,
+                    detail: detail.clone(),
                     install,
                     install_command,
                 },
@@ -1396,6 +1432,7 @@ pub fn backslash_literals(kind: DatabaseKind, url: &str) -> bool {
 }
 
 pub fn list_providers() -> Vec<ProviderInfo> {
+    let mut cache = DriverProbeCache::new();
     PROVIDERS
         .iter()
         .map(|p| ProviderInfo {
@@ -1411,7 +1448,7 @@ pub fn list_providers() -> Vec<ProviderInfo> {
             hosts: p.hosts,
             driver: p.driver,
             capabilities: product_capabilities(p.id, p.kind.capabilities()),
-            driver_status: driver_status(p.id, p.kind, p.driver),
+            driver_status: driver_status_cached(p.id, p.kind, p.driver, &mut cache),
         })
         .collect()
 }

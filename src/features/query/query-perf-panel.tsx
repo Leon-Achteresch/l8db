@@ -1,12 +1,13 @@
 import { GaugeIcon, XIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
-
 import { Button } from "@/components/ui/button";
 import { PerfModeHint } from "@/features/explain/perf-mode-hint";
 import { PerfRunControls, type PerfRunSettings } from "@/features/explain/perf-run-controls";
 import { PerfRunsReport } from "@/features/explain/perf-runs-report";
 import { useActiveCapabilities } from "@/lib/db-selection";
 import { usePerfRunner } from "@/lib/hooks/use-perf-runner";
+import { appear } from "@/lib/motion-presets";
 import {
   isReadOnlyFor,
   normalizeConcurrency,
@@ -53,9 +54,13 @@ export function QueryPerfPanel({ sql, onClose }: QueryPerfPanelProps) {
 
       <PerfModeHint timed={timed} />
 
-      {!readOnly && statement.length > 0 && (
-        <p className="text-xs text-destructive">{readOnlyRequirement(language)}</p>
-      )}
+      <AnimatePresence initial={false}>
+        {!readOnly && statement.length > 0 && (
+          <motion.p key="presence" {...appear("drop")} className="text-xs text-destructive">
+            {readOnlyRequirement(language)}
+          </motion.p>
+        )}
+      </AnimatePresence>
 
       <PerfRunControls
         idPrefix="query-perf"
@@ -76,14 +81,22 @@ export function QueryPerfPanel({ sql, onClose }: QueryPerfPanelProps) {
         }
       />
 
-      {runner.current && runner.current.sql !== statement && (
-        <p className="text-xs text-muted-foreground">
-          Gemessene Abfrage weicht vom aktuellen Editorinhalt ab:{" "}
-          <span className="font-mono">{runner.current.sql}</span>
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {runner.current && runner.current.sql !== statement && (
+          <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+            Gemessene Abfrage weicht vom aktuellen Editorinhalt ab:{" "}
+            <span className="font-mono">{runner.current.sql}</span>
+          </motion.p>
+        )}
+      </AnimatePresence>
 
-      {runner.error && <p className="text-xs text-destructive">{runner.error}</p>}
+      <AnimatePresence initial={false}>
+        {runner.error && (
+          <motion.p key="presence" {...appear("drop")} className="text-xs text-destructive">
+            {runner.error}
+          </motion.p>
+        )}
+      </AnimatePresence>
 
       <PerfRunsReport
         current={runner.current}

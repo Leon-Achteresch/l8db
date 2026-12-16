@@ -4,13 +4,29 @@ import type { TableRow } from "../data-table-types";
 
 export type ColumnTypeKind = GridColumnKind;
 
+const UNWRAP_RE = /^(?:nullable|lowcardinality)\((.*)\)$/;
+const COMPOSITE_TYPE_RE = /^(?:array|map|tuple|nested|variant|dynamic|json)\(/;
+const SPECIAL_TEXT_RE = /^(?:enum(?:8|16)?\(|ipv[46]|fixedstring)/;
+const NUMBER_TYPE_RE = /^(number|numeric|dec|float|double|real|serial|money|binary_)|int/;
+const TEXT_TYPE_RE = /char|text|clob|string/;
+const TIME_START_RE = /^time\b/;
+const UUID_VALUE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const unwrapCache = new Map<string, string>();
+const kindCache = new Map<string, ColumnTypeKind | null>();
+const temporalCache = new Map<string, string>();
+
 export function unwrapDataType(dataType: string): string {
+  const cached = unwrapCache.get(dataType);
+  if (cached !== undefined) return cached;
   let lower = dataType.toLowerCase().trim();
   for (;;) {
-    const inner = lower.match(/^(?:nullable|lowcardinality)\((.*)\)$/);
-    if (!inner) return lower;
+    const inner = UNWRAP_RE.exec(lower);
+    if (!inner) break;
     lower = inner[1];
   }
+  if (unwrapCache.size >= 256) unwrapCache.clear();
+  unwrapCache.set(dataType, lower);
+  return lower;
 }
 
 const LONG_TYPE_NAMES: [RegExp, string][] = [
@@ -33,38 +49,89 @@ export function compactTypeName(dataType: string | undefined): string | null {
 }
 
 function kindFromDataType(dataType: string): ColumnTypeKind | null {
+  const cached = kindCache.get(dataType);
+  if (cached !== undefined) return cached;
   const lower = unwrapDataType(dataType);
-  if (/^(?:array|map|tuple|nested|variant|dynamic|json)\(/.test(lower)) return "json";
-  if (/^(?:enum(?:8|16)?\(|ipv[46]|fixedstring)/.test(lower)) return "text";
-  if (lower === "rowversion") return "text";
-  if (lower.includes("bool")) return "boolean";
-  if (lower.includes("uuid") || lower === "uniqueidentifier") return "uuid";
-  if (lower.includes("json") || lower === "object" || lower === "array") return "json";
-  if (lower.includes("time") || lower.includes("date") || lower.includes("interval")) return "date";
-  if (/^(number|numeric|dec|float|double|real|serial|money|binary_)|int/.test(lower))
-    return "number";
-  if (/char|text|clob|string/.test(lower)) return "text";
-  return null;
+  let kind: ColumnTypeKind | null = null;
+  if (COMPOSITE_TYPE_RE.test(lower)) kind = "json";
+  else if (SPECIAL_TEXT_RE.test(lower) || lower === "rowversion") kind = "text";
+  else if (lower.includes("bool")) kind = "boolean";
+  else if (lower.includes("uuid") || lower === "uniqueidentifier") kind = "uuid";
+  else if (lower.includes("json") || lower === "object" || lower === "array") kind = "json";
+  else if (lower.includes("time") || lower.includes("date") || lower.includes("interval"))
+    kind = "date";
+  else if (NUMBER_TYPE_RE.test(lower)) kind = "number";
+  else if (TEXT_TYPE_RE.test(lower)) kind = "text";
+  if (kindCache.size >= 256) kindCache.clear();
+  kindCache.set(dataType, kind);
+  return kind;
 }
 
 function temporalLabel(dataType: string | undefined): string {
-  const lower = dataType ? unwrapDataType(dataType) : "";
-  if (lower.includes("timestamp") || lower.includes("datetime")) return "timestamp";
-  if (lower.includes("interval")) return "interval";
-  if (/^time\b/.test(lower)) return "time";
-  return "date";
+  if (!dataType) return "date";
+  const cached = temporalCache.get(dataType);
+  if (cached !== undefined) return cached;
+  const lower = unwrapDataType(dataType);
+  const label =
+    lower.includes("timestamp") || lower.includes("datetime")
+      ? "timestamp"
+      : lower.includes("interval")
+        ? "interval"
+        : TIME_START_RE.test(lower)
+          ? "time"
+          : "date";
+  if (temporalCache.size >= 256) temporalCache.clear();
+  temporalCache.set(dataType, label);
+  return label;
 }
 
-export function getColumnTypeInfo(col: string, rows: TableRow[], detail?: DetailedColumnInfo) {
-  let first: unknown;
-  for (const row of rows) {
-    const value = row[col];
-    if (value !== null && value !== undefined) {
-      first = value;
-      break;
-    }
-  }
+const KEY_INFO = {
+  kind: "key" as const,
+  label: "id",
+  align: "text-left" as const,
+  iconName: "Key",
+};
+const UUID_INFO = {
+  kind: "uuid" as const,
+  label: "uuid",
+  align: "text-left" as const,
+  iconName: "Fingerprint",
+};
+const NUMBER_INFO = {
+  kind: "number" as const,
+  label: "num",
+  align: "text-left" as const,
+  iconName: "Hash",
+};
+const BOOLEAN_INFO = {
+  kind: "boolean" as const,
+  label: "bool",
+  align: "text-left" as const,
+  iconName: "Binary",
+};
+const JSON_INFO = {
+  kind: "json" as const,
+  label: "json",
+  align: "text-left" as const,
+  iconName: "Braces",
+};
+const TEXT_INFO = {
+  kind: "text" as const,
+  label: "text",
+  align: "text-left" as const,
+  iconName: "Type",
+};
+const DATE_INFOS: Record<
+  string,
+  { kind: "date"; label: string; align: "text-left"; iconName: string }
+> = {
+  date: { kind: "date", label: "date", align: "text-left", iconName: "Calendar" },
+  timestamp: { kind: "date", label: "timestamp", align: "text-left", iconName: "Calendar" },
+  interval: { kind: "date", label: "interval", align: "text-left", iconName: "Calendar" },
+  time: { kind: "date", label: "time", align: "text-left", iconName: "Calendar" },
+};
 
+export function getColumnTypeInfo(col: string, rows: TableRow[], detail?: DetailedColumnInfo) {
   let type: ColumnTypeKind = "text";
   const known = detail ? kindFromDataType(detail.data_type) : null;
 
@@ -72,30 +139,35 @@ export function getColumnTypeInfo(col: string, rows: TableRow[], detail?: Detail
     type = "key";
   } else if (known) {
     type = known;
-  } else if (col.toLowerCase() === "id" || col.toLowerCase() === "uuid") {
-    type = col.toLowerCase() === "id" ? "key" : "uuid";
-  } else if (first === undefined) {
-    if (col.toLowerCase().endsWith("_id") || col.toLowerCase().endsWith("id")) {
-      type = "key";
-    } else {
-      type = "text";
-    }
   } else {
-    if (typeof first === "boolean") {
+    let first: unknown;
+    for (let i = 0; i < rows.length; i++) {
+      const value = rows[i][col];
+      if (value !== null && value !== undefined) {
+        first = value;
+        break;
+      }
+    }
+    const colLower = col.toLowerCase();
+    if (colLower === "id" || colLower === "uuid") {
+      type = colLower === "id" ? "key" : "uuid";
+    } else if (first === undefined) {
+      type = colLower.endsWith("id") ? "key" : "text";
+    } else if (typeof first === "boolean") {
       type = "boolean";
     } else if (typeof first === "number") {
       type = "number";
     } else if (typeof first === "object") {
       type = "json";
     } else if (typeof first === "string") {
-      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(first)) {
+      if (UUID_VALUE_RE.test(first)) {
         type = "uuid";
       } else if (
-        !Number.isNaN(Date.parse(first)) &&
-        (first.includes("-") || first.includes("T") || first.includes(":"))
+        (first.includes("-") || first.includes("T") || first.includes(":")) &&
+        !Number.isNaN(Date.parse(first))
       ) {
         type = "date";
-      } else if (col.toLowerCase().endsWith("_id") || col.toLowerCase().endsWith("id")) {
+      } else if (colLower.endsWith("id")) {
         type = "key";
       }
     }
@@ -103,53 +175,18 @@ export function getColumnTypeInfo(col: string, rows: TableRow[], detail?: Detail
 
   switch (type) {
     case "key":
-      return {
-        kind: "key" as const,
-        label: "id",
-        align: "text-left" as const,
-        iconName: "Key",
-      };
+      return KEY_INFO;
     case "uuid":
-      return {
-        kind: "uuid" as const,
-        label: "uuid",
-        align: "text-left" as const,
-        iconName: "Fingerprint",
-      };
+      return UUID_INFO;
     case "number":
-      return {
-        kind: "number" as const,
-        label: "num",
-        align: "text-left" as const,
-        iconName: "Hash",
-      };
+      return NUMBER_INFO;
     case "boolean":
-      return {
-        kind: "boolean" as const,
-        label: "bool",
-        align: "text-left" as const,
-        iconName: "Binary",
-      };
+      return BOOLEAN_INFO;
     case "date":
-      return {
-        kind: "date" as const,
-        label: temporalLabel(detail?.data_type),
-        align: "text-left" as const,
-        iconName: "Calendar",
-      };
+      return DATE_INFOS[temporalLabel(detail?.data_type)] ?? DATE_INFOS.date;
     case "json":
-      return {
-        kind: "json" as const,
-        label: "json",
-        align: "text-left" as const,
-        iconName: "Braces",
-      };
+      return JSON_INFO;
     case "text":
-      return {
-        kind: "text" as const,
-        label: "text",
-        align: "text-left" as const,
-        iconName: "Type",
-      };
+      return TEXT_INFO;
   }
 }

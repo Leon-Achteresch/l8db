@@ -1,6 +1,7 @@
 import { PlusIcon, XIcon } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import { IconButton } from "@/components/icon-button";
-import { Button } from "@/components/ui/button";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -112,19 +113,22 @@ export function ChartMetricsSection({
           </div>
         );
       })}
-      {s.metrics.length < 4 && (
-        <Button
-          variant="outline"
-          size="xs"
-          onClick={() =>
-            patchSimple({
-              metrics: [...s.metrics, { id: createId(), agg: "sum", column: null, label: "" }],
-            })
-          }
-        >
-          <PlusIcon /> Weitere Kennzahl
-        </Button>
-      )}
+      <AnimatePresence initial={false}>
+        {s.metrics.length < 4 && (
+          <PresenceButton
+            key="presence"
+            variant="outline"
+            size="xs"
+            onClick={() =>
+              patchSimple({
+                metrics: [...s.metrics, { id: createId(), agg: "sum", column: null, label: "" }],
+              })
+            }
+          >
+            <PlusIcon /> Weitere Kennzahl
+          </PresenceButton>
+        )}
+      </AnimatePresence>
     </section>
   );
 }

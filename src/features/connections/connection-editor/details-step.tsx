@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { LockKeyhole } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { SegmentedControl } from "@/components/motion/segmented-control";
 import { ProviderLogo } from "@/components/provider-logo";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -7,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { endpointFromPlaceholder, isAwsKind } from "@/lib/aws";
 import { isProfileConnection } from "@/lib/connection-url";
 import { cloudAuthModes, type SavedConnection } from "@/lib/connections";
+import { appear, presence } from "@/lib/motion-presets";
 import { ConnectionAdvancedOptions } from "../connection-advanced-options";
 import { ConnectionField } from "../connection-field";
 import { ConnectionAwsFields } from "./aws-fields";
@@ -154,15 +156,19 @@ export function ConnectionDetailsStep({
           />
         </div>
       </div>
-      {guided && (
-        <button
-          type="button"
-          className="self-start text-[11px] text-muted-foreground underline"
-          onClick={() => setStep(1)}
-        >
-          Andere Datenbank wählen
-        </button>
-      )}
+      <AnimatePresence initial={false}>
+        {guided && (
+          <motion.button
+            key="presence"
+            {...appear("pop")}
+            type="button"
+            className="self-start text-[11px] text-muted-foreground underline"
+            onClick={() => setStep(1)}
+          >
+            Andere Datenbank wählen
+          </motion.button>
+        )}
+      </AnimatePresence>
       {(mode === "string" ? quickProviderId : provider) === "neon" && (
         <Link
           to="/cloud-accounts"
@@ -276,27 +282,40 @@ export function ConnectionDetailsStep({
       {mode === "string" && value.trim() ? (
         <p className="truncate text-[11px] text-muted-foreground">Erkannt: {quickInfo.name}</p>
       ) : null}
-      {isProfileConnection(mode === "string" ? quickKind : kind) && (
-        <p className="text-xs text-muted-foreground">
-          {quickKind === "jdbc"
-            ? "Profil und Zugangsdaten werden unter Treiber verwaltet. Hier wird nur der Profilverweis gespeichert."
-            : "Profil, Zugangsdaten und Berechtigungen werden unter Workspaces verwaltet. Hier wird nur der Verbindungsverweis gespeichert."}
-        </p>
-      )}
-      {kind === "oracle" && mode === "string" && (
-        <p className="text-[11px] text-muted-foreground">
-          Oracle geht auch als Key-Value: User Id=scott;Password=tiger;Data Source=host:1521/service
-        </p>
-      )}
-      {poolerWarning && (
-        <p
-          role="status"
-          className="min-w-0 break-words rounded-lg bg-amber-500/10 p-3 text-xs text-amber-700 [overflow-wrap:anywhere] dark:text-amber-300"
-        >
-          Du nutzt einen Transaction Pooler. Für den vollständigen SQL-Arbeitsplatz nutze eine
-          direkte Verbindung oder den Session Pooler auf Port 5432.
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {isProfileConnection(mode === "string" ? quickKind : kind) && (
+          <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+            {quickKind === "jdbc"
+              ? "Profil und Zugangsdaten werden unter Treiber verwaltet. Hier wird nur der Profilverweis gespeichert."
+              : "Profil, Zugangsdaten und Berechtigungen werden unter Workspaces verwaltet. Hier wird nur der Verbindungsverweis gespeichert."}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {kind === "oracle" && mode === "string" && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            className="text-[11px] text-muted-foreground"
+          >
+            Oracle geht auch als Key-Value: User Id=scott;Password=tiger;Data
+            Source=host:1521/service
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {poolerWarning && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            role="status"
+            className="min-w-0 break-words rounded-lg bg-amber-500/10 p-3 text-xs text-amber-700 [overflow-wrap:anywhere] dark:text-amber-300"
+          >
+            Du nutzt einen Transaction Pooler. Für den vollständigen SQL-Arbeitsplatz nutze eine
+            direkte Verbindung oder den Session Pooler auf Port 5432.
+          </motion.p>
+        )}
+      </AnimatePresence>
       <ConnectionAdvancedOptions
         caps={caps}
         defaultOpen={advancedOpen}
@@ -365,11 +384,17 @@ export function ConnectionDetailsStep({
                 : `In ${vault.name} speichern`}
             </Label>
           </div>
-          {connection?.vault && !storeInVault && (
-            <p className="text-[11px] text-muted-foreground">
-              Ohne Haken gilt die Änderung nur bis zum nächsten Abgleich mit {vault.name}.
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {connection?.vault && !storeInVault && (
+              <motion.p
+                key="presence"
+                {...presence("rise")}
+                className="text-[11px] text-muted-foreground"
+              >
+                Ohne Haken gilt die Änderung nur bis zum nächsten Abgleich mit {vault.name}.
+              </motion.p>
+            )}
+          </AnimatePresence>
         </div>
       ) : (
         <p className="flex items-center gap-1.5 text-[10px] text-muted-foreground">

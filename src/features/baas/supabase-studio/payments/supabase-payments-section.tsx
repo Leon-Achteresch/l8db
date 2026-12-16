@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
 import { type ComponentType, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -10,6 +11,7 @@ import {
   paymentsStatus,
 } from "@/lib/db/payments";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { BaasSectionHeader } from "../../baas-section-header";
 import type { SupabaseStudioSectionProps } from "../supabase-studio-sections";
 import { PaymentsConnectCard } from "./payments-connect-card";
@@ -70,19 +72,36 @@ export function SupabasePaymentsSection({ project, capabilities }: SupabaseStudi
           )
         }
       />
-      {!cloud && (
-        <p className="rounded-xl bg-muted/30 p-6 text-center text-xs text-muted-foreground">
-          Zahlungen benötigen ein Supabase-Cloud-Projekt mit Zugangstoken.
-        </p>
-      )}
-      {cloud && status.isLoading && (
-        <p className="text-xs text-muted-foreground">Stripe-Verbindung wird geprüft…</p>
-      )}
-      {cloud && status.isError && (
-        <p role="alert" className="text-xs text-destructive">
-          {String(status.error)}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {!cloud && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            className="rounded-xl bg-muted/30 p-6 text-center text-xs text-muted-foreground"
+          >
+            Zahlungen benötigen ein Supabase-Cloud-Projekt mit Zugangstoken.
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {cloud && status.isLoading && (
+          <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+            Stripe-Verbindung wird geprüft…
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {cloud && status.isError && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="text-xs text-destructive"
+          >
+            {String(status.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
       {cloud && current && !current.connected && (
         <PaymentsConnectCard reference={reference} status={null} />
       )}

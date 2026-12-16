@@ -10,6 +10,7 @@ import {
   Search,
   SearchX,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ import {
   supabaseStudioStorageBucketCreate,
   supabaseStudioStorageBuckets,
 } from "@/lib/db/supabase-studio-storage";
+import { appear } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { BaasEmptyState } from "../../baas-empty-state";
 import { storageQueryKey } from "./storage-format";
@@ -155,31 +157,37 @@ export function SupabaseStorageBucketList({
           ))}
         </ul>
       )}
-      {buckets.data && (offset > 0 || buckets.data.has_more) && (
-        <div className="flex items-center justify-between gap-1">
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label="Vorherige Buckets"
-            disabled={offset === 0}
-            onClick={() => setOffset((value) => Math.max(0, value - PAGE))}
+      <AnimatePresence initial={false}>
+        {buckets.data && (offset > 0 || buckets.data.has_more) && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="flex items-center justify-between gap-1"
           >
-            <ChevronLeft className="size-3.5" />
-          </Button>
-          <span className="text-[11px] text-muted-foreground">
-            {offset + 1}–{offset + buckets.data.buckets.length}
-          </span>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label="Weitere Buckets"
-            disabled={!buckets.data.has_more}
-            onClick={() => setOffset((value) => value + PAGE)}
-          >
-            <ChevronRight className="size-3.5" />
-          </Button>
-        </div>
-      )}
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Vorherige Buckets"
+              disabled={offset === 0}
+              onClick={() => setOffset((value) => Math.max(0, value - PAGE))}
+            >
+              <ChevronLeft className="size-3.5" />
+            </Button>
+            <span className="text-[11px] text-muted-foreground">
+              {offset + 1}–{offset + buckets.data.buckets.length}
+            </span>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Weitere Buckets"
+              disabled={!buckets.data.has_more}
+              onClick={() => setOffset((value) => value + PAGE)}
+            >
+              <ChevronRight className="size-3.5" />
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
       {!canManage && (
         <form
           className="space-y-1.5 border-t pt-3"

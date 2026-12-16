@@ -362,33 +362,61 @@ pub(crate) async fn schema_map(
     schema: &str,
 ) -> Result<SchemaMap, String> {
     let scope = [schema.to_string()];
-    let mut warning = None;
-    let mut tables: Vec<SchemaMapTable> = match relations_sql(kind, &scope, &scope) {
-        Some(sql) => match fetch(adapter, &sql).await {
-            Ok(rows) => parse_relations(kind, rows)
-                .into_iter()
-                .filter(|relation| relation.kind != Kind::View && relation.schema == schema)
-                .map(|relation| SchemaMapTable {
-                    name: relation.name,
-                    rows: relation.rows,
-                    bytes: relation.bytes,
-                    comment: relation.comment,
-                })
-                .collect(),
-            Err(error) => {
-                warning = Some(error);
-                Vec::new()
+    let rel_sql = relations_sql(kind, &scope, &scope);
+    let seg_sql = own_segments_sql(kind, schema);
+    let key_sql = keys_query(kind, Some(schema));
+    let (rel_res, seg_rows, links) = tokio::join!(
+        async {
+            match rel_sql {
+                Some(sql) => Some(fetch(adapter, &sql).await),
+                None => None,
             }
         },
+        async {
+            match seg_sql {
+                Some(sql) => Some(fetch(adapter, &sql).await.unwrap_or_default()),
+                None => None,
+            }
+        },
+        async {
+            match key_sql {
+                Some(sql) => {
+                    count();
+                    adapter
+                        .execute_query(&sql)
+                        .await
+                        .map(|result| schema_links(edges_from(keys_from(&result)), schema))
+                        .unwrap_or_default()
+                }
+                None => Vec::new(),
+            }
+        }
+    );
+    let mut warning = None;
+    let mut tables: Vec<SchemaMapTable> = match rel_res {
+        Some(Ok(rows)) => parse_relations(kind, rows)
+            .into_iter()
+            .filter(|relation| relation.kind != Kind::View && relation.schema == schema)
+            .map(|relation| SchemaMapTable {
+                name: relation.name,
+                rows: relation.rows,
+                bytes: relation.bytes,
+                comment: relation.comment,
+            })
+            .collect(),
+        Some(Err(error)) => {
+            warning = Some(error);
+            Vec::new()
+        }
         None => Vec::new(),
     };
-    if let Some(sql) = own_segments_sql(kind, schema) {
+    if let Some(seg_rows) = seg_rows {
         let mut positions: std::collections::HashMap<String, usize> = tables
             .iter()
             .enumerate()
             .map(|(position, table)| (table.name.clone(), position))
             .collect();
-        for row in fetch(adapter, &sql).await.unwrap_or_default() {
+        for row in seg_rows {
             let Some(bytes) = int(&row[1]).filter(|bytes| *bytes > 0) else {
                 continue;
             };
@@ -406,17 +434,6 @@ pub(crate) async fn schema_map(
             }
         }
     }
-    let links = match keys_query(kind, Some(schema)) {
-        Some(sql) => {
-            count();
-            adapter
-                .execute_query(&sql)
-                .await
-                .map(|result| schema_links(edges_from(keys_from(&result)), schema))
-                .unwrap_or_default()
-        }
-        None => Vec::new(),
-    };
     Ok(SchemaMap {
         tables,
         links,
@@ -449,56 +466,71 @@ pub(super) async fn load(
     if !super::server::sql_family(kind) {
         return objects;
     }
-    match relations_sql(kind, schemas, allowlist) {
-        Some(sql) => {
-            objects.relations =
-                parse_relations(kind, fetch(adapter, &sql).await.unwrap_or_default());
-        }
-        None => {
-            count();
-            if let Ok(views) = adapter.list_views(None).await {
-                objects
-                    .relations
-                    .extend(views.into_iter().map(|view| Relation {
-                        schema: view.schema,
-                        name: view.name,
-                        kind: Kind::View,
-                        rows: None,
-                        bytes: None,
-                        comment: None,
-                    }));
-            }
-        }
-    }
-    objects.routines = routines(adapter, kind, schemas, allowlist).await;
-    for routine in &mut objects.routines {
-        routine.args = mask_hidden(&routine.args, allowlist);
-        routine.returns = mask_hidden(&routine.returns, allowlist);
-    }
-    let triggers = match kind {
+    let rel_sql = relations_sql(kind, schemas, allowlist);
+    let trig_sql = match kind {
         DatabaseKind::Postgres => {
             Some(POSTGRES_TRIGGERS.replace("{filter}", &within("n.nspname", allowlist)))
         }
         DatabaseKind::Sqlite => Some(SQLITE_TRIGGERS.to_string()),
         _ => None,
     };
-    if let Some(sql) = triggers {
-        objects.triggers = fetch(adapter, &sql)
-            .await
-            .unwrap_or_default()
-            .into_iter()
-            .map(|row| Trigger {
-                schema: row[0].clone(),
-                name: row[1].clone(),
-                table: row[2].clone(),
-                routine: match (row[3].as_str(), row[4].as_str()) {
-                    (_, "") => String::new(),
-                    (schema, name) if allowed(schema, allowlist) => format!("{schema}.{name}"),
-                    _ => "[hidden]".into(),
-                },
-            })
-            .collect();
+    let (relations, mut loaded_routines, triggers) = tokio::join!(
+        async {
+            match rel_sql {
+                Some(sql) => parse_relations(kind, fetch(adapter, &sql).await.unwrap_or_default()),
+                None => {
+                    count();
+                    adapter
+                        .list_views(None)
+                        .await
+                        .map(|views| {
+                            views
+                                .into_iter()
+                                .map(|view| Relation {
+                                    schema: view.schema,
+                                    name: view.name,
+                                    kind: Kind::View,
+                                    rows: None,
+                                    bytes: None,
+                                    comment: None,
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default()
+                }
+            }
+        },
+        routines(adapter, kind, schemas, allowlist),
+        async {
+            match trig_sql {
+                Some(sql) => fetch(adapter, &sql)
+                    .await
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|row| Trigger {
+                        schema: row[0].clone(),
+                        name: row[1].clone(),
+                        table: row[2].clone(),
+                        routine: match (row[3].as_str(), row[4].as_str()) {
+                            (_, "") => String::new(),
+                            (schema, name) if allowed(schema, allowlist) => {
+                                format!("{schema}.{name}")
+                            }
+                            _ => "[hidden]".into(),
+                        },
+                    })
+                    .collect(),
+                None => Vec::new(),
+            }
+        }
+    );
+    objects.relations = relations;
+    for routine in &mut loaded_routines {
+        routine.args = mask_hidden(&routine.args, allowlist);
+        routine.returns = mask_hidden(&routine.returns, allowlist);
     }
+    objects.routines = loaded_routines;
+    objects.triggers = triggers;
     objects.ms = started.elapsed().as_millis() as u64;
     objects.sort();
     objects
@@ -513,15 +545,43 @@ pub(super) struct Hit {
     pub occurrences: usize,
 }
 
+fn count_ascii_ci(haystack: &[u8], needle: &[u8]) -> usize {
+    let nlen = needle.len();
+    if nlen == 0 || haystack.len() < nlen {
+        return 0;
+    }
+    let first = needle[0];
+    let mut count = 0;
+    let mut i = 0;
+    let end = haystack.len() - nlen;
+    while i <= end {
+        if haystack[i].to_ascii_lowercase() == first
+            && haystack[i..i + nlen].eq_ignore_ascii_case(needle)
+        {
+            count += 1;
+            i += nlen;
+        } else {
+            i += 1;
+        }
+    }
+    count
+}
+
 pub(super) fn snippet(source: &str, term: &str) -> Option<(usize, String, usize)> {
     let needle = term.to_lowercase();
     if needle.is_empty() {
         return None;
     }
+    let ascii = needle.is_ascii();
+    let needle_bytes = needle.as_bytes();
     let mut first = None;
     let mut occurrences = 0;
     for (index, line) in source.lines().enumerate() {
-        let hits = line.to_lowercase().matches(&needle).count();
+        let hits = if ascii {
+            count_ascii_ci(line.as_bytes(), needle_bytes)
+        } else {
+            line.to_lowercase().matches(&needle).count()
+        };
         if hits == 0 {
             continue;
         }
@@ -863,9 +923,12 @@ const CLAUSE_END: &[&str] = &[
 
 pub(super) fn lexical(source: &str, names: &Names, home: &str) -> Uses {
     use super::redact::Token;
-    let source = regex::Regex::new(r"\$[A-Za-z_0-9]*\$")
-        .map(|re| re.replace_all(source, " ").into_owned())
-        .unwrap_or_else(|_| source.to_string());
+    static DOLLAR_TAG: std::sync::LazyLock<Option<regex::Regex>> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"\$[A-Za-z_0-9]*\$").ok());
+    let source = DOLLAR_TAG
+        .as_ref()
+        .map(|re| re.replace_all(source, " "))
+        .unwrap_or(std::borrow::Cow::Borrowed(source));
     let tokens = super::redact::tokenize(&source);
     let mut uses = Uses::default();
     let word = |index: usize| match tokens.get(index) {

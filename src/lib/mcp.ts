@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { SavedConnection } from "@/lib/connections";
 import { useConnectionsStore, usesTunnel } from "@/lib/connections";
 import type { DatabaseKind } from "@/lib/db";
-import { connectionEnvironment } from "@/lib/environments";
+import { connectionEnvironment } from "@/lib/environments-core";
 import type { MaskRule } from "@/lib/masking";
 import { scrubUrlPassword } from "@/lib/secrets";
 

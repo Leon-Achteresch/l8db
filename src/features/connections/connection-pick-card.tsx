@@ -10,7 +10,7 @@ import {
   Trash2,
   Unplug,
 } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { ComponentProps, ReactNode } from "react";
 import { ConnectionStatusIndicator } from "@/components/connection-status-indicator";
 import { IconMenu, IconMenuContent, IconMenuItem, IconMenuSeparator } from "@/components/icon-menu";
@@ -27,6 +27,7 @@ import {
 import { DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { connectionSummary, providerFor } from "@/lib/connection-url";
 import { connectionColorLabel, type SavedConnection, useConnectionsStore } from "@/lib/connections";
+import { appear, presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { OpenInWindowMenuItem } from "./open-in-window-menu-item";
 import { TeamConnectionHelp } from "./team-connection-help";
@@ -334,22 +335,40 @@ function ConnectionCardShell({
         <div className="mt-3 space-y-0.5 font-mono text-xs">
           <div className="flex items-center gap-1.5">
             <span className="truncate font-medium text-foreground">{target || "Standard"}</span>
-            {schema && <span className="truncate text-muted-foreground">/ {schema}</span>}
+            <AnimatePresence initial={false}>
+              {schema && (
+                <motion.span
+                  key="presence"
+                  {...presence("fade")}
+                  className="truncate text-muted-foreground"
+                >
+                  / {schema}
+                </motion.span>
+              )}
+            </AnimatePresence>
           </div>
           <div className="flex items-center gap-1 text-foreground/75">
-            {(endpoint.user || connection.team || !endpoint.host) && (
-              <span className="truncate">
-                {endpoint.user ||
-                  (connection.team ? "Benutzer beim ersten Verbinden" : "Kein Benutzer")}
-              </span>
-            )}
-            {endpoint.host && (
-              <span className="truncate text-muted-foreground">
-                {endpoint.user || connection.team ? "@" : ""}
-                {endpoint.host}
-                {endpoint.port ? `:${endpoint.port}` : ""}
-              </span>
-            )}
+            <AnimatePresence initial={false}>
+              {(endpoint.user || connection.team || !endpoint.host) && (
+                <motion.span key="presence" {...appear("fade")} className="truncate">
+                  {endpoint.user ||
+                    (connection.team ? "Benutzer beim ersten Verbinden" : "Kein Benutzer")}
+                </motion.span>
+              )}
+            </AnimatePresence>
+            <AnimatePresence initial={false}>
+              {endpoint.host && (
+                <motion.span
+                  key="presence"
+                  {...appear("fade")}
+                  className="truncate text-muted-foreground"
+                >
+                  {endpoint.user || connection.team ? "@" : ""}
+                  {endpoint.host}
+                  {endpoint.port ? `:${endpoint.port}` : ""}
+                </motion.span>
+              )}
+            </AnimatePresence>
           </div>
         </div>
       </div>

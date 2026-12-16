@@ -1762,6 +1762,127 @@ fn read_after(
 }
 
 impl OracleAdapter {
+    async fn browse_rows_raw(
+        &self,
+        schema: &str,
+        table: &str,
+        filter: Option<&str>,
+        limit: i64,
+        offset: i64,
+        order_by: Option<&str>,
+        order_desc: bool,
+        is_view: bool,
+        allow_raw_filter: bool,
+        after: Option<&super::PageBoundary>,
+    ) -> Result<(Vec<String>, Vec<String>, Vec<Vec<serde_json::Value>>), String> {
+        let where_sql = where_clause(filter, allow_raw_filter)?;
+        let (schema, table) = (schema.to_string(), table.to_string());
+        let order_by = order_by.map(str::to_string);
+        let after = after.cloned();
+        let connection = self.key.clone();
+        self.run_browse(move |c| {
+            let target = format!("{}.{}", quote(&schema), quote(&table));
+            let legacy = legacy_paging(c);
+            let deep =
+                !legacy && where_sql.is_empty() && offset >= 4096 && (1..=1000).contains(&limit);
+            let cache_key: BrowseMetadataKey = (
+                connection.clone(),
+                schema.clone(),
+                table.clone(),
+                order_by.clone(),
+                is_view,
+                deep && order_desc,
+            );
+            let load = || {
+                browse_metadata(
+                    c,
+                    &schema,
+                    &table,
+                    order_by.as_deref(),
+                    is_view,
+                    deep && order_desc,
+                )
+                .map(Arc::new)
+            };
+            let cached = cached_browse_metadata(&cache_key);
+            let reused = cached.is_some();
+            let mut metadata = match cached {
+                Some(metadata) => metadata,
+                None => load()?,
+            };
+            let attempt = |metadata: &BrowseMetadata| -> Result<Grid, String> {
+                let order = order_by
+                    .as_deref()
+                    .and_then(|col| order_column(&metadata.columns, col))
+                    .map(|col| (col, order_desc));
+                if deep {
+                    if let Some(anchor) = after.as_ref() {
+                        if let Some(grid) = read_after(c, &target, metadata, order, limit, anchor)?
+                        {
+                            return Ok(grid);
+                        }
+                    }
+                }
+                let page = |rowid: bool| {
+                    if rowid && metadata.reverse_index && metadata.keys.len() == 1 {
+                        if let (Some(col), Some(key)) = (&metadata.text_sort, &metadata.numeric_key)
+                        {
+                            return descending_text_jump(
+                                &target,
+                                &format!("t.{}", quote(col)),
+                                &format!("t.{}", quote(key)),
+                                offset,
+                                limit,
+                            );
+                        }
+                    }
+                    let mut terms = super::stable_order_terms(order, &metadata.keys, |col| {
+                        format!("t.{}", quote(col))
+                    });
+                    if metadata.keys.is_empty() && order.is_some() && rowid {
+                        terms.push("t.ROWID".to_string());
+                    }
+                    let order_sql = super::order_clause(&where_sql, &terms);
+                    browse_page_sql(
+                        &target,
+                        &where_sql,
+                        &order_sql,
+                        rowid,
+                        offset.max(0),
+                        limit.max(1),
+                        legacy,
+                    )
+                };
+                match run_query(c, &page(!is_view)) {
+                    Err(e) if !is_view && e.contains("ORA-01410") => run_query(c, &page(false)),
+                    result => result,
+                }
+            };
+            let mut result = attempt(&metadata);
+            let stale = reused
+                && match &result {
+                    Ok((cols, _)) => {
+                        let shown = cols.len() - usize::from(legacy && !cols.is_empty());
+                        !browse_columns_match(&metadata, &cols[..shown])
+                    }
+                    Err(e) => e.contains("ORA-00904"),
+                };
+            if stale {
+                forget_browse_metadata(&cache_key);
+                metadata = load()?;
+                result = attempt(&metadata);
+            }
+            let (mut cols, mut rows) = result?;
+            if !reused && !metadata.columns.is_empty() {
+                remember_browse_metadata(cache_key, metadata.clone());
+            }
+            drop_page_column(legacy, &mut cols, &mut rows);
+            seal_row_ids(&cols, &mut rows, &metadata.keys);
+            Ok((metadata.columns.clone(), cols, rows))
+        })
+        .await
+    }
+
     async fn browse_rows(
         &self,
         schema: &str,
@@ -1775,118 +1896,19 @@ impl OracleAdapter {
         allow_raw_filter: bool,
         after: Option<&super::PageBoundary>,
     ) -> Result<TableData, String> {
-        let where_sql = where_clause(filter, allow_raw_filter)?;
-        let (schema, table) = (schema.to_string(), table.to_string());
-        let order_by = order_by.map(str::to_string);
-        let after = after.cloned();
-        let connection = self.key.clone();
         let (columns, cols, rows) = self
-            .run_browse(move |c| {
-                let target = format!("{}.{}", quote(&schema), quote(&table));
-                let legacy = legacy_paging(c);
-                let deep = !legacy
-                    && where_sql.is_empty()
-                    && offset >= 4096
-                    && (1..=1000).contains(&limit);
-                let cache_key: BrowseMetadataKey = (
-                    connection.clone(),
-                    schema.clone(),
-                    table.clone(),
-                    order_by.clone(),
-                    is_view,
-                    deep && order_desc,
-                );
-                let load = || {
-                    browse_metadata(
-                        c,
-                        &schema,
-                        &table,
-                        order_by.as_deref(),
-                        is_view,
-                        deep && order_desc,
-                    )
-                    .map(Arc::new)
-                };
-                let cached = (!deep)
-                    .then(|| cached_browse_metadata(&cache_key))
-                    .flatten();
-                let reused = cached.is_some();
-                let mut metadata = match cached {
-                    Some(metadata) => metadata,
-                    None => load()?,
-                };
-                let attempt = |metadata: &BrowseMetadata| -> Result<Grid, String> {
-                    let order = order_by
-                        .as_deref()
-                        .and_then(|col| order_column(&metadata.columns, col))
-                        .map(|col| (col, order_desc));
-                    if deep {
-                        if let Some(anchor) = after.as_ref() {
-                            if let Some(grid) =
-                                read_after(c, &target, metadata, order, limit, anchor)?
-                            {
-                                return Ok(grid);
-                            }
-                        }
-                    }
-                    let page = |rowid: bool| {
-                        if rowid && metadata.reverse_index && metadata.keys.len() == 1 {
-                            if let (Some(col), Some(key)) =
-                                (&metadata.text_sort, &metadata.numeric_key)
-                            {
-                                return descending_text_jump(
-                                    &target,
-                                    &format!("t.{}", quote(col)),
-                                    &format!("t.{}", quote(key)),
-                                    offset,
-                                    limit,
-                                );
-                            }
-                        }
-                        let mut terms = super::stable_order_terms(order, &metadata.keys, |col| {
-                            format!("t.{}", quote(col))
-                        });
-                        if metadata.keys.is_empty() && order.is_some() && rowid {
-                            terms.push("t.ROWID".to_string());
-                        }
-                        let order_sql = super::order_clause(&where_sql, &terms);
-                        browse_page_sql(
-                            &target,
-                            &where_sql,
-                            &order_sql,
-                            rowid,
-                            offset.max(0),
-                            limit.max(1),
-                            legacy,
-                        )
-                    };
-                    match run_query(c, &page(!is_view)) {
-                        Err(e) if !is_view && e.contains("ORA-01410") => run_query(c, &page(false)),
-                        result => result,
-                    }
-                };
-                let mut result = attempt(&metadata);
-                let stale = reused
-                    && match &result {
-                        Ok((cols, _)) => {
-                            let shown = cols.len() - usize::from(legacy && !cols.is_empty());
-                            !browse_columns_match(&metadata, &cols[..shown])
-                        }
-                        Err(e) => e.contains("ORA-00904"),
-                    };
-                if stale {
-                    forget_browse_metadata(&cache_key);
-                    metadata = load()?;
-                    result = attempt(&metadata);
-                }
-                let (mut cols, mut rows) = result?;
-                if !deep && !reused && !metadata.columns.is_empty() {
-                    remember_browse_metadata(cache_key, metadata.clone());
-                }
-                drop_page_column(legacy, &mut cols, &mut rows);
-                seal_row_ids(&cols, &mut rows, &metadata.keys);
-                Ok((metadata.columns.clone(), cols, rows))
-            })
+            .browse_rows_raw(
+                schema,
+                table,
+                filter,
+                limit,
+                offset,
+                order_by,
+                order_desc,
+                is_view,
+                allow_raw_filter,
+                after,
+            )
             .await?;
         Ok(TableData {
             columns: if columns.is_empty() {
@@ -1896,6 +1918,41 @@ impl OracleAdapter {
             },
             rows: rows_to_objects(&cols, rows),
         })
+    }
+
+    async fn browse_rows_json(
+        &self,
+        schema: &str,
+        table: &str,
+        filter: Option<&str>,
+        limit: i64,
+        offset: i64,
+        order_by: Option<&str>,
+        order_desc: bool,
+        is_view: bool,
+        allow_raw_filter: bool,
+        after: Option<&super::PageBoundary>,
+    ) -> Result<String, String> {
+        let (columns, cols, rows) = self
+            .browse_rows_raw(
+                schema,
+                table,
+                filter,
+                limit,
+                offset,
+                order_by,
+                order_desc,
+                is_view,
+                allow_raw_filter,
+                after,
+            )
+            .await?;
+        let display_columns = if columns.is_empty() { &cols } else { &columns };
+        Ok(super::json_stream::serialize_grid_table_json(
+            display_columns,
+            &cols,
+            &rows,
+        ))
     }
 
     pub fn new(
@@ -2986,6 +3043,53 @@ impl DatabaseAdapter for OracleAdapter {
         )
         .await
     }
+
+    async fn fetch_rows_json(
+        &self,
+        schema: &str,
+        table: &str,
+        filter: Option<&str>,
+        limit: i64,
+        offset: i64,
+        order_by: Option<&str>,
+        order_desc: bool,
+        is_view: bool,
+        allow_raw_filter: bool,
+    ) -> Result<String, String> {
+        self.browse_rows_json(
+            schema,
+            table,
+            filter,
+            limit,
+            offset,
+            order_by,
+            order_desc,
+            is_view,
+            allow_raw_filter,
+            None,
+        )
+        .await
+    }
+
+    async fn fetch_rows_after_json(
+        &self,
+        r: &super::transaction::TransactionTableRead,
+        after: &super::PageBoundary,
+    ) -> Result<String, String> {
+        self.browse_rows_json(
+            &r.schema,
+            &r.table,
+            r.filter.as_deref(),
+            r.limit,
+            r.offset,
+            r.order_by.as_deref(),
+            r.order_desc,
+            r.is_view,
+            r.allow_raw,
+            Some(after),
+        )
+        .await
+    }
     async fn count_rows(
         &self,
         schema: &str,
@@ -3067,6 +3171,53 @@ impl DatabaseAdapter for OracleAdapter {
         let mut result = combine_script_results(affected, result);
         result.execution_time_ms = start.elapsed().as_millis() as u64;
         Ok(result)
+    }
+
+    async fn execute_query_json(
+        &self,
+        sql: &str,
+        cap: Option<usize>,
+    ) -> Result<super::RawQueryResult, String> {
+        let start = std::time::Instant::now();
+        let mut statements = sql::split_statements(sql);
+        if statements.is_empty() {
+            if sql::split_items(sql).iter().any(|(sqlplus, _)| *sqlplus) {
+                return Err(SQLPLUS_ONLY.to_string());
+            }
+            statements.push(sql.to_string());
+        }
+        if statements.len() == 1 {
+            let statement = prepare(&statements[0]);
+            if is_query(&statement) {
+                let limit = cap.map_or_else(super::execution::row_limit, |c| c + 1);
+                let read =
+                    |stmt: String| move |c: &Connection| run_query_named(c, &stmt, &[], limit);
+                let pooled =
+                    super::execution::parallel_reads() && self.session_init().await?.plain();
+                let (columns, rows) = match pooled {
+                    true => match self.run_read(read(statement.clone())).await {
+                        Err(error) if error.contains("ORA-02391") => {
+                            self.run(read(statement)).await?
+                        }
+                        result => result?,
+                    },
+                    false => self.run(read(statement)).await?,
+                };
+                return Ok(super::json_stream::serialize_grid_query_json(
+                    &columns,
+                    &rows,
+                    None,
+                    start.elapsed().as_millis() as u64,
+                    cap,
+                    false,
+                ));
+            }
+        }
+        let result = match cap {
+            Some(cap) => super::execution::with_row_limit(cap + 1, self.execute_query(sql)).await?,
+            None => self.execute_query(sql).await?,
+        };
+        super::RawQueryResult::from_query_result(result, cap)
     }
 
     async fn execute_query_with_params(
@@ -4575,37 +4726,31 @@ impl DatabaseAdapter for OracleAdapter {
     }
 
     async fn get_database_overview(&self) -> Result<DatabaseOverview, String> {
-        let database = self
-            .list_databases()
-            .await?
-            .into_iter()
-            .next()
-            .unwrap_or_default();
-        let tables = self
-            .rows(format!(
-                "SELECT owner, COUNT(*) FROM all_tables WHERE {USER_TABLES} GROUP BY owner ORDER BY owner"
-            ))
-            .await?;
-        let segments = match self
-            .rows("SELECT owner, SUM(bytes) FROM dba_segments GROUP BY owner".to_string())
-            .await
-        {
-            Ok(rows) => rows,
-            Err(_) => self
-                .rows("SELECT USER, SUM(bytes) FROM user_segments".to_string())
-                .await
-                .unwrap_or_default(),
-        };
-        let sizes: Vec<(String, i64)> = segments.iter().map(|r| (s(r, 0), i(r, 1))).collect();
+        let tables_sql = format!(
+            "SELECT owner, COUNT(*) FROM all_tables WHERE {USER_TABLES} GROUP BY owner ORDER BY owner"
+        );
+        let (databases, tables, segments) =
+            tokio::join!(self.list_databases(), self.rows(tables_sql), async {
+                match self
+                    .rows("SELECT owner, SUM(bytes) FROM dba_segments GROUP BY owner".to_string())
+                    .await
+                {
+                    Ok(rows) => rows,
+                    Err(_) => self
+                        .rows("SELECT USER, SUM(bytes) FROM user_segments".to_string())
+                        .await
+                        .unwrap_or_default(),
+                }
+            });
+        let database = databases?.into_iter().next().unwrap_or_default();
+        let tables = tables?;
+        let sizes: std::collections::HashMap<String, i64> =
+            segments.iter().map(|r| (s(r, 0), i(r, 1))).collect();
         let schemas: Vec<SchemaSize> = tables
             .iter()
             .map(|r| {
                 let schema = s(r, 0);
-                let size_bytes = sizes
-                    .iter()
-                    .find(|(o, _)| *o == schema)
-                    .map(|(_, b)| *b)
-                    .unwrap_or(0);
+                let size_bytes = sizes.get(&schema).copied().unwrap_or(0);
                 SchemaSize {
                     schema,
                     table_count: i(r, 1),

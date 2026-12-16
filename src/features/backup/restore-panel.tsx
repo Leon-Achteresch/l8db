@@ -1,8 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { open } from "@tauri-apps/plugin-dialog";
 import { HistoryIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { createPortal } from "react-dom";
+import { InlineError } from "@/components/motion/inline-error";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { ProviderLogo } from "@/components/provider-logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,6 +23,7 @@ import { backupScope, runBackupJob, useBackupJobs } from "@/lib/backup-runner";
 import { connectionSummary, providerFor } from "@/lib/connection-url";
 import type { SavedConnection } from "@/lib/connections";
 import type { BackupOptions, BackupToolInfo } from "@/lib/db";
+import { presence } from "@/lib/motion-presets";
 import { useCapabilities } from "@/lib/providers";
 import { isConnectionQuery } from "@/lib/query-client";
 import { isTaskActive, useTasksStore } from "@/lib/tasks";
@@ -154,16 +158,34 @@ export function RestorePanel({
             className="h-8 min-w-0 flex-1 font-mono text-xs md:text-xs"
             onChange={(event) => setPath(event.target.value)}
           />
-          {!serverSide && (
-            <Button variant="outline" size="sm" disabled={running} onClick={() => void pick(false)}>
-              Datei…
-            </Button>
-          )}
-          {kind === "postgres" && (
-            <Button variant="outline" size="sm" disabled={running} onClick={() => void pick(true)}>
-              Verzeichnis…
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {!serverSide && (
+              <PresenceButton
+                key="presence"
+                exit={false}
+                variant="outline"
+                size="sm"
+                disabled={running}
+                onClick={() => void pick(false)}
+              >
+                Datei…
+              </PresenceButton>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {kind === "postgres" && (
+              <PresenceButton
+                key="presence"
+                exit={false}
+                variant="outline"
+                size="sm"
+                disabled={running}
+                onClick={() => void pick(true)}
+              >
+                Verzeichnis…
+              </PresenceButton>
+            )}
+          </AnimatePresence>
         </BackupField>
         {plainSql ? (
           <BackupField label="">
@@ -193,19 +215,24 @@ export function RestorePanel({
       />
 
       <div className="grid gap-3">
-        {missingTool && (
-          <p role="alert" className="flex items-center gap-2 text-xs text-destructive">
-            {missingTool} wurde nicht gefunden.
-            <Button variant="link" size="xs" className="h-auto px-0" onClick={onOpenTools}>
-              Pfad hinterlegen
-            </Button>
-          </p>
-        )}
-        {error && (
-          <p role="alert" className="whitespace-pre-wrap break-words text-xs text-destructive">
-            {error}
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {missingTool && (
+            <motion.p
+              key="presence"
+              {...presence("drop")}
+              role="alert"
+              className="flex items-center gap-2 text-xs text-destructive"
+            >
+              {missingTool} wurde nicht gefunden.
+              <Button variant="link" size="xs" className="h-auto px-0" onClick={onOpenTools}>
+                Pfad hinterlegen
+              </Button>
+            </motion.p>
+          )}
+        </AnimatePresence>
+        <InlineError className="whitespace-pre-wrap break-words text-xs text-destructive">
+          {error}
+        </InlineError>
         {jobId && <BackupJobLog jobId={jobId} />}
       </div>
       <RestoreConfirmDialog

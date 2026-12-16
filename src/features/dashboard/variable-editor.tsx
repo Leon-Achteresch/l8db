@@ -1,5 +1,7 @@
 import { CalendarIcon, CopyIcon, HashIcon, ListIcon, Trash2Icon, TypeIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useId, useState } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -13,6 +15,7 @@ import {
   variableToken,
 } from "@/lib/dashboards";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { showCopiedMessage } from "@/lib/workspace-status";
 import { VariableColumnSource } from "./variable-column-source";
@@ -107,57 +110,59 @@ export function VariableEditor({
           </button>
         ))}
       </fieldset>
-      {type === "select" && (
-        <div className="space-y-1.5">
-          <div className="flex gap-1">
-            <Button
-              ref={columnFeature.ref}
-              size="xs"
-              variant={source === "column" ? "secondary" : "ghost"}
-              onClick={() => setSource("column")}
-            >
-              Aus Spalte
-              {columnFeature.isNew && <NewBadge />}
-            </Button>
-            <Button
-              size="xs"
-              variant={source === "list" ? "secondary" : "ghost"}
-              onClick={() => setSource("list")}
-            >
-              Feste Werte
-            </Button>
-            <Button
-              size="xs"
-              variant={source === "sql" ? "secondary" : "ghost"}
-              onClick={() => setSource("sql")}
-            >
-              Abfrage
-            </Button>
-          </div>
-          {source === "column" ? (
-            <VariableColumnSource value={column} onChange={setColumn} />
-          ) : source === "list" ? (
-            <textarea
-              aria-label="Auswahlwerte"
-              value={list}
-              onChange={(e) => setList(e.target.value)}
-              rows={3}
-              placeholder={"Mandant A\nMandant B"}
-              className="w-full rounded-lg border bg-background px-2.5 py-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-          ) : (
-            <textarea
-              aria-label="Abfrage für Auswahlwerte"
-              value={sql}
-              onChange={(e) => setSql(e.target.value)}
-              rows={3}
-              spellCheck={false}
-              placeholder="SELECT DISTINCT mandant FROM bestand ORDER BY 1"
-              className="w-full rounded-lg border bg-background px-2.5 py-1.5 font-mono text-[11px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-          )}
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {type === "select" && (
+          <motion.div key="presence" {...appear("rise")} className="space-y-1.5">
+            <div className="flex gap-1">
+              <Button
+                ref={columnFeature.ref}
+                size="xs"
+                variant={source === "column" ? "secondary" : "ghost"}
+                onClick={() => setSource("column")}
+              >
+                Aus Spalte
+                {columnFeature.isNew && <NewBadge />}
+              </Button>
+              <Button
+                size="xs"
+                variant={source === "list" ? "secondary" : "ghost"}
+                onClick={() => setSource("list")}
+              >
+                Feste Werte
+              </Button>
+              <Button
+                size="xs"
+                variant={source === "sql" ? "secondary" : "ghost"}
+                onClick={() => setSource("sql")}
+              >
+                Abfrage
+              </Button>
+            </div>
+            {source === "column" ? (
+              <VariableColumnSource value={column} onChange={setColumn} />
+            ) : source === "list" ? (
+              <textarea
+                aria-label="Auswahlwerte"
+                value={list}
+                onChange={(e) => setList(e.target.value)}
+                rows={3}
+                placeholder={"Mandant A\nMandant B"}
+                className="w-full rounded-lg border bg-background px-2.5 py-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            ) : (
+              <textarea
+                aria-label="Abfrage für Auswahlwerte"
+                value={sql}
+                onChange={(e) => setSql(e.target.value)}
+                rows={3}
+                spellCheck={false}
+                placeholder="SELECT DISTINCT mandant FROM bestand ORDER BY 1"
+                className="w-full rounded-lg border bg-background px-2.5 py-1.5 font-mono text-[11px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
       {type === "select" && (
         <label
           ref={multipleFeature.ref}
@@ -207,11 +212,19 @@ export function VariableEditor({
         </button>
       </div>
       <div className="flex items-center gap-2 border-t pt-3">
-        {onDelete && (
-          <Button variant="ghost" size="xs" className="text-destructive" onClick={onDelete}>
-            <Trash2Icon /> Entfernen
-          </Button>
-        )}
+        <AnimatePresence initial={false}>
+          {onDelete && (
+            <PresenceButton
+              key="presence"
+              variant="ghost"
+              size="xs"
+              className="text-destructive"
+              onClick={onDelete}
+            >
+              <Trash2Icon /> Entfernen
+            </PresenceButton>
+          )}
+        </AnimatePresence>
         <div className="ml-auto flex gap-2">
           <Button variant="ghost" size="sm" onClick={onDone}>
             Abbrechen

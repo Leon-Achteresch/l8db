@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -9,6 +10,7 @@ import {
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import type { Json } from "@/lib/extensions/contracts";
+import { appear } from "@/lib/motion-presets";
 import type { VaultStatus } from "./password-manager";
 
 export function OnePasswordLoginForm({
@@ -59,11 +61,13 @@ export function OnePasswordLoginForm({
           </SelectContent>
         </Select>
       )}
-      {accounts.length === 1 && (
-        <p className="text-xs text-muted-foreground">
-          Konto: <span className="font-medium text-foreground">{accounts[0].label}</span>
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {accounts.length === 1 && (
+          <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+            Konto: <span className="font-medium text-foreground">{accounts[0].label}</span>
+          </motion.p>
+        )}
+      </AnimatePresence>
       <Button size="sm" disabled={busy} onClick={() => onLogin({ account })}>
         {busy && <Spinner />}
         Mit 1Password anmelden

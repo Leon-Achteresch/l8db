@@ -1,4 +1,5 @@
 import { LoaderIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import type { DataExportFormat } from "@/lib/export-formats";
+import { appear, presence } from "@/lib/motion-presets";
 import type { FullTableExportSource } from "./csv-export-dialog";
 import { ColumnMaskList } from "./csv-export-dialog/column-mask-list";
 import { useDataExport } from "./data-export-dialog/use-data-export";
@@ -66,45 +68,57 @@ export function DataExportDialog({
           setMaskText={setMaskText}
         />
 
-        {fullSupported && (
-          <div className="grid gap-2 rounded-md border p-3">
-            <div className="flex items-center justify-between">
-              <Label htmlFor="data-export-full">Alle gefilterten Zeilen exportieren</Label>
-              <Switch
-                id="data-export-full"
-                checked={fullMode}
-                onCheckedChange={setFullMode}
-                aria-label="Alle gefilterten Zeilen exportieren"
-              />
-            </div>
-            {fullMode && (
-              <>
-                <div className="grid gap-1.5">
-                  <Label htmlFor="data-export-max-rows">Zeilenlimit</Label>
-                  <Input
-                    id="data-export-max-rows"
-                    value={maxRows}
-                    inputMode="numeric"
-                    onChange={(event) => setMaxRows(event.target.value)}
-                  />
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Der Export streamt in Stapeln direkt aus der Datenbank in die Datei.
-                </p>
-                {busy && (
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-muted-foreground">
-                      {progressRows} Zeilen geschrieben
-                    </span>
-                    <Button variant="outline" size="sm" onClick={handleCancel}>
-                      Abbrechen
-                    </Button>
+        <AnimatePresence initial={false}>
+          {fullSupported && (
+            <motion.div
+              key="presence"
+              {...presence("rise")}
+              className="grid gap-2 rounded-md border p-3"
+            >
+              <div className="flex items-center justify-between">
+                <Label htmlFor="data-export-full">Alle gefilterten Zeilen exportieren</Label>
+                <Switch
+                  id="data-export-full"
+                  checked={fullMode}
+                  onCheckedChange={setFullMode}
+                  aria-label="Alle gefilterten Zeilen exportieren"
+                />
+              </div>
+              {fullMode && (
+                <>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="data-export-max-rows">Zeilenlimit</Label>
+                    <Input
+                      id="data-export-max-rows"
+                      value={maxRows}
+                      inputMode="numeric"
+                      onChange={(event) => setMaxRows(event.target.value)}
+                    />
                   </div>
-                )}
-              </>
-            )}
-          </div>
-        )}
+                  <p className="text-xs text-muted-foreground">
+                    Der Export streamt in Stapeln direkt aus der Datenbank in die Datei.
+                  </p>
+                  <AnimatePresence initial={false}>
+                    {busy && (
+                      <motion.div
+                        key="presence"
+                        {...appear("rise")}
+                        className="flex items-center justify-between"
+                      >
+                        <span className="text-xs text-muted-foreground">
+                          {progressRows} Zeilen geschrieben
+                        </span>
+                        <Button variant="outline" size="sm" onClick={handleCancel}>
+                          Abbrechen
+                        </Button>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={busy}>

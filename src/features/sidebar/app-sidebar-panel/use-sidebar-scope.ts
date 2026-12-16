@@ -2,7 +2,7 @@ import { useEffect, useMemo } from "react";
 import { connectionUser, siblingConnections } from "@/lib/connection-groups";
 import type { SavedConnection } from "@/lib/connections";
 import { useActiveDatabase, useActiveSchema, useDbSelectionStore } from "@/lib/db-selection";
-import { useDatabaseCatalogQuery, useSchemasQuery } from "@/lib/queries";
+import { useDatabaseCatalogQuery, useSchemasQuery } from "@/lib/queries/schema-queries";
 
 export function useSidebarScope(
   connections: SavedConnection[],

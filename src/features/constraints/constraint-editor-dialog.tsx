@@ -1,4 +1,6 @@
+import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { CopyButton } from "@/components/copy-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -27,6 +29,7 @@ import {
 } from "@/lib/constraint-designer";
 import type { DatabaseKind, TableConstraintSpec } from "@/lib/db";
 import { useActiveCapabilities } from "@/lib/db-selection";
+import { appear } from "@/lib/motion-presets";
 import { WorkbenchContext } from "@/lib/workbench-context";
 
 const SqlEditor = lazy(() =>
@@ -207,70 +210,91 @@ function ConstraintEditorDialogContent({
             />
           )}
 
-          {(spec.kind === "unique" || spec.kind === "primary_key") && (
-            <div className="space-y-1.5">
-              <Label className="text-xs">Spalten (Reihenfolge = Klickreihenfolge)</Label>
-              <ColumnMultiSelect
-                label="Spalten"
-                columns={columnNames}
-                value={spec.columns}
-                onChange={(next) => setSpec({ ...spec, columns: next })}
-              />
-            </div>
-          )}
-
-          {spec.kind === "check" && (
-            <div className="space-y-1.5">
-              <Label className="text-xs">Ausdruck</Label>
-              <Suspense
-                fallback={
-                  <div className="flex h-24 items-center justify-center rounded-md border">
-                    <Spinner />
-                  </div>
-                }
-              >
-                <SqlEditor
-                  value={spec.expression}
-                  onChange={(expression) =>
-                    setSpec((current) =>
-                      current.kind === "check" ? { ...current, expression } : current,
-                    )
-                  }
-                  onSubmit={() => void handleSubmit()}
+          <AnimatePresence initial={false}>
+            {(spec.kind === "unique" || spec.kind === "primary_key") && (
+              <motion.div key="presence" {...appear("rise")} className="space-y-1.5">
+                <Label className="text-xs">Spalten (Reihenfolge = Klickreihenfolge)</Label>
+                <ColumnMultiSelect
+                  label="Spalten"
                   columns={columnNames}
-                  placeholder="z. B.  price > 0 AND status IN ('neu', 'aktiv')"
-                  className="h-24"
+                  value={spec.columns}
+                  onChange={(next) => setSpec({ ...spec, columns: next })}
                 />
-              </Suspense>
-            </div>
-          )}
+              </motion.div>
+            )}
+          </AnimatePresence>
 
-          {dialect.createNote && isNewTable && (
-            <p className="rounded-md border border-dashed bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground">
-              {dialect.createNote}
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {spec.kind === "check" && (
+              <motion.div key="presence" {...appear("rise")} className="space-y-1.5">
+                <Label className="text-xs">Ausdruck</Label>
+                <Suspense
+                  fallback={
+                    <div className="flex h-24 items-center justify-center rounded-md border">
+                      <Spinner />
+                    </div>
+                  }
+                >
+                  <SqlEditor
+                    value={spec.expression}
+                    onChange={(expression) =>
+                      setSpec((current) =>
+                        current.kind === "check" ? { ...current, expression } : current,
+                      )
+                    }
+                    onSubmit={() => void handleSubmit()}
+                    columns={columnNames}
+                    placeholder="z. B.  price > 0 AND status IN ('neu', 'aktiv')"
+                    className="h-24"
+                  />
+                </Suspense>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
-          {issues.length > 0 && (
-            <ul className="list-disc space-y-0.5 rounded-md border border-destructive/30 bg-destructive/5 px-5 py-2 text-[11px] text-destructive">
-              {issues.map((issue) => (
-                <li key={issue}>{issue}</li>
-              ))}
-            </ul>
-          )}
+          <AnimatePresence initial={false}>
+            {dialect.createNote && isNewTable && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="rounded-md border border-dashed bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground"
+              >
+                {dialect.createNote}
+              </motion.p>
+            )}
+          </AnimatePresence>
 
-          {preview && (previewSql || previewError) && (
-            <div className="space-y-1.5">
-              <Label className="text-xs">SQL-Vorschau</Label>
-              {previewSql ? (
-                <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-md border bg-muted/30 p-2 font-mono text-[11px]">
-                  {previewSql}
-                </pre>
-              ) : (
-                <p className="text-[11px] text-destructive">{previewError}</p>
-              )}
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {issues.length > 0 && (
+              <motion.ul
+                key="presence"
+                {...appear("drop")}
+                className="list-disc space-y-0.5 rounded-md border border-destructive/30 bg-destructive/5 px-5 py-2 text-[11px] text-destructive"
+              >
+                {issues.map((issue) => (
+                  <li key={issue}>{issue}</li>
+                ))}
+              </motion.ul>
+            )}
+          </AnimatePresence>
+
+          <AnimatePresence initial={false}>
+            {preview && (previewSql || previewError) && (
+              <motion.div key="presence" {...appear("rise")} className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs">SQL-Vorschau</Label>
+                  <CopyButton text={previewSql} label="SQL" />
+                </div>
+                {previewSql ? (
+                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-md border bg-muted/30 p-2 font-mono text-[11px]">
+                    {previewSql}
+                  </pre>
+                ) : (
+                  <p className="text-[11px] text-destructive">{previewError}</p>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
 
         <DialogFooter>

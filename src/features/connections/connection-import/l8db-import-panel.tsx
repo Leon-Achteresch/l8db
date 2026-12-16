@@ -3,6 +3,7 @@ import { readTextFile } from "@tauri-apps/plugin-fs";
 import { FileJson as FileJsonData, Rat } from "lucide";
 import { AlertTriangle, FileJson } from "lucide-react";
 import { MorphIcon } from "morphicons/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ import {
   resolveImport,
 } from "@/lib/connection-export";
 import { useConnectionsStore } from "@/lib/connections";
+import { appear, presence } from "@/lib/motion-presets";
 import { DuplicateStrategyField } from "./duplicate-strategy-field";
 
 interface Props {
@@ -102,64 +104,84 @@ export function L8dbImportPanel({ onClose }: Props) {
             <FileJson className="size-4" />
             Datei wählen
           </Button>
-          {fileName && (
-            <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-              <MorphIcon
-                icon={source === "toad" ? Rat : FileJsonData}
-                className="size-3.5 shrink-0"
-                aria-label={source === "toad" ? "Toad for Oracle" : "l8db"}
-              />
-              <span className="min-w-0 truncate font-mono">{fileName}</span>
-            </span>
-          )}
-        </div>
-        {error && (
-          <p
-            role="alert"
-            className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive"
-          >
-            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-            {error}
-          </p>
-        )}
-        {candidates && candidates.length === 0 && (
-          <p className="text-xs text-muted-foreground">Die Datei enthält keine Verbindungen.</p>
-        )}
-        {candidates && candidates.length > 0 && (
-          <div className="max-h-64 overflow-y-auto rounded-md border">
-            {candidates.map((candidate) => (
-              <label
-                key={candidate.index}
-                className={`flex items-start gap-2 border-b px-2 py-2 text-sm last:border-b-0 ${candidate.error ? "opacity-70" : "cursor-pointer hover:bg-muted"}`}
+          <AnimatePresence initial={false}>
+            {fileName && (
+              <motion.span
+                key="presence"
+                {...presence("rise")}
+                className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
               >
-                <Checkbox
-                  checked={!candidate.error && selected.has(candidate.index)}
-                  disabled={Boolean(candidate.error)}
-                  onCheckedChange={() => toggle(candidate.index)}
-                  aria-label={candidate.label}
-                  className="mt-0.5"
+                <MorphIcon
+                  icon={source === "toad" ? Rat : FileJsonData}
+                  className="size-3.5 shrink-0"
+                  aria-label={source === "toad" ? "Toad for Oracle" : "l8db"}
                 />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate">{candidate.label}</span>
-                  {candidate.error ? (
-                    <span className="block text-[11px] text-destructive">
-                      Ungültig: {candidate.error}
-                    </span>
-                  ) : candidate.duplicateOf ? (
-                    <span className="block text-[11px] text-amber-600 dark:text-amber-400">
-                      Dublette von „{candidate.duplicateOf.name}“
-                    </span>
-                  ) : (
-                    <span className="block text-[11px] text-muted-foreground">
-                      {candidate.profile?.kind}
-                      {candidate.profile?.ssh ? " · SSH-Tunnel" : ""}
-                    </span>
-                  )}
-                </span>
-              </label>
-            ))}
-          </div>
-        )}
+                <span className="min-w-0 truncate font-mono">{fileName}</span>
+              </motion.span>
+            )}
+          </AnimatePresence>
+        </div>
+        <AnimatePresence initial={false}>
+          {error && (
+            <motion.p
+              key="presence"
+              {...appear("drop")}
+              role="alert"
+              className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+            >
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+              {error}
+            </motion.p>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {candidates && candidates.length === 0 && (
+            <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+              Die Datei enthält keine Verbindungen.
+            </motion.p>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {candidates && candidates.length > 0 && (
+            <motion.div
+              key="presence"
+              {...appear("rise")}
+              className="max-h-64 overflow-y-auto rounded-md border"
+            >
+              {candidates.map((candidate) => (
+                <label
+                  key={candidate.index}
+                  className={`flex items-start gap-2 border-b px-2 py-2 text-sm last:border-b-0 ${candidate.error ? "opacity-70" : "cursor-pointer hover:bg-muted"}`}
+                >
+                  <Checkbox
+                    checked={!candidate.error && selected.has(candidate.index)}
+                    disabled={Boolean(candidate.error)}
+                    onCheckedChange={() => toggle(candidate.index)}
+                    aria-label={candidate.label}
+                    className="mt-0.5"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate">{candidate.label}</span>
+                    {candidate.error ? (
+                      <span className="block text-[11px] text-destructive">
+                        Ungültig: {candidate.error}
+                      </span>
+                    ) : candidate.duplicateOf ? (
+                      <span className="block text-[11px] text-amber-600 dark:text-amber-400">
+                        Dublette von „{candidate.duplicateOf.name}“
+                      </span>
+                    ) : (
+                      <span className="block text-[11px] text-muted-foreground">
+                        {candidate.profile?.kind}
+                        {candidate.profile?.ssh ? " · SSH-Tunnel" : ""}
+                      </span>
+                    )}
+                  </span>
+                </label>
+              ))}
+            </motion.div>
+          )}
+        </AnimatePresence>
         {duplicates.length > 0 && (
           <DuplicateStrategyField
             count={duplicates.length}
@@ -167,13 +189,19 @@ export function L8dbImportPanel({ onClose }: Props) {
             onChange={setStrategy}
           />
         )}
-        {invalid.length > 0 && (
-          <p className="text-[11px] text-muted-foreground">
-            {invalid.length === 1
-              ? "1 Eintrag ist ungültig und wird nicht importiert."
-              : `${invalid.length} Einträge sind ungültig und werden nicht importiert.`}
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {invalid.length > 0 && (
+            <motion.p
+              key="presence"
+              {...appear("rise")}
+              className="text-[11px] text-muted-foreground"
+            >
+              {invalid.length === 1
+                ? "1 Eintrag ist ungültig und wird nicht importiert."
+                : `${invalid.length} Einträge sind ungültig und werden nicht importiert.`}
+            </motion.p>
+          )}
+        </AnimatePresence>
       </div>
       <DialogFooter>
         <Button variant="outline" onClick={onClose} disabled={busy}>

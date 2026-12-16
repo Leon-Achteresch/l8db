@@ -1,7 +1,5 @@
 "use client";
-// beui.dev/components/motion/tooltip
 
-import { AnimatePresence, motion, useReducedMotion, type Variants } from "motion/react";
 import {
   cloneElement,
   isValidElement,
@@ -12,13 +10,12 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
 import { createPortal } from "react-dom";
 import { HotkeyKbd } from "@/components/hotkey-kbd";
-import { EASE_OUT } from "@/lib/ease";
+import { EASE_OUT_CSS } from "@/lib/ease";
 import { useDismiss } from "@/lib/hooks/use-dismiss";
 import { useHoverGesture } from "@/lib/hooks/use-hover-gesture";
 import { useTapGesture } from "@/lib/hooks/use-tap-gesture";
@@ -30,19 +27,15 @@ export interface TooltipProps {
   content: ReactNode;
   children: ReactElement;
   side?: Side;
-  /** Delay before showing (ms). Default 120. */
   delay?: number;
   className?: string;
-  /** Classes for the outer wrapper span. Use to fix baseline / fill parent. */
   wrapperClassName?: string;
   hotkey?: string;
 }
 
-// Gap between trigger and tooltip, in px.
 const GAP = 8;
 const EDGE = 4;
 
-// Centering transform for the fixed-positioned anchor point, per side.
 const anchorTransform: Record<Side, string> = {
   top: "translate(-50%, -100%)",
   bottom: "translate(-50%, 0)",
@@ -57,8 +50,6 @@ const transformOrigin: Record<Side, string> = {
   right: "left center",
 };
 
-// Offset is in the direction *away* from the trigger — content originates near
-// the trigger and rises into resting position.
 const offsetFrom: Record<Side, { x?: number; y?: number }> = {
   top: { y: 8 },
   bottom: { y: -8 },
@@ -66,42 +57,19 @@ const offsetFrom: Record<Side, { x?: number; y?: number }> = {
   right: { x: -8 },
 };
 
-function buildVariants(side: Side): Variants {
-  const o = offsetFrom[side];
-  const shift = (k: number, scale: number) =>
-    `translate(${(o.x ?? 0) * k}px, ${(o.y ?? 0) * k}px) scale(${scale})`;
-  return {
-    initial: {
-      opacity: 0,
-      transform: shift(1, 0.9),
-    },
-    animate: {
-      opacity: 1,
-      transform: shift(0, 1),
-      transition: {
-        type: "spring",
-        stiffness: 380,
-        damping: 30,
-        mass: 0.7,
-        opacity: { duration: 0.14, ease: EASE_OUT },
-      },
-    },
-    exit: {
-      opacity: 0,
-      transform: shift(0.6, 0.94),
-      transition: { duration: 0.12, ease: EASE_OUT },
-    },
-  };
+function shiftTransform(side: Side, factor: number, scale: number): string {
+  const offset = offsetFrom[side];
+  return `translate(${(offset.x ?? 0) * factor}px, ${(offset.y ?? 0) * factor}px) scale(${scale})`;
 }
 
-const REDUCED_VARIANTS: Variants = {
-  initial: { opacity: 0 },
-  animate: { opacity: 1, transition: { duration: 0.14, ease: EASE_OUT } },
-  exit: { opacity: 0, transition: { duration: 0.1, ease: EASE_OUT } },
-};
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
 
-// Once any tooltip has just closed, neighbouring tooltips open without the
-// initial delay — moving along a toolbar feels instant after the first one.
 const WARM_WINDOW_MS = 300;
 let lastHiddenAt = 0;
 
@@ -115,17 +83,23 @@ export function Tooltip({
   hotkey,
 }: TooltipProps) {
   const [open, setOpen] = useState(false);
+  const [rendered, setRendered] = useState(false);
   const [coords, setCoords] = useState<{ top: number; left: number } | null>(null);
   const id = useId();
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const anchorRef = useRef<HTMLSpanElement>(null);
   const floatingRef = useRef<HTMLSpanElement>(null);
+  const bubbleRef = useRef<HTMLSpanElement>(null);
+  const animationRef = useRef<Animation | null>(null);
   const hover = useHoverGesture();
-  const reduce = useReducedMotion();
 
-  // Anchor point in viewport coords, on the edge of the trigger facing `side`.
-  // Position:fixed means these viewport coords place the tooltip directly, so
-  // it escapes every ancestor's stacking context and overflow.
+  useEffect(() => {
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+      animationRef.current?.cancel();
+    };
+  }, []);
+
   const place = useCallback(() => {
     const el = anchorRef.current;
     if (!el) return;
@@ -147,6 +121,7 @@ export function Tooltip({
     timer.current = setTimeout(
       () => {
         place();
+        setRendered(true);
         setOpen(true);
       },
       warm ? 0 : delay,
@@ -162,11 +137,6 @@ export function Tooltip({
     setOpen(false);
   }, [open]);
 
-  // A finger never hovers, and Safari does not focus a button on tap either, so
-  // the label is only reachable if the tap itself opens the tooltip. A click
-  // carries no pointerType, so the pointerdown that preceded it is what says
-  // whether this was a tap; keyboard activation arrives with no pointerdown at
-  // all, and focus has already shown the label there.
   const tap = useTapGesture<boolean>();
 
   const toggleOnTap = useCallback(() => {
@@ -178,15 +148,12 @@ export function Tooltip({
     }
     if (timer.current) clearTimeout(timer.current);
     place();
+    setRendered(true);
     setOpen(true);
   }, [hide, place, tap]);
 
-  // ...and closed again by the next tap that lands somewhere else. The label
-  // covers nothing interactive, so that tap passes through to what it hit.
   useDismiss(open, hide, anchorRef);
 
-  // Keep the tooltip pinned to the trigger while it's open and the page scrolls
-  // or resizes (fixed coords are viewport-relative).
   useEffect(() => {
     if (!open) return;
     const onMove = () => place();
@@ -207,36 +174,58 @@ export function Tooltip({
     if (dx || dy) setCoords({ top: coords.top + dy, left: coords.left + dx });
   }, [open, coords]);
 
-  const variants = useMemo(() => (reduce ? REDUCED_VARIANTS : buildVariants(side)), [reduce, side]);
+  useLayoutEffect(() => {
+    if (!rendered) return;
+    const el = bubbleRef.current;
+    animationRef.current?.cancel();
+    animationRef.current = null;
+    if (!el || typeof el.animate !== "function") {
+      if (!open) setRendered(false);
+      return;
+    }
+    const reduced = prefersReducedMotion();
+    if (open) {
+      animationRef.current = el.animate(
+        reduced
+          ? [{ opacity: 0 }, { opacity: 1 }]
+          : [
+              { opacity: 0, transform: shiftTransform(side, 1, 0.9) },
+              { opacity: 1, transform: "translate(0px, 0px) scale(1)" },
+            ],
+        { duration: reduced ? 140 : 180, easing: EASE_OUT_CSS },
+      );
+      return;
+    }
+    const exitAnim = el.animate(
+      reduced
+        ? [{ opacity: 1 }, { opacity: 0 }]
+        : [
+            { opacity: 1, transform: "translate(0px, 0px) scale(1)" },
+            { opacity: 0, transform: shiftTransform(side, 0.6, 0.94) },
+          ],
+      { duration: reduced ? 100 : 120, easing: EASE_OUT_CSS, fill: "forwards" },
+    );
+    animationRef.current = exitAnim;
+    exitAnim.onfinish = () => {
+      if (animationRef.current === exitAnim) {
+        animationRef.current = null;
+        setRendered(false);
+      }
+    };
+  }, [open, rendered, side]);
 
   if (!isValidElement(children)) return children;
 
-  // The label describes the trigger, so it has to name the trigger itself.
-  // Everything else the tooltip needs is read off the anchor below instead of
-  // cloned on: a handler written onto the child is the child's handler as far
-  // as that child can tell, and a component that owns its activation —
-  // hard-wiring onClick and spreading the rest of its props over it, as
-  // some components do — then runs the tooltip's instead of its own. Composing
-  // with `props.onClick` cannot save it either, because a component element's
-  // props hold nothing the component does internally.
   const trigger = cloneElement(children as ReactElement<Record<string, unknown>>, {
     "aria-describedby": id,
   });
 
   return (
     <>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: the anchor is not a
-          control — it observes the trigger it wraps. Every event listed reaches
-          it on its own (pointerdown/click/keydown/pointercancel bubble, focus
-          and blur arrive as focusin/focusout, and enter/leave are derived from
-          pointerover/pointerout along a path the anchor is on), so the trigger
-          keeps every handler it came with. */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: tooltip anchor observes bubbling events from the trigger */}
       <span
         ref={anchorRef}
         className={cn("relative inline-flex align-middle", wrapperClassName)}
-        // Pointer events, not the mouse pair: a tap fires compatibility
-        // mouseenter/mouseleave that carry no pointerType, which raced the tap
-        // path into opening and closing the same label.
         onPointerEnter={(event: PointerEvent) => {
           if (hover.enter(event)) show();
         }}
@@ -246,50 +235,39 @@ export function Tooltip({
         onFocus={show}
         onBlur={hide}
         onPointerDown={(event: PointerEvent) => tap.start(event, open)}
-        // A gesture the platform took away sends no click, and a key press
-        // starts an activation that never had a pointer behind it. Either way
-        // the record has to go, or the next click reads a finger that has long
-        // since lifted.
         onPointerCancel={tap.drop}
         onKeyDown={tap.drop}
         onClick={toggleOnTap}
       >
         {trigger}
       </span>
-      {typeof document !== "undefined"
+      {rendered && coords && typeof document !== "undefined"
         ? createPortal(
-            <AnimatePresence>
-              {open && coords ? (
-                <span
-                  ref={floatingRef}
-                  aria-hidden
-                  className="pointer-events-none fixed z-[9999]"
-                  style={{
-                    top: coords.top,
-                    left: coords.left,
-                    transform: anchorTransform[side],
-                  }}
-                >
-                  <motion.span
-                    id={id}
-                    role="tooltip"
-                    variants={variants}
-                    initial="initial"
-                    animate="animate"
-                    exit="exit"
-                    style={{ transformOrigin: transformOrigin[side] }}
-                    className={cn(
-                      "block whitespace-nowrap rounded-xl border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-lg",
-                      hotkey && "flex items-center gap-1.5 pr-1.5",
-                      className,
-                    )}
-                  >
-                    {content}
-                    {hotkey ? <HotkeyKbd command={hotkey} /> : null}
-                  </motion.span>
-                </span>
-              ) : null}
-            </AnimatePresence>,
+            <span
+              ref={floatingRef}
+              aria-hidden
+              className="pointer-events-none fixed z-[9999]"
+              style={{
+                top: coords.top,
+                left: coords.left,
+                transform: anchorTransform[side],
+              }}
+            >
+              <span
+                ref={bubbleRef}
+                id={id}
+                role="tooltip"
+                style={{ transformOrigin: transformOrigin[side] }}
+                className={cn(
+                  "block whitespace-nowrap rounded-xl border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-lg",
+                  hotkey && "flex items-center gap-1.5 pr-1.5",
+                  className,
+                )}
+              >
+                {content}
+                {hotkey ? <HotkeyKbd command={hotkey} /> : null}
+              </span>
+            </span>,
             document.body,
           )
         : null}

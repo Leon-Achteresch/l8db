@@ -1,8 +1,10 @@
 import { TriangleAlertIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useTheme } from "next-themes";
 import { useEffect, useRef } from "react";
 import { unsafeSqlPlaceholders } from "@/lib/automation/placeholders";
 import { monaco, overflowWidgetsDomNode } from "@/lib/monaco";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { useStepForm } from "./step-form-context";
 
@@ -143,16 +145,22 @@ export function SqlTemplateEditor({
       >
         <div ref={containerRef} className="w-full" />
       </div>
-      {unsafe.length > 0 && (
-        <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
-          <TriangleAlertIcon className="mt-px size-3.5 shrink-0" aria-hidden />
-          <span>
-            Wert wird ungeprüft eingesetzt. Nutze <code className="font-mono">|sql</code> in
-            String-Literalen:{" "}
-            <span className="font-mono">{unsafe.map((name) => `\${${name}}`).join(", ")}</span>
-          </span>
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {unsafe.length > 0 && (
+          <motion.p
+            key="presence"
+            {...presence("rise")}
+            className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400"
+          >
+            <TriangleAlertIcon className="mt-px size-3.5 shrink-0" aria-hidden />
+            <span>
+              Wert wird ungeprüft eingesetzt. Nutze <code className="font-mono">|sql</code> in
+              String-Literalen:{" "}
+              <span className="font-mono">{unsafe.map((name) => `\${${name}}`).join(", ")}</span>
+            </span>
+          </motion.p>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

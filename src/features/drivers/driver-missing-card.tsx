@@ -1,4 +1,5 @@
 import { Copy, ExternalLink, RefreshCw } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { NewBadge } from "@/components/new-badge";
 import { ProviderLogo } from "@/components/provider-logo";
 import { Spinner } from "@/components/ui/spinner";
@@ -9,6 +10,7 @@ import { copyText } from "@/lib/clipboard";
 import type { DriverDiagnosis } from "@/lib/db";
 import type { DriverSummary } from "@/lib/drivers";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 
 interface Props {
   summary: DriverSummary;
@@ -85,25 +87,27 @@ export function DriverMissingCard({
           {summary.status.detail}
         </p>
       )}
-      {log && (
-        <div>
-          <div className="mb-1 flex items-center gap-2 text-[11px] text-muted-foreground">
-            <span className="font-medium">Protokoll</span>
-            <button
-              type="button"
-              aria-label="Protokoll kopieren"
-              className="inline-flex cursor-pointer items-center gap-1 hover:text-foreground focus-visible:underline focus-visible:outline-none"
-              onClick={() => void copyText(log)}
-            >
-              <Copy className="size-3" />
-              Kopieren
-            </button>
-          </div>
-          <pre className="max-h-40 overflow-auto rounded-lg bg-muted/70 p-2 font-mono text-[11px] whitespace-pre-wrap">
-            {log}
-          </pre>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {log && (
+          <motion.div key="presence" {...presence("rise")}>
+            <div className="mb-1 flex items-center gap-2 text-[11px] text-muted-foreground">
+              <span className="font-medium">Protokoll</span>
+              <button
+                type="button"
+                aria-label="Protokoll kopieren"
+                className="inline-flex cursor-pointer items-center gap-1 hover:text-foreground focus-visible:underline focus-visible:outline-none"
+                onClick={() => void copyText(log)}
+              >
+                <Copy className="size-3" />
+                Kopieren
+              </button>
+            </div>
+            <pre className="max-h-40 overflow-auto rounded-lg bg-muted/70 p-2 font-mono text-[11px] whitespace-pre-wrap">
+              {log}
+            </pre>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <div className="mt-auto flex flex-wrap items-center gap-2">
         <InstallCommand summary={summary} className="w-full sm:w-auto sm:flex-1" />
         {(repairable || summary.installable) && (

@@ -6,10 +6,23 @@ export interface DataCheck {
 }
 
 const NAME = `"(?:[^"]|"")+"`;
+const QUOTED_NAME_RE = new RegExp(`^${NAME}$`);
+const DISABLE_NOVALIDATE_RE = /\s(?:DISABLE|ENABLE NOVALIDATE)$/;
+const PRIMARY_UNIQUE_RE = /^(PRIMARY KEY|UNIQUE)(?: ON \S+)? \(([^()]+)\)/;
+const FOREIGN_KEY_RE = new RegExp(
+  `^FOREIGN KEY \\(([^()]+)\\) REFERENCES (${NAME}\\.${NAME}) \\(([^()]+)\\)`,
+);
+const CHECK_RE = /^CHECK \(([\s\S]*)\)(?:\s+DEFERRABLE(?:\s+INITIALLY DEFERRED)?)?$/;
+const SORT_DIR_RE = /\s+(?:ASC|DESC)$/i;
 
 function identifiers(list: string): string[] | null {
-  const parts = list.split(",").map((part) => part.trim().replace(/\s+(?:ASC|DESC)$/i, ""));
-  return parts.every((part) => new RegExp(`^${NAME}$`).test(part)) ? parts : null;
+  const parts = list.split(",");
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i].trim().replace(SORT_DIR_RE, "");
+    if (!QUOTED_NAME_RE.test(part)) return null;
+    parts[i] = part;
+  }
+  return parts;
 }
 
 function duplicates(table: string, columns: string[]): string {
@@ -21,8 +34,8 @@ export function keyCheck(
   table: string,
   referenceExists: (qualifiedName: string) => boolean,
 ): DataCheck | null {
-  if (/\s(?:DISABLE|ENABLE NOVALIDATE)$/.test(body)) return null;
-  const key = /^(PRIMARY KEY|UNIQUE)(?: ON \S+)? \(([^()]+)\)/.exec(body);
+  if (DISABLE_NOVALIDATE_RE.test(body)) return null;
+  const key = PRIMARY_UNIQUE_RE.exec(body);
   if (key) {
     const columns = identifiers(key[2]);
     if (!columns) return null;
@@ -36,9 +49,7 @@ export function keyCheck(
       message: "leere oder doppelte Schlüsselwerte",
     };
   }
-  const foreign = new RegExp(
-    `^FOREIGN KEY \\(([^()]+)\\) REFERENCES (${NAME}\\.${NAME}) \\(([^()]+)\\)`,
-  ).exec(body);
+  const foreign = FOREIGN_KEY_RE.exec(body);
   if (foreign) {
     const own = identifiers(foreign[1]);
     const referenced = identifiers(foreign[3]);
@@ -52,7 +63,7 @@ export function keyCheck(
       message: "Verweis auf nicht vorhandene Datensätze",
     };
   }
-  const check = /^CHECK \(([\s\S]*)\)(?:\s+DEFERRABLE(?:\s+INITIALLY DEFERRED)?)?$/.exec(body);
+  const check = CHECK_RE.exec(body);
   if (check)
     return {
       sql: `SELECT COUNT(*) FROM ${table} WHERE NOT (${check[1]})`,

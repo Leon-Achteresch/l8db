@@ -1,7 +1,9 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef } from "react";
 import { JsonEditor } from "@/features/table/json-editor/json-editor";
 import type { Json } from "@/lib/extensions/contracts";
 import { useExtensionHost, useExtensionPanels } from "@/lib/extensions/react-context";
+import { presence } from "@/lib/motion-presets";
 
 export function ExtensionPanelView({
   extensionId,
@@ -45,11 +47,17 @@ export function ExtensionPanelView({
       <div className="flex size-full min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4">
         <div className="shrink-0">
           <h1 className="text-sm font-semibold">{snapshot.title}</h1>
-          {snapshot.json.description && (
-            <p className="mt-1 break-words text-xs text-muted-foreground">
-              {snapshot.json.description}
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {snapshot.json.description && (
+              <motion.p
+                key="presence"
+                {...presence("rise")}
+                className="mt-1 break-words text-xs text-muted-foreground"
+              >
+                {snapshot.json.description}
+              </motion.p>
+            )}
+          </AnimatePresence>
         </div>
         <JsonEditor
           key={snapshot.updatedAt}

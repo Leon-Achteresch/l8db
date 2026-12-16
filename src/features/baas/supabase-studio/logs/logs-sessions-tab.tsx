@@ -1,4 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -9,6 +10,7 @@ import {
   supabaseStudioObservabilitySessions,
   supabaseStudioObservabilitySignal,
 } from "@/lib/db/supabase-studio-observability";
+import { appear } from "@/lib/motion-presets";
 import { DatabaseTable } from "../database/database-table";
 import { LogsConfirmDialog, type LogsConfirmRequest } from "./logs-confirm-dialog";
 import { formatMs, type LogsTabProps, logsQueryKey } from "./logs-format";
@@ -121,11 +123,13 @@ export function LogsSessionsTab({ reference, refetchInterval }: LogsTabProps) {
           </DatabaseTable>
         </div>
       )}
-      {query.data?.has_more && (
-        <p className="text-xs text-muted-foreground">
-          Angezeigt werden die {rows.length} ältesten Sitzungen.
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {query.data?.has_more && (
+          <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+            Angezeigt werden die {rows.length} ältesten Sitzungen.
+          </motion.p>
+        )}
+      </AnimatePresence>
       <LogsConfirmDialog
         request={confirm}
         onClose={() => setConfirm(null)}

@@ -1,5 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { Play, RotateCcw } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,6 +10,7 @@ import {
   type ConvexUdfType,
   convexStudioFunctionsRun,
 } from "@/lib/db/convex-studio-functions";
+import { presence } from "@/lib/motion-presets";
 import { ConvexFunctionHistory } from "./convex-function-history";
 import { useConvexFunctionHistory } from "./convex-function-history-store";
 
@@ -100,61 +102,80 @@ export function ConvexFunctionRunner({
         columnName="Argumente"
         className="h-56"
       />
-      {run.isError && (
-        <p role="alert" className="text-xs text-destructive">
-          {run.error instanceof Error ? run.error.message : String(run.error)}
-        </p>
-      )}
-      {result && (
-        <div className="space-y-2 rounded-xl p-3 bg-muted/30">
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <Badge variant={result.success ? "secondary" : "destructive"}>
-              {result.success ? "Erfolgreich" : "Fehler"}
-            </Badge>
-            <span className="text-muted-foreground">{result.durationMs} ms</span>
-          </div>
-          {result.success ? (
-            <JsonEditor
-              key={`${result.durationMs}:${run.submittedAt}`}
-              text={JSON.stringify(result.value ?? null, null, 2)}
-              readOnly
-              columnName="Ergebnis"
-              className="h-72"
-            />
-          ) : (
-            <div className="space-y-2">
-              <pre className="max-h-72 overflow-auto rounded-lg bg-destructive/10 p-3 font-mono text-xs whitespace-pre-wrap text-destructive">
-                {result.errorMessage}
-              </pre>
-              {result.errorData != null && (
-                <pre className="max-h-48 overflow-auto rounded-lg bg-muted/30 p-3 font-mono text-xs">
-                  {JSON.stringify(result.errorData, null, 2)}
+      <AnimatePresence initial={false}>
+        {run.isError && (
+          <motion.p
+            key="presence"
+            {...presence("drop")}
+            role="alert"
+            className="text-xs text-destructive"
+          >
+            {run.error instanceof Error ? run.error.message : String(run.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {result && (
+          <motion.div
+            key="presence"
+            {...presence("rise")}
+            className="space-y-2 rounded-xl p-3 bg-muted/30"
+          >
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <Badge variant={result.success ? "secondary" : "destructive"}>
+                {result.success ? "Erfolgreich" : "Fehler"}
+              </Badge>
+              <span className="text-muted-foreground">{result.durationMs} ms</span>
+            </div>
+            {result.success ? (
+              <JsonEditor
+                key={`${result.durationMs}:${run.submittedAt}`}
+                text={JSON.stringify(result.value ?? null, null, 2)}
+                readOnly
+                columnName="Ergebnis"
+                className="h-72"
+              />
+            ) : (
+              <div className="space-y-2">
+                <pre className="max-h-72 overflow-auto rounded-lg bg-destructive/10 p-3 font-mono text-xs whitespace-pre-wrap text-destructive">
+                  {result.errorMessage}
+                </pre>
+                <AnimatePresence initial={false}>
+                  {result.errorData != null && (
+                    <motion.pre
+                      key="presence"
+                      {...presence("rise")}
+                      className="max-h-48 overflow-auto rounded-lg bg-muted/30 p-3 font-mono text-xs"
+                    >
+                      {JSON.stringify(result.errorData, null, 2)}
+                    </motion.pre>
+                  )}
+                </AnimatePresence>
+              </div>
+            )}
+            <div className="space-y-1">
+              <p className="text-xs font-medium">
+                Logs ({result.logLines.length}
+                {result.logLinesTruncated && ", gekürzt auf 500"})
+              </p>
+              {result.logLines.length === 0 ? (
+                <p className="text-xs text-muted-foreground">Keine Logzeilen.</p>
+              ) : (
+                <pre className="max-h-48 overflow-auto rounded-lg bg-muted/30 p-3 font-mono text-[11px] whitespace-pre-wrap">
+                  {numbered(result.logLines).map((line) => (
+                    <span
+                      key={line.position}
+                      className={`block ${LEVEL_CLASS[/^\[(\w+)\]/.exec(line.text)?.[1] ?? ""] ?? ""}`}
+                    >
+                      {line.text}
+                    </span>
+                  ))}
                 </pre>
               )}
             </div>
-          )}
-          <div className="space-y-1">
-            <p className="text-xs font-medium">
-              Logs ({result.logLines.length}
-              {result.logLinesTruncated && ", gekürzt auf 500"})
-            </p>
-            {result.logLines.length === 0 ? (
-              <p className="text-xs text-muted-foreground">Keine Logzeilen.</p>
-            ) : (
-              <pre className="max-h-48 overflow-auto rounded-lg bg-muted/30 p-3 font-mono text-[11px] whitespace-pre-wrap">
-                {numbered(result.logLines).map((line) => (
-                  <span
-                    key={line.position}
-                    className={`block ${LEVEL_CLASS[/^\[(\w+)\]/.exec(line.text)?.[1] ?? ""] ?? ""}`}
-                  >
-                    {line.text}
-                  </span>
-                ))}
-              </pre>
-            )}
-          </div>
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
       <ConvexFunctionHistory
         deploymentKey={deploymentKey}
         identifier={identifier}

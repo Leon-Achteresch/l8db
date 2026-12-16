@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { DatabaseIcon, Loader2Icon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import {
@@ -12,6 +13,7 @@ import {
 import { useConnectionsStore } from "@/lib/connections";
 import { listSchemas } from "@/lib/db";
 import { databaseFromConnectionString } from "@/lib/db-selection";
+import { presence } from "@/lib/motion-presets";
 import { effectiveConnectionString } from "@/lib/ssh";
 import { cn } from "@/lib/utils";
 import type { VersioningProject } from "@/lib/versioning/types";
@@ -74,11 +76,17 @@ export function VersioningEnvironmentFields({
           )}
         />
         {label}
-        {value.connectionId && value.schema.trim() && (
-          <span className="ml-auto font-mono text-[10px] font-normal text-muted-foreground">
-            {value.schema}
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {value.connectionId && value.schema.trim() && (
+            <motion.span
+              key="presence"
+              {...presence("fade")}
+              className="ml-auto font-mono text-[10px] font-normal text-muted-foreground"
+            >
+              {value.schema}
+            </motion.span>
+          )}
+        </AnimatePresence>
       </div>
       <Select
         value={value.connectionId ? `c:${value.connectionId}` : ""}
@@ -104,57 +112,72 @@ export function VersioningEnvironmentFields({
           ))}
         </SelectContent>
       </Select>
-      {connection && (
-        <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
-          <div className="relative">
-            <DatabaseIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              aria-label={`${label}: Datenbank`}
-              placeholder="Datenbank"
-              value={value.database}
-              onChange={(event) => onChange({ ...value, database: event.target.value, schema: "" })}
-              className={cn(FIELD, "pl-7")}
-            />
-          </div>
-          {pickSchema ? (
-            <Select
-              open={schemaOpen}
-              onOpenChange={setSchemaOpen}
-              value={value.schema ? `s:${value.schema}` : ""}
-              onValueChange={(next) => onChange({ ...value, schema: next.slice(2) })}
-            >
-              <SelectTrigger aria-label={`${label}: Schema`} className={FIELD}>
-                <SelectValue placeholder="Kundenschema" />
-              </SelectTrigger>
-              <SelectContent searchable className="rounded-xl shadow-2xl shadow-black/20">
-                {schemaOptions.map((item) => (
-                  <SelectItem key={item} value={`s:${item}`} className="font-mono text-xs">
-                    {item}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : (
+      <AnimatePresence initial={false}>
+        {connection && (
+          <motion.div
+            key="presence"
+            {...presence("rise")}
+            className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2"
+          >
             <div className="relative">
+              <DatabaseIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3 -translate-y-1/2 text-muted-foreground" />
               <Input
-                aria-label={`${label}: Schema`}
-                placeholder="Kundenschema"
-                value={value.schema}
-                onChange={(event) => onChange({ ...value, schema: event.target.value })}
-                className={FIELD}
+                aria-label={`${label}: Datenbank`}
+                placeholder="Datenbank"
+                value={value.database}
+                onChange={(event) =>
+                  onChange({ ...value, database: event.target.value, schema: "" })
+                }
+                className={cn(FIELD, "pl-7")}
               />
-              {schemas.isLoading && (
-                <Loader2Icon className="absolute top-1/2 right-2.5 size-3 -translate-y-1/2 animate-spin text-muted-foreground" />
-              )}
             </div>
-          )}
-        </div>
-      )}
-      {schemas.error && (
-        <p role="alert" className="text-[11px] text-destructive">
-          {String(schemas.error)}
-        </p>
-      )}
+            {pickSchema ? (
+              <Select
+                open={schemaOpen}
+                onOpenChange={setSchemaOpen}
+                value={value.schema ? `s:${value.schema}` : ""}
+                onValueChange={(next) => onChange({ ...value, schema: next.slice(2) })}
+              >
+                <SelectTrigger aria-label={`${label}: Schema`} className={FIELD}>
+                  <SelectValue placeholder="Kundenschema" />
+                </SelectTrigger>
+                <SelectContent searchable className="rounded-xl shadow-2xl shadow-black/20">
+                  {schemaOptions.map((item) => (
+                    <SelectItem key={item} value={`s:${item}`} className="font-mono text-xs">
+                      {item}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : (
+              <div className="relative">
+                <Input
+                  aria-label={`${label}: Schema`}
+                  placeholder="Kundenschema"
+                  value={value.schema}
+                  onChange={(event) => onChange({ ...value, schema: event.target.value })}
+                  className={FIELD}
+                />
+                {schemas.isLoading && (
+                  <Loader2Icon className="absolute top-1/2 right-2.5 size-3 -translate-y-1/2 animate-spin text-muted-foreground" />
+                )}
+              </div>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {schemas.error && (
+          <motion.p
+            key="presence"
+            {...presence("drop")}
+            role="alert"
+            className="text-[11px] text-destructive"
+          >
+            {String(schemas.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
     </fieldset>
   );
 }

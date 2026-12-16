@@ -1,3 +1,5 @@
+import { AnimatePresence } from "motion/react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
@@ -80,17 +82,20 @@ export function SshAuthFields({
             >
               Standard-Agent
             </Button>
-            {onePassword && (
-              <Button
-                type="button"
-                size="sm"
-                variant={agentSocket === onePassword ? "secondary" : "ghost"}
-                className="h-7 text-xs"
-                onClick={() => onAgentSocket(onePassword)}
-              >
-                1Password
-              </Button>
-            )}
+            <AnimatePresence initial={false}>
+              {onePassword && (
+                <PresenceButton
+                  key="presence"
+                  type="button"
+                  size="sm"
+                  variant={agentSocket === onePassword ? "secondary" : "ghost"}
+                  className="h-7 text-xs"
+                  onClick={() => onAgentSocket(onePassword)}
+                >
+                  1Password
+                </PresenceButton>
+              )}
+            </AnimatePresence>
           </div>
           <p className="text-[11px] text-muted-foreground">
             Alle Schlüssel des Agents werden nacheinander probiert.

@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
 import { Input } from "@/components/ui/input";
+import { appear, presence } from "@/lib/motion-presets";
 import { remoteStatus } from "@/lib/versioning/delivery";
 import type { DeliveryRules } from "@/lib/versioning/types";
 
@@ -72,32 +74,47 @@ export function VersioningDeliveryRules({
               className="h-7 w-14 text-xs"
             />
           </div>
-          {production && (
-            <label className="flex items-start gap-2">
-              <input
-                type="checkbox"
-                className="mt-0.5"
-                checked={value.testFirst}
-                onChange={(event) => onChange({ ...value, testFirst: event.target.checked })}
-              />
-              Erst wenn derselbe Release fehlerfrei auf einem Testsystem des Kunden läuft
-            </label>
-          )}
+          <AnimatePresence initial={false}>
+            {production && (
+              <motion.label key="presence" {...presence("rise")} className="flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={value.testFirst}
+                  onChange={(event) => onChange({ ...value, testFirst: event.target.checked })}
+                />
+                Erst wenn derselbe Release fehlerfrei auf einem Testsystem des Kunden läuft
+              </motion.label>
+            )}
+          </AnimatePresence>
           <p className="break-all text-[10px] text-muted-foreground">
             Gebunden an {value.repository}
           </p>
-          {identity && identity !== value.repository && (
-            <p className="text-[10px] text-amber-700 dark:text-amber-300">
-              Das geöffnete Repository ({identity}) weicht ab. Auslieferungen daraus sind gesperrt.
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {identity && identity !== value.repository && (
+              <motion.p
+                key="presence"
+                {...presence("rise")}
+                className="text-[10px] text-amber-700 dark:text-amber-300"
+              >
+                Das geöffnete Repository ({identity}) weicht ab. Auslieferungen daraus sind
+                gesperrt.
+              </motion.p>
+            )}
+          </AnimatePresence>
         </>
       )}
-      {!value && !identity && remote.data && (
-        <p className="text-[10px] text-muted-foreground">
-          Dafür braucht das Repository einen Remote „origin“.
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {!value && !identity && remote.data && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            className="text-[10px] text-muted-foreground"
+          >
+            Dafür braucht das Repository einen Remote „origin“.
+          </motion.p>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

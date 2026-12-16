@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleCheckIcon, CircleDashedIcon, CircleSlashIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -13,6 +14,7 @@ import {
   installAutomationBackground,
   uninstallAutomationBackground,
 } from "@/lib/db/automation";
+import { appear, presence } from "@/lib/motion-presets";
 
 const KEY = ["automation", "background"] as const;
 
@@ -119,26 +121,50 @@ export function SettingsBackgroundSection() {
               ))}
           </div>
         </SettingsRow>
-        {data && (data.location || data.detail) && (
-          <div className="grid gap-1.5 rounded-xl bg-muted/50 px-3.5 py-3 text-xs">
-            {data.location && (
+        <AnimatePresence initial={false}>
+          {data && (data.location || data.detail) && (
+            <motion.div
+              key="presence"
+              {...presence("rise")}
+              className="grid gap-1.5 rounded-xl bg-muted/50 px-3.5 py-3 text-xs"
+            >
+              <AnimatePresence initial={false}>
+                {data.location && (
+                  <motion.p key="presence" {...appear("rise")} className="flex min-w-0 gap-2">
+                    <span className="shrink-0 text-muted-foreground">Ort</span>
+                    <span className="truncate font-mono text-[11px]" title={data.location}>
+                      {data.location}
+                    </span>
+                  </motion.p>
+                )}
+              </AnimatePresence>
               <p className="flex min-w-0 gap-2">
-                <span className="shrink-0 text-muted-foreground">Ort</span>
-                <span className="truncate font-mono text-[11px]" title={data.location}>
-                  {data.location}
+                <span className="shrink-0 text-muted-foreground">Programm</span>
+                <span className="truncate font-mono text-[11px]" title={data.binary}>
+                  {data.binary}
                 </span>
               </p>
-            )}
-            <p className="flex min-w-0 gap-2">
-              <span className="shrink-0 text-muted-foreground">Programm</span>
-              <span className="truncate font-mono text-[11px]" title={data.binary}>
-                {data.binary}
-              </span>
-            </p>
-            {data.detail && <p className="text-pretty text-muted-foreground">{data.detail}</p>}
-          </div>
-        )}
-        {status.error && <p className="text-xs text-destructive">{String(status.error)}</p>}
+              <AnimatePresence initial={false}>
+                {data.detail && (
+                  <motion.p
+                    key="presence"
+                    {...appear("rise")}
+                    className="text-pretty text-muted-foreground"
+                  >
+                    {data.detail}
+                  </motion.p>
+                )}
+              </AnimatePresence>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {status.error && (
+            <motion.p key="presence" {...presence("drop")} className="text-xs text-destructive">
+              {String(status.error)}
+            </motion.p>
+          )}
+        </AnimatePresence>
       </div>
     </section>
   );

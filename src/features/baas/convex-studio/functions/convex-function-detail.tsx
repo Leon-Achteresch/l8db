@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -7,6 +8,7 @@ import {
   type ConvexStudioTarget,
   convexStudioFunctionsDetail,
 } from "@/lib/db/convex-studio-functions";
+import { appear, presence } from "@/lib/motion-presets";
 import { ConvexFunctionRunner } from "./convex-function-runner";
 import { ConvexFunctionStats } from "./convex-function-stats";
 import { argsTemplate, describeValidator } from "./convex-validator";
@@ -113,29 +115,60 @@ export function ConvexFunctionDetail({
           )}
         </TabsContent>
         <TabsContent value="source">
-          {detail.isLoading && (
-            <p className="text-xs text-muted-foreground">Quelltext wird geladen…</p>
-          )}
-          {detail.isError && (
-            <p role="alert" className="text-xs text-destructive">
-              {String(detail.error)}
-            </p>
-          )}
-          {detail.data && !detail.data.source && (
-            <p className="rounded-lg p-3 text-xs text-muted-foreground bg-muted/30">
-              Dieses Deployment stellt den Quelltext nicht über die Admin-API bereit.
-            </p>
-          )}
-          {detail.data?.source && (
-            <div className="space-y-1">
-              {detail.data.sourceTruncated && (
-                <p className="text-xs text-amber-600">Quelltext auf 2 MB gekürzt.</p>
-              )}
-              <pre className="max-h-[60vh] overflow-auto rounded-xl bg-muted/30 p-3 font-mono text-xs">
-                {detail.data.source}
-              </pre>
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {detail.isLoading && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="text-xs text-muted-foreground"
+              >
+                Quelltext wird geladen…
+              </motion.p>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {detail.isError && (
+              <motion.p
+                key="presence"
+                {...appear("drop")}
+                role="alert"
+                className="text-xs text-destructive"
+              >
+                {String(detail.error)}
+              </motion.p>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {detail.data && !detail.data.source && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="rounded-lg p-3 text-xs text-muted-foreground bg-muted/30"
+              >
+                Dieses Deployment stellt den Quelltext nicht über die Admin-API bereit.
+              </motion.p>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {detail.data?.source && (
+              <motion.div key="presence" {...appear("rise")} className="space-y-1">
+                <AnimatePresence initial={false}>
+                  {detail.data.sourceTruncated && (
+                    <motion.p
+                      key="presence"
+                      {...presence("rise")}
+                      className="text-xs text-amber-600"
+                    >
+                      Quelltext auf 2 MB gekürzt.
+                    </motion.p>
+                  )}
+                </AnimatePresence>
+                <pre className="max-h-[60vh] overflow-auto rounded-xl bg-muted/30 p-3 font-mono text-xs">
+                  {detail.data.source}
+                </pre>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </TabsContent>
         <TabsContent value="stats">
           <ConvexFunctionStats

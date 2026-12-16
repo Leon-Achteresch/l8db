@@ -43,11 +43,43 @@ const COMPLETION_KIND: Record<Suggestion["kind"], monaco.languages.CompletionIte
 const MAX_SUGGESTIONS = 300;
 const JOIN_TRIGGER = /\b(?:ON|AND)\s$|\bUSING\s*\($/i;
 
+type ModelTextCache = {
+  versionId: number;
+  source: string;
+  dialect: string | undefined;
+  boundsOffset: number;
+  bounds: { start: number; end: number } | null;
+};
+
+const modelCache = new WeakMap<monaco.editor.ITextModel, ModelTextCache>();
+
+function modelSource(model: monaco.editor.ITextModel): ModelTextCache {
+  const versionId = model.getAlternativeVersionId();
+  const cached = modelCache.get(model);
+  if (cached && cached.versionId === versionId) return cached;
+  const entry: ModelTextCache = {
+    versionId,
+    source: model.getValue(),
+    dialect: undefined,
+    boundsOffset: -1,
+    bounds: null,
+  };
+  modelCache.set(model, entry);
+  return entry;
+}
+
 function statementAt(model: monaco.editor.ITextModel, position: monaco.Position) {
-  const source = model.getValue();
+  const entry = modelSource(model);
+  const source = entry.source;
   const offset = model.getOffsetAt(position);
   const dialect = ctx.registry.dialect;
-  const bounds = statementBounds(source, offset, dialect);
+  let bounds = entry.bounds;
+  if (!bounds || entry.dialect !== dialect || offset < bounds.start || offset > bounds.end) {
+    bounds = statementBounds(source, offset, dialect);
+    entry.dialect = dialect;
+    entry.boundsOffset = offset;
+    entry.bounds = bounds;
+  }
   const statement = source.slice(bounds.start, bounds.end);
   const local = offset - bounds.start;
   return {
@@ -149,10 +181,11 @@ for (const language of ["sql", "plsql"]) {
     signatureHelpRetriggerCharacters: [",", ">"],
     async provideSignatureHelp(model, position) {
       if (!attached.has(model)) return null;
+      const source = modelSource(model).source;
       const offset = model.getOffsetAt(position);
-      const call = callAt(model.getValue().slice(Math.max(0, offset - 20_000), offset));
+      const call = callAt(source.slice(Math.max(0, offset - 20_000), offset));
       if (!call) return null;
-      const { label, signatures } = await routineSignatures(call.path, model.getValue());
+      const { label, signatures } = await routineSignatures(call.path, source);
       const value = signatureHelp(signatures, call, label);
       return value ? { value, dispose() {} } : null;
     },

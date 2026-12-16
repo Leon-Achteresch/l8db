@@ -1,6 +1,8 @@
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence } from "motion/react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -149,22 +151,25 @@ export function ObjectTextEditorDialog({
           </div>
         ) : null}
         <DialogFooter>
-          {isJson && (
-            <Button
-              variant="outline"
-              className="mr-auto"
-              disabled={busy || content.isPending || content.isError}
-              onClick={() => {
-                try {
-                  setText(JSON.stringify(JSON.parse(text), null, 2));
-                } catch {
-                  setError("Kein gültiges JSON.");
-                }
-              }}
-            >
-              JSON formatieren
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {isJson && (
+              <PresenceButton
+                key="presence"
+                variant="outline"
+                className="mr-auto"
+                disabled={busy || content.isPending || content.isError}
+                onClick={() => {
+                  try {
+                    setText(JSON.stringify(JSON.parse(text), null, 2));
+                  } catch {
+                    setError("Kein gültiges JSON.");
+                  }
+                }}
+              >
+                JSON formatieren
+              </PresenceButton>
+            )}
+          </AnimatePresence>
           <Button variant="outline" onClick={close}>
             Abbrechen
           </Button>

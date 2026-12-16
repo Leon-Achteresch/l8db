@@ -1,5 +1,7 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -12,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { type SpacetimeReducer, spacetimeCallReducer } from "@/lib/db/cloud-accounts";
+import { appear } from "@/lib/motion-presets";
 import { cloudErrorText } from "./add-cloud-connection";
 import { CloudField } from "./cloud-field";
 import { parseReducerArgument } from "./reducer-arguments";
@@ -104,11 +107,17 @@ export function SpacetimeReducerDialog({
               />
             </CloudField>
           ))}
-          {reducer.params.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              Dieser Reducer erwartet keine Argumente.
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {reducer.params.length === 0 && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="text-sm text-muted-foreground"
+              >
+                Dieser Reducer erwartet keine Argumente.
+              </motion.p>
+            )}
+          </AnimatePresence>
           <div className="flex items-start gap-2 text-sm">
             <Checkbox
               id={confirmId}
@@ -119,11 +128,7 @@ export function SpacetimeReducerDialog({
               Ich möchte diesen Reducer jetzt ausführen und Daten verändern.
             </label>
           </div>
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
+          <InlineError className="text-sm text-destructive">{error}</InlineError>
         </form>
         <DialogFooter>
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>

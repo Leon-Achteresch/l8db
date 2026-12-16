@@ -1,4 +1,5 @@
 import { MoreHorizontalIcon } from "lucide-react";
+import { memo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -9,11 +10,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { formatSeconds } from "@/features/monitor/monitor-view/format";
 import type { SessionInfo } from "@/lib/db";
-import { cn } from "@/lib/utils";
 import { clientAddress, sessionDotClass, sessionStateLabel, shortQuery } from "./session-state";
 import { sessionRuntime } from "./use-live-monitor";
 
-export function LiveSessionRow({
+export const LiveSessionRow = memo(function LiveSessionRow({
   session,
   index,
   now,
@@ -36,16 +36,19 @@ export function LiveSessionRow({
   onCopy: (sql: string) => void;
   onOpen: (sql: string, pid: number) => void;
 }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuMounted, setMenuMounted] = useState(false);
   const hasQuery = Boolean(session.query.trim());
   const idle = session.state === "idle";
   return (
     <tr
       aria-selected={selected}
       onClick={() => onSelect(session.pid)}
-      className={cn(
-        "cursor-pointer border-b border-border/60 hover:bg-muted/40",
-        selected && "bg-primary/8 hover:bg-primary/10",
-      )}
+      className={
+        selected
+          ? "cursor-pointer border-b border-border/60 bg-primary/8 hover:bg-primary/10"
+          : "cursor-pointer border-b border-border/60 hover:bg-muted/40"
+      }
     >
       <td className="px-3 py-1.5 text-muted-foreground tabular-nums">{index + 1}</td>
       <td className="px-3 py-1.5 font-mono tabular-nums">
@@ -57,7 +60,7 @@ export function LiveSessionRow({
       <td className="px-3 py-1.5 font-mono whitespace-nowrap">{clientAddress(session)}</td>
       <td className="px-3 py-1.5 whitespace-nowrap">
         <span className="flex items-center gap-1.5">
-          <span className={cn("size-2 rounded-full", sessionDotClass(session))} />
+          <span className={`size-2 rounded-full ${sessionDotClass(session)}`} />
           {sessionStateLabel(session)}
         </span>
       </td>
@@ -83,48 +86,65 @@ export function LiveSessionRow({
           >
             Stoppen
           </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`Aktionen für PID ${session.pid}`}
-                onClick={(event) => event.stopPropagation()}
-              >
-                <MoreHorizontalIcon />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" onClick={(event) => event.stopPropagation()}>
-              <DropdownMenuItem onSelect={() => onSelect(session.pid)}>
-                Details anzeigen
-              </DropdownMenuItem>
-              <DropdownMenuItem disabled={!hasQuery} onSelect={() => onCopy(session.query)}>
-                Abfrage kopieren
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                disabled={!hasQuery}
-                onSelect={() => onOpen(session.query, session.pid)}
-              >
-                Im Query-Editor öffnen
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                disabled={acting || session.is_self || session.state !== "active"}
-                onSelect={() => onStop(session.pid)}
-              >
-                Abfrage stoppen
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                variant="destructive"
-                disabled={acting || session.is_self}
-                onSelect={() => onTerminate(session.pid)}
-              >
-                Session beenden
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          {menuMounted ? (
+            <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={`Aktionen für PID ${session.pid}`}
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <MoreHorizontalIcon />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" onClick={(event) => event.stopPropagation()}>
+                <DropdownMenuItem onSelect={() => onSelect(session.pid)}>
+                  Details anzeigen
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={!hasQuery} onSelect={() => onCopy(session.query)}>
+                  Abfrage kopieren
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={!hasQuery}
+                  onSelect={() => onOpen(session.query, session.pid)}
+                >
+                  Im Query-Editor öffnen
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  disabled={acting || session.is_self || session.state !== "active"}
+                  onSelect={() => onStop(session.pid)}
+                >
+                  Abfrage stoppen
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  variant="destructive"
+                  disabled={acting || session.is_self}
+                  onSelect={() => onTerminate(session.pid)}
+                >
+                  Session beenden
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={`Aktionen für PID ${session.pid}`}
+              aria-haspopup="menu"
+              aria-expanded={false}
+              onClick={(event) => {
+                event.stopPropagation();
+                setMenuMounted(true);
+                setMenuOpen(true);
+              }}
+            >
+              <MoreHorizontalIcon />
+            </Button>
+          )}
         </div>
       </td>
     </tr>
   );
-}
+});

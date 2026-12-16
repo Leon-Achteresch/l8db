@@ -8,7 +8,9 @@ import {
   SquareIcon,
   TriangleAlertIcon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -23,6 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { cancelExecution } from "@/lib/db";
+import { appear, presence } from "@/lib/motion-presets";
 import { prepareConnection } from "@/lib/prepare-connection";
 import {
   dryRunKind,
@@ -209,176 +212,216 @@ export function SchemaCompareRunDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {!executed && (
-          <div className="flex min-w-0 flex-col gap-3 text-xs">
-            <div className="flex flex-col gap-1.5 rounded-lg border bg-muted/30 px-3 py-2">
-              {oracle ? null : rollback === null ? (
-                <p className="flex items-center gap-1.5 text-muted-foreground">
-                  <LoaderIcon className="size-3.5 animate-spin" />
-                  Prüfe, ob die Datenbank einen Probelauf mit Rollback unterstützt…
-                </p>
-              ) : rollback ? (
-                <>
-                  <p>
-                    <strong>Probelauf:</strong> führt das Skript in einer Transaktion aus und rollt
-                    danach alles zurück. So sehen Sie vorher, ob jede Anweisung fehlerfrei läuft. Es
-                    wird nichts geändert, nur vorhandene Sequenzen können dabei weiterzählen.
-                    Betroffene Tabellen bleiben während des Probelaufs gesperrt, bei großen Tabellen
-                    auch länger; „Anhalten“ bricht ab und rollt zurück.
+        <AnimatePresence initial={false}>
+          {!executed && (
+            <motion.div
+              key="presence"
+              {...appear("rise")}
+              className="flex min-w-0 flex-col gap-3 text-xs"
+            >
+              <div className="flex flex-col gap-1.5 rounded-lg border bg-muted/30 px-3 py-2">
+                {oracle ? null : rollback === null ? (
+                  <p className="flex items-center gap-1.5 text-muted-foreground">
+                    <LoaderIcon className="size-3.5 animate-spin" />
+                    Prüfe, ob die Datenbank einen Probelauf mit Rollback unterstützt…
                   </p>
+                ) : rollback ? (
+                  <>
+                    <p>
+                      <strong>Probelauf:</strong> führt das Skript in einer Transaktion aus und
+                      rollt danach alles zurück. So sehen Sie vorher, ob jede Anweisung fehlerfrei
+                      läuft. Es wird nichts geändert, nur vorhandene Sequenzen können dabei
+                      weiterzählen. Betroffene Tabellen bleiben während des Probelaufs gesperrt, bei
+                      großen Tabellen auch länger; „Anhalten“ bricht ab und rollt zurück.
+                    </p>
+                    <p>
+                      <strong>Ausführen:</strong> alle Anweisungen laufen in einer Transaktion. Bei
+                      einem Fehler wird alles zurückgerollt.
+                      {result.kind === "postgres" &&
+                        " Neue Enum-Werte werden vorab festgeschrieben, weil PostgreSQL sie sonst nicht verwenden kann."}
+                    </p>
+                  </>
+                ) : (
                   <p>
-                    <strong>Ausführen:</strong> alle Anweisungen laufen in einer Transaktion. Bei
-                    einem Fehler wird alles zurückgerollt.
-                    {result.kind === "postgres" &&
-                      " Neue Enum-Werte werden vorab festgeschrieben, weil PostgreSQL sie sonst nicht verwenden kann."}
+                    <strong>Kein Probelauf möglich:</strong> Diese Datenbank kann DDL-Anweisungen
+                    nicht zuverlässig zurückrollen. Bei einem Fehler während der Ausführung können
+                    bereits ausgeführte Anweisungen bestehen bleiben. Skript vorher genau prüfen.
                   </p>
-                </>
-              ) : (
-                <p>
-                  <strong>Kein Probelauf möglich:</strong> Diese Datenbank kann DDL-Anweisungen
-                  nicht zuverlässig zurückrollen. Bei einem Fehler während der Ausführung können
-                  bereits ausgeführte Anweisungen bestehen bleiben. Skript vorher genau prüfen.
-                </p>
-              )}
-              {oracle && (
-                <>
-                  <p>
-                    <strong>Kein vollständiger Probelauf möglich:</strong> Oracle schreibt jede
-                    DDL-Anweisung sofort fest, ein Rollback ist nicht möglich.
-                  </p>
-                  <p>
-                    <strong>Datenprüfung:</strong> prüft vorher nur lesend, ob vorhandene Daten neue
-                    Constraints, NOT NULL oder kürzere Spalten verletzen. Sie läuft vor dem
-                    Ausführen automatisch; bei Konflikten wird nichts ausgeführt.
-                  </p>
-                  <p>
-                    PL/SQL-Objekte mit Kompilierfehlern werden als Warnung gemeldet und am Ende neu
-                    kompiliert.
-                  </p>
-                </>
-              )}
-            </div>
-            {(oracle || result.kind === "mysql") && (
-              <Label className="flex items-center gap-2 text-xs font-normal">
-                <Checkbox
-                  checked={continueOnError}
-                  disabled={Boolean(running)}
-                  onCheckedChange={(checked) => setContinueOnError(checked === true)}
-                />
-                Bei Fehlern mit der nächsten Anweisung fortfahren
-              </Label>
-            )}
-            {oracle && (summary?.unchecked ?? 0) > 0 && (
-              <Label className="flex items-center gap-2 text-xs font-normal">
-                <Checkbox
-                  checked={allowUnchecked}
-                  disabled={Boolean(running)}
-                  onCheckedChange={(checked) => setAllowUnchecked(checked === true)}
-                />
-                Anweisungen ohne mögliche Datenprüfung trotzdem ausführen
-              </Label>
-            )}
-            {dangerous.length > 0 && (
-              <div className="flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2">
-                <p className="font-medium text-destructive">
-                  {statementCount(dangerous.length)} {dangerous.length === 1 ? "kann" : "können"}{" "}
-                  Daten löschen oder verändern:
-                </p>
-                <ul className="max-h-32 overflow-auto font-mono text-[11px]">
-                  {dangerous.map((statement) => (
-                    <li key={statement.sql} className="truncate">
-                      {firstLine(statement.sql)}
-                    </li>
-                  ))}
-                </ul>
-                <Label className="flex flex-col items-start gap-1 text-xs font-normal">
-                  <span>
-                    Zum Ausführen den Zielschema-Namen <strong>{result.targetSchema}</strong>{" "}
-                    eingeben
-                    {dryRun && " (für die Prüfung nicht nötig)"}
-                  </span>
-                  <Input
-                    value={confirmation}
-                    onChange={(event) => setConfirmation(event.target.value)}
-                    className="h-8 font-mono text-xs"
-                    aria-label="Zielschema bestätigen"
+                )}
+                {oracle && (
+                  <>
+                    <p>
+                      <strong>Kein vollständiger Probelauf möglich:</strong> Oracle schreibt jede
+                      DDL-Anweisung sofort fest, ein Rollback ist nicht möglich.
+                    </p>
+                    <p>
+                      <strong>Datenprüfung:</strong> prüft vorher nur lesend, ob vorhandene Daten
+                      neue Constraints, NOT NULL oder kürzere Spalten verletzen. Sie läuft vor dem
+                      Ausführen automatisch; bei Konflikten wird nichts ausgeführt.
+                    </p>
+                    <p>
+                      PL/SQL-Objekte mit Kompilierfehlern werden als Warnung gemeldet und am Ende
+                      neu kompiliert.
+                    </p>
+                  </>
+                )}
+              </div>
+              {(oracle || result.kind === "mysql") && (
+                <Label className="flex items-center gap-2 text-xs font-normal">
+                  <Checkbox
+                    checked={continueOnError}
                     disabled={Boolean(running)}
+                    onCheckedChange={(checked) => setContinueOnError(checked === true)}
                   />
+                  Bei Fehlern mit der nächsten Anweisung fortfahren
                 </Label>
-              </div>
-            )}
-          </div>
-        )}
-
-        {steps.length > 0 && (
-          <div className="flex min-h-0 min-w-0 flex-col gap-2">
-            <span className="text-xs font-medium">
-              {running === "dry" || (!running && (summary?.dryRun || summary?.blocked))
-                ? dryRun === "rollback"
-                  ? "Probelauf (wird zurückgerollt)"
-                  : "Datenprüfung (nur lesend)"
-                : "Ausführung"}
-            </span>
-            <Progress value={statements.length ? (done / statements.length) * 100 : 0} />
-            <ol className="max-h-[40vh] overflow-auto rounded-lg border text-xs">
-              {statements.map((statement, index) => {
-                const step = steps[index] ?? { status: "pending", message: null };
-                const { Icon, color } = STEP_ICON[step.status];
-                return (
-                  <li
-                    key={statement.sql}
-                    className="flex flex-col gap-0.5 border-b px-2 py-1 last:border-0"
+              )}
+              {oracle && (summary?.unchecked ?? 0) > 0 && (
+                <Label className="flex items-center gap-2 text-xs font-normal">
+                  <Checkbox
+                    checked={allowUnchecked}
+                    disabled={Boolean(running)}
+                    onCheckedChange={(checked) => setAllowUnchecked(checked === true)}
+                  />
+                  Anweisungen ohne mögliche Datenprüfung trotzdem ausführen
+                </Label>
+              )}
+              <AnimatePresence initial={false}>
+                {dangerous.length > 0 && (
+                  <motion.div
+                    key="presence"
+                    {...presence("drop")}
+                    className="flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2"
                   >
-                    <span className="flex items-center gap-2">
-                      <Icon className={cn("size-3.5 shrink-0", color)} />
-                      <span className="truncate font-mono">{firstLine(statement.sql)}</span>
-                    </span>
-                    {step.message && (
-                      <span
-                        className={cn(
-                          "whitespace-pre-wrap pl-5.5 font-mono text-[11px]",
-                          step.status === "error"
-                            ? "text-destructive"
-                            : step.status === "skipped"
-                              ? "text-muted-foreground"
-                              : "text-amber-600",
-                        )}
-                      >
-                        {step.message}
+                    <p className="font-medium text-destructive">
+                      {statementCount(dangerous.length)}{" "}
+                      {dangerous.length === 1 ? "kann" : "können"} Daten löschen oder verändern:
+                    </p>
+                    <ul className="max-h-32 overflow-auto font-mono text-[11px]">
+                      {dangerous.map((statement) => (
+                        <li key={statement.sql} className="truncate">
+                          {firstLine(statement.sql)}
+                        </li>
+                      ))}
+                    </ul>
+                    <Label className="flex flex-col items-start gap-1 text-xs font-normal">
+                      <span>
+                        Zum Ausführen den Zielschema-Namen <strong>{result.targetSchema}</strong>{" "}
+                        eingeben
+                        {dryRun && " (für die Prüfung nicht nötig)"}
                       </span>
+                      <Input
+                        value={confirmation}
+                        onChange={(event) => setConfirmation(event.target.value)}
+                        className="h-8 font-mono text-xs"
+                        aria-label="Zielschema bestätigen"
+                        disabled={Boolean(running)}
+                      />
+                    </Label>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence initial={false}>
+          {steps.length > 0 && (
+            <motion.div
+              key="presence"
+              {...appear("rise")}
+              className="flex min-h-0 min-w-0 flex-col gap-2"
+            >
+              <span className="text-xs font-medium">
+                {running === "dry" || (!running && (summary?.dryRun || summary?.blocked))
+                  ? dryRun === "rollback"
+                    ? "Probelauf (wird zurückgerollt)"
+                    : "Datenprüfung (nur lesend)"
+                  : "Ausführung"}
+              </span>
+              <Progress value={statements.length ? (done / statements.length) * 100 : 0} />
+              <ol className="max-h-[40vh] overflow-auto rounded-lg border text-xs">
+                {statements.map((statement, index) => {
+                  const step = steps[index] ?? { status: "pending", message: null };
+                  const { Icon, color } = STEP_ICON[step.status];
+                  return (
+                    <li
+                      key={statement.sql}
+                      className="flex flex-col gap-0.5 border-b px-2 py-1 last:border-0"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Icon className={cn("size-3.5 shrink-0", color)} />
+                        <span className="truncate font-mono">{firstLine(statement.sql)}</span>
+                      </span>
+                      {step.message && (
+                        <span
+                          className={cn(
+                            "whitespace-pre-wrap pl-5.5 font-mono text-[11px]",
+                            step.status === "error"
+                              ? "text-destructive"
+                              : step.status === "skipped"
+                                ? "text-muted-foreground"
+                                : "text-amber-600",
+                          )}
+                        >
+                          {step.message}
+                        </span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+              <AnimatePresence initial={false}>
+                {summary && (
+                  <motion.div
+                    key="presence"
+                    {...presence("drop")}
+                    role="status"
+                    className={cn(
+                      "rounded-lg border px-3 py-2 text-xs",
+                      summary.failed > 0
+                        ? "border-destructive/40 bg-destructive/5 text-destructive"
+                        : summary.incomplete
+                          ? "border-amber-500/40 bg-amber-500/5 text-amber-700 dark:text-amber-400"
+                          : "border-emerald-500/40 bg-emerald-500/5 text-emerald-700 dark:text-emerald-400",
                     )}
-                  </li>
-                );
-              })}
-            </ol>
-            {summary && (
-              <div
-                role="status"
-                className={cn(
-                  "rounded-lg border px-3 py-2 text-xs",
-                  summary.failed > 0
-                    ? "border-destructive/40 bg-destructive/5 text-destructive"
-                    : summary.incomplete
-                      ? "border-amber-500/40 bg-amber-500/5 text-amber-700 dark:text-amber-400"
-                      : "border-emerald-500/40 bg-emerald-500/5 text-emerald-700 dark:text-emerald-400",
+                  >
+                    {outcomeText(summary)}
+                    {summary.warnings > 0 &&
+                      !summary.dryRun &&
+                      !summary.blocked &&
+                      ` ${summary.warnings} mit Kompilierwarnungen.`}
+                    <AnimatePresence initial={false}>
+                      {summary.invalid.length > 0 && (
+                        <motion.div
+                          key="presence"
+                          {...appear("rise")}
+                          className="mt-1 text-amber-600"
+                        >
+                          Nach dem Neukompilieren noch ungültig:{" "}
+                          {summary.invalid
+                            .map((item) => `${item.object_type} ${item.name}`)
+                            .join(", ")}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </motion.div>
                 )}
-              >
-                {outcomeText(summary)}
-                {summary.warnings > 0 &&
-                  !summary.dryRun &&
-                  !summary.blocked &&
-                  ` ${summary.warnings} mit Kompilierwarnungen.`}
-                {summary.invalid.length > 0 && (
-                  <div className="mt-1 text-amber-600">
-                    Nach dem Neukompilieren noch ungültig:{" "}
-                    {summary.invalid.map((item) => `${item.object_type} ${item.name}`).join(", ")}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-        {error && <p className="whitespace-pre-wrap text-xs text-destructive">{error}</p>}
+              </AnimatePresence>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {error && (
+            <motion.p
+              key="presence"
+              {...appear("drop")}
+              className="whitespace-pre-wrap text-xs text-destructive"
+            >
+              {error}
+            </motion.p>
+          )}
+        </AnimatePresence>
 
         <DialogFooter>
           {running ? (
@@ -399,23 +442,26 @@ export function SchemaCompareRunDialog({
               <Button variant="outline" onClick={() => close(false)}>
                 {summary || error ? "Schließen" : "Abbrechen"}
               </Button>
-              {dryRun && (
-                <Button
-                  variant="secondary"
-                  disabled={statements.length === 0}
-                  disabledReason="Keine Anweisungen im Skript"
-                  title={
-                    dryRun === "rollback"
-                      ? "Skript testweise ausführen und zurückrollen"
-                      : "Vorhandene Daten gegen das Skript prüfen, ohne etwas zu ändern"
-                  }
-                  onClick={() => void execute(true)}
-                >
-                  <FlaskConicalIcon className="size-3.5" />
-                  {dryRun === "rollback" ? "Probelauf" : "Datenprüfung"}
-                  {(summary?.dryRun || summary?.blocked) && " wiederholen"}
-                </Button>
-              )}
+              <AnimatePresence initial={false}>
+                {dryRun && (
+                  <PresenceButton
+                    key="presence"
+                    variant="secondary"
+                    disabled={statements.length === 0}
+                    disabledReason="Keine Anweisungen im Skript"
+                    title={
+                      dryRun === "rollback"
+                        ? "Skript testweise ausführen und zurückrollen"
+                        : "Vorhandene Daten gegen das Skript prüfen, ohne etwas zu ändern"
+                    }
+                    onClick={() => void execute(true)}
+                  >
+                    <FlaskConicalIcon className="size-3.5" />
+                    {dryRun === "rollback" ? "Probelauf" : "Datenprüfung"}
+                    {(summary?.dryRun || summary?.blocked) && " wiederholen"}
+                  </PresenceButton>
+                )}
+              </AnimatePresence>
               <Button
                 variant={dangerous.length > 0 ? "destructive" : "default"}
                 disabled={!confirmed || statements.length === 0}

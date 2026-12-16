@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowRightIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -9,6 +10,7 @@ import { highlightFeature } from "@/lib/discovery/highlight";
 import type { SpotlightContent } from "@/lib/discovery/spotlight/model";
 import { SPOTLIGHT_SURFACE_ID, useSpotlightStore } from "@/lib/discovery/spotlight/store";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 
 export function SpotlightDialog({ content }: { content: SpotlightContent }) {
   const welcome = content.kind === "welcomeBack";
@@ -52,36 +54,48 @@ export function SpotlightDialog({ content }: { content: SpotlightContent }) {
           </p>
         </header>
         <div className="flex flex-col gap-8 p-6">
-          {content.major.length > 0 && (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {content.major.map((entry, index) => (
-                <SpotlightCard key={entry.id} entry={entry} index={index} onTry={tryFeature} />
-              ))}
-            </div>
-          )}
-          {content.others.length > 0 && (
-            <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
-              {content.others.map((group) => (
-                <section key={group.area} className="flex flex-col gap-2">
-                  <h3 className="font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
-                    {group.area}
-                  </h3>
-                  <div className="flex flex-wrap gap-1.5">
-                    {group.entries.map((entry) => (
-                      <button
-                        key={entry.id}
-                        type="button"
-                        className="h-7 cursor-pointer rounded-full bg-muted/50 px-3 text-xs transition-colors hover:bg-muted active:scale-[0.98]"
-                        onClick={() => tryFeature(entry.id)}
-                      >
-                        {entry.title}
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              ))}
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {content.major.length > 0 && (
+              <motion.div
+                key="presence"
+                {...appear("rise")}
+                className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
+              >
+                {content.major.map((entry, index) => (
+                  <SpotlightCard key={entry.id} entry={entry} index={index} onTry={tryFeature} />
+                ))}
+              </motion.div>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {content.others.length > 0 && (
+              <motion.div
+                key="presence"
+                {...appear("rise")}
+                className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-3"
+              >
+                {content.others.map((group) => (
+                  <section key={group.area} className="flex flex-col gap-2">
+                    <h3 className="font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
+                      {group.area}
+                    </h3>
+                    <div className="flex flex-wrap gap-1.5">
+                      {group.entries.map((entry) => (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          className="h-7 cursor-pointer rounded-full bg-muted/50 px-3 text-xs transition-colors hover:bg-muted active:scale-[0.98]"
+                          onClick={() => tryFeature(entry.id)}
+                        >
+                          {entry.title}
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </motion.div>
+            )}
+          </AnimatePresence>
           <div className="flex justify-end">
             <Button variant="ghost" size="sm" className="rounded-full" asChild>
               <Link to="/release-notes" onClick={close}>

@@ -1,4 +1,5 @@
 import { HashIcon, XIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { IconButton } from "@/components/icon-button";
 import { NewBadge } from "@/components/new-badge";
@@ -21,6 +22,7 @@ import {
   type TimeBucket,
 } from "@/lib/dashboards";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear, presence } from "@/lib/motion-presets";
 import { filterOperatorLabel, parseFilterList } from "@/lib/sql-filter";
 import { ChartFieldLibrary } from "./chart-field-library";
 import { ChartFieldZone } from "./chart-field-zone";
@@ -112,17 +114,29 @@ export function ChartVisualBuilder({
             selected={selected}
             onSelect={selectField}
           />
-          {selectedField && (
-            <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-              <span className="font-medium text-foreground">{selectedField.label}</span> ausgewählt.
-              Rechts zuweisen oder ein weiteres Feld wählen.
-            </p>
-          )}
-          {columns.some((field) => field.ref.startsWith("join:")) && (
-            <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
-              Felder verknüpfter Tabellen verbinden wir automatisch.
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {selectedField && (
+              <motion.p
+                key="presence"
+                {...presence("rise")}
+                className="mt-2 text-[11px] leading-relaxed text-muted-foreground"
+              >
+                <span className="font-medium text-foreground">{selectedField.label}</span>{" "}
+                ausgewählt. Rechts zuweisen oder ein weiteres Feld wählen.
+              </motion.p>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {columns.some((field) => field.ref.startsWith("join:")) && (
+              <motion.p
+                key="presence"
+                {...presence("rise")}
+                className="mt-3 text-[11px] leading-relaxed text-muted-foreground"
+              >
+                Felder verknüpfter Tabellen verbinden wir automatisch.
+              </motion.p>
+            )}
+          </AnimatePresence>
         </div>
         <div
           className={
@@ -289,35 +303,46 @@ export function ChartVisualBuilder({
                 onChange={(ref) => ref && assign("filter", ref)}
               />
             </div>
-            {simple.filters.length === 0 && (
-              <p className="text-[11px] text-muted-foreground">Alle Daten werden berücksichtigt.</p>
-            )}
+            <AnimatePresence initial={false}>
+              {simple.filters.length === 0 && (
+                <motion.p
+                  key="presence"
+                  {...appear("rise")}
+                  className="text-[11px] text-muted-foreground"
+                >
+                  Alle Daten werden berücksichtigt.
+                </motion.p>
+              )}
+            </AnimatePresence>
           </ChartFieldZone>
-          {filterDraft && (
-            <div className="xl:col-span-2">
-              <ChartFilterEditor
-                key={filterDraft.filterId ?? filterDraft.field.ref}
-                field={filterDraft.field}
-                simple={syncJoins(simple, joins, [filterDraft.field.ref])}
-                filter={simple.filters.find((filter) => filter.id === filterDraft.filterId)}
-                onCancel={() => setFilterDraft(null)}
-                onApply={(filters) => {
-                  const old = simple.filters.find((filter) => filter.id === filterDraft.filterId);
-                  patchSimple({
-                    filters: [
-                      ...simple.filters.filter((filter) =>
-                        old
-                          ? filter.id !== old.id && (!old.rangeId || filter.rangeId !== old.rangeId)
-                          : true,
-                      ),
-                      ...filters,
-                    ],
-                  });
-                  setFilterDraft(null);
-                }}
-              />
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {filterDraft && (
+              <motion.div key="presence" {...presence("rise")} className="xl:col-span-2">
+                <ChartFilterEditor
+                  key={filterDraft.filterId ?? filterDraft.field.ref}
+                  field={filterDraft.field}
+                  simple={syncJoins(simple, joins, [filterDraft.field.ref])}
+                  filter={simple.filters.find((filter) => filter.id === filterDraft.filterId)}
+                  onCancel={() => setFilterDraft(null)}
+                  onApply={(filters) => {
+                    const old = simple.filters.find((filter) => filter.id === filterDraft.filterId);
+                    patchSimple({
+                      filters: [
+                        ...simple.filters.filter((filter) =>
+                          old
+                            ? filter.id !== old.id &&
+                              (!old.rangeId || filter.rangeId !== old.rangeId)
+                            : true,
+                        ),
+                        ...filters,
+                      ],
+                    });
+                    setFilterDraft(null);
+                  }}
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
           <details
             className={
               showLibrary ? "rounded-xl border p-3" : "rounded-xl border p-3 xl:col-span-2"

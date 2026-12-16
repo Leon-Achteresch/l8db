@@ -8,6 +8,7 @@ import {
   ChevronRightIcon,
   RefreshCwIcon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { memo } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Kbd } from "@/components/ui/kbd";
@@ -16,6 +17,7 @@ import type { autoRefreshPauseReason } from "@/lib/auto-refresh";
 import { describeSelectionStats, type summarizeCells } from "@/lib/grid-selection";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { formatHotkeyDisplay, useResolvedHotkey } from "@/lib/hotkeys";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -78,15 +80,19 @@ export const DataTableFooter = memo(function DataTableFooter({
         {total != null
           ? `${rangeStart}–${rangeEnd} von ${total}`
           : `${rowCount} ${rowCount === 1 ? "Zeile" : "Zeilen"}`}
-        {onExactCount && (
-          <button
-            type="button"
-            onClick={onExactCount}
-            className="ml-2 cursor-pointer underline-offset-2 hover:text-foreground hover:underline"
-          >
-            genau zählen
-          </button>
-        )}
+        <AnimatePresence initial={false}>
+          {onExactCount && (
+            <motion.button
+              key="presence"
+              {...presence("pop")}
+              type="button"
+              onClick={onExactCount}
+              className="ml-2 cursor-pointer underline-offset-2 hover:text-foreground hover:underline"
+            >
+              genau zählen
+            </motion.button>
+          )}
+        </AnimatePresence>
       </span>
       <div className="min-w-0 truncate text-center">
         {selectionStats ? (

@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { SquareFunctionIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { CopyAsMenu } from "@/components/copy-as-menu";
 import { ObjectTimesMenuFooter } from "@/components/object-times-menu-footer";
 import { ToolsMenu } from "@/components/tools-menu";
@@ -15,13 +15,19 @@ import {
 import { SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
 import { useCompileObject } from "@/features/functions/use-compile-object";
-import { CopyToSchemaDialog } from "@/features/schema-copy/copy-to-schema-dialog";
+
+const CopyToSchemaDialog = lazy(() =>
+  import("@/features/schema-copy/copy-to-schema-dialog").then((m) => ({
+    default: m.CopyToSchemaDialog,
+  })),
+);
+
 import { CompareObjectMenuItem } from "@/features/sidebar/compare-object-menu-item";
 import { InvalidMarker } from "@/features/sidebar/invalid-marker";
 import { SidebarQueryError } from "@/features/sidebar/sidebar-query-error";
 import { SidebarWindow } from "@/features/sidebar/sidebar-window";
 import { copyNameActions } from "@/lib/clipboard";
-import type { SchemaCopyObjectType } from "@/lib/db";
+import type { SchemaCopyObjectType } from "@/lib/db/admin";
 import { useActiveCapabilities } from "@/lib/db-selection";
 import { formatMenuShortcut, MENU_KEYS, menuKeyHandler } from "@/lib/hotkeys";
 import { buildInvalidSet, isProcedureInvalid } from "@/lib/invalid-objects";
@@ -87,7 +93,11 @@ export function SidebarProcedureList({
 
   return (
     <>
-      <CopyToSchemaDialog target={copyTarget} onClose={() => setCopyTarget(null)} />
+      {copyTarget && (
+        <Suspense fallback={null}>
+          <CopyToSchemaDialog target={copyTarget} onClose={() => setCopyTarget(null)} />
+        </Suspense>
+      )}
       <SidebarWindow count={items.length}>
         {(index) => {
           const item = items[index];

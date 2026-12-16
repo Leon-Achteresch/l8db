@@ -1,7 +1,9 @@
 import { Link } from "@tanstack/react-router";
 import { TriangleAlertIcon } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { copyText } from "@/lib/clipboard";
 import { errorMessageOf } from "@/lib/error-details";
@@ -28,11 +30,13 @@ export function TableDataError({ title, error, actions, onRetry }: TableDataErro
         </p>
         {actions ? <div className="flex flex-wrap justify-center gap-2 pt-1">{actions}</div> : null}
         <div className="flex flex-wrap justify-center gap-2">
-          {onRetry && (
-            <Button size="sm" variant="outline" onClick={onRetry}>
-              Erneut versuchen
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {onRetry && (
+              <PresenceButton key="presence" size="sm" variant="outline" onClick={onRetry}>
+                Erneut versuchen
+              </PresenceButton>
+            )}
+          </AnimatePresence>
           <Button
             size="sm"
             variant="ghost"

@@ -1,4 +1,5 @@
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,6 +26,7 @@ import {
 } from "@/lib/connections";
 import { connectionsLeavingProduction, ENVIRONMENTS } from "@/lib/environments";
 import { useListAnimation } from "@/lib/hooks/use-list-animation";
+import { appear } from "@/lib/motion-presets";
 
 interface Props {
   open: boolean;
@@ -93,11 +95,17 @@ export function HostGroupRulesDialog({ open, draft, onOpenChange }: Props) {
           </DialogDescription>
         </DialogHeader>
         <div ref={listRef} className="flex max-h-[60vh] flex-col gap-2 overflow-y-auto">
-          {rules.length === 0 && (
-            <p className="py-6 text-center text-xs text-muted-foreground">
-              Noch keine Regeln. Ohne Regeln wird nach exaktem Server gruppiert.
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {rules.length === 0 && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="py-6 text-center text-xs text-muted-foreground"
+              >
+                Noch keine Regeln. Ohne Regeln wird nach exaktem Server gruppiert.
+              </motion.p>
+            )}
+          </AnimatePresence>
           {rules.map((rule, index) => {
             const count = counts?.get(rule.id) ?? 0;
             return (

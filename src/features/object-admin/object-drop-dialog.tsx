@@ -13,7 +13,7 @@ import {
   type ObjectDdlRequest,
   objectAuditInfo,
   previewObjectDdl,
-} from "@/lib/db";
+} from "@/lib/db/admin";
 import { useActiveDatabase } from "@/lib/db-selection";
 import { forgetTableCommentMetadata } from "@/lib/query-client";
 import { effectiveConnectionString } from "@/lib/ssh";

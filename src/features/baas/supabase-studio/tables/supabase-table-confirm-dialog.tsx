@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -77,11 +78,7 @@ export function SupabaseTableConfirmDialog({
             {option.label}
           </Label>
         ))}
-        {error && (
-          <p role="alert" className="text-xs text-destructive">
-            {error}
-          </p>
-        )}
+        <InlineError className="text-xs text-destructive">{error}</InlineError>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Abbrechen</AlertDialogCancel>
           <AlertDialogAction

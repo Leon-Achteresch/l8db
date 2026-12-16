@@ -12,7 +12,20 @@ export interface ErFocus {
 
 export const EMPTY_ER_SCHEMA: ERSchema = { tables: [], foreign_keys: [] };
 
+function isPlainJsonSegment(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x22 || code === 0x5c || (code >= 0xd800 && code <= 0xdfff)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function erTableKey(schema: string, name: string): string {
+  if (isPlainJsonSegment(schema) && isPlainJsonSegment(name)) {
+    return `["${schema}","${name}"]`;
+  }
   return JSON.stringify([schema, name]);
 }
 

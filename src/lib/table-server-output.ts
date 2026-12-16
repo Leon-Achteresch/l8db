@@ -1,6 +1,6 @@
 import { toast } from "sonner";
 import type { SavedConnection } from "./connections";
-import { transactionServerOutput } from "./db";
+import { transactionServerOutput } from "./db/transactions";
 import { supports } from "./providers";
 import { deliverServerOutput } from "./server-output";
 

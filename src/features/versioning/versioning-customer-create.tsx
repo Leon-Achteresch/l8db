@@ -1,7 +1,9 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useConnectionsStore } from "@/lib/connections";
+import { presence } from "@/lib/motion-presets";
 import { STAGE_LABELS } from "@/lib/versioning/delivery";
 import { addTarget } from "@/lib/versioning/targets";
 import type { VersioningWorkspace } from "./use-versioning";
@@ -107,11 +109,17 @@ export function VersioningCustomerCreate({
         />
       </div>
       <div className="flex items-center gap-2">
-        {sourceSchemas.size !== 1 && (
-          <p className="mr-auto text-[11px] text-amber-700 dark:text-amber-300">
-            Zuerst genau ein Quellschema unter Änderungen aufnehmen
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {sourceSchemas.size !== 1 && (
+            <motion.p
+              key="presence"
+              {...presence("rise")}
+              className="mr-auto text-[11px] text-amber-700 dark:text-amber-300"
+            >
+              Zuerst genau ein Quellschema unter Änderungen aufnehmen
+            </motion.p>
+          )}
+        </AnimatePresence>
         <Button
           type="button"
           size="sm"

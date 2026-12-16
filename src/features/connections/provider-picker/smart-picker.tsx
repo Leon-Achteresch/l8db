@@ -1,9 +1,11 @@
 import { ArrowRight, ClipboardPaste } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { ProviderLogo } from "@/components/provider-logo";
 import { Button } from "@/components/ui/button";
 import { detectProvider, kindFromUrl } from "@/lib/connection-url";
 import type { ProviderInfo } from "@/lib/db";
+import { appear } from "@/lib/motion-presets";
 import { CATEGORIES, type CategoryId, categoryOf, matchesProvider } from "./categories";
 import { ProviderOption } from "./provider-option";
 
@@ -134,11 +136,17 @@ export function SmartPicker({
               </div>
             );
           })}
-          {!filtered.length && !filteredExtras.length && (
-            <p className="py-6 text-center text-xs text-muted-foreground">
-              Keine Datenbank mit diesem Namen.
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {!filtered.length && !filteredExtras.length && (
+              <motion.p
+                key="presence"
+                {...appear("rise")}
+                className="py-6 text-center text-xs text-muted-foreground"
+              >
+                Keine Datenbank mit diesem Namen.
+              </motion.p>
+            )}
+          </AnimatePresence>
         </div>
       )}
     </div>

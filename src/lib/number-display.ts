@@ -17,17 +17,43 @@ export function normalizeNumberDisplay(value: unknown): NumberDisplayOptions {
   };
 }
 
+const WRAPPED_TYPE = /^(?:nullable|lowcardinality)\((.*)\)$/;
+const NUMERIC_TYPE =
+  /^(?:u?int(?:eger|8|16|32|64|128|256)?|int2|int4|smallint|bigint|tinyint|mediumint|smallserial|serial|bigserial|float(?:4|8|32|64)?|real|double(?: precision)?|binary_float|binary_double|dec(?:imal)?(?:32|64|128|256)?|numeric|number|money|smallmoney)(?:\s*\(\s*\d+(?:\s*,\s*-?\d+)?\s*\))?(?:\s+unsigned)?$/;
+const numericTypeCache = new Map<string, boolean>();
+
 export function isNumericDisplayType(dataType?: string | null): boolean {
   if (!dataType || dataType.length > 256) return false;
+  const cached = numericTypeCache.get(dataType);
+  if (cached !== undefined) return cached;
   let type = dataType.trim().toLowerCase();
   for (let i = 0; i < 4; i++) {
-    const wrapped = /^(?:nullable|lowcardinality)\((.*)\)$/.exec(type);
+    const wrapped = WRAPPED_TYPE.exec(type);
     if (!wrapped) break;
     type = wrapped[1].trim();
   }
-  return /^(?:u?int(?:eger|8|16|32|64|128|256)?|int2|int4|smallint|bigint|tinyint|mediumint|smallserial|serial|bigserial|float(?:4|8|32|64)?|real|double(?: precision)?|binary_float|binary_double|dec(?:imal)?(?:32|64|128|256)?|numeric|number|money|smallmoney)(?:\s*\(\s*\d+(?:\s*,\s*-?\d+)?\s*\))?(?:\s+unsigned)?$/.test(
-    type,
-  );
+  const result = NUMERIC_TYPE.test(type);
+  if (numericTypeCache.size >= 256) numericTypeCache.clear();
+  numericTypeCache.set(dataType, result);
+  return result;
+}
+
+function groupDigits(whole: string): string {
+  const len = whole.length;
+  if (len <= 3) return whole;
+  const rem = len % 3 || 3;
+  if (len <= 24) {
+    let out = whole.slice(0, rem);
+    for (let i = rem; i < len; i += 3) {
+      out += `\u202f${whole.slice(i, i + 3)}`;
+    }
+    return out;
+  }
+  const parts: string[] = [whole.slice(0, rem)];
+  for (let i = rem; i < len; i += 3) {
+    parts.push(whole.slice(i, i + 3));
+  }
+  return parts.join("\u202f");
 }
 
 export function numberCellText(
@@ -42,20 +68,63 @@ export function numberCellText(
   if (typeof value === "string" && !numericType) return null;
   if (typeof value === "number" && !Number.isFinite(value)) return null;
   const text = typeof value === "number" && Object.is(value, -0) ? "-0" : String(value);
-  if (text.length > MAX_NUMBER_DISPLAY_CHARACTERS) return null;
-  const match = /^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))([eE][+-]?\d+)?$/.exec(text);
-  if (!match) return null;
-  const whole = match[2] ?? "0";
+  const len = text.length;
+  if (len === 0 || len > MAX_NUMBER_DISPLAY_CHARACTERS) return null;
+  let i = 0;
+  let sign = "";
+  const first = text.charCodeAt(0);
+  if (first === 43 || first === 45) {
+    sign = first === 45 ? "-" : "+";
+    i = 1;
+  }
+  const wholeStart = i;
+  while (i < len) {
+    const c = text.charCodeAt(i);
+    if (c < 48 || c > 57) break;
+    i++;
+  }
+  const wholeEnd = i;
+  let hasDot = false;
+  let fracStart = i;
+  let fracEnd = i;
+  if (i < len && text.charCodeAt(i) === 46) {
+    hasDot = true;
+    i++;
+    fracStart = i;
+    while (i < len) {
+      const c = text.charCodeAt(i);
+      if (c < 48 || c > 57) break;
+      i++;
+    }
+    fracEnd = i;
+  }
+  if (wholeEnd === wholeStart && (!hasDot || fracEnd === fracStart)) return null;
+  const expStart = i;
+  if (i < len) {
+    const e = text.charCodeAt(i);
+    if (e !== 101 && e !== 69) return null;
+    i++;
+    if (i < len) {
+      const es = text.charCodeAt(i);
+      if (es === 43 || es === 45) i++;
+    }
+    const expDigits = i;
+    while (i < len) {
+      const c = text.charCodeAt(i);
+      if (c < 48 || c > 57) break;
+      i++;
+    }
+    if (i === expDigits || i !== len) return null;
+  }
+  const whole = wholeEnd > wholeStart ? text.slice(wholeStart, wholeEnd) : "0";
   const minimum =
     options.minimumFractionDigits === 2 || options.minimumFractionDigits === 4
       ? options.minimumFractionDigits
       : 0;
-  const fraction = (match[3] ?? match[4] ?? "").padEnd(minimum, "0");
-  let grouped = "";
-  for (let index = 0; index < whole.length; index++) {
-    if (index > 0 && (whole.length - index) % 3 === 0) grouped += "\u202f";
-    grouped += whole[index];
-  }
-  const point = fraction.length > 0 || match[3] !== undefined || match[4] !== undefined;
-  return `${match[1]}${grouped}${point ? `.${fraction}` : ""}${match[5] ?? ""}`;
+  const rawFraction = fracEnd > fracStart ? text.slice(fracStart, fracEnd) : "";
+  const fraction = rawFraction.length < minimum ? rawFraction.padEnd(minimum, "0") : rawFraction;
+  const grouped = groupDigits(whole);
+  const exp = expStart < len ? text.slice(expStart) : "";
+  const point = fraction.length > 0 || hasDot;
+  return `${sign}${grouped}${point ? `.${fraction}` : ""}${exp}`;
 }

@@ -233,25 +233,24 @@ function abortable<T>(promise: Promise<T>, signal: AbortSignal | undefined): Pro
   });
 }
 
-function entryState(snapshot: SyncSnapshot, key: string): [string, number] | undefined {
-  const entry = snapshot.items.get(key);
-  if (entry) return [entry.hash, entry.updatedAt];
-  const deletedAt = snapshot.tombstones.get(key);
-  return deletedAt === undefined ? undefined : [DELETED, deletedAt];
-}
-
 export function agreedBase(base: SyncBase, merged: SyncSnapshot, remote: SyncSnapshot): SyncBase {
   const next: SyncBase = new Map(base);
-  const keys = new Set([
-    ...merged.items.keys(),
-    ...merged.tombstones.keys(),
-    ...remote.items.keys(),
-    ...remote.tombstones.keys(),
-  ]);
-  for (const key of keys) {
-    const ours = entryState(merged, key);
-    const theirs = entryState(remote, key);
-    if (ours && theirs && ours[0] === theirs[0]) next.set(key, ours);
+  for (const [key, ours] of merged.items) {
+    const theirs = remote.items.get(key);
+    if (theirs && ours.hash === theirs.hash) {
+      const existing = next.get(key);
+      if (!existing || existing[0] !== ours.hash || existing[1] !== ours.updatedAt) {
+        next.set(key, [ours.hash, ours.updatedAt]);
+      }
+    }
+  }
+  for (const [key, oursAt] of merged.tombstones) {
+    if (remote.tombstones.has(key) && !remote.items.has(key)) {
+      const existing = next.get(key);
+      if (!existing || existing[0] !== DELETED || existing[1] !== oursAt) {
+        next.set(key, [DELETED, oursAt]);
+      }
+    }
   }
   return next;
 }
@@ -266,6 +265,7 @@ function verifyTaken(merged: SyncSnapshot, local: SyncSnapshot, remote: SyncSnap
 }
 
 function onlyIncluded(snapshot: SyncSnapshot, include: ReadonlySet<SyncCollection>): SyncSnapshot {
+  if (include.size === SYNC_COLLECTIONS.length) return snapshot;
   const result = emptySnapshot();
   for (const [key, entry] of snapshot.items)
     if (include.has(splitKey(key).collection)) result.items.set(key, entry);
@@ -291,6 +291,7 @@ function envelopeSalt(envelope: string | null | undefined): string | null {
 }
 
 function restrict(base: SyncBase, include: ReadonlySet<SyncCollection>): SyncBase {
+  if (include.size === SYNC_COLLECTIONS.length) return base;
   const next: SyncBase = new Map();
   for (const [key, value] of base) if (include.has(splitKey(key).collection)) next.set(key, value);
   return next;
@@ -301,6 +302,7 @@ function passThrough(
   source: SyncSnapshot,
   include: ReadonlySet<SyncCollection>,
 ): void {
+  if (include.size === SYNC_COLLECTIONS.length) return;
   for (const [key, entry] of source.items)
     if (!include.has(splitKey(key).collection)) target.items.set(key, entry);
   for (const [key, deletedAt] of source.tombstones)
@@ -308,7 +310,13 @@ function passThrough(
 }
 
 function connectionItems(snapshot: SyncSnapshot): LocalItem[] {
-  return snapshotCollections(snapshot).connections;
+  const connections: LocalItem[] = [];
+  for (const [key, entry] of snapshot.items) {
+    if (key.startsWith("connections:")) {
+      connections.push({ id: key.slice(12), data: entry.data, updatedAt: entry.updatedAt });
+    }
+  }
+  return connections;
 }
 
 function opIdentifier(now: number): string {

@@ -1,13 +1,22 @@
 import { useQuery } from "@tanstack/react-query";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeTextFile } from "@tauri-apps/plugin-fs";
-import { DownloadIcon, RefreshCwIcon, ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
+import {
+  CopyIcon,
+  DownloadIcon,
+  RefreshCwIcon,
+  ShieldAlertIcon,
+  ShieldCheckIcon,
+} from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { copyWithToast } from "@/lib/clipboard";
 import { branchingAudit, branchingAuditExport } from "@/lib/db";
+import { appear } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { VersioningIconButton } from "../versioning-icon-button";
 import type { BranchingWorkspace } from "./use-branching";
@@ -86,48 +95,71 @@ export function AuditLog({ workspace }: { workspace: BranchingWorkspace }) {
   };
   return (
     <section className="space-y-3" aria-label="Protokoll">
-      {verification && (
-        <div
-          className={cn(
-            "flex items-start gap-3 rounded-xl p-3",
-            verification.valid ? "bg-emerald-500/5" : "bg-destructive/5",
-          )}
-        >
-          {verification.valid ? (
-            <ShieldCheckIcon className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-          ) : (
-            <ShieldAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
-          )}
-          <div className="min-w-0 flex-1 text-xs leading-relaxed">
-            <p className="font-medium">
-              {verification.valid
-                ? `Lückenlos und unverändert · ${verification.entries} Einträge`
-                : "Das Protokoll wurde verändert oder ist beschädigt"}
-            </p>
-            <p className="text-muted-foreground">
-              {verification.valid
-                ? "Jeder Eintrag ist signiert und mit seinem Vorgänger verkettet; der letzte Stand ist zusätzlich im Schlüsselbund verankert."
-                : verification.problem}
-            </p>
-          </div>
-          <VersioningIconButton
-            icon={DownloadIcon}
-            label="Protokoll exportieren"
-            disabled={!verification.valid}
-            onClick={() => void exportLog()}
-          />
-          <VersioningIconButton
-            icon={RefreshCwIcon}
-            label="Protokoll neu laden"
-            onClick={() => void query.refetch()}
-          />
-        </div>
-      )}
-      {query.error && (
-        <p role="alert" className="rounded-lg bg-destructive/5 p-3 text-xs text-destructive">
-          {query.error instanceof Error ? query.error.message : String(query.error)}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {verification && (
+          <motion.div
+            key="presence"
+            {...appear("drop")}
+            className={cn(
+              "flex items-start gap-3 rounded-xl p-3",
+              verification.valid ? "bg-emerald-500/5" : "bg-destructive/5",
+            )}
+          >
+            {verification.valid ? (
+              <ShieldCheckIcon className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <ShieldAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
+            )}
+            <div className="min-w-0 flex-1 text-xs leading-relaxed">
+              <p className="font-medium">
+                {verification.valid
+                  ? `Lückenlos und unverändert · ${verification.entries} Einträge`
+                  : "Das Protokoll wurde verändert oder ist beschädigt"}
+              </p>
+              <p className="text-muted-foreground">
+                {verification.valid
+                  ? "Jeder Eintrag ist signiert und mit seinem Vorgänger verkettet; der letzte Stand ist zusätzlich im Schlüsselbund verankert."
+                  : verification.problem}
+              </p>
+            </div>
+            <VersioningIconButton
+              icon={DownloadIcon}
+              label="Protokoll exportieren"
+              disabled={!verification.valid}
+              onClick={() => void exportLog()}
+            />
+            <VersioningIconButton
+              icon={CopyIcon}
+              label="Protokoll kopieren"
+              disabled={!verification.valid}
+              onClick={() =>
+                void branchingAuditExport()
+                  .then((data) => copyWithToast(data, "Protokoll"))
+                  .catch((error) =>
+                    toast.error(error instanceof Error ? error.message : String(error)),
+                  )
+              }
+            />
+            <VersioningIconButton
+              icon={RefreshCwIcon}
+              label="Protokoll neu laden"
+              onClick={() => void query.refetch()}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {query.error && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="rounded-lg bg-destructive/5 p-3 text-xs text-destructive"
+          >
+            {query.error instanceof Error ? query.error.message : String(query.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
       <div className="flex items-center gap-3">
         <Input
           value={search}
@@ -146,11 +178,17 @@ export function AuditLog({ workspace }: { workspace: BranchingWorkspace }) {
         </label>
       </div>
       {query.isLoading && <Skeleton className="h-40 rounded-xl" />}
-      {query.data && !entries.length && (
-        <p className="px-1 py-6 text-center text-xs text-muted-foreground">
-          {needle ? "Keine passenden Einträge." : "Noch keine Einträge für diesen Server."}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {query.data && !entries.length && (
+          <motion.p
+            key="presence"
+            {...appear("rise")}
+            className="px-1 py-6 text-center text-xs text-muted-foreground"
+          >
+            {needle ? "Keine passenden Einträge." : "Noch keine Einträge für diesen Server."}
+          </motion.p>
+        )}
+      </AnimatePresence>
       <ol className="space-y-0.5">
         {entries.map((entry) => {
           const detail = entry.detail ?? {};

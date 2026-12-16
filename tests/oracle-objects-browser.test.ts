@@ -31,7 +31,10 @@ async function asAdmin(page: Page, path: string) {
     if (localStorage.getItem("l8db.connections")) return;
     localStorage.setItem(
       "l8db.settings",
-      JSON.stringify({ state: { tourFinished: true, onboardingDone: true }, version: 0 }),
+      JSON.stringify({
+        state: { tourFinished: true, onboardingDone: true, usageMetricsAsked: 3 },
+        version: 0,
+      }),
     );
     localStorage.setItem(
       "l8db.connections",

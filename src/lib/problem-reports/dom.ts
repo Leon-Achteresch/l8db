@@ -33,9 +33,16 @@ export function installProblemDetector(
   let clickedAt = Number.NEGATIVE_INFINITY;
   let busy = 0;
 
+  const REACTIONS = ["blur", "change", "focusin", "scroll", "copy"] as const;
+  let reacting = false;
+
   const stop = () => {
     observer?.disconnect();
     observer = null;
+    if (reacting) {
+      reacting = false;
+      for (const name of REACTIONS) window.removeEventListener(name, react, { capture: true });
+    }
   };
   const react = () => {
     detector.reaction(performance.now());
@@ -43,6 +50,11 @@ export function installProblemDetector(
   };
   const watch = (element: Element) => {
     watched = element;
+    if (!reacting) {
+      reacting = true;
+      for (const name of REACTIONS)
+        window.addEventListener(name, react, { capture: true, passive: true });
+    }
     if (observer) return;
     observer = new MutationObserver((records) => {
       const noise = (record: MutationRecord) => {
@@ -98,14 +110,10 @@ export function installProblemDetector(
     window.fetch = fetchTracked;
   } catch {}
 
-  const REACTIONS = ["blur", "change", "focusin", "scroll", "copy"] as const;
   window.addEventListener("click", click, { capture: true, passive: true });
-  for (const name of REACTIONS)
-    window.addEventListener(name, react, { capture: true, passive: true });
 
   return () => {
     window.removeEventListener("click", click, { capture: true });
-    for (const name of REACTIONS) window.removeEventListener(name, react, { capture: true });
     if (window.fetch === fetchTracked) window.fetch = fetchInner;
     for (const timer of timers) window.clearTimeout(timer);
     timers.clear();

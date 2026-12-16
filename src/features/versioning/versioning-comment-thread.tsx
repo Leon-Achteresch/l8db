@@ -1,9 +1,11 @@
 import { CircleCheckIcon, CircleXIcon, CornerDownRightIcon, FileCodeIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { relativeTime } from "@/lib/branching/model";
 import { useNow } from "@/lib/hooks/use-now";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import type { PullComment } from "@/lib/versioning/forge";
 
@@ -49,19 +51,23 @@ export function VersioningCommentThread({
         compact ? "p-2.5" : "p-3",
       )}
     >
-      {first.path && onOpenFile && (
-        <button
-          type="button"
-          onClick={() => onOpenFile(first.path ?? "")}
-          className="flex max-w-full items-center gap-1.5 truncate text-[10px] text-muted-foreground hover:text-foreground"
-        >
-          <FileCodeIcon className="size-3 shrink-0" />
-          <span className="truncate font-mono">
-            {first.path}
-            {first.line ? `:${first.line}` : ""}
-          </span>
-        </button>
-      )}
+      <AnimatePresence initial={false}>
+        {first.path && onOpenFile && (
+          <motion.button
+            key="presence"
+            {...presence("pop")}
+            type="button"
+            onClick={() => onOpenFile(first.path ?? "")}
+            className="flex max-w-full items-center gap-1.5 truncate text-[10px] text-muted-foreground hover:text-foreground"
+          >
+            <FileCodeIcon className="size-3 shrink-0" />
+            <span className="truncate font-mono">
+              {first.path}
+              {first.line ? `:${first.line}` : ""}
+            </span>
+          </motion.button>
+        )}
+      </AnimatePresence>
       {comments.map((comment) => {
         const review = comment.review ? REVIEW_LABELS[comment.review] : null;
         return (

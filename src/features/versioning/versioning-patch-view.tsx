@@ -1,5 +1,7 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import type { PatchFile } from "@/lib/versioning/commit-patch";
 
@@ -54,18 +56,20 @@ export function VersioningPatchView({ file }: { file: PatchFile }) {
           )}
         </tbody>
       </table>
-      {file.lines.length > limit && (
-        <div className="px-3 py-2 font-sans">
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-7 rounded-full text-xs"
-            onClick={() => setLimit((current) => current + PAGE)}
-          >
-            {file.lines.length - limit} weitere Zeilen
-          </Button>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {file.lines.length > limit && (
+          <motion.div key="presence" {...presence("rise")} className="px-3 py-2 font-sans">
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7 rounded-full text-xs"
+              onClick={() => setLimit((current) => current + PAGE)}
+            >
+              {file.lines.length - limit} weitere Zeilen
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

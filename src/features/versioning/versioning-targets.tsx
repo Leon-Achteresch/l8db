@@ -1,6 +1,7 @@
 import {
   ArrowRightIcon,
   CircleAlertIcon,
+  CopyIcon,
   DatabaseIcon,
   EllipsisIcon,
   FileDownIcon,
@@ -12,9 +13,11 @@ import {
   ServerIcon,
   Settings2Icon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { IconMenu, IconMenuContent, IconMenuItem, IconMenuSeparator } from "@/components/icon-menu";
+import { InlineError } from "@/components/motion/inline-error";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,10 +29,12 @@ import {
 } from "@/components/ui/dialog";
 import { DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { copyWithToast } from "@/lib/clipboard";
 import { useConnectionsStore } from "@/lib/connections";
 import { listSchemas, versioningRepository } from "@/lib/db";
 import { databaseFromConnectionString } from "@/lib/db-selection";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { effectiveConnectionString } from "@/lib/ssh";
 import { cn } from "@/lib/utils";
 import { alignmentDraft, finishAlignment, saveAlignment } from "@/lib/versioning/align";
@@ -49,7 +54,7 @@ import {
   inspectTarget,
 } from "@/lib/versioning/deploy";
 import { deployFleet, type FleetResult, preflightFleet } from "@/lib/versioning/fleet";
-import { saveMigrationScripts } from "@/lib/versioning/migration-script";
+import { migrationScriptText, saveMigrationScripts } from "@/lib/versioning/migration-script";
 import { loadStandaloneChanges } from "@/lib/versioning/repository";
 import { snapshotTargets } from "@/lib/versioning/rollout-snapshot";
 import { addTarget, recordLedgerSummaries } from "@/lib/versioning/targets";
@@ -346,208 +351,237 @@ export function VersioningTargets({ workspace }: { workspace: VersioningWorkspac
           }
         />
       )}
-      {setupOpen && (
-        <div className="space-y-4 rounded-xl bg-muted/35 p-4">
-          <div>
-            <h3 className="text-xs font-semibold">Kundenumgebung zuordnen</h3>
-            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-              Die Zuordnung speichert nur das Ziel. Eine Baseline wird erst nach Prüfung des
-              vorhandenen Schemas gesetzt.
-            </p>
-          </div>
-          <label htmlFor="vcs-target-name" className="space-y-1.5 text-xs font-medium">
-            Kunde
-            <Input
-              id="vcs-target-name"
-              aria-label="Kundenname"
-              placeholder="Kundenname"
-              value={customer}
-              onChange={(event) => setCustomer(event.target.value)}
-            />
-          </label>
-          <label htmlFor="vcs-target-environment" className="space-y-1.5 text-xs font-medium">
-            Umgebung
-            <Input
-              id="vcs-target-environment"
-              aria-label="Umgebung"
-              value={environment}
-              onChange={(event) => setEnvironment(event.target.value)}
-              placeholder="Produktion, Staging oder Development"
-            />
-          </label>
-          <label htmlFor="vcs-target-label" className="space-y-1.5 text-xs font-medium">
-            Zielname (optional)
-            <Input
-              id="vcs-target-label"
-              aria-label="Zielname"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              placeholder={`${customer || "Kunde"} · ${environment}`}
-            />
-          </label>
-          <VersioningSelect
-            label="Zielverbindung"
-            value={connectionId}
-            onChange={(value) => {
-              setConnectionId(value);
-              const connection = connections.find((item) => item.id === value);
-              setDatabase(
-                connection ? (databaseFromConnectionString(connection.connectionString) ?? "") : "",
-              );
-              setSchema("");
-            }}
-            placeholder="Verbindung auswählen"
-            options={connections
-              .filter((connection) => connection.kind === project.kind)
-              .map((connection) => ({ value: connection.id, label: connection.name }))}
-          />
-          <label className="space-y-1.5 text-xs font-medium" htmlFor="vcs-target-database">
-            Datenbank
-            <Input
-              id="vcs-target-database"
-              aria-label="Zieldatenbank"
-              placeholder="Datenbank der Verbindung"
-              value={database}
-              onChange={(event) => {
-                setDatabase(event.target.value);
+      <AnimatePresence initial={false}>
+        {setupOpen && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="space-y-4 rounded-xl bg-muted/35 p-4"
+          >
+            <div>
+              <h3 className="text-xs font-semibold">Kundenumgebung zuordnen</h3>
+              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                Die Zuordnung speichert nur das Ziel. Eine Baseline wird erst nach Prüfung des
+                vorhandenen Schemas gesetzt.
+              </p>
+            </div>
+            <label htmlFor="vcs-target-name" className="space-y-1.5 text-xs font-medium">
+              Kunde
+              <Input
+                id="vcs-target-name"
+                aria-label="Kundenname"
+                placeholder="Kundenname"
+                value={customer}
+                onChange={(event) => setCustomer(event.target.value)}
+              />
+            </label>
+            <label htmlFor="vcs-target-environment" className="space-y-1.5 text-xs font-medium">
+              Umgebung
+              <Input
+                id="vcs-target-environment"
+                aria-label="Umgebung"
+                value={environment}
+                onChange={(event) => setEnvironment(event.target.value)}
+                placeholder="Produktion, Staging oder Development"
+              />
+            </label>
+            <label htmlFor="vcs-target-label" className="space-y-1.5 text-xs font-medium">
+              Zielname (optional)
+              <Input
+                id="vcs-target-label"
+                aria-label="Zielname"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder={`${customer || "Kunde"} · ${environment}`}
+              />
+            </label>
+            <VersioningSelect
+              label="Zielverbindung"
+              value={connectionId}
+              onChange={(value) => {
+                setConnectionId(value);
+                const connection = connections.find((item) => item.id === value);
+                setDatabase(
+                  connection
+                    ? (databaseFromConnectionString(connection.connectionString) ?? "")
+                    : "",
+                );
                 setSchema("");
               }}
+              placeholder="Verbindung auswählen"
+              options={connections
+                .filter((connection) => connection.kind === project.kind)
+                .map((connection) => ({ value: connection.id, label: connection.name }))}
             />
-          </label>
-          <label className="space-y-1.5 text-xs font-medium" htmlFor="vcs-target-schema">
-            Kundenschema
-            <Input
-              id="vcs-target-schema"
-              aria-label="Zielschema"
-              list="vcs-target-schemas"
-              placeholder={loadingSchemas ? "Schemas werden geladen" : "Vorhandenes Schema wählen"}
-              value={schema}
-              onChange={(event) => setSchema(event.target.value)}
-            />
-            <datalist id="vcs-target-schemas">
-              {availableSchemas.map((item) => (
-                <option key={item} value={item} />
-              ))}
-            </datalist>
-          </label>
-          {schemaError && (
-            <p role="alert" className="text-xs text-destructive">
-              {schemaError}
-            </p>
-          )}
-          {production && (
-            <label className="space-y-1.5 text-xs font-medium" htmlFor="vcs-control-schema">
-              Getrenntes Kontrollschema
+            <label className="space-y-1.5 text-xs font-medium" htmlFor="vcs-target-database">
+              Datenbank
               <Input
-                id="vcs-control-schema"
-                value={ledgerSchema}
-                onChange={(event) => setLedgerSchema(event.target.value)}
+                id="vcs-target-database"
+                aria-label="Zieldatenbank"
+                placeholder="Datenbank der Verbindung"
+                value={database}
+                onChange={(event) => {
+                  setDatabase(event.target.value);
+                  setSchema("");
+                }}
               />
-              <span className="block text-muted-foreground">
-                Von der DBA eingerichtet, mit getrenntem Eigentümer und geschütztem Journal.
-              </span>
             </label>
-          )}
-          {sourceSchema.length === 1 && schema && (
-            <p className="text-[11px] text-muted-foreground">
-              Zuordnung: <span className="font-mono">{sourceSchema[0]}</span> →{" "}
-              <span className="font-mono">{schema}</span>
-            </p>
-          )}
-          {sourceSchema.length !== 1 && (
-            <p className="text-[11px] text-amber-700 dark:text-amber-300">
-              Vor der Zuordnung genau ein Quellschema unter Änderungen aufnehmen.
-            </p>
-          )}
-          <label className="flex items-center gap-2 text-xs">
-            <input
-              type="checkbox"
-              checked={production}
-              onChange={(event) => setProduction(event.target.checked)}
+            <label className="space-y-1.5 text-xs font-medium" htmlFor="vcs-target-schema">
+              Kundenschema
+              <Input
+                id="vcs-target-schema"
+                aria-label="Zielschema"
+                list="vcs-target-schemas"
+                placeholder={
+                  loadingSchemas ? "Schemas werden geladen" : "Vorhandenes Schema wählen"
+                }
+                value={schema}
+                onChange={(event) => setSchema(event.target.value)}
+              />
+              <datalist id="vcs-target-schemas">
+                {availableSchemas.map((item) => (
+                  <option key={item} value={item} />
+                ))}
+              </datalist>
+            </label>
+            <InlineError className="text-xs text-destructive">{schemaError}</InlineError>
+            <AnimatePresence initial={false}>
+              {production && (
+                <motion.label
+                  key="presence"
+                  {...appear("fade")}
+                  className="space-y-1.5 text-xs font-medium"
+                  htmlFor="vcs-control-schema"
+                >
+                  Getrenntes Kontrollschema
+                  <Input
+                    id="vcs-control-schema"
+                    value={ledgerSchema}
+                    onChange={(event) => setLedgerSchema(event.target.value)}
+                  />
+                  <span className="block text-muted-foreground">
+                    Von der DBA eingerichtet, mit getrenntem Eigentümer und geschütztem Journal.
+                  </span>
+                </motion.label>
+              )}
+            </AnimatePresence>
+            <AnimatePresence initial={false}>
+              {sourceSchema.length === 1 && schema && (
+                <motion.p
+                  key="presence"
+                  {...appear("rise")}
+                  className="text-[11px] text-muted-foreground"
+                >
+                  Zuordnung: <span className="font-mono">{sourceSchema[0]}</span> →{" "}
+                  <span className="font-mono">{schema}</span>
+                </motion.p>
+              )}
+            </AnimatePresence>
+            <AnimatePresence initial={false}>
+              {sourceSchema.length !== 1 && (
+                <motion.p
+                  key="presence"
+                  {...appear("rise")}
+                  className="text-[11px] text-amber-700 dark:text-amber-300"
+                >
+                  Vor der Zuordnung genau ein Quellschema unter Änderungen aufnehmen.
+                </motion.p>
+              )}
+            </AnimatePresence>
+            <label className="flex items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={production}
+                onChange={(event) => setProduction(event.target.checked)}
+              />
+              Produktionsumgebung
+            </label>
+            <Button
+              size="sm"
+              disabled={
+                !customer.trim() ||
+                !environment.trim() ||
+                !connectionId ||
+                !schema.trim() ||
+                loadingSchemas ||
+                Boolean(schemaError) ||
+                sourceSchema.length !== 1
+              }
+              onClick={() => void run(add, "Datenbank zugeordnet")}
+            >
+              Kundenziel speichern
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {targets.targets.length > 0 && (
+          <motion.div key="presence" {...appear("rise")} className="flex items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <VersioningSelect
+                label="Zielrelease"
+                value={releaseId}
+                onChange={(value) => {
+                  setReleaseId(value);
+                  setPlans([]);
+                  setPreflight([]);
+                  setRecovery(null);
+                }}
+                placeholder="Zielrelease auswählen"
+                options={[
+                  ...releases.map((release) => ({ value: release.id, label: release.id })),
+                  ...changeFiles.map((change) => ({
+                    value: `change:${change.id}`,
+                    label: `Einzeländerung · ${change.title}`,
+                  })),
+                ]}
+              />
+            </div>
+            <Button
+              size="sm"
+              aria-label={`Update für ${selection.length} Ziele planen`}
+              disabled={!selection.length || !releaseId}
+              onClick={() => void run(() => plan())}
+            >
+              Planen
+              {selection.length > 0 && (
+                <span className="tabular-nums opacity-60">{selection.length}</span>
+              )}
+              <ArrowRightIcon className="size-3.5" />
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {targets.targets.length > 0 && (
+          <motion.div key="presence" {...appear("rise")} className="space-y-2">
+            <Input
+              aria-label="Kunden und Ziele suchen"
+              placeholder="Kunde, Umgebung, Datenbank oder Schema suchen…"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
             />
-            Produktionsumgebung
-          </label>
-          <Button
-            size="sm"
-            disabled={
-              !customer.trim() ||
-              !environment.trim() ||
-              !connectionId ||
-              !schema.trim() ||
-              loadingSchemas ||
-              Boolean(schemaError) ||
-              sourceSchema.length !== 1
-            }
-            onClick={() => void run(add, "Datenbank zugeordnet")}
-          >
-            Kundenziel speichern
-          </Button>
-        </div>
-      )}
-      {targets.targets.length > 0 && (
-        <div className="flex items-center gap-2">
-          <div className="min-w-0 flex-1">
-            <VersioningSelect
-              label="Zielrelease"
-              value={releaseId}
-              onChange={(value) => {
-                setReleaseId(value);
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setSelection(
+                  targets.targets
+                    .filter(
+                      (target) =>
+                        targetProgress(target, releases, workspace.status).state === "pending",
+                    )
+                    .map((target) => target.id),
+                );
                 setPlans([]);
                 setPreflight([]);
-                setRecovery(null);
               }}
-              placeholder="Zielrelease auswählen"
-              options={[
-                ...releases.map((release) => ({ value: release.id, label: release.id })),
-                ...changeFiles.map((change) => ({
-                  value: `change:${change.id}`,
-                  label: `Einzeländerung · ${change.title}`,
-                })),
-              ]}
-            />
-          </div>
-          <Button
-            size="sm"
-            aria-label={`Update für ${selection.length} Ziele planen`}
-            disabled={!selection.length || !releaseId}
-            onClick={() => void run(() => plan())}
-          >
-            Planen
-            {selection.length > 0 && (
-              <span className="tabular-nums opacity-60">{selection.length}</span>
-            )}
-            <ArrowRightIcon className="size-3.5" />
-          </Button>
-        </div>
-      )}
-      {targets.targets.length > 0 && (
-        <div className="space-y-2">
-          <Input
-            aria-label="Kunden und Ziele suchen"
-            placeholder="Kunde, Umgebung, Datenbank oder Schema suchen…"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              setSelection(
-                targets.targets
-                  .filter(
-                    (target) =>
-                      targetProgress(target, releases, workspace.status).state === "pending",
-                  )
-                  .map((target) => target.id),
-              );
-              setPlans([]);
-              setPreflight([]);
-            }}
-          >
-            Alle Ziele mit offenen Updates auswählen
-          </Button>
-        </div>
-      )}
+            >
+              Alle Ziele mit offenen Updates auswählen
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <div className="space-y-5">
         {customerGroups(targets.targets)
           .map((group) => ({
@@ -814,17 +848,23 @@ export function VersioningTargets({ workspace }: { workspace: VersioningWorkspac
             </section>
           ))}
       </div>
-      {!targets.targets.length && (
-        <div className="flex flex-col items-center gap-3 py-12 text-center">
-          <DatabaseIcon className="size-7 text-muted-foreground" strokeWidth={1.4} />
-          <p className="text-xs font-medium">Ein Produkt, mehrere Kundenstände</p>
-          <p className="max-w-64 text-[11px] leading-relaxed text-muted-foreground">
-            Ordne jedem Kunden seine Umgebungen mit Serververbindung, Datenbank und Schema zu. Ein
-            gemeinsamer Release aktualisiert die ausgewählten Ziele auf ihren jeweiligen
-            Ausgangsständen.
-          </p>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {!targets.targets.length && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="flex flex-col items-center gap-3 py-12 text-center"
+          >
+            <DatabaseIcon className="size-7 text-muted-foreground" strokeWidth={1.4} />
+            <p className="text-xs font-medium">Ein Produkt, mehrere Kundenstände</p>
+            <p className="max-w-64 text-[11px] leading-relaxed text-muted-foreground">
+              Ordne jedem Kunden seine Umgebungen mit Serververbindung, Datenbank und Schema zu. Ein
+              gemeinsamer Release aktualisiert die ausgewählten Ziele auf ihren jeweiligen
+              Ausgangsständen.
+            </p>
+          </motion.div>
+        )}
+      </AnimatePresence>
       {editing && (
         <Dialog open onOpenChange={(open) => !open && setEditingId(null)}>
           <DialogContent className="vcs-surface sm:max-w-md">
@@ -935,317 +975,355 @@ export function VersioningTargets({ workspace }: { workspace: VersioningWorkspac
           }
         />
       )}
-      {recovery && (
-        <div
-          role="dialog"
-          aria-label="Stand abgleichen"
-          className="flex flex-col gap-3 rounded-lg bg-amber-500/5 p-4"
-        >
-          <h2 className="text-xs font-semibold">{recovery.name}: Stand abgleichen</h2>
-          <p className="text-xs leading-relaxed">
-            Vorher sicherstellen, dass kein Deployment mehr läuft und alle Datenmigrationen manuell
-            geprüft oder repariert wurden. Der Schema-Vergleich allein kann Änderungen an
-            Datenzeilen nicht bestätigen. Ein aktiver Rollout blockiert den Abgleich.
-          </p>
-          <Input
-            aria-label="Wiederherstellung bestätigen"
-            placeholder={`Geprüften Release ${baselineId} eingeben`}
-            value={recoveryConfirmation}
-            onChange={(event) => setRecoveryConfirmation(event.target.value)}
-          />
-          <div className="flex gap-2">
-            <Button
-              disabled={!baselineId || recoveryConfirmation !== baselineId}
-              onClick={() =>
-                void run(async () => {
-                  await baselineTarget(
-                    repo,
-                    project,
-                    recovery.id,
-                    connectionFor(recovery),
-                    baselineId,
-                    true,
-                    connections,
-                  );
-                  setRecovery(null);
-                  await refresh();
-                }, "Geprüfter Datenbankstand abgeglichen")
-              }
-            >
-              Manuell geprüften Stand freigeben
-            </Button>
-            <Button variant="outline" onClick={() => setRecovery(null)}>
-              Abbrechen
-            </Button>
-          </div>
-        </div>
-      )}
-      {differences.length > 0 && (
-        <div className="space-y-2">
-          <h2 className="mb-2 text-xs font-semibold">Standprüfung · {differenceName}</h2>
-          {differences.map((difference) => (
-            <details key={difference.id} className="rounded-lg bg-muted/30 p-3 text-xs">
-              <summary>
-                {difference.label}:{" "}
-                {difference.status === "unchanged" ? "Entspricht Release" : "Abweichung"}
-              </summary>
-              <div className="mt-3 grid gap-3">
-                <pre className="max-h-64 overflow-auto whitespace-pre-wrap text-xs">
-                  {difference.expected}
-                </pre>
-                <pre className="max-h-64 overflow-auto whitespace-pre-wrap text-xs">
-                  {difference.actual}
-                </pre>
-              </div>
-            </details>
-          ))}
-        </div>
-      )}
-      {preflight.some((item) => item.error) && (
-        <div
-          role="alert"
-          className="space-y-2 rounded-lg bg-destructive/5 p-3 text-xs text-destructive"
-        >
-          <p className="font-medium">Rollout blockiert · keine Änderungen ausgeführt</p>
-          {preflight
-            .filter((item) => item.error)
-            .map((item) => (
-              <div key={item.target.id} className="space-y-1.5">
-                <p>
-                  {item.target.name}: {item.error}
-                </p>
-                {item.plan && (
-                  <VersioningCodeDriftActions
-                    plan={item.plan}
-                    busy={workspace.busy}
-                    onAdopt={(id) =>
+      <AnimatePresence initial={false}>
+        {recovery && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            role="dialog"
+            aria-label="Stand abgleichen"
+            className="flex flex-col gap-3 rounded-lg bg-amber-500/5 p-4"
+          >
+            <h2 className="text-xs font-semibold">{recovery.name}: Stand abgleichen</h2>
+            <p className="text-xs leading-relaxed">
+              Vorher sicherstellen, dass kein Deployment mehr läuft und alle Datenmigrationen
+              manuell geprüft oder repariert wurden. Der Schema-Vergleich allein kann Änderungen an
+              Datenzeilen nicht bestätigen. Ein aktiver Rollout blockiert den Abgleich.
+            </p>
+            <Input
+              aria-label="Wiederherstellung bestätigen"
+              placeholder={`Geprüften Release ${baselineId} eingeben`}
+              value={recoveryConfirmation}
+              onChange={(event) => setRecoveryConfirmation(event.target.value)}
+            />
+            <div className="flex gap-2">
+              <Button
+                disabled={!baselineId || recoveryConfirmation !== baselineId}
+                onClick={() =>
+                  void run(async () => {
+                    await baselineTarget(
+                      repo,
+                      project,
+                      recovery.id,
+                      connectionFor(recovery),
+                      baselineId,
+                      true,
+                      connections,
+                    );
+                    setRecovery(null);
+                    await refresh();
+                  }, "Geprüfter Datenbankstand abgeglichen")
+                }
+              >
+                Manuell geprüften Stand freigeben
+              </Button>
+              <Button variant="outline" onClick={() => setRecovery(null)}>
+                Abbrechen
+              </Button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {differences.length > 0 && (
+          <motion.div key="presence" {...appear("rise")} className="space-y-2">
+            <h2 className="mb-2 text-xs font-semibold">Standprüfung · {differenceName}</h2>
+            {differences.map((difference) => (
+              <details key={difference.id} className="rounded-lg bg-muted/30 p-3 text-xs">
+                <summary>
+                  {difference.label}:{" "}
+                  {difference.status === "unchanged" ? "Entspricht Release" : "Abweichung"}
+                </summary>
+                <div className="mt-3 grid gap-3">
+                  <pre className="max-h-64 overflow-auto whitespace-pre-wrap text-xs">
+                    {difference.expected}
+                  </pre>
+                  <pre className="max-h-64 overflow-auto whitespace-pre-wrap text-xs">
+                    {difference.actual}
+                  </pre>
+                </div>
+              </details>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {preflight.some((item) => item.error) && (
+          <motion.div
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="space-y-2 rounded-lg bg-destructive/5 p-3 text-xs text-destructive"
+          >
+            <p className="font-medium">Rollout blockiert · keine Änderungen ausgeführt</p>
+            {preflight
+              .filter((item) => item.error)
+              .map((item) => (
+                <div key={item.target.id} className="space-y-1.5">
+                  <p>
+                    {item.target.name}: {item.error}
+                  </p>
+                  {item.plan && (
+                    <VersioningCodeDriftActions
+                      plan={item.plan}
+                      busy={workspace.busy}
+                      onAdopt={(id) =>
+                        void run(async () => {
+                          await adoptCustomerCode(
+                            repo,
+                            project,
+                            item.target,
+                            connectionFor(item.target),
+                            id,
+                          );
+                          await refresh();
+                        }, "Kundencode in die Arbeitskopie übernommen. Daraus einen Release erstellen.")
+                      }
+                      onVariance={(id) =>
+                        void run(async () => {
+                          await recordCodeVariance(
+                            repo,
+                            project,
+                            item.target.id,
+                            connectionFor(item.target),
+                            id,
+                            "Direkt beim Kunden geändert",
+                          );
+                          await refresh();
+                        }, "Abweichung festgehalten. Teamkonfiguration committen und neu planen.")
+                      }
+                      onOverride={(id) =>
+                        void run(async () => {
+                          const next = {
+                            ...overrides,
+                            [item.target.id]: [...(overrides[item.target.id] ?? []), id],
+                          };
+                          setOverrides(next);
+                          await plan(next);
+                        })
+                      }
+                    />
+                  )}
+                </div>
+              ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {plans.length > 0 && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="flex flex-col gap-3 rounded-xl bg-muted/35 p-4"
+          >
+            <div ref={scriptFeature.ref} className="flex items-center gap-1">
+              <h2 className="flex flex-1 items-center gap-2 text-xs font-semibold">
+                Rollout prüfen{scriptFeature.isNew && <NewBadge />}
+              </h2>
+              <VersioningIconButton
+                icon={FileDownIcon}
+                label={
+                  plans.length === 1
+                    ? "Migrationsskript speichern (für Systeme ohne direkten Rollout)"
+                    : "Migrationsskripte aller Ziele in einen Ordner speichern"
+                }
+                className="size-7"
+                onClick={() =>
+                  void run(async () => {
+                    const count = await saveMigrationScripts(plans, project);
+                    if (count)
+                      toast.success(
+                        count === 1
+                          ? "Migrationsskript gespeichert"
+                          : `${count} Migrationsskripte gespeichert`,
+                      );
+                  })
+                }
+              />
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              Vor dem Start werden alle ausgewählten Ziele erneut geprüft. Freigabe: 15 Minuten.
+              Spätere Release-Vorbedingungen werden nach ihren Vorgängern geprüft.
+            </p>
+            {plans.map((item) => (
+              <details key={item.target.id} className="text-xs leading-relaxed">
+                <summary>
+                  {item.target.name}: {item.from.id} → {item.to.id} · {item.changes.length}{" "}
+                  {item.changes.length === 1 ? "Änderung" : "Änderungen"} offen ·{" "}
+                  {item.drift.length} Abweichungen
+                </summary>
+                <div className="mt-2 flex items-start gap-1">
+                  <pre className="max-h-80 min-w-0 flex-1 overflow-auto whitespace-pre-wrap text-xs">
+                    {item.sql.join("\n\n")}
+                  </pre>
+                  <VersioningIconButton
+                    icon={FileDownIcon}
+                    label={`Migrationsskript für ${item.target.name} speichern`}
+                    className="size-7"
+                    onClick={() =>
                       void run(async () => {
-                        await adoptCustomerCode(
-                          repo,
-                          project,
-                          item.target,
-                          connectionFor(item.target),
-                          id,
-                        );
-                        await refresh();
-                      }, "Kundencode in die Arbeitskopie übernommen. Daraus einen Release erstellen.")
-                    }
-                    onVariance={(id) =>
-                      void run(async () => {
-                        await recordCodeVariance(
-                          repo,
-                          project,
-                          item.target.id,
-                          connectionFor(item.target),
-                          id,
-                          "Direkt beim Kunden geändert",
-                        );
-                        await refresh();
-                      }, "Abweichung festgehalten. Teamkonfiguration committen und neu planen.")
-                    }
-                    onOverride={(id) =>
-                      void run(async () => {
-                        const next = {
-                          ...overrides,
-                          [item.target.id]: [...(overrides[item.target.id] ?? []), id],
-                        };
-                        setOverrides(next);
-                        await plan(next);
+                        if (await saveMigrationScripts([item], project))
+                          toast.success("Migrationsskript gespeichert");
                       })
                     }
                   />
-                )}
-              </div>
-            ))}
-        </div>
-      )}
-      {plans.length > 0 && (
-        <div className="flex flex-col gap-3 rounded-xl bg-muted/35 p-4">
-          <div ref={scriptFeature.ref} className="flex items-center gap-1">
-            <h2 className="flex flex-1 items-center gap-2 text-xs font-semibold">
-              Rollout prüfen{scriptFeature.isNew && <NewBadge />}
-            </h2>
-            <VersioningIconButton
-              icon={FileDownIcon}
-              label={
-                plans.length === 1
-                  ? "Migrationsskript speichern (für Systeme ohne direkten Rollout)"
-                  : "Migrationsskripte aller Ziele in einen Ordner speichern"
-              }
-              className="size-7"
-              onClick={() =>
-                void run(async () => {
-                  const count = await saveMigrationScripts(plans, project);
-                  if (count)
-                    toast.success(
-                      count === 1
-                        ? "Migrationsskript gespeichert"
-                        : `${count} Migrationsskripte gespeichert`,
-                    );
-                })
-              }
-            />
-          </div>
-          <p className="text-[11px] text-muted-foreground">
-            Vor dem Start werden alle ausgewählten Ziele erneut geprüft. Freigabe: 15 Minuten.
-            Spätere Release-Vorbedingungen werden nach ihren Vorgängern geprüft.
-          </p>
-          {plans.map((item) => (
-            <details key={item.target.id} className="text-xs leading-relaxed">
-              <summary>
-                {item.target.name}: {item.from.id} → {item.to.id} · {item.changes.length}{" "}
-                {item.changes.length === 1 ? "Änderung" : "Änderungen"} offen · {item.drift.length}{" "}
-                Abweichungen
-              </summary>
-              <div className="mt-2 flex items-start gap-1">
-                <pre className="max-h-80 min-w-0 flex-1 overflow-auto whitespace-pre-wrap text-xs">
-                  {item.sql.join("\n\n")}
-                </pre>
-                <VersioningIconButton
-                  icon={FileDownIcon}
-                  label={`Migrationsskript für ${item.target.name} speichern`}
-                  className="size-7"
-                  onClick={() =>
-                    void run(async () => {
-                      if (await saveMigrationScripts([item], project))
-                        toast.success("Migrationsskript gespeichert");
-                    })
-                  }
-                />
-              </div>
-              <p className="mt-2 text-muted-foreground">
-                {item.binding.label}
-                {item.binding.edition ? ` · Edition ${item.binding.edition}` : ""}
-              </p>
-              {item.delivery && item.releases.length > 0 && (
-                <VersioningDeliveryGates
-                  workspace={workspace}
-                  report={item.delivery}
-                  problems={item.promotionProblems}
-                />
-              )}
-              {item.policy.policy.requireApproval && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    void run(async () => {
-                      await control(
-                        connectionFor(item.target),
-                        project,
-                        item.target,
-                        "request-review",
-                        { body: item.reviewArtifact },
-                      );
-                    }, "Freigabe angefragt – zweiter Datenbankbenutzer prüft unter Aktivität")
-                  }
-                >
-                  Freigabe anfragen
-                </Button>
-              )}
-              {!item.releases.length && <p>Bereits auf dem Zielstand · wird übersprungen.</p>}
-              {item.risks.map((risk) => (
-                <p className="mt-2 text-amber-700 dark:text-amber-300" key={risk}>
-                  {risk}
-                </p>
-              ))}
-              {item.steps.map(({ release, changes }) => (
-                <div className="mt-3 space-y-1" key={release.id}>
-                  <p className="font-medium">
-                    {release.id} · {release.safety?.phase ?? "Ohne Betriebsplan"}
-                  </p>
-                  <p>
-                    {changes.length
-                      ? changes.map((change) => change.title).join(" · ")
-                      : "Alle Änderungen bereits abgehakt"}
-                  </p>
-                  <p>{release.safety?.notes}</p>
-                  <p>
-                    Vorprüfungen:{" "}
-                    {release.safety?.preconditions.map((check) => check.title).join(", ") ||
-                      "Keine"}
-                  </p>
-                  <p>
-                    Nachprüfungen:{" "}
-                    {release.safety?.postconditions.map((check) => check.title).join(", ") ||
-                      "Keine"}
-                  </p>
+                  <VersioningIconButton
+                    icon={CopyIcon}
+                    label={`Migrationsskript für ${item.target.name} kopieren`}
+                    className="size-7"
+                    onClick={() =>
+                      void run(async () =>
+                        copyWithToast(await migrationScriptText(item, project), "Migrationsskript"),
+                      )
+                    }
+                  />
                 </div>
-              ))}
-            </details>
-          ))}
-          <p className="text-[11px] leading-relaxed text-muted-foreground">
-            Ziele werden nacheinander aktualisiert. Beim ersten Fehler stoppt der Rollout.{" "}
-            {project.kind === "oracle"
-              ? "Oracle-DDL kann bei einem Fehler bereits gespeichert sein."
-              : "Jeder Release wird in einer eigenen Transaktion ausgeführt."}
-          </p>
-          <VersioningSelect
-            label="Rollout-Welle"
-            value={waveLimit}
-            onChange={setWaveLimit}
-            options={[
-              { value: "1", label: "Canary · zunächst eine Datenbank" },
-              { value: "5", label: "Welle · bis zu 5 Datenbanken" },
-              { value: "10", label: "Welle · bis zu 10 Datenbanken" },
-              { value: "1000", label: "Große Welle · bis zu 1.000 Datenbanken" },
-            ]}
-          />
-          <p className="text-[11px] text-muted-foreground">
-            Nach jeder Welle Anwendung und Betrieb prüfen. Verbleibende Ziele anschließend neu
-            planen und ausdrücklich starten.
-          </p>
-          {snapshotTargets(
-            project,
-            plans.filter((item) => item.releases.length).map((item) => item.target),
-          ).length > 0 && (
-            <label className="flex items-start gap-2 text-xs leading-relaxed">
-              <input
-                type="checkbox"
-                checked={snapshot}
-                onChange={(event) => setSnapshot(event.target.checked)}
-              />
-              <span>
-                Vorher eine Sicherung jedes Produktivsystems erstellen
-                <span className="block text-[11px] text-muted-foreground">
-                  Verschlüsselt mit pg_dump im Tresor unter Datenbank → Sicherungen. Schlägt sie
-                  fehl, startet der Rollout nicht. Große Datenbanken brauchen entsprechend Zeit und
-                  Platz.
-                </span>
-              </span>
-            </label>
-          )}
-          {project.kind === "oracle" &&
-            plans.some(
-              (item) => item.releases.length && targetStage(item.target) === "production",
-            ) && (
-              <p className="text-[11px] leading-relaxed text-amber-700 dark:text-amber-300">
-                Für Oracle erstellt l8db keine Sicherung. Vor dem Rollout auf Produktion eine eigene
-                Sicherung anlegen, etwa per RMAN, Flashback oder Export der Packages.
-              </p>
-            )}
-          <label className="text-xs leading-relaxed" htmlFor="versioning-deploy-confirmation">
-            Release- oder Änderungs-ID zur Bestätigung eingeben
-            <Input
-              id="versioning-deploy-confirmation"
-              aria-label="Deployment bestätigen"
-              value={confirmation}
-              onChange={(event) => setConfirmation(event.target.value)}
+                <p className="mt-2 text-muted-foreground">
+                  {item.binding.label}
+                  {item.binding.edition ? ` · Edition ${item.binding.edition}` : ""}
+                </p>
+                {item.delivery && item.releases.length > 0 && (
+                  <VersioningDeliveryGates
+                    workspace={workspace}
+                    report={item.delivery}
+                    problems={item.promotionProblems}
+                  />
+                )}
+                {item.policy.policy.requireApproval && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      void run(async () => {
+                        await control(
+                          connectionFor(item.target),
+                          project,
+                          item.target,
+                          "request-review",
+                          { body: item.reviewArtifact },
+                        );
+                      }, "Freigabe angefragt – zweiter Datenbankbenutzer prüft unter Aktivität")
+                    }
+                  >
+                    Freigabe anfragen
+                  </Button>
+                )}
+                {!item.releases.length && <p>Bereits auf dem Zielstand · wird übersprungen.</p>}
+                {item.risks.map((risk) => (
+                  <p className="mt-2 text-amber-700 dark:text-amber-300" key={risk}>
+                    {risk}
+                  </p>
+                ))}
+                {item.steps.map(({ release, changes }) => (
+                  <div className="mt-3 space-y-1" key={release.id}>
+                    <p className="font-medium">
+                      {release.id} · {release.safety?.phase ?? "Ohne Betriebsplan"}
+                    </p>
+                    <p>
+                      {changes.length
+                        ? changes.map((change) => change.title).join(" · ")
+                        : "Alle Änderungen bereits abgehakt"}
+                    </p>
+                    <p>{release.safety?.notes}</p>
+                    <p>
+                      Vorprüfungen:{" "}
+                      {release.safety?.preconditions.map((check) => check.title).join(", ") ||
+                        "Keine"}
+                    </p>
+                    <p>
+                      Nachprüfungen:{" "}
+                      {release.safety?.postconditions.map((check) => check.title).join(", ") ||
+                        "Keine"}
+                    </p>
+                  </div>
+                ))}
+              </details>
+            ))}
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              Ziele werden nacheinander aktualisiert. Beim ersten Fehler stoppt der Rollout.{" "}
+              {project.kind === "oracle"
+                ? "Oracle-DDL kann bei einem Fehler bereits gespeichert sein."
+                : "Jeder Release wird in einer eigenen Transaktion ausgeführt."}
+            </p>
+            <VersioningSelect
+              label="Rollout-Welle"
+              value={waveLimit}
+              onChange={setWaveLimit}
+              options={[
+                { value: "1", label: "Canary · zunächst eine Datenbank" },
+                { value: "5", label: "Welle · bis zu 5 Datenbanken" },
+                { value: "10", label: "Welle · bis zu 10 Datenbanken" },
+                { value: "1000", label: "Große Welle · bis zu 1.000 Datenbanken" },
+              ]}
             />
-          </label>
-          <Button
-            disabled={
-              confirmation !== rolloutId ||
-              preflight.some((item) => item.error) ||
-              plans.every((item) => !item.releases.length) ||
-              plans.some((item) => item.drift.length > 0)
-            }
-            onClick={() => void run(execute)}
-          >
-            Geprüften Rollout ausführen
-          </Button>
-        </div>
-      )}
+            <p className="text-[11px] text-muted-foreground">
+              Nach jeder Welle Anwendung und Betrieb prüfen. Verbleibende Ziele anschließend neu
+              planen und ausdrücklich starten.
+            </p>
+            <AnimatePresence initial={false}>
+              {snapshotTargets(
+                project,
+                plans.filter((item) => item.releases.length).map((item) => item.target),
+              ).length > 0 && (
+                <motion.label
+                  key="presence"
+                  {...appear("rise")}
+                  className="flex items-start gap-2 text-xs leading-relaxed"
+                >
+                  <input
+                    type="checkbox"
+                    checked={snapshot}
+                    onChange={(event) => setSnapshot(event.target.checked)}
+                  />
+                  <span>
+                    Vorher eine Sicherung jedes Produktivsystems erstellen
+                    <span className="block text-[11px] text-muted-foreground">
+                      Verschlüsselt mit pg_dump im Tresor unter Datenbank → Sicherungen. Schlägt sie
+                      fehl, startet der Rollout nicht. Große Datenbanken brauchen entsprechend Zeit
+                      und Platz.
+                    </span>
+                  </span>
+                </motion.label>
+              )}
+            </AnimatePresence>
+            <AnimatePresence initial={false}>
+              {project.kind === "oracle" &&
+                plans.some(
+                  (item) => item.releases.length && targetStage(item.target) === "production",
+                ) && (
+                  <motion.p
+                    key="presence"
+                    {...appear("rise")}
+                    className="text-[11px] leading-relaxed text-amber-700 dark:text-amber-300"
+                  >
+                    Für Oracle erstellt l8db keine Sicherung. Vor dem Rollout auf Produktion eine
+                    eigene Sicherung anlegen, etwa per RMAN, Flashback oder Export der Packages.
+                  </motion.p>
+                )}
+            </AnimatePresence>
+            <label className="text-xs leading-relaxed" htmlFor="versioning-deploy-confirmation">
+              Release- oder Änderungs-ID zur Bestätigung eingeben
+              <Input
+                id="versioning-deploy-confirmation"
+                aria-label="Deployment bestätigen"
+                value={confirmation}
+                onChange={(event) => setConfirmation(event.target.value)}
+              />
+            </label>
+            <Button
+              disabled={
+                confirmation !== rolloutId ||
+                preflight.some((item) => item.error) ||
+                plans.every((item) => !item.releases.length) ||
+                plans.some((item) => item.drift.length > 0)
+              }
+              onClick={() => void run(execute)}
+            >
+              Geprüften Rollout ausführen
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

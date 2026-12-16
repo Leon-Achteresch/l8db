@@ -1,4 +1,5 @@
-import { ImageDown } from "lucide-react";
+import { Copy, ImageDown } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { NewBadge } from "@/components/new-badge";
@@ -6,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { DiscoverFeatureCard } from "@/features/discovery/discover-feature-card";
 import { useAiEnabled } from "@/lib/ai/access";
+import { copyPng } from "@/lib/chart-image";
 import type { DatabaseKind } from "@/lib/db";
 import { useActiveCapabilities } from "@/lib/db-selection";
 import { FEATURE_CATALOG, featureAvailable } from "@/lib/discovery/catalog";
@@ -13,9 +15,11 @@ import { computeRecap, formatDuration, recapYear } from "@/lib/discovery/recap/m
 import { useRecapStore } from "@/lib/discovery/recap/store";
 import { useFeatureUsage } from "@/lib/discovery/usage";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { providerForKind } from "@/lib/providers";
 import { useSettingsStore } from "@/lib/settings";
 import { usageStatisticsStore } from "@/lib/usage-statistics";
+import { showCopiedMessage } from "@/lib/workspace-status";
 
 function familyLabel(kind: string): string {
   return providerForKind(kind as DatabaseKind)?.name ?? kind;
@@ -66,6 +70,17 @@ export function DiscoverRecapTab() {
     }
   };
 
+  const copyImage = () =>
+    void copyPng(
+      import("@/lib/discovery/recap/image").then(({ renderRecapPng }) =>
+        renderRecapPng(recap, familyLabel),
+      ),
+    )
+      .then(() => showCopiedMessage("Bild kopiert."))
+      .catch((error) =>
+        toast.error("Bild konnte nicht kopiert werden", { description: String(error) }),
+      );
+
   const stats: [string, string][] = [
     ["Abfragen", recap.queries.toLocaleString("de-DE")],
     ["Operationen", recap.operations.toLocaleString("de-DE")],
@@ -92,18 +107,28 @@ export function DiscoverRecapTab() {
           <ImageDown />
           Als Bild speichern
         </Button>
+        <Button size="sm" variant="ghost" disabled={recap.empty} onClick={copyImage}>
+          <Copy />
+          Bild kopieren
+        </Button>
       </div>
 
-      {!enabled && (
-        <div className="flex items-center gap-3 rounded-xl bg-muted/40 p-4 text-sm">
-          <span className="flex-1 text-muted-foreground">Nutzungsstatistik ist aus</span>
-          <Switch
-            checked={enabled}
-            onCheckedChange={setEnabled}
-            aria-label="Lokale Nutzungsstatistik erfassen"
-          />
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {!enabled && (
+          <motion.div
+            key="presence"
+            {...appear("rise")}
+            className="flex items-center gap-3 rounded-xl bg-muted/40 p-4 text-sm"
+          >
+            <span className="flex-1 text-muted-foreground">Nutzungsstatistik ist aus</span>
+            <Switch
+              checked={enabled}
+              onCheckedChange={setEnabled}
+              aria-label="Lokale Nutzungsstatistik erfassen"
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {stats.map(([label, value]) => (
@@ -114,45 +139,51 @@ export function DiscoverRecapTab() {
         ))}
       </dl>
 
-      {recap.families.length > 0 && (
-        <section className="space-y-2">
-          <h3 className="text-sm font-semibold text-muted-foreground">Datenbanken</h3>
-          <ol className="flex flex-wrap gap-2">
-            {recap.families.map((row) => (
-              <li key={row.kind} className="rounded-full bg-muted/40 px-3 py-1 text-sm">
-                {familyLabel(row.kind)}
-                <span className="ml-2 tabular-nums text-muted-foreground">{row.count}</span>
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
+      <AnimatePresence initial={false}>
+        {recap.families.length > 0 && (
+          <motion.section key="presence" {...appear("rise")} className="space-y-2">
+            <h3 className="text-sm font-semibold text-muted-foreground">Datenbanken</h3>
+            <ol className="flex flex-wrap gap-2">
+              {recap.families.map((row) => (
+                <li key={row.kind} className="rounded-full bg-muted/40 px-3 py-1 text-sm">
+                  {familyLabel(row.kind)}
+                  <span className="ml-2 tabular-nums text-muted-foreground">{row.count}</span>
+                </li>
+              ))}
+            </ol>
+          </motion.section>
+        )}
+      </AnimatePresence>
 
-      {recap.topFeatures.length > 0 && (
-        <section className="space-y-2">
-          <h3 className="text-sm font-semibold text-muted-foreground">Meistgenutzt</h3>
-          <ol className="space-y-1">
-            {recap.topFeatures.map((feature, index) => (
-              <li key={feature.id} className="flex items-baseline gap-3 text-sm">
-                <span className="w-4 tabular-nums text-muted-foreground">{index + 1}</span>
-                <span className="flex-1">{feature.title}</span>
-                <span className="tabular-nums text-muted-foreground">{feature.count}</span>
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
+      <AnimatePresence initial={false}>
+        {recap.topFeatures.length > 0 && (
+          <motion.section key="presence" {...appear("rise")} className="space-y-2">
+            <h3 className="text-sm font-semibold text-muted-foreground">Meistgenutzt</h3>
+            <ol className="space-y-1">
+              {recap.topFeatures.map((feature, index) => (
+                <li key={feature.id} className="flex items-baseline gap-3 text-sm">
+                  <span className="w-4 tabular-nums text-muted-foreground">{index + 1}</span>
+                  <span className="flex-1">{feature.title}</span>
+                  <span className="tabular-nums text-muted-foreground">{feature.count}</span>
+                </li>
+              ))}
+            </ol>
+          </motion.section>
+        )}
+      </AnimatePresence>
 
-      {recap.neverTried.length > 0 && (
-        <section className="space-y-2">
-          <h3 className="text-sm font-semibold text-muted-foreground">Noch nie ausprobiert</h3>
-          <div className="grid gap-2 sm:grid-cols-3">
-            {recap.neverTried.map((feature) => (
-              <DiscoverFeatureCard key={feature.id} feature={feature} />
-            ))}
-          </div>
-        </section>
-      )}
+      <AnimatePresence initial={false}>
+        {recap.neverTried.length > 0 && (
+          <motion.section key="presence" {...appear("rise")} className="space-y-2">
+            <h3 className="text-sm font-semibold text-muted-foreground">Noch nie ausprobiert</h3>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {recap.neverTried.map((feature) => (
+                <DiscoverFeatureCard key={feature.id} feature={feature} />
+              ))}
+            </div>
+          </motion.section>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

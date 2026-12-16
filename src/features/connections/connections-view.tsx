@@ -1,8 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, Upload } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { BAAS_PROVIDERS } from "@/features/baas/baas-providers";
@@ -11,6 +13,7 @@ import { disconnectActiveConnection } from "@/features/connections/disconnect-bu
 import { groupKey, type HostGroupRule, type ServerGroup } from "@/lib/connection-groups";
 import { type SavedConnection, useConnectionsStore } from "@/lib/connections";
 import { openAppWindow } from "@/lib/db";
+import { appear, presence } from "@/lib/motion-presets";
 import { useHasNewFeatures } from "@/lib/new-features";
 import { supports } from "@/lib/providers";
 import { activateConnectionWithToast, useConnectionSwitch } from "@/lib/ssh";
@@ -222,62 +225,78 @@ export function ConnectionsView() {
     >
       <div className="relative flex h-full min-h-0 w-full flex-col p-4 md:p-6">
         <SecretStorageNotice />
-        {(editorId || totalConnections > 0) && (
-          <header className="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            <div className="min-w-0">
-              <h1 className="truncate text-xl font-semibold tracking-tight text-foreground">
-                {editorId
-                  ? selected
-                    ? "Verbindung bearbeiten"
-                    : "Neue Verbindung"
-                  : "Verbindungen"}
-              </h1>
-              {!editorId && (
-                <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                  {totalConnections === 0
-                    ? "Starte mit einer neuen Verbindung oder importiere bestehende Profile."
-                    : `${totalConnections} ${totalConnections === 1 ? "Verbindung" : "Verbindungen"}${grouped ? ` auf ${allGroups.length} ${allGroups.length === 1 ? "Host" : "Hosts"}` : ""}${activeConnection ? ` · ${activeConnection.name} aktiv` : ""}`}
-                </p>
-              )}
-            </div>
-            <div className="flex min-w-0 max-w-full items-center gap-2">
-              {editorId && connections.length === 0 && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setImportOpen(true)}
-                  aria-label="Verbindungen importieren"
-                >
-                  <Upload className="size-4" />
-                  Import
-                  {importIsNew && <NewBadge />}
-                </Button>
-              )}
-              {!editorId && (
-                <ConnectionsToolbar
-                  hasSavedProfiles={connections.length > 0}
-                  hasListedProfiles={listing.count > 0}
-                  query={query}
-                  setQuery={setQuery}
-                  favoritesOnly={favoritesOnly}
-                  setFavoritesOnly={setFavoritesOnly}
-                  openEditor={openEditor}
-                  setImportOpen={setImportOpen}
-                  setExportOpen={setExportOpen}
-                  setRulesDialog={setRulesDialog}
-                />
-              )}
-              {connections.length > 0 && editorId && (
-                <Button variant="outline" size="sm" asChild>
-                  <Link to="/">
-                    <ArrowLeft className="size-4" />
-                    Arbeitsplatz
-                  </Link>
-                </Button>
-              )}
-            </div>
-          </header>
-        )}
+        <AnimatePresence initial={false}>
+          {(editorId || totalConnections > 0) && (
+            <motion.header
+              key="presence"
+              {...presence("rise")}
+              className="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2"
+            >
+              <div className="min-w-0">
+                <h1 className="truncate text-xl font-semibold tracking-tight text-foreground">
+                  {editorId
+                    ? selected
+                      ? "Verbindung bearbeiten"
+                      : "Neue Verbindung"
+                    : "Verbindungen"}
+                </h1>
+                <AnimatePresence initial={false}>
+                  {!editorId && (
+                    <motion.p
+                      key="presence"
+                      {...appear("rise")}
+                      className="mt-0.5 truncate text-xs text-muted-foreground"
+                    >
+                      {totalConnections === 0
+                        ? "Starte mit einer neuen Verbindung oder importiere bestehende Profile."
+                        : `${totalConnections} ${totalConnections === 1 ? "Verbindung" : "Verbindungen"}${grouped ? ` auf ${allGroups.length} ${allGroups.length === 1 ? "Host" : "Hosts"}` : ""}${activeConnection ? ` · ${activeConnection.name} aktiv` : ""}`}
+                    </motion.p>
+                  )}
+                </AnimatePresence>
+              </div>
+              <div className="flex min-w-0 max-w-full items-center gap-2">
+                <AnimatePresence initial={false}>
+                  {editorId && connections.length === 0 && (
+                    <PresenceButton
+                      key="presence"
+                      exit={false}
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setImportOpen(true)}
+                      aria-label="Verbindungen importieren"
+                    >
+                      <Upload className="size-4" />
+                      Import
+                      {importIsNew && <NewBadge />}
+                    </PresenceButton>
+                  )}
+                </AnimatePresence>
+                {!editorId && (
+                  <ConnectionsToolbar
+                    hasSavedProfiles={connections.length > 0}
+                    hasListedProfiles={listing.count > 0}
+                    query={query}
+                    setQuery={setQuery}
+                    favoritesOnly={favoritesOnly}
+                    setFavoritesOnly={setFavoritesOnly}
+                    openEditor={openEditor}
+                    setImportOpen={setImportOpen}
+                    setExportOpen={setExportOpen}
+                    setRulesDialog={setRulesDialog}
+                  />
+                )}
+                {connections.length > 0 && editorId && (
+                  <Button variant="outline" size="sm" asChild>
+                    <Link to="/">
+                      <ArrowLeft className="size-4" />
+                      Arbeitsplatz
+                    </Link>
+                  </Button>
+                )}
+              </div>
+            </motion.header>
+          )}
+        </AnimatePresence>
 
         <div className="flex min-h-0 flex-1 flex-col">
           {editorId ? (

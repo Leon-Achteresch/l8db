@@ -9,7 +9,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { SidebarQueryError } from "@/features/sidebar/sidebar-query-error";
 import { SidebarWindow } from "@/features/sidebar/sidebar-window";
 import { CreatePrincipalDialog } from "@/features/users/principal-view/create-principal-dialog";
-import type { PrincipalKind } from "@/lib/db";
+import type { PrincipalKind } from "@/lib/db/principals";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { usePaneTabTarget } from "@/lib/pane-tab-target";
 import { usePrincipalsQuery } from "@/lib/queries";

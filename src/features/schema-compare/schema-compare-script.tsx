@@ -9,13 +9,15 @@ import {
   SquareArrowOutUpRightIcon,
   TriangleAlertIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { memo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { SqlEditorPane } from "@/features/extensions/extension-view/sql-editor-pane";
 import { copyText } from "@/lib/clipboard";
 import { useActiveConnection } from "@/lib/connections";
 import { useActiveDatabase } from "@/lib/db-selection";
+import { appear, presence } from "@/lib/motion-presets";
 import type { SyncScript } from "@/lib/schema-compare/script";
 import type { CompareResult } from "@/lib/schema-compare/types";
 import { useTableTabs } from "@/lib/table-tabs";
@@ -27,6 +29,7 @@ interface SchemaCompareScriptProps {
   result: CompareResult;
   script: SyncScript;
   text: string;
+  getText: () => string;
   plan: { create: number; alter: number; drop: number };
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -36,10 +39,11 @@ function count(value: number, one: string, many: string): string {
   return `${value} ${value === 1 ? one : many}`;
 }
 
-export function SchemaCompareScript({
+export const SchemaCompareScript = memo(function SchemaCompareScript({
   result,
   script,
   text,
+  getText,
   plan,
   open,
   onOpenChange,
@@ -62,7 +66,7 @@ export function SchemaCompareScript({
       filters: [{ name: "SQL", extensions: ["sql"] }],
     });
     if (!path) return;
-    await writeTextFile(path, text);
+    await writeTextFile(path, open ? text : getText());
     toast.success("Sync-Skript gespeichert");
   };
 
@@ -94,23 +98,31 @@ export function SchemaCompareScript({
         <span className="text-xs text-muted-foreground tabular-nums">
           {count(script.statements.length, "Anweisung", "Anweisungen")}
         </span>
-        {dangerous > 0 && (
-          <span
-            className="flex items-center gap-1 rounded-md bg-destructive/10 px-1.5 py-0.5 text-xs text-destructive tabular-nums"
-            title="Anweisungen, die Objekte oder Daten im Ziel unwiderruflich entfernen"
-          >
-            <TriangleAlertIcon className="size-3" />
-            {dangerous} kritisch
-          </span>
-        )}
-        {actions.length > 0 && (
-          <span
-            className="hidden truncate text-xs text-muted-foreground xl:inline"
-            title={`Ändert ${result.targetLabel} nach dem Stand von ${result.sourceLabel}`}
-          >
-            {actions.join(" · ")}
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {dangerous > 0 && (
+            <motion.span
+              key="presence"
+              {...presence("drop")}
+              className="flex items-center gap-1 rounded-md bg-destructive/10 px-1.5 py-0.5 text-xs text-destructive tabular-nums"
+              title="Anweisungen, die Objekte oder Daten im Ziel unwiderruflich entfernen"
+            >
+              <TriangleAlertIcon className="size-3" />
+              {dangerous} kritisch
+            </motion.span>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {actions.length > 0 && (
+            <motion.span
+              key="presence"
+              {...presence("fade")}
+              className="hidden truncate text-xs text-muted-foreground xl:inline"
+              title={`Ändert ${result.targetLabel} nach dem Stand von ${result.sourceLabel}`}
+            >
+              {actions.join(" · ")}
+            </motion.span>
+          )}
+        </AnimatePresence>
         <div className="ml-auto flex items-center gap-1">
           <Button
             size="sm"
@@ -118,7 +130,7 @@ export function SchemaCompareScript({
             className="h-7 text-xs"
             disabled={empty}
             onClick={() =>
-              void copyText(text).then(
+              void copyText(open ? text : getText()).then(
                 () => showCopiedMessage("Sync-Skript kopiert"),
                 () => toast.error("Kopieren fehlgeschlagen"),
               )
@@ -166,7 +178,7 @@ export function SchemaCompareScript({
                 : "Nur möglich, wenn die Zielverbindung aktiv ist"
             }
             onClick={() => {
-              openQueryTabWithSql(text, `Sync ${result.targetSchema}`);
+              openQueryTabWithSql(open ? text : getText(), `Sync ${result.targetSchema}`);
               toast.success("Skript im SQL-Arbeitsplatz geöffnet (nicht ausgeführt)");
             }}
           >
@@ -175,35 +187,49 @@ export function SchemaCompareScript({
           </Button>
         </div>
       </div>
-      {open && (
-        <div className="flex h-72 min-h-0 flex-col border-t">
-          {script.warnings.length > 0 && (
-            <ul className="max-h-24 shrink-0 overflow-auto border-b bg-amber-500/5 px-3 py-1.5 text-xs text-amber-700 dark:text-amber-400">
-              {script.warnings.map((warning) => (
-                <li key={warning} className="flex items-start gap-1.5">
-                  <TriangleAlertIcon className="mt-0.5 size-3 shrink-0" />
-                  {warning}
-                </li>
-              ))}
-            </ul>
-          )}
-          {empty ? (
-            <div className="flex flex-1 items-center justify-center p-6 text-xs text-muted-foreground">
-              Keine Objekte ausgewählt.
-            </div>
-          ) : (
-            <div className="flex min-h-0 flex-1">
-              <SqlEditorPane value={text} readOnly />
-            </div>
-          )}
-        </div>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            key="presence"
+            {...presence("rise")}
+            className="flex h-72 min-h-0 flex-col border-t"
+          >
+            <AnimatePresence initial={false}>
+              {script.warnings.length > 0 && (
+                <motion.ul
+                  key="presence"
+                  {...appear("rise")}
+                  className="max-h-24 shrink-0 overflow-auto border-b bg-amber-500/5 px-3 py-1.5 text-xs text-amber-700 dark:text-amber-400"
+                >
+                  {script.warnings.map((warning) => (
+                    <li key={warning} className="flex items-start gap-1.5">
+                      <TriangleAlertIcon className="mt-0.5 size-3 shrink-0" />
+                      {warning}
+                    </li>
+                  ))}
+                </motion.ul>
+              )}
+            </AnimatePresence>
+            {empty ? (
+              <div className="flex flex-1 items-center justify-center p-6 text-xs text-muted-foreground">
+                Keine Objekte ausgewählt.
+              </div>
+            ) : (
+              <div className="flex min-h-0 flex-1">
+                <SqlEditorPane value={text} readOnly />
+              </div>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+      {running && (
+        <SchemaCompareRunDialog
+          open={running}
+          onOpenChange={setRunning}
+          result={result}
+          statements={script.statements}
+        />
       )}
-      <SchemaCompareRunDialog
-        open={running}
-        onOpenChange={setRunning}
-        result={result}
-        statements={script.statements}
-      />
     </section>
   );
-}
+});

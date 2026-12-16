@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Play, Plug, Table2 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -12,6 +13,7 @@ import {
   spacetimeDatabases,
   spacetimeSchema,
 } from "@/lib/db/cloud-accounts";
+import { appear } from "@/lib/motion-presets";
 import { addCloudConnection, cloudErrorText } from "./add-cloud-connection";
 import { CloudSectionError } from "./cloud-section-error";
 import { SpacetimeReducerDialog } from "./spacetime-reducer-dialog";
@@ -58,7 +60,13 @@ export function SpacetimeAccountExplorer({ account }: { account: CloudAccount })
         {databases.isError && (
           <CloudSectionError error={databases.error} onRetry={() => void databases.refetch()} />
         )}
-        {databases.isLoading && <p className="text-sm text-muted-foreground">Lade…</p>}
+        <AnimatePresence initial={false}>
+          {databases.isLoading && (
+            <motion.p key="presence" {...appear("rise")} className="text-sm text-muted-foreground">
+              Lade…
+            </motion.p>
+          )}
+        </AnimatePresence>
         {databases.data?.databases.map((entry) => {
           const name = entry.names[0] ?? entry.identity;
           return (
@@ -75,21 +83,29 @@ export function SpacetimeAccountExplorer({ account }: { account: CloudAccount })
             </Button>
           );
         })}
-        {databases.data?.databases.length === 0 && (
-          <p className="text-sm text-muted-foreground">Für diese Identität gibt es keine Module.</p>
-        )}
-        {databases.data?.truncated && (
-          <p className="text-xs text-muted-foreground">
-            Nur die ersten 100 Datenbanken werden angezeigt.
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {databases.data?.databases.length === 0 && (
+            <motion.p key="presence" {...appear("rise")} className="text-sm text-muted-foreground">
+              Für diese Identität gibt es keine Module.
+            </motion.p>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {databases.data?.truncated && (
+            <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+              Nur die ersten 100 Datenbanken werden angezeigt.
+            </motion.p>
+          )}
+        </AnimatePresence>
       </section>
       <section className="flex min-w-0 flex-col gap-4">
-        {!database && (
-          <p className="text-sm text-muted-foreground">
-            Datenbank wählen, um Tabellen und Reducer zu sehen.
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {!database && (
+            <motion.p key="presence" {...appear("rise")} className="text-sm text-muted-foreground">
+              Datenbank wählen, um Tabellen und Reducer zu sehen.
+            </motion.p>
+          )}
+        </AnimatePresence>
         {database && (
           <>
             <div className="flex flex-wrap items-center gap-2">
@@ -102,60 +118,78 @@ export function SpacetimeAccountExplorer({ account }: { account: CloudAccount })
             {schema.isError && (
               <CloudSectionError error={schema.error} onRetry={() => void schema.refetch()} />
             )}
-            {schema.isLoading && <p className="text-sm text-muted-foreground">Lade Schema…</p>}
-            {schema.data && (
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="flex flex-col gap-2">
-                  <h4 className="text-xs font-medium uppercase text-muted-foreground">Tabellen</h4>
-                  <ul className="divide-y rounded-md border text-sm">
-                    {tables.map((table) => (
-                      <li key={table.name} className="flex flex-col gap-1 px-3 py-2">
-                        <span className="flex items-center gap-2 font-medium">
-                          <Table2 className="size-3.5" />
-                          {table.name}
-                          {!table.public && <Badge variant="outline">privat</Badge>}
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          {table.columns
-                            .map((column) => `${column.name}: ${column.type_name}`)
-                            .join(", ")}
-                        </span>
-                      </li>
-                    ))}
-                    {tables.length === 0 && (
-                      <li className="px-3 py-4 text-center text-muted-foreground">
-                        Keine Tabellen.
-                      </li>
-                    )}
-                  </ul>
-                </div>
-                <div className="flex flex-col gap-2">
-                  <h4 className="text-xs font-medium uppercase text-muted-foreground">Reducer</h4>
-                  <ul className="divide-y rounded-md border text-sm">
-                    {reducers.map((entry) => (
-                      <li key={entry.name} className="flex items-center gap-2 px-3 py-2">
-                        <span className="flex-1 truncate">
-                          {entry.name}(
-                          {entry.params
-                            .map((param) => `${param.name}: ${param.type_name}`)
-                            .join(", ")}
-                          )
-                        </span>
-                        <Button size="sm" variant="outline" onClick={() => setReducer(entry)}>
-                          <Play className="size-3.5" />
-                          Aufrufen
-                        </Button>
-                      </li>
-                    ))}
-                    {reducers.length === 0 && (
-                      <li className="px-3 py-4 text-center text-muted-foreground">
-                        Keine Reducer.
-                      </li>
-                    )}
-                  </ul>
-                </div>
-              </div>
-            )}
+            <AnimatePresence initial={false}>
+              {schema.isLoading && (
+                <motion.p
+                  key="presence"
+                  {...appear("rise")}
+                  className="text-sm text-muted-foreground"
+                >
+                  Lade Schema…
+                </motion.p>
+              )}
+            </AnimatePresence>
+            <AnimatePresence initial={false}>
+              {schema.data && (
+                <motion.div
+                  key="presence"
+                  {...appear("rise")}
+                  className="grid gap-4 md:grid-cols-2"
+                >
+                  <div className="flex flex-col gap-2">
+                    <h4 className="text-xs font-medium uppercase text-muted-foreground">
+                      Tabellen
+                    </h4>
+                    <ul className="divide-y rounded-md border text-sm">
+                      {tables.map((table) => (
+                        <li key={table.name} className="flex flex-col gap-1 px-3 py-2">
+                          <span className="flex items-center gap-2 font-medium">
+                            <Table2 className="size-3.5" />
+                            {table.name}
+                            {!table.public && <Badge variant="outline">privat</Badge>}
+                          </span>
+                          <span className="text-xs text-muted-foreground">
+                            {table.columns
+                              .map((column) => `${column.name}: ${column.type_name}`)
+                              .join(", ")}
+                          </span>
+                        </li>
+                      ))}
+                      {tables.length === 0 && (
+                        <li className="px-3 py-4 text-center text-muted-foreground">
+                          Keine Tabellen.
+                        </li>
+                      )}
+                    </ul>
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <h4 className="text-xs font-medium uppercase text-muted-foreground">Reducer</h4>
+                    <ul className="divide-y rounded-md border text-sm">
+                      {reducers.map((entry) => (
+                        <li key={entry.name} className="flex items-center gap-2 px-3 py-2">
+                          <span className="flex-1 truncate">
+                            {entry.name}(
+                            {entry.params
+                              .map((param) => `${param.name}: ${param.type_name}`)
+                              .join(", ")}
+                            )
+                          </span>
+                          <Button size="sm" variant="outline" onClick={() => setReducer(entry)}>
+                            <Play className="size-3.5" />
+                            Aufrufen
+                          </Button>
+                        </li>
+                      ))}
+                      {reducers.length === 0 && (
+                        <li className="px-3 py-4 text-center text-muted-foreground">
+                          Keine Reducer.
+                        </li>
+                      )}
+                    </ul>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </>
         )}
       </section>

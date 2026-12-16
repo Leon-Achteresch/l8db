@@ -1,12 +1,22 @@
-import { DownloadIcon, RotateCcwIcon, SparklesIcon, UploadIcon, XIcon } from "lucide-react";
+import {
+  CopyIcon,
+  DownloadIcon,
+  RotateCcwIcon,
+  SparklesIcon,
+  UploadIcon,
+  XIcon,
+} from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { IconButton } from "@/components/icon-button";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useAiEnabled } from "@/lib/ai/access";
 import { useAiStore } from "@/lib/ai/store";
+import { copyWithToast } from "@/lib/clipboard";
 import {
   compileDashboardStylesheet,
   DASHBOARD_DESIGN_PRESETS,
@@ -19,6 +29,7 @@ import {
 import { type DashboardTheme, sanitizeTheme, useDashboardsStore } from "@/lib/dashboards";
 import { saveDashboardForDesignAi } from "@/lib/db/dashboard-design";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { DashboardThemeEditor } from "./dashboard-theme-editor";
 
@@ -231,6 +242,14 @@ export function DashboardDesignPanel({
             >
               <DownloadIcon /> Exportieren
             </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy || !design.css}
+              onClick={() => void copyWithToast(design.css, "CSS")}
+            >
+              <CopyIcon /> Kopieren
+            </Button>
             <IconButton
               variant="ghost"
               size="icon-sm"
@@ -262,11 +281,7 @@ export function DashboardDesignPanel({
               }
             }}
           />
-          {error && (
-            <p role="alert" className="text-xs text-destructive">
-              {error}
-            </p>
-          )}
+          <InlineError className="text-xs text-destructive">{error}</InlineError>
           <details className="text-xs">
             <summary className="cursor-pointer font-medium">Selektoren und CSS-Variablen</summary>
             <div className="mt-2 space-y-1 text-muted-foreground">
@@ -286,28 +301,30 @@ export function DashboardDesignPanel({
             </div>
           </details>
         </div>
-        {aiOn && (
-          <div className="space-y-2 border-t pt-3">
-            <label htmlFor="dashboard-design-request" className="text-xs font-medium">
-              Mit KI gestalten
-            </label>
-            <Input
-              id="dashboard-design-request"
-              value={request}
-              disabled={busy}
-              onChange={(event) => setRequest(event.target.value)}
-              placeholder="Dunkel, violette Akzente, große Kennzahlen…"
-            />
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={busy || !request.trim()}
-              onClick={() => void askAi()}
-            >
-              <SparklesIcon /> {busy ? "KI wird geöffnet…" : "Design mit KI ändern"}
-            </Button>
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {aiOn && (
+            <motion.div key="presence" {...presence("rise")} className="space-y-2 border-t pt-3">
+              <label htmlFor="dashboard-design-request" className="text-xs font-medium">
+                Mit KI gestalten
+              </label>
+              <Input
+                id="dashboard-design-request"
+                value={request}
+                disabled={busy}
+                onChange={(event) => setRequest(event.target.value)}
+                placeholder="Dunkel, violette Akzente, große Kennzahlen…"
+              />
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy || !request.trim()}
+                onClick={() => void askAi()}
+              >
+                <SparklesIcon /> {busy ? "KI wird geöffnet…" : "Design mit KI ändern"}
+              </Button>
+            </motion.div>
+          )}
+        </AnimatePresence>
         <p className="text-[11px] text-muted-foreground">
           Strg/⌘ + Umschalt + D öffnet den Editor und schaltet eigenes CSS vorübergehend aus. So
           bleibt das Dashboard auch nach ungünstigen CSS-Regeln erreichbar.

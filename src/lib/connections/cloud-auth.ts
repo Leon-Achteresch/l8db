@@ -1,4 +1,4 @@
-import type { DatabaseKind } from "@/lib/db";
+import type { DatabaseKind } from "@/lib/db/providers";
 
 export type CloudAuthMode = "password" | "aws_iam" | "entra" | "supabase";
 

@@ -9,14 +9,20 @@ const queue: Slot[] = [];
 let scheduled = false;
 let lastInput = Number.NEGATIVE_INFINITY;
 
-for (const type of ["scroll", "pointermove", "pointerdown", "keydown"])
-  window.addEventListener(
-    type,
-    () => {
-      lastInput = performance.now();
-    },
-    { capture: true, passive: true },
-  );
+const INPUT_EVENTS = ["scroll", "pointermove", "pointerdown", "keydown"] as const;
+let listening = false;
+function recordInput() {
+  lastInput = performance.now();
+}
+function syncInputListeners() {
+  const want = queue.length > 0;
+  if (want === listening) return;
+  listening = want;
+  for (const type of INPUT_EVENTS) {
+    if (want) window.addEventListener(type, recordInput, { capture: true, passive: true });
+    else window.removeEventListener(type, recordInput, { capture: true });
+  }
+}
 
 function distance(slot: Slot) {
   if (slot.release) return Number.POSITIVE_INFINITY;
@@ -26,6 +32,7 @@ function distance(slot: Slot) {
 }
 
 function pump() {
+  syncInputListeners();
   if (scheduled || queue.length === 0) return;
   scheduled = true;
   requestAnimationFrame(() =>
@@ -71,6 +78,7 @@ export function useChartSlot(
     return () => {
       const index = queue.indexOf(slot);
       if (index >= 0) queue.splice(index, 1);
+      syncInputListeners();
     };
   }, [enabled, ready, ref]);
 

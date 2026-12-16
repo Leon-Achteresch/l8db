@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDownIcon, FilterIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Spinner } from "@/components/ui/spinner";
 import { type CatalogObject, listTables, loadSchemaCatalog } from "@/lib/db";
+import { presence } from "@/lib/motion-presets";
 import { prepareConnection } from "@/lib/prepare-connection";
 import { compareTypesFor } from "@/lib/schema-compare/types";
 import { effectiveConnectionString } from "@/lib/ssh";
@@ -195,15 +197,19 @@ export function TransferTablePicker({
             {count === null ? "–" : `${count.toLocaleString("de-DE")} ausgewählt`}
           </span>
           <span className="flex items-center gap-3">
-            {needle && visible.length > 0 && (
-              <button
-                type="button"
-                className="text-primary hover:underline"
-                onClick={() => commit(new Set([...chosen, ...matches.map((item) => item.key)]))}
-              >
-                Treffer wählen
-              </button>
-            )}
+            <AnimatePresence initial={false}>
+              {needle && visible.length > 0 && (
+                <motion.button
+                  key="presence"
+                  {...presence("pop")}
+                  type="button"
+                  className="text-primary hover:underline"
+                  onClick={() => commit(new Set([...chosen, ...matches.map((item) => item.key)]))}
+                >
+                  Treffer wählen
+                </motion.button>
+              )}
+            </AnimatePresence>
             <button
               type="button"
               className="text-primary hover:underline"

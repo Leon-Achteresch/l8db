@@ -1,9 +1,10 @@
 import type { LucideIcon } from "lucide-react";
 import { X } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { EASE_OUT } from "@/lib/ease";
+import { presence } from "@/lib/motion-presets";
 
 const NOTE_DISPLAY_MS = 30_000;
 
@@ -68,26 +69,38 @@ export function DiscoveryNoteCard({ icon: Icon, eyebrow, title, body, actions, o
           <h2 id={titleId} className="text-sm font-semibold leading-snug">
             {title}
           </h2>
-          {body && (
-            <p className="mt-1 line-clamp-4 text-xs leading-relaxed text-muted-foreground">
-              {body}
-            </p>
-          )}
-          {actions.length > 0 && (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {actions.map((action, index) => (
-                <Button
-                  key={action.label}
-                  size="sm"
-                  variant={index === 0 ? "secondary" : "ghost"}
-                  className="h-7 px-2.5 text-xs"
-                  onClick={action.onClick}
-                >
-                  {action.label}
-                </Button>
-              ))}
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {body && (
+              <motion.p
+                key="presence"
+                {...presence("rise")}
+                className="mt-1 line-clamp-4 text-xs leading-relaxed text-muted-foreground"
+              >
+                {body}
+              </motion.p>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {actions.length > 0 && (
+              <motion.div
+                key="presence"
+                {...presence("rise")}
+                className="mt-3 flex flex-wrap gap-2"
+              >
+                {actions.map((action, index) => (
+                  <Button
+                    key={action.label}
+                    size="sm"
+                    variant={index === 0 ? "secondary" : "ghost"}
+                    className="h-7 px-2.5 text-xs"
+                    onClick={action.onClick}
+                  >
+                    {action.label}
+                  </Button>
+                ))}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
         <Button
           variant="ghost"

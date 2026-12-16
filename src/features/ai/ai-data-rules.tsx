@@ -1,8 +1,11 @@
 import { CircleCheck, CircleX, Sparkles, Trash2 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import type { AiInvariant } from "@/lib/db/ai";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 
 function checkedLabel(rule: AiInvariant): string {
   if (rule.violations == null) return "noch nicht geprüft";
@@ -35,20 +38,24 @@ export function AiDataRules({
           Datenregeln
           {feature.isNew && <NewBadge />}
         </h3>
-        {onDiscover && (
-          <Button size="sm" variant="ghost" onClick={onDiscover}>
-            <Sparkles className="size-3.5" />
-            Mit KI finden
-          </Button>
-        )}
+        <AnimatePresence initial={false}>
+          {onDiscover && (
+            <PresenceButton key="presence" size="sm" variant="ghost" onClick={onDiscover}>
+              <Sparkles className="size-3.5" />
+              Mit KI finden
+            </PresenceButton>
+          )}
+        </AnimatePresence>
       </div>
-      {!rules.length && (
-        <p className="text-xs text-muted-foreground">
-          Geschäftsregeln, die in den Daten gelten müssen, z. B. „Versendete Bestellungen haben ein
-          Versanddatum“. Die KI findet sie in deinen Daten, prüft sie und speichert sie nach deiner
-          Bestätigung. Jede Änderung in der Sandbox wird automatisch gegen sie geprüft.
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {!rules.length && (
+          <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+            Geschäftsregeln, die in den Daten gelten müssen, z. B. „Versendete Bestellungen haben
+            ein Versanddatum“. Die KI findet sie in deinen Daten, prüft sie und speichert sie nach
+            deiner Bestätigung. Jede Änderung in der Sandbox wird automatisch gegen sie geprüft.
+          </motion.p>
+        )}
+      </AnimatePresence>
       {rules.map((rule) => {
         const broken = (rule.violations ?? 0) > 0;
         return (

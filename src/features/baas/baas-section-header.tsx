@@ -1,5 +1,7 @@
+import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode, Ref } from "react";
 import { NewBadge } from "@/components/new-badge";
+import { presence } from "@/lib/motion-presets";
 
 export function BaasSectionHeader({
   title,
@@ -25,11 +27,29 @@ export function BaasSectionHeader({
           {title}
           {isNew && <NewBadge />}
         </h2>
-        {description && typeof description !== "string" && (
-          <p className="mt-1 text-xs text-muted-foreground tabular-nums">{description}</p>
-        )}
+        <AnimatePresence initial={false}>
+          {description && typeof description !== "string" && (
+            <motion.p
+              key="presence"
+              {...presence("rise")}
+              className="mt-1 text-xs text-muted-foreground tabular-nums"
+            >
+              {description}
+            </motion.p>
+          )}
+        </AnimatePresence>
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      <AnimatePresence initial={false}>
+        {actions && (
+          <motion.div
+            key="presence"
+            {...presence("rise")}
+            className="flex flex-wrap items-center gap-2"
+          >
+            {actions}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </header>
   );
 }

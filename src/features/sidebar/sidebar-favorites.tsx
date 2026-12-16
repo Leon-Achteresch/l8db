@@ -30,7 +30,8 @@ import {
   type ObjectFavorite,
   useObjectFavoritesStore,
 } from "@/lib/object-favorites";
-import { useAllSchemaObjectsQuery, useMaterializedViewsQuery } from "@/lib/queries";
+import { useMaterializedViewsQuery } from "@/lib/queries/schema-extra-queries";
+import { useAllSchemaObjectsQuery } from "@/lib/queries/schema-queries";
 import { openDetached } from "@/lib/split-view";
 import { useTableTabs } from "@/lib/table-tabs";
 
@@ -54,7 +55,7 @@ export function SidebarFavorites() {
     [favorites, connection?.id, database],
   );
   const { data: objects } = useAllSchemaObjectsQuery(scoped.length > 0);
-  const { data: matviews } = useMaterializedViewsQuery();
+  const { data: matviews } = useMaterializedViewsQuery(undefined, scoped.length > 0);
 
   const known = useMemo(() => {
     const set = new Set<string>();

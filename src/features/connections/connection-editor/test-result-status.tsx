@@ -1,4 +1,6 @@
+import { AnimatePresence, motion } from "motion/react";
 import { AnimatedBadge } from "@/components/motion/animated-badge";
+import { appear } from "@/lib/motion-presets";
 import type { TestResult } from "./types";
 
 export function ConnectionTestResultStatus({
@@ -20,14 +22,18 @@ export function ConnectionTestResultStatus({
           Erreichbar · {result.ms} ms
         </AnimatedBadge>
       )}
-      {result.status === "error" && (
-        <p
-          role="alert"
-          className="break-words rounded-xl bg-destructive/10 p-3 text-xs leading-relaxed text-destructive"
-        >
-          {result.message}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {result.status === "error" && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="break-words rounded-xl bg-destructive/10 p-3 text-xs leading-relaxed text-destructive"
+          >
+            {result.message}
+          </motion.p>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -1,42 +1,24 @@
 import { useQuery } from "@tanstack/react-query";
 import { useActiveConnection } from "@/lib/connections";
+import { listObjectGrants, listSchedulerJobs, listUsedBy } from "@/lib/db/catalog";
 import {
-  executeQuery,
   getDatabaseOverview,
   getPartitionInfo,
-  getServerInfo,
-  getTableRls,
   listEnums,
   listLocks,
-  listMaterializedViews,
-  listObjectGrants,
   listPublications,
-  listSchedulerJobs,
   listSessions,
   listSubscriptions,
-  listSynonyms,
-  listUsedBy,
-} from "@/lib/db";
+} from "@/lib/db/replication";
+import { executeQuery } from "@/lib/db/rows";
+import { getTableRls } from "@/lib/db/schema-objects";
+import { getServerInfo } from "@/lib/db/server-info";
 import { useActiveDatabase } from "@/lib/db-selection";
 import { supports } from "@/lib/providers";
 import { loadQueryStats } from "@/lib/query-stats";
 import { effectiveConnectionString } from "@/lib/ssh";
 
-export function useMaterializedViewsQuery(schema?: string, enabled = true) {
-  const connection = useActiveConnection();
-  const database = useActiveDatabase();
-  return useQuery({
-    queryKey: ["matviews", connection?.id, database, schema ?? ""],
-    queryFn: () =>
-      listMaterializedViews(
-        connection!.kind,
-        effectiveConnectionString(connection!),
-        database ?? undefined,
-        schema,
-      ),
-    enabled: enabled && supports(connection, "materialized_views"),
-  });
-}
+export { useMaterializedViewsQuery, useSynonymsQuery } from "./schema-extra-queries";
 
 export function useTableRlsQuery(schema: string, table: string) {
   const connection = useActiveConnection();
@@ -188,22 +170,6 @@ export function useUsedByQuery(schema: string, name: string) {
         database ?? undefined,
       ),
     enabled: supports(connection, "used_by") && schema.length > 0 && name.length > 0,
-  });
-}
-
-export function useSynonymsQuery(schema?: string, enabled = true) {
-  const connection = useActiveConnection();
-  const database = useActiveDatabase();
-  return useQuery({
-    queryKey: ["synonyms", connection?.id, database, schema ?? ""],
-    queryFn: () =>
-      listSynonyms(
-        connection!.kind,
-        effectiveConnectionString(connection!),
-        database ?? undefined,
-        schema,
-      ),
-    enabled: enabled && supports(connection, "synonyms"),
   });
 }
 

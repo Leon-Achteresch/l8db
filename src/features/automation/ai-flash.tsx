@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { useAiFlashStore } from "@/lib/automation/ai-activity";
+import { useAiFlashStore } from "@/lib/automation/ai-flash-store";
 
 interface Props {
   id: string;

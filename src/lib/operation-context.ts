@@ -1,5 +1,5 @@
 import { isReadOnlyConnection, type SavedConnection, useConnectionsStore } from "@/lib/connections";
-import { isProduction, isProductionLocked } from "@/lib/environments";
+import { isProduction, isProductionLocked } from "@/lib/environments-core";
 import { effectiveConnectionString } from "@/lib/ssh";
 import { useTransactionStore } from "@/lib/transactions";
 

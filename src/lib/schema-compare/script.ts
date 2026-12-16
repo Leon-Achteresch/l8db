@@ -83,21 +83,46 @@ const SORTED_TYPES = new Set<CatalogObjectType>(["view", "materialized_view", "t
 const ORACLE_DEFERRED_PHASE = 21.5;
 const ORACLE_CALLABLE = new Set<CatalogObjectType>(["function", "package", "synonym"]);
 const IDENTIFIER = /[\p{L}\p{N}_$#]+/gu;
-
 const TRIGGER_TABLE = /\bON\s+("(?:[^"]|"")+"|[\p{L}\p{N}_$#]+)(\s*\.)?/giu;
+const VIRTUAL_RE = /\bVIRTUAL\b/i;
+const PG_UNIQUE_INDEX_RE = /^CREATE UNIQUE INDEX/i;
+const MSSQL_UNIQUE_RE = /^CREATE UNIQUE /i;
+const ORG_INDEX_RE = /ORGANIZATION INDEX/i;
+const PRIMARY_KEY_RE = /\bPRIMARY KEY\b/;
+const COMMENT_IS_RE = /\sIS\s'[\s\S]*'$/;
+const GRANT_OPT_RE = / WITH GRANT OPTION$/;
+const GRANT_REVOKE_RE = /^GRANT (.+?) ON (.+) TO (.+)$/s;
+const DQUOTE_ESC_RE = /""/g;
+const BACKTICK_ESC_RE = /``/g;
+const RBRACKET_ESC_RE = /]]/g;
+const SQUOTE_RE = /'/g;
 
-function commented(sql: string, index: number): boolean {
-  const before = sql.slice(0, index);
+function isAsciiIdentChar(c: number): boolean {
   return (
-    before.lastIndexOf("/*") > before.lastIndexOf("*/") ||
-    before.slice(before.lastIndexOf("\n") + 1).includes("--")
+    (c >= 65 && c <= 90) ||
+    (c >= 97 && c <= 122) ||
+    (c >= 48 && c <= 57) ||
+    c === 95 ||
+    c === 36 ||
+    c === 35
   );
 }
 
+function commented(sql: string, index: number): boolean {
+  if (index < 2) return false;
+  const maxStart = index - 2;
+  if (sql.lastIndexOf("/*", maxStart) > sql.lastIndexOf("*/", maxStart)) return true;
+  const lineStart = sql.lastIndexOf("\n", index - 1) + 1;
+  const dash = sql.indexOf("--", lineStart);
+  return dash !== -1 && dash <= maxStart;
+}
+
 function qualifyTriggerTable(ddl: string, parent: string, prefix: string): string {
-  for (const match of ddl.matchAll(TRIGGER_TABLE)) {
+  TRIGGER_TABLE.lastIndex = 0;
+  for (let match = TRIGGER_TABLE.exec(ddl); match !== null; match = TRIGGER_TABLE.exec(ddl)) {
     const raw = match[1];
-    const name = raw.startsWith('"') ? raw.slice(1, -1).replace(/""/g, '"') : raw.toUpperCase();
+    const name =
+      raw.charCodeAt(0) === 34 ? raw.slice(1, -1).replace(DQUOTE_ESC_RE, '"') : raw.toUpperCase();
     if (name !== parent || commented(ddl, match.index)) continue;
     if (match[2]) return ddl;
     const start = match.index + match[0].length - raw.length;
@@ -106,8 +131,164 @@ function qualifyTriggerTable(ddl: string, parent: string, prefix: string): strin
   return ddl;
 }
 
-function identifiers(sql: string): Set<string> {
-  return new Set(Array.from(sql.matchAll(IDENTIFIER), ([word]) => word.toLowerCase()));
+function addAllIdentifiers(sql: string, out: Set<string>): void {
+  const len = sql.length;
+  let i = 0;
+  while (i < len) {
+    const c = sql.charCodeAt(i);
+    if (c >= 128) {
+      IDENTIFIER.lastIndex = 0;
+      for (let m = IDENTIFIER.exec(sql); m !== null; m = IDENTIFIER.exec(sql))
+        out.add(m[0].toLowerCase());
+      return;
+    }
+    if (!isAsciiIdentChar(c)) {
+      i++;
+      continue;
+    }
+    const start = i;
+    i++;
+    while (i < len) {
+      const ch = sql.charCodeAt(i);
+      if (ch >= 128) {
+        IDENTIFIER.lastIndex = 0;
+        for (let m = IDENTIFIER.exec(sql); m !== null; m = IDENTIFIER.exec(sql))
+          out.add(m[0].toLowerCase());
+        return;
+      }
+      if (!isAsciiIdentChar(ch)) break;
+      i++;
+    }
+    out.add(sql.slice(start, i).toLowerCase());
+  }
+}
+
+interface WordFilter {
+  firstAscii: Uint8Array;
+  minLen: number;
+  maxLen: number;
+}
+
+function buildWordFilter(sets: Set<string>[]): WordFilter {
+  const firstAscii = new Uint8Array(128);
+  let minLen = Number.MAX_SAFE_INTEGER;
+  let maxLen = 0;
+  for (let s = 0; s < sets.length; s++) {
+    for (const word of sets[s]) {
+      const len = word.length;
+      if (len === 0) continue;
+      if (len < minLen) minLen = len;
+      if (len > maxLen) maxLen = len;
+      const c = word.charCodeAt(0);
+      if (c < 128) {
+        firstAscii[c] = 1;
+        if (c >= 97 && c <= 122) firstAscii[c - 32] = 1;
+        else if (c >= 65 && c <= 90) firstAscii[c + 32] = 1;
+      }
+    }
+  }
+  return { firstAscii, minLen, maxLen };
+}
+
+function hasIdentifierIn(sql: string, targets: Set<string>, filter: WordFilter): boolean {
+  const len = sql.length;
+  const firstAscii = filter.firstAscii;
+  const minLen = filter.minLen;
+  const maxLen = filter.maxLen;
+  let i = 0;
+  while (i < len) {
+    const c = sql.charCodeAt(i);
+    if (c >= 128) {
+      IDENTIFIER.lastIndex = 0;
+      for (let m = IDENTIFIER.exec(sql); m !== null; m = IDENTIFIER.exec(sql))
+        if (targets.has(m[0].toLowerCase())) return true;
+      return false;
+    }
+    if (!isAsciiIdentChar(c)) {
+      i++;
+      continue;
+    }
+    const start = i;
+    i++;
+    while (i < len) {
+      const ch = sql.charCodeAt(i);
+      if (ch >= 128) {
+        IDENTIFIER.lastIndex = 0;
+        for (let m = IDENTIFIER.exec(sql); m !== null; m = IDENTIFIER.exec(sql))
+          if (targets.has(m[0].toLowerCase())) return true;
+        return false;
+      }
+      if (!isAsciiIdentChar(ch)) break;
+      i++;
+    }
+    const wordLen = i - start;
+    if (
+      wordLen >= minLen &&
+      wordLen <= maxLen &&
+      firstAscii[c] === 1 &&
+      targets.has(sql.slice(start, i).toLowerCase())
+    )
+      return true;
+  }
+  return false;
+}
+
+function scanViewDeps(
+  sql: string,
+  selfLower: string,
+  callable: Set<string>,
+  viewNames: Set<string>,
+  filter: WordFilter,
+): string[] | null {
+  const refs: string[] = [];
+  const len = sql.length;
+  const firstAscii = filter.firstAscii;
+  const minLen = filter.minLen;
+  const maxLen = filter.maxLen;
+  let i = 0;
+  while (i < len) {
+    const c = sql.charCodeAt(i);
+    if (c >= 128) {
+      refs.length = 0;
+      IDENTIFIER.lastIndex = 0;
+      for (let m = IDENTIFIER.exec(sql); m !== null; m = IDENTIFIER.exec(sql)) {
+        const word = m[0].toLowerCase();
+        if (word === selfLower) continue;
+        if (callable.has(word)) return null;
+        if (viewNames.has(word)) refs.push(word);
+      }
+      return refs;
+    }
+    if (!isAsciiIdentChar(c)) {
+      i++;
+      continue;
+    }
+    const start = i;
+    i++;
+    while (i < len) {
+      const ch = sql.charCodeAt(i);
+      if (ch >= 128) {
+        refs.length = 0;
+        IDENTIFIER.lastIndex = 0;
+        for (let m = IDENTIFIER.exec(sql); m !== null; m = IDENTIFIER.exec(sql)) {
+          const word = m[0].toLowerCase();
+          if (word === selfLower) continue;
+          if (callable.has(word)) return null;
+          if (viewNames.has(word)) refs.push(word);
+        }
+        return refs;
+      }
+      if (!isAsciiIdentChar(ch)) break;
+      i++;
+    }
+    const wordLen = i - start;
+    if (wordLen < minLen || wordLen > maxLen || firstAscii[c] !== 1) continue;
+    const word = sql.slice(start, i).toLowerCase();
+    if (word === selfLower) continue;
+    if (callable.has(word)) return null;
+    if (viewNames.has(word)) refs.push(word);
+  }
+  return refs;
 }
 
 function routineHeader(ddl: string): string {
@@ -165,15 +346,52 @@ const QUALIFIED_NAME =
 
 function qualifiedNames(sql: string): Set<string> {
   const names = new Set<string>();
-  for (const match of sql.matchAll(QUALIFIED_NAME)) {
+  QUALIFIED_NAME.lastIndex = 0;
+  for (let match = QUALIFIED_NAME.exec(sql); match !== null; match = QUALIFIED_NAME.exec(sql)) {
     const name =
-      match[1]?.replace(/""/g, '"') ??
-      match[2]?.replace(/``/g, "`") ??
-      match[3]?.replace(/]]/g, "]") ??
+      match[1]?.replace(DQUOTE_ESC_RE, '"') ??
+      match[2]?.replace(BACKTICK_ESC_RE, "`") ??
+      match[3]?.replace(RBRACKET_ESC_RE, "]") ??
       match[4];
     names.add(name.toLowerCase());
   }
   return names;
+}
+
+function heapPush(heap: number[], value: number): void {
+  heap.push(value);
+  let i = heap.length - 1;
+  while (i > 0) {
+    const parent = (i - 1) >> 1;
+    if (heap[parent] <= heap[i]) break;
+    const tmp = heap[parent];
+    heap[parent] = heap[i];
+    heap[i] = tmp;
+    i = parent;
+  }
+}
+
+function heapPop(heap: number[]): number {
+  const top = heap[0];
+  const last = heap.pop() as number;
+  const len = heap.length;
+  if (len > 0) {
+    heap[0] = last;
+    let i = 0;
+    while (true) {
+      const left = (i << 1) + 1;
+      const right = left + 1;
+      let smallest = i;
+      if (left < len && heap[left] < heap[smallest]) smallest = left;
+      if (right < len && heap[right] < heap[smallest]) smallest = right;
+      if (smallest === i) break;
+      const tmp = heap[i];
+      heap[i] = heap[smallest];
+      heap[smallest] = tmp;
+      i = smallest;
+    }
+  }
+  return top;
 }
 
 function sortByDependencies(
@@ -182,58 +400,94 @@ function sortByDependencies(
   reverse: boolean,
   warnings: string[],
 ): SyncStatement[] {
+  const len = group.length;
+  if (len <= 1 || dependencies.size === 0) return group;
   const exact = new Map<string, number[]>();
   const loose = new Map<string, number[]>();
-  const add = (map: Map<string, number[]>, name: string, index: number) =>
-    map.set(name, [...(map.get(name) ?? []), index]);
-  group.forEach((statement, index) => {
-    const dependency = dependencies.get(statement);
-    if (!dependency) return;
+  const depsList = new Array<Dependency | undefined>(len);
+  const add = (map: Map<string, number[]>, name: string, index: number) => {
+    let list = map.get(name);
+    if (!list) {
+      list = [index];
+      map.set(name, list);
+    } else {
+      list.push(index);
+    }
+  };
+  for (let index = 0; index < len; index++) {
+    const dependency = dependencies.get(group[index]);
+    if (!dependency) continue;
+    depsList[index] = dependency;
     add(exact, dependency.key, index);
     add(loose, dependency.name.toLowerCase(), index);
-  });
+  }
   if (exact.size === 0) return group;
-  const next: number[][] = group.map(() => []);
-  const blockers = group.map(() => 0);
-  group.forEach((statement, index) => {
-    const dependency = dependencies.get(statement);
-    const required = dependency?.deps
-      ? dependency.deps.flatMap((name) => exact.get(name) ?? [])
-      : [...qualifiedNames(dependency?.body ?? statement.sql)].flatMap(
-          (name) => loose.get(name) ?? [],
-        );
-    for (const other of new Set(required)) {
-      if (other === index) continue;
-      const [first, then] = reverse ? [index, other] : [other, index];
-      next[first].push(then);
-      blockers[then]++;
+  const next: (number[] | undefined)[] = new Array(len);
+  const blockers = new Int32Array(len);
+  const edgeMark = new Int32Array(len);
+  edgeMark.fill(-1);
+  const addEdge = (index: number, other: number) => {
+    if (other === index || edgeMark[other] === index) return;
+    edgeMark[other] = index;
+    const first = reverse ? index : other;
+    const then = reverse ? other : index;
+    let list = next[first];
+    if (!list) {
+      list = [then];
+      next[first] = list;
+    } else {
+      list.push(then);
     }
-  });
-  const ready = group.map((_, index) => index).filter((index) => blockers[index] === 0);
-  ready.reverse();
-  const order: number[] = [];
+    blockers[then]++;
+  };
+  for (let index = 0; index < len; index++) {
+    const dependency = depsList[index];
+    if (dependency?.deps) {
+      const deps = dependency.deps;
+      for (let d = 0; d < deps.length; d++) {
+        const targets = exact.get(deps[d]);
+        if (!targets) continue;
+        for (let t = 0; t < targets.length; t++) addEdge(index, targets[t]);
+      }
+    } else {
+      const names = qualifiedNames(dependency?.body ?? group[index].sql);
+      for (const name of names) {
+        const targets = loose.get(name);
+        if (!targets) continue;
+        for (let t = 0; t < targets.length; t++) addEdge(index, targets[t]);
+      }
+    }
+  }
+  const ready: number[] = [];
+  for (let index = 0; index < len; index++) if (blockers[index] === 0) ready.push(index);
+  const order: SyncStatement[] = [];
   while (ready.length > 0) {
-    const index = ready.pop() as number;
-    order.push(index);
-    for (const then of next[index]) {
-      if (--blockers[then] > 0) continue;
-      let at = ready.length;
-      while (at > 0 && ready[at - 1] < then) at--;
-      ready.splice(at, 0, then);
+    const index = heapPop(ready);
+    order.push(group[index]);
+    const outgoing = next[index];
+    if (!outgoing) continue;
+    for (let i = 0; i < outgoing.length; i++) {
+      const then = outgoing[i];
+      if (--blockers[then] === 0) heapPush(ready, then);
     }
   }
-  if (order.length < group.length) {
-    const cycle = group.map((_, index) => index).filter((index) => blockers[index] > 0);
+  if (order.length < len) {
+    const cycleNames: string[] = [];
+    for (let index = 0; index < len; index++) {
+      if (blockers[index] > 0) {
+        cycleNames.push(depsList[index]?.name ?? group[index].sql.slice(0, 60));
+        order.push(group[index]);
+      }
+    }
     warnings.push(
-      `Zyklische Abhängigkeit zwischen ${cycle.map((index) => dependencies.get(group[index])?.name ?? group[index].sql.slice(0, 60)).join(", ")}: Diese Anweisungen stehen in der ursprünglichen Reihenfolge und können fehlschlagen.`,
+      `Zyklische Abhängigkeit zwischen ${cycleNames.join(", ")}: Diese Anweisungen stehen in der ursprünglichen Reihenfolge und können fehlschlagen.`,
     );
-    order.push(...cycle);
   }
-  return order.map((index) => group[index]);
+  return order;
 }
 
 function unicodeText(value: string): string {
-  return `N'${value.replace(/'/g, "''")}'`;
+  return `N'${value.replace(SQUOTE_RE, "''")}'`;
 }
 
 function sqliteAddable(column: CatalogObject): boolean {
@@ -250,19 +504,28 @@ function sqliteAddable(column: CatalogObject): boolean {
 
 function sameAttributes(a: CatalogObject | null, b: CatalogObject | null): boolean {
   if (!a || !b) return false;
-  const keys = new Set([...Object.keys(a.attributes), ...Object.keys(b.attributes)]);
-  return [...keys].every((key) => a.attributes[key] === b.attributes[key]);
+  const aAttrs = a.attributes;
+  const bAttrs = b.attributes;
+  for (const key in aAttrs) if (aAttrs[key] !== bAttrs[key]) return false;
+  for (const key in bAttrs) if (!(key in aAttrs) && bAttrs[key] !== undefined) return false;
+  return true;
 }
 
 export function activeRenames(
   items: DiffItem[],
   renames: Readonly<Record<string, string>>,
+  existingByKey?: Map<string, DiffItem>,
 ): Map<string, DiffItem> {
   const out = new Map<string, DiffItem>();
   const entries = Object.entries(renames);
   if (entries.length === 0) return out;
-  const byKey = new Map(items.map((item) => [item.key, item]));
-  for (const [from, to] of entries) {
+  let byKey = existingByKey;
+  if (!byKey) {
+    byKey = new Map();
+    for (let i = 0; i < items.length; i++) byKey.set(items[i].key, items[i]);
+  }
+  for (let i = 0; i < entries.length; i++) {
+    const [from, to] = entries[i];
     const added = byKey.get(from);
     const dropped = byKey.get(to);
     if (
@@ -303,90 +566,101 @@ export function buildSyncScript(
   const warnings: string[] = [];
   const seen = new Set<string>();
   let key = "";
-  const byKey = new Map(result.items.map((item) => [item.key, item]));
+  const items = result.items;
+  const byKey = new Map<string, DiffItem>();
   const byParent = new Map<string, DiffItem[]>();
-  for (const item of result.items) {
-    if (item.parent === null) continue;
-    const list = byParent.get(item.parent);
-    if (list) list.push(item);
-    else byParent.set(item.parent, [item]);
+  const partitionTables: DiffItem[] = [];
+  const createdRelations: DiffItem[] = [];
+  const droppedRelations: DiffItem[] = [];
+  const materializedViews = new Set<string>();
+  const existingTables = new Set<string>();
+  const callable = new Set<string>();
+  const pendingViewItems: DiffItem[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    byKey.set(item.key, item);
+    if (item.parent !== null) {
+      let list = byParent.get(item.parent);
+      if (!list) {
+        list = [item];
+        byParent.set(item.parent, list);
+      } else {
+        list.push(item);
+      }
+    }
+    const type = item.type;
+    if (type === "table") {
+      if (item.target) {
+        if (item.target.attributes.partition_of) partitionTables.push(item);
+        if (item.status !== "only_source") existingTables.add(item.name);
+      }
+      if (selected[item.key]) {
+        if (item.status === "only_source") createdRelations.push(item);
+        else if (item.status === "only_target") droppedRelations.push(item);
+      }
+    } else if (VIEW_TYPES.has(type)) {
+      if (type === "materialized_view") materializedViews.add(item.name);
+      if (selected[item.key]) {
+        if (item.status === "only_source") createdRelations.push(item);
+        else if (item.status === "only_target") droppedRelations.push(item);
+        if (oracle && item.source && item.status !== "identical") pendingViewItems.push(item);
+      }
+    } else if (
+      oracle &&
+      selected[item.key] &&
+      item.source &&
+      item.status !== "identical" &&
+      ORACLE_CALLABLE.has(type)
+    ) {
+      callable.add(item.name.toLowerCase());
+    }
   }
   const childrenOf = (name: string | null) => byParent.get(name ?? "") ?? [];
-  const partitionTables = result.items.filter(
-    (item) => item.type === "table" && item.target?.attributes.partition_of,
-  );
-  const relations = (status: DiffItem["status"]) =>
-    result.items.filter(
-      (item) =>
-        selected[item.key] &&
-        item.status === status &&
-        (item.type === "table" || VIEW_TYPES.has(item.type)),
-    );
-  const createdRelations = relations("only_source");
-  const droppedRelations = relations("only_target");
-  const materializedViews = new Set(
-    result.items.filter((item) => item.type === "materialized_view").map((item) => item.name),
-  );
-  const existingTables = new Set(
-    result.items
-      .filter((item) => item.type === "table" && item.target && item.status !== "only_source")
-      .map((item) => item.name),
-  );
-  const callable = new Set(
-    oracle
-      ? result.items
-          .filter(
-            (item) =>
-              selected[item.key] &&
-              item.source &&
-              item.status !== "identical" &&
-              ORACLE_CALLABLE.has(item.type),
-          )
-          .map((item) => item.name.toLowerCase())
-      : [],
-  );
-  const usesCallable = (sql: string) => {
-    if (callable.size === 0) return false;
-    for (const word of identifiers(sql)) if (callable.has(word)) return true;
-    return false;
-  };
+  const callableFilter = callable.size > 0 ? buildWordFilter([callable]) : null;
+  const usesCallable = (sql: string) =>
+    callableFilter !== null && hasIdentifierIn(sql, callable, callableFilter);
   const deferredViews = new Set<string>();
   const virtualWords = new Set<string>();
   if (callable.size > 0) {
-    for (const item of result.items) {
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
       const ddl = item.source?.ddl ?? "";
       if (
         selected[item.key] &&
         item.status !== "identical" &&
         (item.type === "table" || item.type === "column") &&
-        /\bVIRTUAL\b/i.test(ddl)
+        VIRTUAL_RE.test(ddl)
       )
         for (const line of ddl.split("\n"))
-          if (/\bVIRTUAL\b/i.test(line))
-            for (const word of identifiers(line)) virtualWords.add(word);
+          if (VIRTUAL_RE.test(line)) addAllIdentifiers(line, virtualWords);
     }
-    const pending = result.items
-      .filter(
-        (item) =>
-          VIEW_TYPES.has(item.type) &&
-          selected[item.key] &&
-          item.source &&
-          item.status !== "identical",
-      )
-      .map((item) => ({
-        name: item.name,
-        lower: item.name.toLowerCase(),
-        deferrable: item.type === "materialized_view",
-        words: identifiers(item.source?.ddl ?? ""),
-      }));
+    const viewNames = new Set<string>();
+    for (let i = 0; i < pendingViewItems.length; i++)
+      viewNames.add(pendingViewItems[i].name.toLowerCase());
+    const viewFilter = buildWordFilter([callable, viewNames]);
     const reached = new Set<string>();
-    for (let grew = true; grew; ) {
+    const pending: { name: string; lower: string; deferrable: boolean; refs: string[] }[] = [];
+    for (let i = 0; i < pendingViewItems.length; i++) {
+      const item = pendingViewItems[i];
+      const lower = item.name.toLowerCase();
+      const deferrable = item.type === "materialized_view";
+      const refs = scanViewDeps(item.source?.ddl ?? "", lower, callable, viewNames, viewFilter);
+      if (refs === null) {
+        reached.add(lower);
+        if (deferrable) deferredViews.add(item.name);
+      } else if (refs.length > 0) {
+        pending.push({ name: item.name, lower, deferrable, refs });
+      }
+    }
+    for (let grew = true; grew && pending.length > 0; ) {
       grew = false;
-      for (const view of pending) {
+      for (let i = 0; i < pending.length; i++) {
+        const view = pending[i];
         if (reached.has(view.lower)) continue;
         let found = false;
-        for (const word of view.words)
-          if (word !== view.lower && (callable.has(word) || reached.has(word))) {
+        const refs = view.refs;
+        for (let r = 0; r < refs.length; r++)
+          if (reached.has(refs[r])) {
             found = true;
             break;
           }
@@ -400,7 +674,7 @@ export function buildSyncScript(
   const targetPrefix = `${q(schema)}.`;
   const referenceExists = (name: string) =>
     !name.startsWith(targetPrefix) ||
-    existingTables.has(name.slice(targetPrefix.length + 1, -1).replace(/""/g, '"'));
+    existingTables.has(name.slice(targetPrefix.length + 1, -1).replace(DQUOTE_ESC_RE, '"'));
 
   const emit = (
     phase: number,
@@ -416,12 +690,16 @@ export function buildSyncScript(
       backup?: SyncStatement["backup"];
     } = {},
   ) => {
-    const text = options.plsql ? sql.trim() : sql.trim().replace(/;\s*$/, "");
+    const trimmed = sql.trim();
+    const text =
+      options.plsql || trimmed.charCodeAt(trimmed.length - 1) !== 59
+        ? trimmed
+        : trimmed.slice(0, -1);
     if (!text || (!options.repeat && seen.has(text))) return;
     seen.add(text);
     const checks =
-      oracle || options.portable
-        ? (options.checks ?? []).filter((check): check is DataCheck => Boolean(check))
+      (oracle || options.portable) && options.checks && options.checks.length > 0
+        ? options.checks.filter((check): check is DataCheck => Boolean(check))
         : [];
     const statement: SyncStatement = {
       key,
@@ -519,16 +797,16 @@ export function buildSyncScript(
     if (
       type === "index" &&
       ((postgres &&
-        /^CREATE UNIQUE INDEX/i.test(object.ddl) &&
+        PG_UNIQUE_INDEX_RE.test(object.ddl) &&
         !materializedViews.has(object.parent ?? "")) ||
         mysql ||
-        (mssql && /^CREATE UNIQUE /i.test(object.ddl)))
+        (mssql && MSSQL_UNIQUE_RE.test(object.ddl)))
     )
       phase = FK_CREATE_PHASE - 0.5;
     if (
       type === "table" &&
       object.attributes.organization === "INDEX" &&
-      !/ORGANIZATION INDEX/i.test(object.ddl)
+      !ORG_INDEX_RE.test(object.ddl)
     )
       warnings.push(
         `${label(object)} ist index-organisiert (IOT) und wird als normale Tabelle angelegt.`,
@@ -554,7 +832,7 @@ export function buildSyncScript(
       oracle && type === "trigger" && object.parent
         ? qualifyTriggerTable(object.ddl, object.parent, targetPrefix)
         : object.ddl;
-    emit(phase, `${ddl}${tablespace}`, {
+    emit(phase, tablespace ? `${ddl}${tablespace}` : ddl, {
       plsql,
       node: SORTED_TYPES.has(type) || object.depends_on ? object : undefined,
       checks: keyed
@@ -565,7 +843,7 @@ export function buildSyncScript(
               referenceExists,
             ),
           ]
-        : [],
+        : undefined,
     });
     if (postgres && type === "sequence" && object.parent && object.attributes.owned_column)
       emit(
@@ -579,15 +857,18 @@ export function buildSyncScript(
         phase + 0.1,
         `ALTER TABLE ${qualified(object.parent ?? "")} NOCHECK CONSTRAINT ${q(object.name)}`,
       );
-    const inlineKey =
-      /ORGANIZATION INDEX/i.test(object.ddl) || (mysql && /\bPRIMARY KEY\b/.test(object.ddl));
-    for (const child of children)
-      if (
-        child.object_type !== "column" &&
-        !(inlineKey && child.attributes.kind === "P") &&
-        !(sqlite && type === "table" && child.object_type === "constraint")
-      )
-        create(child);
+    if (children.length > 0) {
+      const inlineKey = ORG_INDEX_RE.test(object.ddl) || (mysql && PRIMARY_KEY_RE.test(object.ddl));
+      for (let i = 0; i < children.length; i++) {
+        const child = children[i];
+        if (
+          child.object_type !== "column" &&
+          !(inlineKey && child.attributes.kind === "P") &&
+          !(sqlite && type === "table" && child.object_type === "constraint")
+        )
+          create(child);
+      }
+    }
   };
 
   const drop = (object: CatalogObject, children: CatalogObject[] = []) => {
@@ -668,7 +949,7 @@ export function buildSyncScript(
         );
         return;
       case "comment":
-        emit(phase, object.ddl.replace(/\sIS\s'[\s\S]*'$/, oracle ? " IS ''" : " IS NULL"));
+        emit(phase, object.ddl.replace(COMMENT_IS_RE, oracle ? " IS ''" : " IS NULL"));
         return;
       case "policy":
         if (object.attributes.kind)
@@ -682,9 +963,7 @@ export function buildSyncScript(
       case "grant":
         emit(
           phase,
-          object.ddl
-            .replace(/ WITH GRANT OPTION$/, "")
-            .replace(/^GRANT (.+?) ON (.+) TO (.+)$/s, "REVOKE $1 ON $2 FROM $3"),
+          object.ddl.replace(GRANT_OPT_RE, "").replace(GRANT_REVOKE_RE, "REVOKE $1 ON $2 FROM $3"),
         );
         return;
       default: {
@@ -946,7 +1225,7 @@ export function buildSyncScript(
     }
   };
 
-  const renamed = activeRenames(result.items, renames);
+  const renamed = activeRenames(items, renames, byKey);
   const renamedTargets = new Set([...renamed.values()].map((item) => item.key));
   const renameColumn = (source: CatalogObject, target: CatalogObject) => {
     emit(
@@ -1128,27 +1407,29 @@ export function buildSyncScript(
     emit(-0.5, "PRAGMA defer_foreign_keys = ON");
   }
 
-  const ordered = statements
-    .map((statement, index) => ({ statement, index }))
-    .sort((a, b) => a.statement.phase - b.statement.phase || a.index - b.index)
-    .map(({ statement }) => statement);
+  statements.sort((a, b) => a.phase - b.phase);
   const phases = new Map<number, SyncStatement[]>();
-  for (const statement of ordered) {
-    const group = phases.get(statement.phase) ?? [];
-    group.push(statement);
-    phases.set(statement.phase, group);
+  for (let i = 0; i < statements.length; i++) {
+    const statement = statements[i];
+    let group = phases.get(statement.phase);
+    if (!group) {
+      group = [statement];
+      phases.set(statement.phase, group);
+    } else {
+      group.push(statement);
+    }
   }
   const final: SyncStatement[] = [];
-  for (const [phase, group] of phases)
-    final.push(
-      ...sortByDependencies(
-        group,
-        dependencies,
-        phase >= 0 && phase < (CREATE_PHASE.type ?? 10),
-        warnings,
-      ),
+  for (const [phase, group] of phases) {
+    const sorted = sortByDependencies(
+      group,
+      dependencies,
+      phase >= 0 && phase < (CREATE_PHASE.type ?? 10),
+      warnings,
     );
-  return { statements: final, warnings: [...new Set(warnings)] };
+    for (let i = 0; i < sorted.length; i++) final.push(sorted[i]);
+  }
+  return { statements: final, warnings: warnings.length > 1 ? [...new Set(warnings)] : warnings };
 }
 
 export function renderSyncScript(

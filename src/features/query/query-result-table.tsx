@@ -1,4 +1,5 @@
 import { defaultRangeExtractor, type Range } from "@tanstack/react-virtual";
+import { AnimatePresence, motion } from "motion/react";
 import {
   type CSSProperties,
   memo,
@@ -22,6 +23,7 @@ import { useGridVirtualizer } from "@/lib/hooks/use-transition-virtualizer";
 import { applyMasks } from "@/lib/masking";
 import { useActiveMasks } from "@/lib/masking-display";
 import { MasterSelectionContext, useMasterDetail } from "@/lib/master-detail";
+import { appear } from "@/lib/motion-presets";
 import { IS_CHROMIUM } from "@/lib/platform";
 import { useQueryQolSettings } from "@/lib/query-qol-settings";
 import { useQueryWorkspace } from "@/lib/query-workspace";
@@ -390,6 +392,8 @@ export const QueryResultTable = memo(function QueryResultTable({
                   columnWindow={dataColumnWindow}
                   gridLayout={grid}
                   columns={columns}
+                  timestamps={timestamps}
+                  numbers={numbers}
                   onInspect={onInspect}
                   measureElement={
                     virtualRow.index === virtualRows[0]?.index
@@ -406,11 +410,17 @@ export const QueryResultTable = memo(function QueryResultTable({
             )}
           </tbody>
         </table>
-        {visibleRows.length === 0 && rows.length > 0 && (
-          <p className="px-3 py-4 text-center text-xs text-muted-foreground">
-            Keine der {rows.length} geladenen Zeilen entspricht den Filtern.
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {visibleRows.length === 0 && rows.length > 0 && (
+            <motion.p
+              key="presence"
+              {...appear("rise")}
+              className="px-3 py-4 text-center text-xs text-muted-foreground"
+            >
+              Keine der {rows.length} geladenen Zeilen entspricht den Filtern.
+            </motion.p>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

@@ -1,5 +1,7 @@
 import { FilterIcon, PlusIcon, RotateCcwIcon, Settings2Icon } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import { useState } from "react";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -122,11 +124,18 @@ export function DashboardVariablesBar({
           </PopoverContent>
         </Popover>
       )}
-      {changed && (
-        <Button variant="ghost" size="xs" onClick={() => reset(dashboardId)}>
-          <RotateCcwIcon /> Zurücksetzen
-        </Button>
-      )}
+      <AnimatePresence initial={false}>
+        {changed && (
+          <PresenceButton
+            key="presence"
+            variant="ghost"
+            size="xs"
+            onClick={() => reset(dashboardId)}
+          >
+            <RotateCcwIcon /> Zurücksetzen
+          </PresenceButton>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

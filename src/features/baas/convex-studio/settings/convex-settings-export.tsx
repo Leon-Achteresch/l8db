@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Download, PackageOpen, RefreshCw } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { formatBytes } from "@/lib/backup";
@@ -111,11 +113,19 @@ export function ConvexSettingsExport({ deployment }: { deployment: ConvexStudioD
               {latest.expiration_ts ? ` · läuft ab ${nsDate(latest.expiration_ts)}` : ""}
             </p>
           </div>
-          {latest.state === "completed" && (
-            <Button variant="outline" size="sm" onClick={() => void download()} disabled={busy}>
-              <Download className="size-3.5" /> Herunterladen
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {latest.state === "completed" && (
+              <PresenceButton
+                key="presence"
+                variant="outline"
+                size="sm"
+                onClick={() => void download()}
+                disabled={busy}
+              >
+                <Download className="size-3.5" /> Herunterladen
+              </PresenceButton>
+            )}
+          </AnimatePresence>
         </div>
       ) : (
         !status.isPending && (

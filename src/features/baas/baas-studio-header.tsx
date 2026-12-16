@@ -1,5 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { InlineError } from "@/components/motion/inline-error";
 import { SidebarConnectionPicker } from "@/features/sidebar/app-sidebar-panel/sidebar-connection-picker";
 import { useActiveConnection, useConnectionsStore } from "@/lib/connections";
 import { activateConnectionWithToast, useConnectionSwitch } from "@/lib/ssh";
@@ -40,11 +41,7 @@ export function BaasStudioHeader({
           });
         }}
       />
-      {error && (
-        <p role="alert" className="mt-2 px-1 text-xs text-destructive">
-          {error}
-        </p>
-      )}
+      <InlineError className="mt-2 px-1 text-xs text-destructive">{error}</InlineError>
     </>
   );
 }

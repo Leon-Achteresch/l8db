@@ -1,7 +1,9 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { getAllWindows, getCurrentWindow } from "@tauri-apps/api/window";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,6 +16,7 @@ import {
 import { flushAppStorage } from "@/lib/app-storage";
 import { useConnectionsStore } from "@/lib/connections";
 import { saveQueryTabFile } from "@/lib/hooks/use-query-file";
+import { appear } from "@/lib/motion-presets";
 import { releaseTemporaryConnections } from "@/lib/ssh";
 import { commitStagedTable, isUserCancel, useStagedEdits } from "@/lib/staged-edits";
 import { type Tab, useTableTabs } from "@/lib/table-tabs";
@@ -149,24 +152,32 @@ export function WindowCloseGuard() {
             {activeTasks} laufende Aufgaben
             {stagedCount > 0 && ` · ${stagedCount} nicht übernommene Änderungen`}
           </p>
-          {files.length > 0 && (
-            <ul className="max-h-40 space-y-0.5 overflow-y-auto rounded-md border p-2 text-xs">
-              {files.map((file) => (
-                <li key={file.id} className="flex min-w-0 gap-2">
-                  <span className="truncate font-medium">{file.title}</span>
-                  <span className="shrink-0 text-muted-foreground">
-                    {connectionName(file.connectionId)}
-                    {file.active ? " (aktiv)" : ""}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {files.length > dirty.length && (
-            <p className="text-muted-foreground">
-              Dateien anderer Verbindungen speichern Sie nach einem Wechsel zu dieser Verbindung.
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {files.length > 0 && (
+              <motion.ul
+                key="presence"
+                {...appear("rise")}
+                className="max-h-40 space-y-0.5 overflow-y-auto rounded-md border p-2 text-xs"
+              >
+                {files.map((file) => (
+                  <li key={file.id} className="flex min-w-0 gap-2">
+                    <span className="truncate font-medium">{file.title}</span>
+                    <span className="shrink-0 text-muted-foreground">
+                      {connectionName(file.connectionId)}
+                      {file.active ? " (aktiv)" : ""}
+                    </span>
+                  </li>
+                ))}
+              </motion.ul>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {files.length > dirty.length && (
+              <motion.p key="presence" {...appear("rise")} className="text-muted-foreground">
+                Dateien anderer Verbindungen speichern Sie nach einem Wechsel zu dieser Verbindung.
+              </motion.p>
+            )}
+          </AnimatePresence>
           <p className="text-muted-foreground">
             Beim Schließen gehen offene Transaktionen und laufende Ergebnisse möglicherweise
             verloren.
@@ -198,16 +209,20 @@ export function WindowCloseGuard() {
           <Button variant="outline" onClick={() => setOpen(false)}>
             Abbrechen
           </Button>
-          {dirty.length > 0 && (
-            <Button disabled={saving} onClick={() => void saveFiles()}>
-              Dateien speichern
-            </Button>
-          )}
-          {stagedCount > 0 && (
-            <Button disabled={saving} onClick={() => void commitStaged()}>
-              Übernehmen
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {dirty.length > 0 && (
+              <PresenceButton key="presence" disabled={saving} onClick={() => void saveFiles()}>
+                Dateien speichern
+              </PresenceButton>
+            )}
+          </AnimatePresence>
+          <AnimatePresence initial={false}>
+            {stagedCount > 0 && (
+              <PresenceButton key="presence" disabled={saving} onClick={() => void commitStaged()}>
+                Übernehmen
+              </PresenceButton>
+            )}
+          </AnimatePresence>
           <Button variant="destructive" disabled={saving} onClick={closeWindow}>
             Trotzdem schließen
           </Button>

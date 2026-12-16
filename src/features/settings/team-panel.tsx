@@ -1,10 +1,13 @@
 import { ClipboardCopyIcon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
 import { SettingsRow } from "@/features/settings/settings-row";
 import { copyText } from "@/lib/clipboard";
 import { useConnectionsStore } from "@/lib/connections";
+import { presence } from "@/lib/motion-presets";
 import { useTeamStore } from "@/lib/team/store";
 import { syncTeam, TEAM_HUB, teamErrorText } from "@/lib/team/sync";
 import { TeamGettingStarted } from "./team-getting-started";
@@ -53,12 +56,19 @@ export function TeamPanel() {
             <TeamGettingStarted />
           </div>
         </details>
-        {lastError && (
-          <p role="alert" className="flex gap-1.5 text-destructive">
-            <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
-            <span>{lastError}</span>
-          </p>
-        )}
+        <AnimatePresence initial={false}>
+          {lastError && (
+            <motion.p
+              key="presence"
+              {...presence("drop")}
+              role="alert"
+              className="flex gap-1.5 text-destructive"
+            >
+              <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
+              <span>{lastError}</span>
+            </motion.p>
+          )}
+        </AnimatePresence>
         {warnings.length > 0 && (
           <details className="text-muted-foreground">
             <summary className="cursor-pointer">Hinweise für die IT ({warnings.length})</summary>
@@ -77,12 +87,19 @@ export function TeamPanel() {
             <RefreshCwIcon className="size-3.5" />
             <span>{busy ? "Lese…" : "Neu laden"}</span>
           </Button>
-          {path && (
-            <Button size="sm" variant="ghost" onClick={() => void copyText(path, "Pfad kopiert")}>
-              <ClipboardCopyIcon className="size-3.5" />
-              <span>Pfad kopieren</span>
-            </Button>
-          )}
+          <AnimatePresence initial={false}>
+            {path && (
+              <PresenceButton
+                key="presence"
+                size="sm"
+                variant="ghost"
+                onClick={() => void copyText(path, "Pfad kopiert")}
+              >
+                <ClipboardCopyIcon className="size-3.5" />
+                <span>Pfad kopieren</span>
+              </PresenceButton>
+            )}
+          </AnimatePresence>
         </div>
       </div>
     </SettingsRow>

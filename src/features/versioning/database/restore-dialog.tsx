@@ -1,4 +1,5 @@
 import { CircleAlertIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { isProtected } from "@/lib/branching/model";
 import { branchingRun, type SnapshotInfo } from "@/lib/db";
+import { presence } from "@/lib/motion-presets";
 import { VersioningSelect } from "../versioning-select";
 import type { BranchingWorkspace } from "./use-branching";
 
@@ -114,16 +116,22 @@ export function RestoreDialog({
               </span>
             </li>
           </ol>
-          {target.sessions > 0 && (
-            <p className="flex gap-2 text-xs leading-relaxed text-amber-700 dark:text-amber-300">
-              <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
-              {target.sessions} offene Verbindungen werden beim Tausch getrennt.
-              {foreign > 0 &&
-                !server.superuser &&
-                !server.signalBackend &&
-                " Für Verbindungen anderer Rollen fehlt das Recht pg_signal_backend; der Tausch bricht dann ohne Änderung ab."}
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {target.sessions > 0 && (
+              <motion.p
+                key="presence"
+                {...presence("rise")}
+                className="flex gap-2 text-xs leading-relaxed text-amber-700 dark:text-amber-300"
+              >
+                <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
+                {target.sessions} offene Verbindungen werden beim Tausch getrennt.
+                {foreign > 0 &&
+                  !server.superuser &&
+                  !server.signalBackend &&
+                  " Für Verbindungen anderer Rollen fehlt das Recht pg_signal_backend; der Tausch bricht dann ohne Änderung ab."}
+              </motion.p>
+            )}
+          </AnimatePresence>
           {problems.map((problem) => (
             <p key={problem} className="flex gap-2 text-xs text-destructive">
               <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
@@ -150,20 +158,26 @@ export function RestoreDialog({
               className="min-h-14 text-xs"
             />
           </label>
-          {locked && (
-            <label className="block space-y-1.5 text-xs">
-              <span className="text-muted-foreground">
-                Geschützte Datenbank: zur Bestätigung{" "}
-                <span className="font-mono text-foreground">{target.name}</span> eingeben
-              </span>
-              <Input
-                value={confirm}
-                onChange={(event) => setConfirm(event.target.value)}
-                aria-label="Name zur Bestätigung"
-                className="font-mono"
-              />
-            </label>
-          )}
+          <AnimatePresence initial={false}>
+            {locked && (
+              <motion.label
+                key="presence"
+                {...presence("rise")}
+                className="block space-y-1.5 text-xs"
+              >
+                <span className="text-muted-foreground">
+                  Geschützte Datenbank: zur Bestätigung{" "}
+                  <span className="font-mono text-foreground">{target.name}</span> eingeben
+                </span>
+                <Input
+                  value={confirm}
+                  onChange={(event) => setConfirm(event.target.value)}
+                  aria-label="Name zur Bestätigung"
+                  className="font-mono"
+                />
+              </motion.label>
+            )}
+          </AnimatePresence>
           <DialogFooter>
             <Button type="button" variant="ghost" size="sm" onClick={onClose}>
               Abbrechen

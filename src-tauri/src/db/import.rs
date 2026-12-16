@@ -126,33 +126,37 @@ pub enum TypeClass {
     Binary,
 }
 
-pub fn base_type(data_type: &str) -> String {
-    let mut lower = data_type.trim().to_ascii_lowercase();
+fn strip_wrappers(mut lower: &str) -> &str {
     loop {
-        let inner = ["nullable(", "lowcardinality("]
-            .iter()
-            .find_map(|prefix| lower.strip_prefix(prefix))
+        if let Some(inner) = lower
+            .strip_prefix("nullable(")
+            .or_else(|| lower.strip_prefix("lowcardinality("))
             .and_then(|rest| rest.strip_suffix(')'))
-            .map(str::to_string);
-        match inner {
-            Some(inner) => lower = inner,
-            None => break,
+        {
+            lower = inner;
+        } else {
+            return lower;
         }
     }
-    lower
 }
 
-pub fn classify(data_type: &str) -> TypeClass {
-    let lower = base_type(data_type);
+pub fn base_type(data_type: &str) -> String {
+    let lower = data_type.trim().to_ascii_lowercase();
+    let stripped = strip_wrappers(&lower);
+    if stripped.len() == lower.len() {
+        lower
+    } else {
+        stripped.to_string()
+    }
+}
+
+fn classify_lower(lower: &str, original: &str) -> TypeClass {
+    let lower = strip_wrappers(lower);
     if lower.ends_with("[]") || lower.starts_with("array") {
         return TypeClass::Text;
     }
-    let base = lower.split('(').next().unwrap_or("").trim().to_string();
-    let base = base
-        .strip_suffix(" unsigned")
-        .unwrap_or(&base)
-        .trim()
-        .to_string();
+    let base = lower.split('(').next().unwrap_or("").trim();
+    let base = base.strip_suffix(" unsigned").unwrap_or(base).trim();
     if lower == "tinyint(1)" || base == "bit" || base.starts_with("bool") {
         return TypeClass::Bool;
     }
@@ -170,7 +174,7 @@ pub fn classify(data_type: &str) -> TypeClass {
         return TypeClass::Date;
     }
     if matches!(
-        base.as_str(),
+        base,
         "smallint"
             | "integer"
             | "int"
@@ -190,13 +194,13 @@ pub fn classify(data_type: &str) -> TypeClass {
             | "utinyint"
     ) || ((base.starts_with("int") || base.starts_with("uint"))
         && base.trim_start_matches('u')[3..]
-            .chars()
-            .all(|c| c.is_ascii_digit()))
+            .bytes()
+            .all(|b| b.is_ascii_digit()))
     {
         return TypeClass::Integer;
     }
     if matches!(
-        base.as_str(),
+        base,
         "numeric"
             | "decimal"
             | "number"
@@ -216,23 +220,48 @@ pub fn classify(data_type: &str) -> TypeClass {
     {
         return TypeClass::Decimal;
     }
-    if super::is_binary_column_type(data_type)
-        || matches!(
-            base.as_str(),
-            "blob" | "bytea" | "longblob" | "mediumblob" | "tinyblob" | "image" | "raw"
-        )
+    if matches!(
+        base,
+        "blob" | "bytea" | "longblob" | "mediumblob" | "tinyblob" | "image" | "raw"
+    ) || super::is_binary_column_type(original)
     {
         return TypeClass::Binary;
     }
     TypeClass::Text
 }
 
+pub fn classify(data_type: &str) -> TypeClass {
+    let trimmed = data_type.trim();
+    let bytes = trimmed.as_bytes();
+    if bytes.len() <= 64 && bytes.is_ascii() {
+        let mut buf = [0u8; 64];
+        for (dst, &src) in buf.iter_mut().zip(bytes) {
+            *dst = src.to_ascii_lowercase();
+        }
+        if let Ok(lower) = std::str::from_utf8(&buf[..bytes.len()]) {
+            return classify_lower(lower, data_type);
+        }
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    classify_lower(&lower, data_type)
+}
+
 fn is_number(value: &str) -> bool {
     let trimmed = value.trim();
-    !trimmed.is_empty()
-        && trimmed
-            .chars()
-            .all(|c| c.is_ascii_digit() || matches!(c, '+' | '-' | '.' | 'e' | 'E'))
+    let bytes = trimmed.as_bytes();
+    if bytes.is_empty() {
+        return false;
+    }
+    let start = usize::from(matches!(bytes[0], b'+' | b'-'));
+    if start < bytes.len()
+        && bytes.len() - start <= 18
+        && bytes[start..].iter().all(u8::is_ascii_digit)
+    {
+        return true;
+    }
+    bytes
+        .iter()
+        .all(|b| b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'.' | b'e' | b'E'))
         && trimmed.parse::<f64>().is_ok_and(f64::is_finite)
 }
 
@@ -240,16 +269,39 @@ fn decimal_comma(value: &str) -> Option<String> {
     let trimmed = value.trim();
     let (whole, fraction) = trimmed.split_once(',')?;
     let digits = whole.strip_prefix(['+', '-']).unwrap_or(whole);
+    if digits.is_empty()
+        || fraction.is_empty()
+        || !fraction.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+    if !digits.contains('.') {
+        if !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        let mut out = String::with_capacity(whole.len() + 1 + fraction.len());
+        out.push_str(whole);
+        out.push('.');
+        out.push_str(fraction);
+        return Some(out);
+    }
     let mut groups = digits.split('.');
     let lead = groups.next().unwrap_or_default();
-    let grouped = groups.all(|group| group.len() == 3 && group.bytes().all(|b| b.is_ascii_digit()))
-        && (1..=3).contains(&lead.len());
-    (!digits.is_empty()
-        && !fraction.is_empty()
+    let grouped = (1..=3).contains(&lead.len())
         && lead.bytes().all(|byte| byte.is_ascii_digit())
-        && (grouped || !digits.contains('.'))
-        && fraction.bytes().all(|byte| byte.is_ascii_digit()))
-    .then(|| format!("{}.{fraction}", whole.replace('.', "")))
+        && groups.all(|group| group.len() == 3 && group.bytes().all(|b| b.is_ascii_digit()));
+    if !grouped {
+        return None;
+    }
+    let mut out = String::with_capacity(whole.len() + 1 + fraction.len());
+    for byte in whole.bytes() {
+        if byte != b'.' {
+            out.push(byte as char);
+        }
+    }
+    out.push('.');
+    out.push_str(fraction);
+    Some(out)
 }
 
 fn ambiguous_comma(value: &str) -> bool {
@@ -379,10 +431,18 @@ fn literal_with(
     value: Option<&str>,
     decimals: Decimals,
 ) -> String {
+    literal_with_class(dialect, classify(data_type), value, decimals)
+}
+
+fn literal_with_class(
+    dialect: Dialect,
+    class: TypeClass,
+    value: Option<&str>,
+    decimals: Decimals,
+) -> String {
     let Some(value) = value else {
         return "NULL".into();
     };
-    let class = classify(data_type);
     let decimal = decimals.normalize(class, value);
     let value = decimal.as_deref().unwrap_or(value);
     if dialect == Dialect::Postgres {
@@ -394,7 +454,8 @@ fn literal_with(
     match class {
         TypeClass::Integer | TypeClass::Decimal if is_number(value) => value.trim().to_string(),
         TypeClass::Integer | TypeClass::Decimal
-            if matches!(value.trim().to_ascii_lowercase().as_str(), "true" | "false") =>
+            if value.trim().eq_ignore_ascii_case("true")
+                || value.trim().eq_ignore_ascii_case("false") =>
         {
             if value.trim().eq_ignore_ascii_case("true") {
                 "1"
@@ -610,6 +671,46 @@ impl ImportPlan {
             .collect()
     }
 
+    fn row_literals_with_classes(
+        &self,
+        classes: &[TypeClass],
+        row: &[Option<String>],
+    ) -> Vec<String> {
+        classes
+            .iter()
+            .zip(row)
+            .map(|(class, value)| {
+                literal_with_class(self.dialect, *class, value.as_deref(), self.decimals)
+            })
+            .collect()
+    }
+
+    fn ambiguous_decimal_with_classes(
+        &self,
+        classes: &[TypeClass],
+        row: &[Option<String>],
+    ) -> Option<String> {
+        if self.decimals != Decimals::Auto {
+            return None;
+        }
+        self.columns
+            .iter()
+            .zip(classes)
+            .zip(row)
+            .find_map(|((column, class), value)| {
+                if *class != TypeClass::Decimal {
+                    return None;
+                }
+                let value = value.as_deref().filter(|value| ambiguous_comma(value))?;
+                Some(format!(
+                    "Spalte {}: „{}“ ist mehrdeutig (Dezimalkomma oder Tausendertrenner). Dezimaltrennzeichen für den Import festlegen.",
+                    column.name,
+                    value.trim()
+                ))
+            })
+    }
+
+    #[cfg(test)]
     fn ambiguous_decimal(&self, row: &[Option<String>]) -> Option<String> {
         if self.decimals != Decimals::Auto {
             return None;
@@ -696,11 +797,30 @@ impl ImportPlan {
     pub fn insert_sql(&self, rows: &[Vec<String>]) -> String {
         let columns = self.column_list();
         let d = self.dialect;
+        let append_values = |out: &mut String| {
+            let estimated: usize = rows
+                .iter()
+                .map(|row| row.iter().map(|cell| cell.len() + 2).sum::<usize>() + 4)
+                .sum();
+            out.reserve(estimated);
+            for (row_index, row) in rows.iter().enumerate() {
+                if row_index > 0 {
+                    out.push_str(", ");
+                }
+                out.push('(');
+                for (col_index, cell) in row.iter().enumerate() {
+                    if col_index > 0 {
+                        out.push_str(", ");
+                    }
+                    out.push_str(cell);
+                }
+                out.push(')');
+            }
+        };
         let values = || {
-            rows.iter()
-                .map(|row| format!("({})", row.join(", ")))
-                .collect::<Vec<_>>()
-                .join(", ")
+            let mut out = String::new();
+            append_values(&mut out);
+            out
         };
         let oracle_select = || {
             rows.iter()
@@ -970,6 +1090,24 @@ pub async fn prepare_plan(
         return Err("Keine Zielspalten zugeordnet.".to_string());
     }
     let available = list_import_columns(dialect, adapter, schema, table).await?;
+    prepare_plan_with_columns(
+        dialect, adapter, schema, table, columns, conflict, &available,
+    )
+    .await
+}
+
+pub async fn prepare_plan_with_columns(
+    dialect: Dialect,
+    adapter: &dyn DatabaseAdapter,
+    schema: &str,
+    table: &str,
+    columns: &[String],
+    conflict: Option<&CsvConflict>,
+    available: &[ImportColumnInfo],
+) -> Result<ImportPlan, String> {
+    if columns.is_empty() {
+        return Err("Keine Zielspalten zugeordnet.".to_string());
+    }
     let mut mapped = Vec::with_capacity(columns.len());
     for column in columns {
         if mapped.iter().any(|c: &ImportColumnInfo| &c.name == column) {
@@ -1119,14 +1257,24 @@ impl TxSession for PgTx {
                 match value {
                     None => data.push_str("\\N"),
                     Some(value) => {
-                        for character in value.chars() {
-                            match character {
-                                '\\' => data.push_str("\\\\"),
-                                '\t' => data.push_str("\\t"),
-                                '\n' => data.push_str("\\n"),
-                                '\r' => data.push_str("\\r"),
-                                other => data.push(other),
+                        let bytes = value.as_bytes();
+                        let mut start = 0;
+                        for (i, &b) in bytes.iter().enumerate() {
+                            let esc = match b {
+                                b'\\' => "\\\\",
+                                b'\t' => "\\t",
+                                b'\n' => "\\n",
+                                b'\r' => "\\r",
+                                _ => continue,
+                            };
+                            if i > start {
+                                data.push_str(&value[start..i]);
                             }
+                            data.push_str(esc);
+                            start = i + 1;
+                        }
+                        if start < bytes.len() {
+                            data.push_str(&value[start..]);
                         }
                     }
                 }
@@ -1216,8 +1364,10 @@ impl TxSession for OracleTx {
                 };
                 batch.set_type(index + 1, &oratype).map_err(map)?;
             }
+            let mut params: Vec<&dyn ToSql> = Vec::with_capacity(numeric.len());
             for row in &rows {
-                let params: Vec<&dyn ToSql> = row.iter().map(|value| value as &dyn ToSql).collect();
+                params.clear();
+                params.extend(row.iter().map(|value| value as &dyn ToSql));
                 batch.append_row(&params).map_err(map)?;
             }
             batch.execute().map_err(map)?;
@@ -1307,6 +1457,8 @@ struct Bulk {
 
 pub struct BatchWriter {
     plan: ImportPlan,
+    classes: Vec<TypeClass>,
+    key_positions: Vec<usize>,
     session: Box<dyn TxSession>,
     bulk: Option<Bulk>,
     pending: Vec<Vec<Option<String>>>,
@@ -1321,6 +1473,12 @@ pub struct BatchWriter {
 
 impl BatchWriter {
     pub fn new(plan: ImportPlan, session: Box<dyn TxSession>) -> Self {
+        let classes: Vec<TypeClass> = plan
+            .columns
+            .iter()
+            .map(|column| classify(&column.data_type))
+            .collect();
+        let key_positions = plan.key_positions();
         let bulk = session
             .bulk_binds()
             .then(|| plan.bulk_classes())
@@ -1335,6 +1493,8 @@ impl BatchWriter {
             });
         Self {
             plan,
+            classes,
+            key_positions,
             session,
             bulk,
             pending: Vec::new(),
@@ -1396,7 +1556,10 @@ impl BatchWriter {
                 ),
             });
         }
-        if let Some(message) = self.plan.ambiguous_decimal(&row) {
+        if let Some(message) = self
+            .plan
+            .ambiguous_decimal_with_classes(&self.classes, &row)
+        {
             return Err(Failure {
                 row: Some(self.processed as u32 + 1),
                 message,
@@ -1423,14 +1586,15 @@ impl BatchWriter {
             }
             return Ok(());
         }
-        let literals = self.plan.row_literals(&row);
-        let positions = self.plan.key_positions();
-        if !positions.is_empty() {
-            let key = positions
-                .iter()
-                .map(|p| literals[*p].as_str())
-                .collect::<Vec<_>>()
-                .join("\u{0}");
+        let literals = self.plan.row_literals_with_classes(&self.classes, &row);
+        if !self.key_positions.is_empty() {
+            let mut key = String::new();
+            for (idx, pos) in self.key_positions.iter().enumerate() {
+                if idx > 0 {
+                    key.push('\u{0}');
+                }
+                key.push_str(&literals[*pos]);
+            }
             if self.batch_keys.contains(&key) {
                 self.flush().await?;
             }

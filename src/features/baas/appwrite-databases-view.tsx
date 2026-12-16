@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Database, RefreshCw, Table2 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { appwriteHasMore, appwriteTotal } from "@/lib/appwrite-paging";
 import { appwriteDatabases, appwriteTables } from "@/lib/db";
+import { appear, presence } from "@/lib/motion-presets";
 import { AppwriteColumnsView } from "./appwrite-columns-view";
 import { AppwriteRowsView } from "./appwrite-rows-view";
 
@@ -34,11 +36,17 @@ export function AppwriteDatabasesView({ id }: { id: string }) {
       <div className="flex items-center gap-2">
         <Database className="size-4 text-muted-foreground" />
         <h3 className="text-sm font-semibold">TablesDB</h3>
-        {databases.data && (
-          <span className="ml-auto text-xs text-muted-foreground">
-            {appwriteTotal(databases.data)} Datenbanken
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {databases.data && (
+            <motion.span
+              key="presence"
+              {...presence("fade")}
+              className="ml-auto text-xs text-muted-foreground"
+            >
+              {appwriteTotal(databases.data)} Datenbanken
+            </motion.span>
+          )}
+        </AnimatePresence>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -111,9 +119,17 @@ export function AppwriteDatabasesView({ id }: { id: string }) {
           <div className="mt-5 border-t pt-4">
             <div className="flex items-center gap-2 text-xs font-medium">
               <Table2 className="size-3.5 text-muted-foreground" /> Tabellen in {selected?.name}
-              {tables.data && (
-                <span className="ml-auto text-muted-foreground">{appwriteTotal(tables.data)}</span>
-              )}
+              <AnimatePresence initial={false}>
+                {tables.data && (
+                  <motion.span
+                    key="presence"
+                    {...presence("fade")}
+                    className="ml-auto text-muted-foreground"
+                  >
+                    {appwriteTotal(tables.data)}
+                  </motion.span>
+                )}
+              </AnimatePresence>
             </div>
             {tables.isPending ? (
               <p className="mt-4 text-xs text-muted-foreground">Tabellen werden geladen…</p>
@@ -141,34 +157,40 @@ export function AppwriteDatabasesView({ id }: { id: string }) {
                 ))}
               </div>
             )}
-            {tables.data && (tableOffset > 0 || appwriteHasMore(tableOffset, tables.data)) && (
-              <div className="mt-3 flex items-center justify-end gap-2">
-                <Button
-                  variant="outline"
-                  size="icon-sm"
-                  aria-label="Vorherige Tabellen"
-                  disabled={tableOffset === 0}
-                  onClick={() => {
-                    setTableOffset((value) => Math.max(0, value - 100));
-                    setTableId(null);
-                  }}
+            <AnimatePresence initial={false}>
+              {tables.data && (tableOffset > 0 || appwriteHasMore(tableOffset, tables.data)) && (
+                <motion.div
+                  key="presence"
+                  {...appear("rise")}
+                  className="mt-3 flex items-center justify-end gap-2"
                 >
-                  <ChevronLeft className="size-3.5" />
-                </Button>
-                <Button
-                  variant="outline"
-                  size="icon-sm"
-                  aria-label="Weitere Tabellen"
-                  disabled={!appwriteHasMore(tableOffset, tables.data)}
-                  onClick={() => {
-                    setTableOffset((value) => value + 100);
-                    setTableId(null);
-                  }}
-                >
-                  <ChevronRight className="size-3.5" />
-                </Button>
-              </div>
-            )}
+                  <Button
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label="Vorherige Tabellen"
+                    disabled={tableOffset === 0}
+                    onClick={() => {
+                      setTableOffset((value) => Math.max(0, value - 100));
+                      setTableId(null);
+                    }}
+                  >
+                    <ChevronLeft className="size-3.5" />
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label="Weitere Tabellen"
+                    disabled={!appwriteHasMore(tableOffset, tables.data)}
+                    onClick={() => {
+                      setTableOffset((value) => value + 100);
+                      setTableId(null);
+                    }}
+                  >
+                    <ChevronRight className="size-3.5" />
+                  </Button>
+                </motion.div>
+              )}
+            </AnimatePresence>
             {selected && selectedTable && (
               <div key={`${selected.id}:${selectedTable.id}`}>
                 <AppwriteColumnsView id={id} databaseId={selected.id} tableId={selectedTable.id} />

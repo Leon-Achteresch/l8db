@@ -1,11 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { Code2, Plus, RefreshCw, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { sidebarMenuButtonVariants } from "@/components/ui/sidebar/shared";
 import { supabaseFunctions } from "@/lib/db";
+import { appear } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { BaasEmptyState } from "../../baas-empty-state";
 import { statusLabel } from "../supabase-services";
@@ -83,14 +85,25 @@ export function SupabaseFunctionsList({
           </Button>
         </form>
       )}
-      {functions.isError && (
-        <p role="alert" className="text-xs text-destructive">
-          {String(functions.error)}
-        </p>
-      )}
-      {cloud && functions.isLoading && (
-        <p className="text-xs text-muted-foreground">Funktionen werden geladen…</p>
-      )}
+      <AnimatePresence initial={false}>
+        {functions.isError && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="text-xs text-destructive"
+          >
+            {String(functions.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {cloud && functions.isLoading && (
+          <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+            Funktionen werden geladen…
+          </motion.p>
+        )}
+      </AnimatePresence>
       {items.length === 0 && !functions.isLoading && !functions.isError && (
         <BaasEmptyState
           compact

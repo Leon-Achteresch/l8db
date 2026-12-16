@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { FilterAiPanel } from "./filter-ai-panel";
 import { FilterConditionTokens } from "./filter-condition-tokens";
 import { FilterModeToggle } from "./filter-mode-toggle";
+import { FilterOrderByField } from "./filter-order-by-field";
 import { FilterRuleTokens } from "./filter-rule-tokens";
 import { FilterSortControl } from "./filter-sort-control";
 import { FilterSqlField } from "./filter-sql-field";
@@ -22,6 +23,7 @@ import { type OmnibarItem, OmnibarMenu } from "./omnibar-menu";
 import { useFilterAi } from "./use-filter-ai";
 import { type FilterBarProps, useFilterBarModel } from "./use-filter-bar-model";
 import { useFilterFocusHotkey } from "./use-filter-focus-hotkey";
+import { focusOrderBy, focusWhere } from "./use-filter-order-by";
 
 export function FilterOmnibar(props: FilterBarProps) {
   const model = useFilterBarModel(props);
@@ -187,6 +189,11 @@ export function FilterOmnibar(props: FilterBarProps) {
       pick(items[activeIndex]);
       return;
     }
+    if (event.key === "Tab" && !event.shiftKey && model.order.enabled) {
+      event.preventDefault();
+      focusOrderBy(rootRef.current);
+      return;
+    }
     if (event.key === "Backspace" && text === "") {
       const tokens = barRef.current?.querySelectorAll<HTMLElement>(
         '[data-filter-token="condition"] button',
@@ -277,10 +284,21 @@ export function FilterOmnibar(props: FilterBarProps) {
                   }}
                   onSubmit={submitSql}
                   onAi={ai.enabled ? () => askAi(model.sql) : undefined}
+                  onTab={model.order.enabled ? () => focusOrderBy(rootRef.current) : undefined}
                 />
               )}
               <FilterRuleTokens model={model} variant="chip" showLabel={false} />
-              <FilterSortControl sort={props.sort} columns={model.columns} showLabel={false} />
+              {model.order.enabled ? (
+                <FilterOrderByField
+                  order={model.order}
+                  invalid={model.order.error !== ""}
+                  onSubmit={model.submitOrder}
+                  onBackTab={() => focusWhere(rootRef.current)}
+                  className="flex-[0_1_18rem]"
+                />
+              ) : (
+                <FilterSortControl sort={props.sort} columns={model.columns} showLabel={false} />
+              )}
               {simple && focused && !trimmed ? (
                 <span className="hidden shrink-0 items-center gap-1 text-[11px] text-muted-foreground md:flex">
                   <Kbd>↵</Kbd>Filter
@@ -366,9 +384,9 @@ export function FilterOmnibar(props: FilterBarProps) {
           )}
         </PopoverContent>
       </Popover>
-      {model.error ? (
+      {model.error || model.order.error ? (
         <p role="alert" className="mt-1.5 text-xs text-destructive">
-          {model.error}
+          {model.error || model.order.error}
         </p>
       ) : null}
     </div>

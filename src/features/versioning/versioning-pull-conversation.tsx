@@ -5,12 +5,14 @@ import {
   GitMergeIcon,
   PencilIcon,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { relativeTime } from "@/lib/branching/model";
 import { versioningRepository } from "@/lib/db";
 import { useNow } from "@/lib/hooks/use-now";
+import { appear, presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import {
   commentPull,
@@ -114,16 +116,24 @@ export function VersioningPullConversation({
           <checks.icon className="size-3.5" />
           {checks.label}
         </span>
-        {detail.staleApprovals.length > 0 && (
-          <span className="text-amber-700 dark:text-amber-300">
-            Veraltet nach neuen Commits: {detail.staleApprovals.join(", ")}
-          </span>
-        )}
-        {detail.changesRequested.length > 0 && (
-          <span className="text-destructive">
-            Änderungen angefordert: {detail.changesRequested.join(", ")}
-          </span>
-        )}
+        <AnimatePresence initial={false}>
+          {detail.staleApprovals.length > 0 && (
+            <motion.span
+              key="presence"
+              {...appear("fade")}
+              className="text-amber-700 dark:text-amber-300"
+            >
+              Veraltet nach neuen Commits: {detail.staleApprovals.join(", ")}
+            </motion.span>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {detail.changesRequested.length > 0 && (
+            <motion.span key="presence" {...appear("drop")} className="text-destructive">
+              Änderungen angefordert: {detail.changesRequested.join(", ")}
+            </motion.span>
+          )}
+        </AnimatePresence>
       </div>
       <article className="rounded-lg border border-border/60">
         <header className="flex items-center gap-1.5 border-b border-border/60 bg-muted/30 px-3 py-1.5 text-[11px]">
@@ -167,21 +177,28 @@ export function VersioningPullConversation({
           </pre>
         )}
       </article>
-      {threads.length > 0 && (
-        <ol className="space-y-2" aria-label="Unterhaltung">
-          {threads.map((thread) => (
-            <li key={thread[0].thread}>
-              <VersioningCommentThread
-                comments={thread}
-                onOpenFile={onOpenFile}
-                onReply={
-                  thread[0].path && thread[0].line ? (text) => onReply(thread, text) : undefined
-                }
-              />
-            </li>
-          ))}
-        </ol>
-      )}
+      <AnimatePresence initial={false}>
+        {threads.length > 0 && (
+          <motion.ol
+            key="presence"
+            {...presence("rise")}
+            className="space-y-2"
+            aria-label="Unterhaltung"
+          >
+            {threads.map((thread) => (
+              <li key={thread[0].thread}>
+                <VersioningCommentThread
+                  comments={thread}
+                  onOpenFile={onOpenFile}
+                  onReply={
+                    thread[0].path && thread[0].line ? (text) => onReply(thread, text) : undefined
+                  }
+                />
+              </li>
+            ))}
+          </motion.ol>
+        )}
+      </AnimatePresence>
       <div className="space-y-2">
         <Textarea
           aria-label="Kommentar"
@@ -223,41 +240,47 @@ export function VersioningPullConversation({
           </Button>
         </div>
       </div>
-      {open && (
-        <div className="space-y-2 rounded-lg bg-muted/30 p-3">
-          {blockers.length > 0 ? (
-            <p className="text-[11px] leading-relaxed text-muted-foreground">
-              Merge gesperrt: {blockers.join(" · ")}.
-            </p>
-          ) : merging ? (
-            <>
-              <VersioningSelect
-                label="Merge-Art"
-                value={method}
-                onChange={setMethod}
-                options={[
-                  { value: "merge", label: "Merge-Commit (Historie bleibt erhalten)" },
-                  { value: "squash", label: "Squash (ein Commit im Hauptbranch)" },
-                ]}
-              />
-              <div className="flex gap-2">
-                <Button size="sm" onClick={merge}>
-                  <GitMergeIcon className="size-3.5" />
-                  In {pull.base} mergen
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => setMerging(false)}>
-                  Abbrechen
-                </Button>
-              </div>
-            </>
-          ) : (
-            <Button size="sm" variant="outline" onClick={() => setMerging(true)}>
-              <GitMergeIcon className="size-3.5" />
-              Mergen…
-            </Button>
-          )}
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            key="presence"
+            {...presence("rise")}
+            className="space-y-2 rounded-lg bg-muted/30 p-3"
+          >
+            {blockers.length > 0 ? (
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                Merge gesperrt: {blockers.join(" · ")}.
+              </p>
+            ) : merging ? (
+              <>
+                <VersioningSelect
+                  label="Merge-Art"
+                  value={method}
+                  onChange={setMethod}
+                  options={[
+                    { value: "merge", label: "Merge-Commit (Historie bleibt erhalten)" },
+                    { value: "squash", label: "Squash (ein Commit im Hauptbranch)" },
+                  ]}
+                />
+                <div className="flex gap-2">
+                  <Button size="sm" onClick={merge}>
+                    <GitMergeIcon className="size-3.5" />
+                    In {pull.base} mergen
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setMerging(false)}>
+                    Abbrechen
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <Button size="sm" variant="outline" onClick={() => setMerging(true)}>
+                <GitMergeIcon className="size-3.5" />
+                Mergen…
+              </Button>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

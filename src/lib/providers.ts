@@ -8,7 +8,7 @@ import {
   type ProviderInfo,
   type TableTemplate,
   type Terms,
-} from "@/lib/db";
+} from "@/lib/db/providers";
 import { useServerProducts } from "@/lib/server-products";
 
 export const DEFAULT_TERMS: Terms = {

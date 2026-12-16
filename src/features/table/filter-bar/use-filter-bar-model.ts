@@ -13,6 +13,7 @@ import { useSettingsStore } from "@/lib/settings";
 import { compileFilterConditions, filterSupportsOr } from "@/lib/sql-filter";
 import type { FilterCondition, RowRule } from "@/lib/table-view-state";
 import type { FilterBarSort } from "./filter-sort-control";
+import { type OrderBySource, useFilterOrderBy } from "./use-filter-order-by";
 
 export interface FilterBarProps {
   leading?: ReactNode;
@@ -30,6 +31,7 @@ export function useFilterBarModel({
   columnDetails,
   activeFilter,
   onApply,
+  sort,
 }: FilterBarProps) {
   const caps = useActiveCapabilities();
   const kind = useActiveConnection()?.kind;
@@ -50,6 +52,7 @@ export function useFilterBarModel({
   const sqlLabel = json ? "JSON" : caps.query_label;
   const parseKind = json ? undefined : kind;
   const active = activeFilter.trim();
+  const order = useFilterOrderBy(sort, columns);
 
   const conditions = useMemo(() => activeRuleConditions(stored), [stored]);
   const compiled = useMemo(
@@ -112,11 +115,20 @@ export function useFilterBarModel({
 
   const removeCondition = (id: string) => commit(shown.filter((condition) => condition.id !== id));
 
-  const applySql = (text: string) => {
-    const value = json ? text.trim() : normalizeFilterExpressionQuotes(text.trim());
-    setSql(value);
+  const applySql = (text: string, from: OrderBySource = "where") => {
+    const value = order.submit(
+      json ? text.trim() : normalizeFilterExpressionQuotes(text.trim()),
+      from,
+    );
     setError("");
+    if (value === null) return;
+    setSql(value);
     onApply(value, value !== "");
+  };
+
+  const submitOrder = () => {
+    if (mode === "sql" && sql.trim() !== active) applySql(sql, "order");
+    else order.submit(null, "order");
   };
 
   const switchMode = (next: FilterMode) => {
@@ -127,7 +139,8 @@ export function useFilterBarModel({
       setMode("sql");
       return;
     }
-    const source = sql.trim();
+    const taken = order.take(sql.trim());
+    const source = taken.where;
     if (source && source !== compiled) {
       if (json) {
         setError("Dieser JSON-Filter lässt sich nicht in Bausteine umwandeln.");
@@ -136,6 +149,7 @@ export function useFilterBarModel({
       try {
         const parsed = parseFilterExpression(source, columns, parseKind);
         setMode("simple");
+        if (taken.sorting) order.apply(taken.sorting);
         commit(
           parsed.conditions.map((condition) => ({ ...condition, id: createId() })),
           parsed.combinator,
@@ -148,6 +162,7 @@ export function useFilterBarModel({
       return;
     }
     setMode("simple");
+    if (taken.sorting) order.apply(taken.sorting);
     if (!source && active) commit([]);
   };
 
@@ -208,6 +223,8 @@ export function useFilterBarModel({
     removeCondition,
     setJoin: (join: Combinator) => commit(shown, join),
     applySql,
+    order,
+    submitOrder,
     switchMode,
     clearFilters,
     addRule,

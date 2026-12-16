@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Database, FolderOpen, Plus, RefreshCw, Trash2, Unplug } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { NewBadge } from "@/components/new-badge";
@@ -30,6 +31,7 @@ import {
   jdbcStatus,
 } from "@/lib/db/jdbc";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear } from "@/lib/motion-presets";
 import { refreshDriverStatus, useProvidersStore } from "@/lib/providers";
 
 const EMPTY: JdbcProfileInput = {
@@ -151,17 +153,26 @@ export function JdbcManager() {
         ausschließlich vertrauenswürdige Hersteller-JARs; Treiber führen lokalen Code aus. Profile
         speichern Passwörter im Betriebssystem-Schlüsselbund.
       </p>
-      {(status.error || profiles.error) && (
-        <p role="alert" className="text-sm text-destructive">
-          {String(status.error ?? profiles.error)}
-        </p>
-      )}
-      {status.data && (
-        <p className="text-xs text-muted-foreground">
-          {status.data.jars.length} JARs · höchstens {status.data.maxProcesses} Prozesse · Trennung
-          nach {status.data.idleSeconds} Sekunden Leerlauf
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {(status.error || profiles.error) && (
+          <motion.p
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="text-sm text-destructive"
+          >
+            {String(status.error ?? profiles.error)}
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {status.data && (
+          <motion.p key="presence" {...appear("rise")} className="text-xs text-muted-foreground">
+            {status.data.jars.length} JARs · höchstens {status.data.maxProcesses} Prozesse ·
+            Trennung nach {status.data.idleSeconds} Sekunden Leerlauf
+          </motion.p>
+        )}
+      </AnimatePresence>
       {status.data && status.data.jars.length > 0 && (
         <details className="rounded-lg border p-3 text-xs">
           <summary className="cursor-pointer font-medium">Importierte JAR-Dateien</summary>
@@ -235,38 +246,42 @@ export function JdbcManager() {
           </article>
         ))}
       </div>
-      {remove && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/40 p-3 text-sm"
-        >
-          Profil, gespeichertes Passwort und zugehörige Verbindungen entfernen? Vorhandene
-          Datenbankdateien bleiben erhalten.
-          <Button
-            size="sm"
-            variant="destructive"
-            disabled={busy}
-            onClick={() =>
-              void action(async () => {
-                await jdbcRemoveProfile(remove);
-                const store = useConnectionsStore.getState();
-                for (const connection of store.connections.filter(
-                  (connection) =>
-                    connection.kind === "jdbc" &&
-                    connection.connectionString === jdbcConnectionString(remove),
-                ))
-                  store.removeConnection(connection.id);
-                setRemove(null);
-              })
-            }
+      <AnimatePresence initial={false}>
+        {remove && (
+          <motion.div
+            key="presence"
+            {...appear("drop")}
+            role="alert"
+            className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/40 p-3 text-sm"
           >
-            Entfernen
-          </Button>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setRemove(null)}>
-            Abbrechen
-          </Button>
-        </div>
-      )}
+            Profil, gespeichertes Passwort und zugehörige Verbindungen entfernen? Vorhandene
+            Datenbankdateien bleiben erhalten.
+            <Button
+              size="sm"
+              variant="destructive"
+              disabled={busy}
+              onClick={() =>
+                void action(async () => {
+                  await jdbcRemoveProfile(remove);
+                  const store = useConnectionsStore.getState();
+                  for (const connection of store.connections.filter(
+                    (connection) =>
+                      connection.kind === "jdbc" &&
+                      connection.connectionString === jdbcConnectionString(remove),
+                  ))
+                    store.removeConnection(connection.id);
+                  setRemove(null);
+                })
+              }
+            >
+              Entfernen
+            </Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setRemove(null)}>
+              Abbrechen
+            </Button>
+          </motion.div>
+        )}
+      </AnimatePresence>
       {input && (
         <form
           className="grid gap-4 rounded-lg border p-4 md:grid-cols-2"
@@ -385,11 +400,17 @@ export function JdbcManager() {
                 {jar.name}
               </label>
             ))}
-            {status.data?.jars.length === 0 && (
-              <p className="text-xs text-muted-foreground">
-                Zuerst die Hersteller-JAR importieren. JDBC-Treiber können mehrere JARs benötigen.
-              </p>
-            )}
+            <AnimatePresence initial={false}>
+              {status.data?.jars.length === 0 && (
+                <motion.p
+                  key="presence"
+                  {...appear("rise")}
+                  className="text-xs text-muted-foreground"
+                >
+                  Zuerst die Hersteller-JAR importieren. JDBC-Treiber können mehrere JARs benötigen.
+                </motion.p>
+              )}
+            </AnimatePresence>
           </fieldset>
           <label className="flex items-center gap-2 text-sm md:col-span-2">
             <Checkbox

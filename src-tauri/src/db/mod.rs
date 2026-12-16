@@ -37,6 +37,7 @@ pub mod import_source;
 pub mod index_metadata;
 pub(crate) mod influxdb;
 pub mod jdbc;
+pub(crate) mod json_stream;
 pub mod masking;
 pub(crate) mod mongo_shell;
 pub(crate) mod mongodb;
@@ -82,7 +83,9 @@ use pool::PoolState;
 pub use provider::DatabaseKind;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq, PartialOrd, Ord, Hash,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum SslMode {
     Disable,
@@ -618,6 +621,33 @@ pub trait TxSession: Send {
     }
 }
 
+pub struct RawQueryResult {
+    pub json: String,
+    pub row_count: u64,
+    pub rows_affected: Option<u64>,
+    #[allow(dead_code, reason = "verified by streaming JSON parity tests")]
+    pub truncated: bool,
+}
+
+impl RawQueryResult {
+    pub fn from_query_result(mut result: QueryResult, cap: Option<usize>) -> Result<Self, String> {
+        if let Some(cap) = cap {
+            result.truncated |= result.rows.len() > cap;
+            result.rows.truncate(cap);
+        }
+        let row_count = result.rows.len() as u64;
+        let rows_affected = result.rows_affected;
+        let truncated = result.truncated;
+        let json = serde_json::to_string(&result).map_err(|e| e.to_string())?;
+        Ok(Self {
+            json,
+            row_count,
+            rows_affected,
+            truncated,
+        })
+    }
+}
+
 #[async_trait]
 pub trait DatabaseAdapter: Send + Sync {
     async fn begin_transaction(&self) -> Result<Box<dyn TxSession>, String> {
@@ -669,6 +699,41 @@ pub trait DatabaseAdapter: Send + Sync {
         )
         .await
     }
+    async fn fetch_rows_json(
+        &self,
+        schema: &str,
+        table: &str,
+        filter: Option<&str>,
+        limit: i64,
+        offset: i64,
+        order_by: Option<&str>,
+        order_desc: bool,
+        is_view: bool,
+        allow_raw_filter: bool,
+    ) -> Result<String, String> {
+        let data = self
+            .fetch_rows(
+                schema,
+                table,
+                filter,
+                limit,
+                offset,
+                order_by,
+                order_desc,
+                is_view,
+                allow_raw_filter,
+            )
+            .await?;
+        serde_json::to_string(&data).map_err(|e| e.to_string())
+    }
+    async fn fetch_rows_after_json(
+        &self,
+        r: &transaction::TransactionTableRead,
+        after: &PageBoundary,
+    ) -> Result<String, String> {
+        let data = self.fetch_rows_after(r, after).await?;
+        serde_json::to_string(&data).map_err(|e| e.to_string())
+    }
     async fn count_rows(
         &self,
         schema: &str,
@@ -705,6 +770,28 @@ pub trait DatabaseAdapter: Send + Sync {
     async fn execute_query(&self, sql: &str) -> Result<QueryResult, String>;
     async fn execute_pooled_query(&self, sql: &str) -> Result<QueryResult, String> {
         self.execute_query(sql).await
+    }
+    async fn execute_query_json(
+        &self,
+        sql: &str,
+        cap: Option<usize>,
+    ) -> Result<RawQueryResult, String> {
+        let result = match cap {
+            Some(cap) => execution::with_row_limit(cap + 1, self.execute_query(sql)).await?,
+            None => self.execute_query(sql).await?,
+        };
+        RawQueryResult::from_query_result(result, cap)
+    }
+    async fn execute_pooled_query_json(
+        &self,
+        sql: &str,
+        cap: Option<usize>,
+    ) -> Result<RawQueryResult, String> {
+        let result = match cap {
+            Some(cap) => execution::with_row_limit(cap + 1, self.execute_pooled_query(sql)).await?,
+            None => self.execute_pooled_query(sql).await?,
+        };
+        RawQueryResult::from_query_result(result, cap)
     }
     async fn execute_query_with_params(
         &self,
@@ -1990,8 +2077,17 @@ pub(crate) fn attach_row_keys(rows: &mut [serde_json::Value], pk: &[String]) {
 }
 
 pub(crate) fn unique_column_names(columns: Vec<String>) -> Vec<String> {
+    let all_unique = if columns.len() <= 32 {
+        (1..columns.len()).all(|i| !columns[..i].iter().any(|prev| prev == &columns[i]))
+    } else {
+        let mut check = std::collections::HashSet::with_capacity(columns.len());
+        columns.iter().all(|c| check.insert(c.as_str()))
+    };
+    if all_unique {
+        return columns;
+    }
     let mut seen: std::collections::HashSet<String> = columns.iter().cloned().collect();
-    let mut used = std::collections::HashSet::new();
+    let mut used = std::collections::HashSet::with_capacity(columns.len());
     columns
         .into_iter()
         .map(|column| {

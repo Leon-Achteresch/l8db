@@ -83,19 +83,51 @@ export function liveChartRows(
   metric: LiveChartMetric,
   maxRows = 240,
 ): LiveChartRow[] {
-  const pick = LIVE_CHART_METRICS[metric].pick;
-  const bucket = Math.max(1, Math.ceil(points.length / maxRows));
+  const len = points.length;
+  if (len === 0) return [];
+  const bucket = Math.max(1, Math.ceil(len / maxRows));
   const rows: LiveChartRow[] = [];
-  for (let start = 0; start < points.length; start += bucket) {
-    const end = Math.min(points.length, start + bucket);
+  for (let start = 0; start < len; start += bucket) {
+    const end = Math.min(len, start + bucket);
     let a = 0;
     let b = 0;
     let c = 0;
-    for (let index = start; index < end; index++) {
-      const [x, y, z] = pick(points[index]);
-      a += x;
-      b += y;
-      c += z;
+    if (metric === "queries") {
+      for (let i = start; i < end; i++) {
+        const p = points[i];
+        a += p.queriesRead ?? 0;
+        b += p.queriesWrite ?? 0;
+        c += p.queriesOther ?? 0;
+      }
+    } else if (metric === "transactions") {
+      for (let i = start; i < end; i++) {
+        const p = points[i];
+        a += p.commits;
+        b += p.rollbacks;
+      }
+    } else if (metric === "rows") {
+      for (let i = start; i < end; i++) {
+        const p = points[i];
+        a += p.rowsRead;
+        b += p.rowsWritten;
+      }
+    } else if (metric === "blocks") {
+      for (let i = start; i < end; i++) {
+        const p = points[i];
+        a += p.blocksHit;
+        b += p.blocksRead;
+      }
+    } else if (metric === "cpu") {
+      for (let i = start; i < end; i++) {
+        a += points[i].cpu ?? 0;
+      }
+    } else {
+      for (let i = start; i < end; i++) {
+        const p = points[i];
+        a += p.connections;
+        b += p.activeSessions;
+        c += p.waitingLocks;
+      }
     }
     const size = end - start;
     rows.push({ at: points[end - 1].at, a: a / size, b: b / size, c: c / size });

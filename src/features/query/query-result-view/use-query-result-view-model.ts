@@ -189,7 +189,12 @@ export function useQueryResultViewModel({ text, runId, result, tables }: Options
     ],
     queryFn: fetchers.rows,
     enabled: Boolean(connection),
-    initialData: seedRows ? { columns, rows: result.rows.slice(0, rowLimit) } : undefined,
+    initialData: seedRows
+      ? {
+          columns,
+          rows: result.rows.length <= rowLimit ? result.rows : result.rows.slice(0, rowLimit),
+        }
+      : undefined,
     placeholderData: keepPreviousData,
     staleTime: Number.POSITIVE_INFINITY,
   });

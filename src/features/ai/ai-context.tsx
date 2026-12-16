@@ -1,10 +1,12 @@
 import { Plug, Search, Sparkles } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { ProviderLogo } from "@/components/provider-logo";
 import type { StoredServer } from "@/lib/ai/store";
 import { providerFor } from "@/lib/connection-url";
 import type { SavedConnection } from "@/lib/connections";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { appear, presence } from "@/lib/motion-presets";
 import { searchMatcher } from "@/lib/regex-search/patterns";
 import { cn } from "@/lib/utils";
 import { AiContextRow as Row } from "./ai-context-row";
@@ -73,11 +75,17 @@ export function AiContext({
             autoComplete="off"
             className="h-full min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
           />
-          {mentioned.length > 0 && (
-            <span className="text-[10px] text-muted-foreground tabular-nums">
-              {mentioned.length + (activeId ? 1 : 0)}
-            </span>
-          )}
+          <AnimatePresence initial={false}>
+            {mentioned.length > 0 && (
+              <motion.span
+                key="presence"
+                {...presence("fade")}
+                className="text-[10px] text-muted-foreground tabular-nums"
+              >
+                {mentioned.length + (activeId ? 1 : 0)}
+              </motion.span>
+            )}
+          </AnimatePresence>
         </div>
         <p className={heading}>Verbindungen</p>
         {visible.map((connection) => {
@@ -101,8 +109,20 @@ export function AiContext({
             />
           );
         })}
-        {connections.length === 0 && <p className={empty}>Noch keine Verbindungen vorhanden.</p>}
-        {connections.length > 0 && visible.length === 0 && <p className={empty}>Keine Treffer.</p>}
+        <AnimatePresence initial={false}>
+          {connections.length === 0 && (
+            <motion.p key="presence" {...appear("rise")} className={empty}>
+              Noch keine Verbindungen vorhanden.
+            </motion.p>
+          )}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {connections.length > 0 && visible.length === 0 && (
+            <motion.p key="presence" {...appear("rise")} className={empty}>
+              Keine Treffer.
+            </motion.p>
+          )}
+        </AnimatePresence>
         <p className="mt-1 border-t px-2 pt-2 pb-1 text-[10px] text-muted-foreground">
           Die aktive Verbindung ist immer dabei.
         </p>
@@ -124,7 +144,13 @@ export function AiContext({
             onToggle={() => setSelectedSkills(toggle(selectedSkills, skill.path))}
           />
         ))}
-        {!skills.length && <p className={empty}>Keine lokalen Skills gefunden.</p>}
+        <AnimatePresence initial={false}>
+          {!skills.length && (
+            <motion.p key="presence" {...appear("rise")} className={empty}>
+              Keine lokalen Skills gefunden.
+            </motion.p>
+          )}
+        </AnimatePresence>
       </div>
       <p className={cn(heading, "mt-1 border-t pt-2.5")}>MCP-Server</p>
       {visibleServers.map((server) => (
@@ -137,7 +163,13 @@ export function AiContext({
           onToggle={() => setSelectedServers(toggle(selectedServers, server.id))}
         />
       ))}
-      {!visibleServers.length && <p className={empty}>Server unter Einstellungen hinzufügen.</p>}
+      <AnimatePresence initial={false}>
+        {!visibleServers.length && (
+          <motion.p key="presence" {...appear("rise")} className={empty}>
+            Server unter Einstellungen hinzufügen.
+          </motion.p>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

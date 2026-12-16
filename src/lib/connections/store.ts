@@ -1,12 +1,9 @@
 import { create } from "zustand";
-import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
+import { type PersistStorage, persist, type StorageValue } from "zustand/middleware";
 import { splitSecretParams, withSecretParams } from "@/lib/connection-export/export";
 import { type HostGroupRule, matchingHostRule } from "@/lib/connection-groups";
-import {
-  closeSshTunnel,
-  connectionInOtherWindow,
-  loadSecret as readKeychainSecret,
-} from "@/lib/db";
+import { closeSshTunnel, loadSecret as readKeychainSecret } from "@/lib/db/admin";
+import { connectionInOtherWindow } from "@/lib/db/windows";
 import {
   deleteSecret,
   extractUrlPassword,
@@ -196,28 +193,49 @@ function createId(): string {
   return Math.random().toString(36).slice(2);
 }
 
-const scrubbingStorage: StateStorage = {
-  getItem: (key) => window.localStorage.getItem(key),
+type PersistedConnections = {
+  connections: SavedConnection[];
+  activeId: string | null;
+  recentIds: string[];
+  favoriteServerKeys: string[];
+  serverOrder: string[];
+  collapsedServerKeys: string[];
+  hostGroupRules: HostGroupRule[];
+};
+
+const scrubbingStorage: PersistStorage<PersistedConnections> = {
+  getItem: (key) => {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw) as StorageValue<PersistedConnections>;
+    } catch {
+      return null;
+    }
+  },
   setItem: (key, value) => {
     try {
-      const parsed = JSON.parse(value) as {
-        state?: { connections?: SavedConnection[] };
-      };
-      const connections = parsed?.state?.connections;
-      if (Array.isArray(connections)) {
-        for (const connection of connections) {
-          if (typeof connection?.connectionString === "string") {
-            const scrubbed = scrubUrlPassword(connection.connectionString);
-            const { value, secrets } = splitSecretParams(scrubbed);
-            querySecretInKeychain(connection, secrets);
-            connection.connectionString = value;
+      const connections = value?.state?.connections;
+      const scrubbedState = Array.isArray(connections)
+        ? {
+            ...value.state,
+            connections: connections.map((connection) => {
+              let nextString = connection.connectionString;
+              if (typeof nextString === "string") {
+                const scrubbed = scrubUrlPassword(nextString);
+                const split = splitSecretParams(scrubbed);
+                querySecretInKeychain(connection, split.secrets);
+                nextString = split.value;
+              }
+              if (nextString === connection.connectionString && !("tunnelPort" in connection))
+                return connection;
+              const copy = { ...connection, connectionString: nextString };
+              if ("tunnelPort" in copy) copy.tunnelPort = null;
+              return copy;
+            }),
           }
-          if ("tunnelPort" in connection) {
-            connection.tunnelPort = null;
-          }
-        }
-      }
-      window.localStorage.setItem(key, JSON.stringify(parsed));
+        : value.state;
+      window.localStorage.setItem(key, JSON.stringify({ ...value, state: scrubbedState }));
     } catch {
       throw new Error("Verbindungen konnten nicht sicher gespeichert werden.");
     }
@@ -348,7 +366,7 @@ export const useConnectionsStore = create<ConnectionsState>()(
     }),
     {
       name: "l8db.connections",
-      storage: createJSONStorage(() => scrubbingStorage),
+      storage: scrubbingStorage,
       partialize: (state) => ({
         connections: state.connections.filter((connection) => !connection.temporary),
         activeId: isMainWindow ? restorableActiveId(state) : readStoredActiveId(),
