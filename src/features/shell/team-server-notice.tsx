@@ -11,7 +11,7 @@ export function TeamServerNotice() {
   const state = useTeamStore((store) => store.serverStatus?.state);
   const url = useTeamStore((store) => store.serverStatus?.url ?? "");
   const managed = useOrganizationStore((store) => Boolean(store.policy?.teamServer));
-  const due = state === "expired" || (managed && state === "signedOut");
+  const due = state === "expired" && !managed;
 
   useEffect(() => {
     if (!due) {

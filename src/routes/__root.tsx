@@ -30,6 +30,12 @@ import { useDashboardChoiceStore } from "@/lib/dashboards/choice";
 import { useFeatureVideoStore } from "@/lib/feature-videos/store";
 import { useTasksStore } from "@/lib/tasks";
 
+const TeamServerGate = lazy(() =>
+  import("@/features/shell/team-server-gate").then(({ TeamServerGate }) => ({
+    default: TeamServerGate,
+  })),
+);
+
 const FeatureVideoHost = lazy(() =>
   import("@/features/updates/feature-video-host").then(({ FeatureVideoHost }) => ({
     default: FeatureVideoHost,
@@ -126,6 +132,9 @@ function RootComponent() {
             </Suspense>
           )}
           {isMainWindow && <TeamServerNotice />}
+          <Suspense fallback={null}>
+            <TeamServerGate />
+          </Suspense>
           <Toaster />
         </TooltipProvider>
       </ThemeProvider>
