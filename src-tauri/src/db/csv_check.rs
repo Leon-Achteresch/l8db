@@ -109,6 +109,13 @@ pub fn check(
         return Ok(report);
     }
     let mut rows = super::import_source::open_csv_records(&request.source, cancel.clone())?;
+    let required_columns: Vec<(usize, &str)> = request
+        .columns
+        .iter()
+        .filter(|column| !column.nullable)
+        .map(|column| (column.index, column.name.as_str()))
+        .collect();
+    let mut is_null = Vec::with_capacity(request.expected_columns);
     let mut header = request.source.has_header;
     progress(0);
     loop {
@@ -116,8 +123,8 @@ pub fn check(
             report.status = "cancelled";
             break;
         }
-        let (line, values) = match rows.next_record() {
-            Ok(Some(row)) => row,
+        let line = match rows.next_record_nulls(&mut is_null) {
+            Ok(Some(line)) => line,
             Ok(None) => break,
             Err(error) => {
                 if cancel.is_cancelled() {
@@ -137,7 +144,7 @@ pub fn check(
         };
         if header {
             header = false;
-            if values.len() != request.expected_columns {
+            if is_null.len() != request.expected_columns {
                 report.issue(0, line, None, "structure", || {
                     "Kopfzeile hat eine andere Spaltenzahl als die Vorschau.".into()
                 });
@@ -146,18 +153,18 @@ pub fn check(
         }
         report.checked_rows += 1;
         let row = report.checked_rows;
-        if values.len() != request.expected_columns {
+        if is_null.len() != request.expected_columns {
             report.issue(row, line, None, "structure", || {
                 format!(
                     "{} statt {} CSV-Spalten.",
-                    values.len(),
+                    is_null.len(),
                     request.expected_columns
                 )
             });
         }
-        for column in &request.columns {
-            if !column.nullable && matches!(values.get(column.index), Some(None)) {
-                report.issue(row, line, Some(&column.name), "not_null", || {
+        for &(index, name) in &required_columns {
+            if is_null.get(index).copied() == Some(true) {
+                report.issue(row, line, Some(name), "not_null", || {
                     "Darf nicht NULL sein.".into()
                 });
             }

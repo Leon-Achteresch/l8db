@@ -3,7 +3,7 @@ use super::provider::DatabaseKind;
 use super::{create_adapter_from_string, execution, snapshot, TableData};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -203,6 +203,26 @@ fn index(
     Ok(result)
 }
 
+fn index_right(
+    rows: Vec<Keyed>,
+    keys: &[String],
+    side: &str,
+) -> Result<HashMap<String, Box<str>>, String> {
+    let mut result = HashMap::with_capacity(rows.len());
+    for (key, text) in rows {
+        let key = key.map_err(|column| {
+            format!("Seite {side}: Schlüsselspalte {column} enthält NULL oder fehlt.")
+        })?;
+        if result.insert(key, text).is_some() {
+            return Err(format!(
+                "Seite {side}: Schlüssel ({}) kommt mehrfach vor.",
+                keys.join(", ")
+            ));
+        }
+    }
+    Ok(result)
+}
+
 fn parse(text: &str) -> Result<Value, String> {
     serde_json::from_str(text).map_err(|error| error.to_string())
 }
@@ -233,7 +253,7 @@ pub async fn compare(
         }
     }
     let left = index(left.rows, &request.key_columns, "links")?;
-    let mut right = index(right.rows, &request.key_columns, "rechts")?;
+    let mut right = index_right(right.rows, &request.key_columns, "rechts")?;
     let mut result = CompareResult {
         rows: vec![],
         counts: Counts::default(),
@@ -249,49 +269,75 @@ pub async fn compare(
             result.counts.equal += 1;
             continue;
         }
+        if other.is_none() {
+            result.counts.only_left += 1;
+            if result.details_truncated {
+                continue;
+            }
+            let row = parse(&text)?;
+            let key_values: serde_json::Map<String, Value> = request
+                .key_columns
+                .iter()
+                .map(|name| (name.clone(), row[name].clone()))
+                .collect();
+            let detail = json!({ "keyText": key, "keyValues": key_values, "category": "only_left", "left": row, "right": null, "differences": [] });
+            append_detail(&mut result, detail, &mut detail_bytes);
+            continue;
+        }
         let row = parse(&text)?;
         let other = other.as_deref().map(parse).transpose()?;
         let differences: Vec<Value> = compare_columns
             .iter()
             .filter_map(|column| {
                 other.as_ref().and_then(|other| {
-                    (canonical(&row[column]) != canonical(&other[column])).then(
-                        || json!({ "column": column, "left": row[column], "right": other[column] }),
-                    )
+                    let left_val = &row[column];
+                    let right_val = &other[column];
+                    if left_val == right_val {
+                        return None;
+                    }
+                    (canonical(left_val) != canonical(right_val))
+                        .then(|| json!({ "column": column, "left": left_val, "right": right_val }))
                 })
             })
             .collect();
-        let category = if other.is_none() {
-            result.counts.only_left += 1;
-            "only_left"
-        } else if differences.is_empty() {
+        if differences.is_empty() {
             result.counts.equal += 1;
             continue;
-        } else {
-            result.counts.changed += 1;
-            "changed"
-        };
+        }
+        result.counts.changed += 1;
+        if result.details_truncated {
+            continue;
+        }
         let key_values: serde_json::Map<String, Value> = request
             .key_columns
             .iter()
             .map(|name| (name.clone(), row[name].clone()))
             .collect();
-        let detail = json!({ "keyText": key, "keyValues": key_values, "category": category, "left": row, "right": other, "differences": differences });
+        let detail = json!({ "keyText": key, "keyValues": key_values, "category": "changed", "left": row, "right": other, "differences": differences });
         append_detail(&mut result, detail, &mut detail_bytes);
     }
-    for (key, text) in right {
-        result.counts.only_right += 1;
-        let row = parse(&text)?;
-        let key_values: serde_json::Map<String, Value> = request
-            .key_columns
-            .iter()
-            .map(|name| (name.clone(), row[name].clone()))
-            .collect();
-        append_detail(
-            &mut result,
-            json!({ "keyText": key, "keyValues": key_values, "category": "only_right", "left": null, "right": row, "differences": [] }),
-            &mut detail_bytes,
-        );
+    if !right.is_empty() {
+        result.counts.only_right += right.len();
+        if !result.details_truncated {
+            let mut remaining: Vec<(String, Box<str>)> = right.into_iter().collect();
+            remaining.sort_by(|a, b| a.0.cmp(&b.0));
+            for (key, text) in remaining {
+                if result.details_truncated {
+                    break;
+                }
+                let row = parse(&text)?;
+                let key_values: serde_json::Map<String, Value> = request
+                    .key_columns
+                    .iter()
+                    .map(|name| (name.clone(), row[name].clone()))
+                    .collect();
+                append_detail(
+                    &mut result,
+                    json!({ "keyText": key, "keyValues": key_values, "category": "only_right", "left": null, "right": row, "differences": [] }),
+                    &mut detail_bytes,
+                );
+            }
+        }
     }
     if execution::cancellation_token().is_cancelled() {
         return Err("Vergleich abgebrochen; kein vollständiges Ergebnis.".into());

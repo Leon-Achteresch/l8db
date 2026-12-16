@@ -6,7 +6,7 @@ use std::time::Duration;
 use bb8::Pool;
 use bb8_postgres::PostgresConnectionManager;
 use postgres_native_tls::MakeTlsConnector;
-use tokio::sync::{Mutex, OnceCell};
+use tokio::sync::{Mutex, OnceCell, RwLock};
 
 use super::connection::{connection_base, connection_key, tls_connector};
 
@@ -18,12 +18,18 @@ pub enum PoolUse {
     Metadata,
 }
 
-type PoolEntry = Arc<OnceCell<PgPool>>;
+#[derive(Default)]
+struct PoolSlot {
+    pool: OnceCell<PgPool>,
+    warmup: Mutex<()>,
+}
+
+type PoolEntry = Arc<PoolSlot>;
 type SharedEntry = Arc<OnceCell<Arc<dyn Any + Send + Sync>>>;
 
 pub struct PoolManager {
-    pools: Mutex<HashMap<(String, PoolUse, u64, u16), PoolEntry>>,
-    shared: Mutex<HashMap<String, SharedEntry>>,
+    pools: RwLock<HashMap<(String, PoolUse, u64, u16), PoolEntry>>,
+    shared: RwLock<HashMap<String, SharedEntry>>,
     ports: std::sync::Mutex<HashMap<u16, HashSet<String>>>,
     sources: std::sync::Mutex<HashMap<String, HashSet<String>>>,
     seal_files: bool,
@@ -60,8 +66,8 @@ impl Default for PoolManager {
 impl PoolManager {
     pub fn new() -> Self {
         Self {
-            pools: Mutex::new(HashMap::new()),
-            shared: Mutex::new(HashMap::new()),
+            pools: RwLock::new(HashMap::new()),
+            shared: RwLock::new(HashMap::new()),
             ports: std::sync::Mutex::new(HashMap::new()),
             sources: std::sync::Mutex::new(HashMap::new()),
             seal_files: false,
@@ -79,23 +85,29 @@ impl PoolManager {
         ssl: &super::connection::PgTls,
         pool_use: PoolUse,
     ) -> Result<PgPool, String> {
-        let pool = self.pool(connection_key, config, ssl, pool_use).await?;
+        let (slot, pool) = self
+            .pool_slot(connection_key, config, ssl, pool_use)
+            .await?;
         if pool.state().connections == 0 {
-            let timeout = super::execution::connection_duration();
-            let conn = tokio::time::timeout(timeout, pool.dedicated_connection())
-                .await
-                .map_err(|_| {
-                    format!(
-                        "Verbindung fehlgeschlagen: Zeitüberschreitung nach {} s",
-                        timeout.as_secs()
-                    )
-                })?
-                .map_err(|e| format!("Verbindung fehlgeschlagen: {}", super::map_pg_err(e)))?;
-            let _ = pool.add(conn);
+            let _warmup = slot.warmup.lock().await;
+            if pool.state().connections == 0 {
+                let timeout = super::execution::connection_duration();
+                let conn = tokio::time::timeout(timeout, pool.dedicated_connection())
+                    .await
+                    .map_err(|_| {
+                        format!(
+                            "Verbindung fehlgeschlagen: Zeitüberschreitung nach {} s",
+                            timeout.as_secs()
+                        )
+                    })?
+                    .map_err(|e| format!("Verbindung fehlgeschlagen: {}", super::map_pg_err(e)))?;
+                let _ = pool.add(conn);
+            }
         }
         Ok(pool)
     }
 
+    #[cfg(test)]
     async fn pool(
         &self,
         connection_key: &str,
@@ -103,24 +115,42 @@ impl PoolManager {
         ssl: &super::connection::PgTls,
         pool_use: PoolUse,
     ) -> Result<PgPool, String> {
+        self.pool_slot(connection_key, config, ssl, pool_use)
+            .await
+            .map(|(_, pool)| pool)
+    }
+
+    async fn pool_slot(
+        &self,
+        connection_key: &str,
+        config: tokio_postgres::Config,
+        ssl: &super::connection::PgTls,
+        pool_use: PoolUse,
+    ) -> Result<(PoolEntry, PgPool), String> {
         let timeout = super::execution::connection_duration();
+        let secs = timeout.as_secs();
+        let transport_port = super::neon_websocket::managed_port(&config);
+        let lookup = (connection_key.to_string(), pool_use, secs, transport_port);
         let entry = {
-            let secs = timeout.as_secs();
-            let transport_port = super::neon_websocket::managed_port(&config);
-            let mut pools = self.pools.lock().await;
-            pools.retain(|(key, _, entry_secs, entry_port), _| {
-                key != connection_key || (*entry_secs == secs && *entry_port == transport_port)
-            });
-            pools
-                .entry((connection_key.to_string(), pool_use, secs, transport_port))
-                .or_default()
-                .clone()
+            let pools = self.pools.read().await;
+            pools.get(&lookup).cloned()
         };
-        entry
+        let entry = match entry {
+            Some(existing) => existing,
+            None => {
+                let mut pools = self.pools.write().await;
+                pools.retain(|(key, _, entry_secs, entry_port), _| {
+                    key != connection_key || (*entry_secs == secs && *entry_port == transport_port)
+                });
+                pools.entry(lookup).or_default().clone()
+            }
+        };
+        let pool = entry
+            .pool
             .get_or_try_init(|| async {
                 let manager = PostgresConnectionManager::new(config, tls_connector(ssl)?);
                 Pool::builder()
-                    .max_size(if pool_use == PoolUse::Query { 8 } else { 2 })
+                    .max_size(if pool_use == PoolUse::Query { 8 } else { 4 })
                     .min_idle(Some(0))
                     .connection_timeout(timeout)
                     .idle_timeout(Some(Duration::from_secs(60)))
@@ -128,8 +158,9 @@ impl PoolManager {
                     .await
                     .map_err(|e| format!("Connection Pool konnte nicht erstellt werden: {e}"))
             })
-            .await
-            .cloned()
+            .await?
+            .clone();
+        Ok((entry, pool))
     }
 
     pub async fn shared<T, F, Fut>(&self, connection_key: &str, init: F) -> Result<Arc<T>, String>
@@ -138,12 +169,16 @@ impl PoolManager {
         F: FnOnce() -> Fut,
         Fut: std::future::Future<Output = Result<T, String>>,
     {
-        let cell = {
-            let mut shared = self.shared.lock().await;
-            shared
-                .entry(connection_key.to_string())
-                .or_default()
-                .clone()
+        let existing = self.shared.read().await.get(connection_key).cloned();
+        let cell = match existing {
+            Some(cell) => cell,
+            None => {
+                let mut shared = self.shared.write().await;
+                shared
+                    .entry(connection_key.to_string())
+                    .or_default()
+                    .clone()
+            }
         };
         cell.get_or_try_init(|| async {
             let created: Arc<dyn Any + Send + Sync> = Arc::new(init().await?);
@@ -161,7 +196,7 @@ impl PoolManager {
         connection_key: &str,
     ) -> Option<Arc<T>> {
         self.shared
-            .lock()
+            .read()
             .await
             .get(connection_key)?
             .get()?
@@ -200,11 +235,11 @@ impl PoolManager {
     pub async fn remove_connection(&self, connection_key: &str) {
         let base = connection_base(connection_key);
         self.pools
-            .lock()
+            .write()
             .await
             .retain(|(key, _, _, _), _| !key.starts_with(base));
         self.shared
-            .lock()
+            .write()
             .await
             .retain(|key, _| !key.starts_with(base));
         if let Ok(mut ports) = self.ports.lock() {
@@ -235,12 +270,12 @@ impl PoolManager {
 
     pub async fn remove_pool(&self, connection_key: &str) {
         self.pools
-            .lock()
+            .write()
             .await
             .retain(|(key, _, _, _), _| key != connection_key);
         let prefix = format!("{connection_key}#");
         self.shared
-            .lock()
+            .write()
             .await
             .retain(|key, _| key != connection_key && !key.starts_with(&prefix));
     }
@@ -351,10 +386,10 @@ mod tests {
         let second = open(&pools, tunneled, Some("reports")).await;
         let third = open(&pools, hostaddr, None).await;
         let kept = open(&pools, direct, None).await;
-        assert_eq!(pools.shared.lock().await.len(), 8);
+        assert_eq!(pools.shared.read().await.len(), 8);
         assert!(!pools.ports.lock().unwrap().contains_key(&51000));
         pools.remove_port(50123).await;
-        assert_eq!(pools.shared.lock().await.len(), 2);
+        assert_eq!(pools.shared.read().await.len(), 2);
         assert_eq!(Arc::strong_count(&first), 1);
         assert_eq!(Arc::strong_count(&second), 1);
         assert_eq!(Arc::strong_count(&third), 1);
@@ -364,7 +399,7 @@ mod tests {
         let key = super::super::connection::connection_key(direct, Some("other"));
         pools.remove_connection(&key).await;
         assert_eq!(Arc::strong_count(&kept), 1);
-        assert!(pools.shared.lock().await.is_empty());
+        assert!(pools.shared.read().await.is_empty());
         assert!(pools.ports.lock().unwrap().is_empty());
     }
 
@@ -432,7 +467,7 @@ mod tests {
             "pool release: {CONNECTIONS} connections on 500 ports; track per adapter median {:.3} µs p95 {:.3} µs; closing one port (4 connections) median {:.3} ms p95 {:.3} ms; nothing retained afterwards",
             hot[100], hot[190], closes[250], closes[475]
         );
-        assert!(pools.shared.lock().await.is_empty());
+        assert!(pools.shared.read().await.is_empty());
         assert!(pools.ports.lock().unwrap().is_empty());
         assert!(hot[190] < 20.0, "track p95 {} µs", hot[190]);
         assert!(closes[475] < 20.0, "close p95 {} ms", closes[475]);
@@ -575,7 +610,7 @@ mod tests {
             .await
             .expect("pool");
         {
-            let mut pools = manager.pools.lock().await;
+            let mut pools = manager.pools.write().await;
             let entry = pools
                 .keys()
                 .next()
@@ -593,7 +628,7 @@ mod tests {
             .pool("key", config, &Default::default(), PoolUse::Query)
             .await
             .expect("pool");
-        let pools = manager.pools.lock().await;
+        let pools = manager.pools.read().await;
         assert_eq!(
             pools.keys().filter(|(key, _, _, _)| key == "key").count(),
             1

@@ -49,17 +49,22 @@ pub fn open_rows(source: &CsvFileSource) -> Result<RowStream, String> {
             let objects = json_objects(&source.path, source.format)?;
             let keys = source.keys.clone();
             let indices = source.indices.clone();
+            let unique = (1..indices.len()).all(|i| !indices[..i].contains(&indices[i]));
             Box::new(objects.map(move |object| {
-                let object = object?;
-                indices
-                    .iter()
-                    .map(|index| {
-                        let key = keys
-                            .get(*index)
-                            .ok_or_else(|| format!("JSON-Feld {} fehlt.", index + 1))?;
-                        Ok(object.get(key).and_then(json_text))
-                    })
-                    .collect()
+                let mut object = object?;
+                let mut out = Vec::with_capacity(indices.len());
+                for &index in &indices {
+                    let key = keys
+                        .get(index)
+                        .ok_or_else(|| format!("JSON-Feld {} fehlt.", index + 1))?;
+                    let value = if unique {
+                        object.remove(key).and_then(json_text_owned)
+                    } else {
+                        object.get(key).and_then(json_text)
+                    };
+                    out.push(value);
+                }
+                Ok(out)
             }))
         }
         ImportFormat::Xlsx => {
@@ -88,16 +93,22 @@ fn select_columns<I>(
 where
     I: Iterator<Item = Result<SourceRow, String>> + Send,
 {
+    let unique = (1..indices.len()).all(|i| !indices[..i].contains(&indices[i]));
     rows.map(move |row| {
-        let row = row?;
-        indices
-            .iter()
-            .map(|index| match row.get(*index) {
-                Some(Some(text)) if text.is_empty() && empty_as_null => Ok(None),
-                Some(value) => Ok(value.clone()),
-                None => Ok(None),
-            })
-            .collect()
+        let mut row = row?;
+        let mut out = Vec::with_capacity(indices.len());
+        for &index in &indices {
+            let value = if unique {
+                row.get_mut(index).and_then(Option::take)
+            } else {
+                row.get(index).cloned().flatten()
+            };
+            match value {
+                Some(text) if text.is_empty() && empty_as_null => out.push(None),
+                other => out.push(other),
+            }
+        }
+        Ok(out)
     })
 }
 
@@ -195,6 +206,14 @@ pub fn json_text(value: &serde_json::Value) -> Option<String> {
     }
 }
 
+fn json_text_owned(value: serde_json::Value) -> Option<String> {
+    match value {
+        serde_json::Value::Null => None,
+        serde_json::Value::String(text) => Some(text),
+        other => Some(other.to_string()),
+    }
+}
+
 fn open_limited(path: &str, limit: u64, label: &str) -> Result<File, String> {
     let file = File::open(path).map_err(|error| error.to_string())?;
     let metadata = file.metadata().map_err(|error| error.to_string())?;
@@ -218,11 +237,12 @@ pub struct JsonObjects {
     started: bool,
     done: bool,
     record: usize,
+    line_buf: Vec<u8>,
 }
 
 fn json_objects(path: &str, format: ImportFormat) -> Result<JsonObjects, String> {
     let file = open_limited(path, MAX_FILE_BYTES, "JSON-Datei")?;
-    let mut reader = BufReader::new(file.take(MAX_FILE_BYTES + 1));
+    let mut reader = BufReader::with_capacity(64 * 1024, file.take(MAX_FILE_BYTES + 1));
     if reader
         .fill_buf()
         .map_err(|error| error.to_string())?
@@ -236,6 +256,7 @@ fn json_objects(path: &str, format: ImportFormat) -> Result<JsonObjects, String>
         started: false,
         done: false,
         record: 0,
+        line_buf: Vec::new(),
     })
 }
 
@@ -243,45 +264,50 @@ impl JsonObjects {
     fn peek(&mut self) -> Result<Option<u8>, String> {
         loop {
             let buffer = self.reader.fill_buf().map_err(|error| error.to_string())?;
-            let Some(&byte) = buffer.first() else {
+            if buffer.is_empty() {
                 return Ok(None);
-            };
-            if byte.is_ascii_whitespace() {
-                self.reader.consume(1);
-                continue;
             }
-            return Ok(Some(byte));
+            if let Some(pos) = buffer.iter().position(|byte| !byte.is_ascii_whitespace()) {
+                let byte = buffer[pos];
+                if pos > 0 {
+                    self.reader.consume(pos);
+                }
+                return Ok(Some(byte));
+            }
+            let len = buffer.len();
+            self.reader.consume(len);
         }
     }
 
-    fn line(&mut self) -> Result<Option<String>, String> {
+    fn read_non_empty_line(&mut self) -> Result<bool, String> {
         loop {
-            let mut bytes = Vec::new();
+            self.line_buf.clear();
             let read = (&mut self.reader)
                 .take(MAX_JSON_RECORD_BYTES as u64 + 1)
-                .read_until(b'\n', &mut bytes)
+                .read_until(b'\n', &mut self.line_buf)
                 .map_err(|error| error.to_string())?;
             if read == 0 {
-                return Ok(None);
+                return Ok(false);
             }
-            if bytes.len() > MAX_JSON_RECORD_BYTES {
+            if self.line_buf.len() > MAX_JSON_RECORD_BYTES {
                 return Err("JSON-Datensatz überschreitet 16 MiB.".into());
             }
-            let text = String::from_utf8(bytes)
+            let text = std::str::from_utf8(&self.line_buf)
                 .map_err(|_| "JSON-Datei ist kein gültiges UTF-8.".to_string())?;
             if !text.trim().is_empty() {
-                return Ok(Some(text));
+                return Ok(true);
             }
         }
     }
 
     fn element(&mut self) -> Result<Option<serde_json::Value>, String> {
         if self.format == ImportFormat::Ndjson {
-            return match self.line()? {
-                Some(line) => serde_json::from_str(&line)
+            return if self.read_non_empty_line()? {
+                serde_json::from_slice(&self.line_buf)
                     .map(Some)
-                    .map_err(|error| error.to_string()),
-                None => Ok(None),
+                    .map_err(|error| error.to_string())
+            } else {
+                Ok(None)
             };
         }
         if !self.started {

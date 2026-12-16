@@ -211,8 +211,12 @@ pub fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 }
 
 pub fn wildcard_template(template: &str) -> Result<String, String> {
-    let pattern = regex::Regex::new(r"\$\{(?:date|time|timestamp|now)(?:[:+\-|][^}]*)?\}")
-        .map_err(|e| e.to_string())?;
+    static PATTERN: std::sync::LazyLock<Result<regex::Regex, String>> =
+        std::sync::LazyLock::new(|| {
+            regex::Regex::new(r"\$\{(?:date|time|timestamp|now)(?:[:+\-|][^}]*)?\}")
+                .map_err(|e| e.to_string())
+        });
+    let pattern = PATTERN.as_ref().map_err(Clone::clone)?;
     Ok(pattern.replace_all(template, "*").into_owned())
 }
 

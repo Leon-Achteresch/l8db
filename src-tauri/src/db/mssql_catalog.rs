@@ -193,18 +193,9 @@ impl MssqlAdapter {
     ) -> Result<Vec<CatalogObject>, String> {
         let want = |kind: &str| types.iter().any(|item| item == kind);
         let s = lit(schema);
-        let mut out = Vec::new();
-        if want("table") {
-            self.catalog_tables(schema, &s, &mut out).await?;
-        }
-        if want("constraint") {
-            self.catalog_keys(schema, &s, &mut out).await?;
-            self.catalog_foreign_keys(schema, &s, &mut out).await?;
-            self.catalog_checks(schema, &s, &mut out).await?;
-        }
-        if want("index") {
-            self.catalog_indexes(schema, &s, &mut out).await?;
-        }
+        let want_table = want("table");
+        let want_constraint = want("constraint");
+        let want_index = want("index");
         let modules: Vec<(&str, &str)> = [
             ("V", "view"),
             ("P", "procedure"),
@@ -216,9 +207,64 @@ impl MssqlAdapter {
         .into_iter()
         .filter(|(_, kind)| want(kind))
         .collect();
-        if !modules.is_empty() {
-            self.catalog_modules(schema, &s, &modules, &mut out).await?;
-        }
+        let (tables_out, keys_out, fks_out, checks_out, indexes_out, modules_out) = tokio::try_join!(
+            async {
+                let mut buf = Vec::new();
+                if want_table {
+                    self.catalog_tables(schema, &s, &mut buf).await?;
+                }
+                Ok::<_, String>(buf)
+            },
+            async {
+                let mut buf = Vec::new();
+                if want_constraint {
+                    self.catalog_keys(schema, &s, &mut buf).await?;
+                }
+                Ok::<_, String>(buf)
+            },
+            async {
+                let mut buf = Vec::new();
+                if want_constraint {
+                    self.catalog_foreign_keys(schema, &s, &mut buf).await?;
+                }
+                Ok::<_, String>(buf)
+            },
+            async {
+                let mut buf = Vec::new();
+                if want_constraint {
+                    self.catalog_checks(schema, &s, &mut buf).await?;
+                }
+                Ok::<_, String>(buf)
+            },
+            async {
+                let mut buf = Vec::new();
+                if want_index {
+                    self.catalog_indexes(schema, &s, &mut buf).await?;
+                }
+                Ok::<_, String>(buf)
+            },
+            async {
+                let mut buf = Vec::new();
+                if !modules.is_empty() {
+                    self.catalog_modules(schema, &s, &modules, &mut buf).await?;
+                }
+                Ok::<_, String>(buf)
+            },
+        )?;
+        let mut out = Vec::with_capacity(
+            tables_out.len()
+                + keys_out.len()
+                + fks_out.len()
+                + checks_out.len()
+                + indexes_out.len()
+                + modules_out.len(),
+        );
+        out.extend(tables_out);
+        out.extend(keys_out);
+        out.extend(fks_out);
+        out.extend(checks_out);
+        out.extend(indexes_out);
+        out.extend(modules_out);
         Ok(out)
     }
 
@@ -228,31 +274,28 @@ impl MssqlAdapter {
         s: &str,
         out: &mut Vec<CatalogObject>,
     ) -> Result<(), String> {
-        let tables = self
-            .rows(&format!(
-                "SELECT t.name, CAST(DATABASEPROPERTYEX(DB_NAME(), 'Collation') AS nvarchar(128)) \
-                 FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id \
-                 WHERE s.name = {s} AND t.is_ms_shipped = 0 ORDER BY t.name"
-            ))
-            .await?;
+        let tables_sql = format!(
+            "SELECT t.name, CAST(DATABASEPROPERTYEX(DB_NAME(), 'Collation') AS nvarchar(128)) \
+             FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id \
+             WHERE s.name = {s} AND t.is_ms_shipped = 0 ORDER BY t.name"
+        );
+        let columns_sql = format!(
+            "SELECT t.name, c.name, ty.name, CAST(c.max_length AS int), CAST(c.precision AS int), \
+                    CAST(c.scale AS int), CAST(c.is_nullable AS int), c.collation_name, \
+                    CAST(ic.seed_value AS nvarchar(40)), CAST(ic.increment_value AS nvarchar(40)), \
+                    cc.definition, CAST(ISNULL(cc.is_persisted, 0) AS int), dc.definition, NULL, \
+                    CAST(ty.is_user_defined AS int), SCHEMA_NAME(ty.schema_id) \
+             FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id \
+             JOIN sys.columns c ON c.object_id = t.object_id \
+             JOIN sys.types ty ON ty.user_type_id = c.user_type_id \
+             LEFT JOIN sys.identity_columns ic ON ic.object_id = c.object_id AND ic.column_id = c.column_id \
+             LEFT JOIN sys.computed_columns cc ON cc.object_id = c.object_id AND cc.column_id = c.column_id \
+             LEFT JOIN sys.default_constraints dc ON dc.parent_object_id = c.object_id AND dc.parent_column_id = c.column_id \
+             WHERE s.name = {s} AND t.is_ms_shipped = 0 \
+             ORDER BY t.name, c.column_id"
+        );
+        let (tables, columns) = tokio::try_join!(self.rows(&tables_sql), self.rows(&columns_sql))?;
         let collation = tables.first().map(|row| text(row, 1)).unwrap_or_default();
-        let columns = self
-            .rows(&format!(
-                "SELECT t.name, c.name, ty.name, CAST(c.max_length AS int), CAST(c.precision AS int), \
-                        CAST(c.scale AS int), CAST(c.is_nullable AS int), c.collation_name, \
-                        CAST(ic.seed_value AS nvarchar(40)), CAST(ic.increment_value AS nvarchar(40)), \
-                        cc.definition, CAST(ISNULL(cc.is_persisted, 0) AS int), dc.definition, NULL, \
-                        CAST(ty.is_user_defined AS int), SCHEMA_NAME(ty.schema_id) \
-                 FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id \
-                 JOIN sys.columns c ON c.object_id = t.object_id \
-                 JOIN sys.types ty ON ty.user_type_id = c.user_type_id \
-                 LEFT JOIN sys.identity_columns ic ON ic.object_id = c.object_id AND ic.column_id = c.column_id \
-                 LEFT JOIN sys.computed_columns cc ON cc.object_id = c.object_id AND cc.column_id = c.column_id \
-                 LEFT JOIN sys.default_constraints dc ON dc.parent_object_id = c.object_id AND dc.parent_column_id = c.column_id \
-                 WHERE s.name = {s} AND t.is_ms_shipped = 0 \
-                 ORDER BY t.name, c.column_id"
-            ))
-            .await?;
         let mut by_table: BTreeMap<String, Vec<String>> = tables
             .iter()
             .map(|row| (text(row, 0), Vec::new()))

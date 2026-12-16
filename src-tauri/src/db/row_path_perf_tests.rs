@@ -95,6 +95,35 @@ fn report(name: &str, sample: &Sample) {
     );
 }
 
+async fn measure_json<F, Fut>(runs: usize, mut run: F) -> Sample
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<String, String>>,
+{
+    let mut best: Option<Sample> = None;
+    for _ in 0..runs {
+        let before = ALLOCATIONS.load(Ordering::Relaxed);
+        let start = Instant::now();
+        let json = run().await.expect("query");
+        let time = start.elapsed();
+        let allocations = ALLOCATIONS.load(Ordering::Relaxed) - before;
+        let rows = serde_json::from_str::<serde_json::Value>(&json)
+            .ok()
+            .and_then(|v| v.get("rows").and_then(|r| r.as_array()).map(Vec::len))
+            .unwrap_or(0);
+        let sample = Sample {
+            time,
+            allocations,
+            bytes: json.len(),
+            rows,
+        };
+        if best.as_ref().is_none_or(|b| sample.time < b.time) {
+            best = Some(sample);
+        }
+    }
+    best.expect("runs")
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
 async fn perf_row_path() {
@@ -108,6 +137,16 @@ async fn perf_row_path() {
         .await,
     );
     report(
+        "sqlite execute_query_json SELECT * (100k x 20)",
+        &measure_json(5, || async {
+            sqlite
+                .execute_query_json("SELECT * FROM wide", Some(MAX_RESULT_ROWS))
+                .await
+                .map(|r| r.json)
+        })
+        .await,
+    );
+    report(
         "sqlite fetch_rows page 5000",
         &measure(5, || {
             sqlite.fetch_rows("main", "wide", None, 5000, 0, None, false, false, false)
@@ -115,9 +154,23 @@ async fn perf_row_path() {
         .await,
     );
     report(
+        "sqlite fetch_rows_json page 5000",
+        &measure_json(5, || {
+            sqlite.fetch_rows_json("main", "wide", None, 5000, 0, None, false, false, false)
+        })
+        .await,
+    );
+    report(
         "sqlite fetch_rows page 100",
         &measure(5, || {
             sqlite.fetch_rows("main", "wide", None, 100, 0, None, false, false, false)
+        })
+        .await,
+    );
+    report(
+        "sqlite fetch_rows_json page 100",
+        &measure_json(5, || {
+            sqlite.fetch_rows_json("main", "wide", None, 100, 0, None, false, false, false)
         })
         .await,
     );
@@ -143,6 +196,90 @@ async fn perf_row_path() {
             &measure(5, || capped_query(duck.execute_query("SELECT * FROM wide"))).await,
         );
     }
+}
+
+#[tokio::test]
+async fn streaming_json_matches_struct_serialization_and_caps_allocations() {
+    let sqlite = seeded_sqlite(250).await;
+    let sqlite = sqlite.as_ref();
+
+    let expected_page = sqlite
+        .fetch_rows(
+            "main",
+            "wide",
+            None,
+            100,
+            10,
+            Some("id"),
+            true,
+            false,
+            false,
+        )
+        .await
+        .expect("fetch_rows");
+    let mut page_allocs = u64::MAX;
+    let mut actual_page_json = String::new();
+    for _ in 0..5 {
+        let before_allocs = ALLOCATIONS.load(Ordering::Relaxed);
+        actual_page_json = sqlite
+            .fetch_rows_json(
+                "main",
+                "wide",
+                None,
+                100,
+                10,
+                Some("id"),
+                true,
+                false,
+                false,
+            )
+            .await
+            .expect("fetch_rows_json");
+        page_allocs = page_allocs.min(ALLOCATIONS.load(Ordering::Relaxed) - before_allocs);
+    }
+    let expected_page_json = serde_json::to_string(&expected_page).expect("expected json");
+    let expected_page_val: serde_json::Value =
+        serde_json::from_str(&expected_page_json).expect("expected json parse");
+    let actual_page_val: serde_json::Value =
+        serde_json::from_str(&actual_page_json).expect("actual json");
+    assert_eq!(actual_page_val, expected_page_val);
+    assert!(
+        page_allocs < 600,
+        "fetch_rows_json should stay under 600 allocations for 100x20 rows, got {page_allocs}"
+    );
+
+    let expected_query = capped_query(sqlite.execute_query("SELECT * FROM wide LIMIT 50"))
+        .await
+        .expect("execute_query");
+    let actual_query_raw = sqlite
+        .execute_query_json("SELECT * FROM wide LIMIT 50", Some(MAX_RESULT_ROWS))
+        .await
+        .expect("execute_query_json");
+    let expected_q_json = serde_json::to_string(&expected_query).expect("expected query json");
+    let mut expected_q_val: serde_json::Value =
+        serde_json::from_str(&expected_q_json).expect("expected query json parse");
+    let mut actual_q_val: serde_json::Value =
+        serde_json::from_str(&actual_query_raw.json).expect("actual query json");
+    expected_q_val["execution_time_ms"] = serde_json::json!(0);
+    actual_q_val["execution_time_ms"] = serde_json::json!(0);
+    assert_eq!(actual_q_val, expected_q_val);
+
+    let probe = format!(
+        "WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < 100000) SELECT CASE WHEN i > {} THEN abs(-9223372036854775807 - 1 + 0 * i) ELSE i END AS v, 'x' AS w FROM s",
+        MAX_RESULT_ROWS + 1
+    );
+    let capped_raw = sqlite
+        .execute_query_json(&probe, Some(MAX_RESULT_ROWS))
+        .await
+        .expect("execute_query_json must stop past the cap");
+    assert!(capped_raw.truncated);
+    assert_eq!(capped_raw.row_count, MAX_RESULT_ROWS as u64);
+    let parsed: serde_json::Value = serde_json::from_str(&capped_raw.json).expect("capped json");
+    assert_eq!(parsed["truncated"], true);
+    assert_eq!(
+        parsed["rows"].as_array().map(Vec::len),
+        Some(MAX_RESULT_ROWS)
+    );
 }
 
 #[tokio::test]

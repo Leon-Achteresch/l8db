@@ -42,12 +42,16 @@ const SOURCE_FETCH_ROWS: u32 = 5000;
 
 type Line = Vec<String>;
 
+fn col(row: &[String], index: usize) -> &str {
+    row.get(index).map(String::as_str).unwrap_or("")
+}
+
 fn s(row: &[String], index: usize) -> String {
-    row.get(index).cloned().unwrap_or_default()
+    col(row, index).to_string()
 }
 
 fn i(row: &[String], index: usize) -> i64 {
-    s(row, index).trim().parse().unwrap_or(0)
+    col(row, index).trim().parse().unwrap_or(0)
 }
 
 fn fetch_lines(
@@ -72,18 +76,64 @@ fn fetch_lines(
                 .map(|(name, value)| (name.as_str(), value as &dyn oracle::sql_type::ToSql))
                 .collect();
             let mut out = Vec::new();
-            for row in stmt.query_named(&params).map_err(map_err)? {
+            let mut rows = stmt.query_named(&params).map_err(map_err)?;
+            let width = rows.column_info().len();
+            for row in rows.by_ref() {
                 let row = row.map_err(map_err)?;
-                out.push(
-                    (0..row.sql_values().len())
-                        .map(|index| {
-                            row.get::<usize, Option<String>>(index)
-                                .ok()
-                                .flatten()
-                                .unwrap_or_default()
-                        })
-                        .collect(),
-                );
+                let mut line = Vec::with_capacity(width);
+                for index in 0..width {
+                    line.push(
+                        row.get::<usize, Option<String>>(index)
+                            .ok()
+                            .flatten()
+                            .unwrap_or_default(),
+                    );
+                }
+                out.push(line);
+            }
+            Ok(out)
+        },
+    )
+}
+
+fn fetch_folded_sources(
+    conn: &Connection,
+    sql: &str,
+    array: u32,
+) -> Result<Vec<(String, String, String)>, String> {
+    crate::db::sql_log::logged(
+        "query",
+        sql,
+        |items: &Vec<(String, String, String)>| Some(items.len() as u64),
+        || {
+            let mut stmt = conn
+                .statement(sql)
+                .fetch_array_size(array)
+                .prefetch_rows(array + 1)
+                .build()
+                .map_err(map_err)?;
+            let mut out: Vec<(String, String, String)> = Vec::new();
+            for row in stmt.query(&[]).map_err(map_err)? {
+                let row = row.map_err(map_err)?;
+                let name = row
+                    .get::<usize, Option<String>>(0)
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default();
+                let source_type = row
+                    .get::<usize, Option<String>>(1)
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default();
+                let text = row
+                    .get::<usize, Option<String>>(2)
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default();
+                match out.last_mut() {
+                    Some((n, t, buf)) if *n == name && *t == source_type => buf.push_str(&text),
+                    _ => out.push((name, source_type, text)),
+                }
             }
             Ok(out)
         },
@@ -251,19 +301,19 @@ fn apply_nested_tables(objects: Vec<CatalogObject>, nested: &[Line]) -> Vec<Cata
 }
 
 pub(super) fn table_ddl(schema: &str, meta: &[String], lines: &[String]) -> String {
-    let temporary = s(meta, 1) == "Y";
+    let temporary = col(meta, 1) == "Y";
     let mut ddl = format!(
         "CREATE {}TABLE {}.{}\n(\n  {}\n)",
         if temporary { "GLOBAL TEMPORARY " } else { "" },
         quote(schema),
-        quote(&s(meta, 0)),
+        quote(col(meta, 0)),
         lines.join(",\n  ")
     );
-    if s(meta, 4) == "IOT" {
+    if col(meta, 4) == "IOT" {
         ddl.push_str(" ORGANIZATION INDEX");
     }
     if temporary {
-        ddl.push_str(if s(meta, 2) == "SYS$TRANSACTION" {
+        ddl.push_str(if col(meta, 2) == "SYS$TRANSACTION" {
             " ON COMMIT DELETE ROWS"
         } else {
             " ON COMMIT PRESERVE ROWS"
@@ -898,17 +948,18 @@ impl OracleAdapter {
             .await?;
         for r in &rows {
             let name = s(r, 0);
-            let refresh = if s(r, 3) == "NEVER" {
+            let refresh_method = col(r, 3);
+            let refresh = if refresh_method == "NEVER" {
                 "NEVER REFRESH".to_string()
             } else {
-                format!("REFRESH {} ON {}", s(r, 3), s(r, 2))
+                format!("REFRESH {refresh_method} ON {}", col(r, 2))
             };
-            let build = if s(r, 4) == "DEFERRED" {
+            let build = if col(r, 4) == "DEFERRED" {
                 "DEFERRED"
             } else {
                 "IMMEDIATE"
             };
-            let rewrite = if s(r, 5) == "Y" {
+            let rewrite = if col(r, 5) == "Y" {
                 "\nENABLE QUERY REWRITE"
             } else {
                 ""
@@ -917,7 +968,7 @@ impl OracleAdapter {
                 "CREATE MATERIALIZED VIEW {}.{}\nBUILD {build}\n{refresh}{rewrite}\nAS\n{}",
                 quote(schema),
                 quote(&name),
-                s(r, 1).trim().trim_end_matches(';').trim_end()
+                col(r, 1).trim().trim_end_matches(';').trim_end()
             );
             out.push(CatalogObject::new("materialized_view", name, None, ddl));
         }
@@ -944,26 +995,26 @@ impl OracleAdapter {
             )
             .await?
             .into_iter()
-            .filter(|r| names.is_none_or(|names| names.contains(&s(r, 0))))
+            .filter(|r| names.is_none_or(|names| names.iter().any(|n| n == col(r, 0))))
             .collect();
         for r in &rows {
             let name = s(r, 0);
-            let cache = s(r, 6);
+            let cache = col(r, 6);
             let cache_sql = if cache == "0" {
                 "NOCACHE".to_string()
             } else {
                 format!("CACHE {cache}")
             };
-            let cycle = if s(r, 4) == "Y" { "CYCLE" } else { "NOCYCLE" };
-            let order = if s(r, 5) == "Y" { "ORDER" } else { "NOORDER" };
+            let cycle = if col(r, 4) == "Y" { "CYCLE" } else { "NOCYCLE" };
+            let order = if col(r, 5) == "Y" { "ORDER" } else { "NOORDER" };
             let ddl = format!(
                 "CREATE SEQUENCE {}.{} START WITH {} INCREMENT BY {} MINVALUE {} MAXVALUE {} {cache_sql} {cycle} {order}",
                 quote(schema),
                 quote(&name),
-                s(r, 7),
-                s(r, 3),
-                s(r, 1),
-                s(r, 2)
+                col(r, 7),
+                col(r, 3),
+                col(r, 1),
+                col(r, 2)
             );
             out.push(
                 CatalogObject::new("sequence", name, None, ddl)
@@ -980,40 +1031,56 @@ impl OracleAdapter {
     }
 
     async fn catalog_source(&self, schema: &str, kinds: &[(&str, &str)]) -> Objects {
-        let mut out = Vec::new();
         let owner = lit(schema);
         let list = kinds
             .iter()
             .map(|(source, _)| lit(source))
             .collect::<Vec<_>>()
             .join(", ");
-        let triggers: HashMap<String, (String, String)> =
-            if kinds.iter().any(|(_, k)| *k == "trigger") {
-                self.plain_lines(format!(
-                "SELECT trigger_name, table_name, status FROM all_triggers WHERE owner = {owner}"
-            ))
-                .await?
-                .iter()
-                .map(|r| (s(r, 0), (s(r, 1), s(r, 2))))
-                .collect()
-            } else {
-                HashMap::new()
-            };
+        let need_triggers = kinds.iter().any(|(_, k)| *k == "trigger");
         let sql = format!(
-                "SELECT name, type, text FROM all_source WHERE owner = {owner} AND type IN ({list}) \
-                 AND name NOT LIKE 'BIN$%' AND name NOT LIKE 'SYS\\_PLSQL\\_%' ESCAPE '\\' AND name NOT LIKE 'SYSTP%' \
-                 ORDER BY type, name, line"
-            );
-        let rows = self
-            .run_meta(move |c| fetch_lines(c, &sql, &[], SOURCE_FETCH_ROWS))
-            .await?;
-        let mut current: Option<(String, String, String)> = None;
-        let flush = |entry: Option<(String, String, String)>, out: &mut Vec<CatalogObject>| {
-            let Some((name, source_type, text)) = entry else {
-                return;
-            };
+            "SELECT name, type, text FROM all_source WHERE owner = {owner} AND type IN ({list}) \
+             AND name NOT LIKE 'BIN$%' AND name NOT LIKE 'SYS\\_PLSQL\\_%' ESCAPE '\\' AND name NOT LIKE 'SYSTP%' \
+             ORDER BY type, name, line"
+        );
+        let (trigger_rows, folded) = tokio::try_join!(
+            async {
+                if need_triggers {
+                    self.plain_lines(format!(
+                        "SELECT trigger_name, table_name, status FROM all_triggers WHERE owner = {owner}"
+                    ))
+                    .await
+                } else {
+                    Ok(Vec::new())
+                }
+            },
+            self.run_meta(move |c| fetch_folded_sources(c, &sql, SOURCE_FETCH_ROWS)),
+        )?;
+        let triggers: HashMap<String, (String, String)> = trigger_rows
+            .into_iter()
+            .map(|mut r| {
+                let status = if r.len() > 2 {
+                    std::mem::take(&mut r[2])
+                } else {
+                    String::new()
+                };
+                let table = if r.len() > 1 {
+                    std::mem::take(&mut r[1])
+                } else {
+                    String::new()
+                };
+                let name = if !r.is_empty() {
+                    std::mem::take(&mut r[0])
+                } else {
+                    String::new()
+                };
+                (name, (table, status))
+            })
+            .collect();
+        let mut out = Vec::with_capacity(folded.len());
+        for (name, source_type, text) in folded {
             let Some((_, kind)) = kinds.iter().find(|(source, _)| *source == source_type) else {
-                return;
+                continue;
             };
             let ddl = create_script(schema, &name, &source_type, &text)
                 .trim_end()
@@ -1028,18 +1095,7 @@ impl OracleAdapter {
                 }
             }
             out.push(object);
-        };
-        for r in &rows {
-            let (name, source_type, text) = (s(r, 0), s(r, 1), s(r, 2));
-            match current.as_mut() {
-                Some((n, t, buf)) if *n == name && *t == source_type => buf.push_str(&text),
-                _ => {
-                    flush(current.take(), &mut out);
-                    current = Some((name, source_type, text));
-                }
-            }
         }
-        flush(current.take(), &mut out);
         Ok(out)
     }
 
@@ -1053,16 +1109,16 @@ impl OracleAdapter {
             .await?;
         for r in &rows {
             let name = s(r, 0);
-            let target_owner = s(r, 1);
+            let target_owner = col(r, 1);
             let mut target = if target_owner.is_empty() {
-                quote(&s(r, 2))
+                quote(col(r, 2))
             } else {
-                format!("{}.{}", quote(&target_owner), quote(&s(r, 2)))
+                format!("{}.{}", quote(target_owner), quote(col(r, 2)))
             };
-            let link = s(r, 3);
+            let link = col(r, 3);
             if !link.is_empty() {
                 target.push('@');
-                target.push_str(&link);
+                target.push_str(link);
             }
             let ddl = format!(
                 "CREATE OR REPLACE SYNONYM {}.{} FOR {target}",
@@ -1075,28 +1131,38 @@ impl OracleAdapter {
     }
 
     pub(super) async fn catalog_comments(&self, schema: &str, table: Option<&str>) -> Objects {
-        let mut out = Vec::new();
         let owner = ":owner";
         let only = only_table("table_name", table);
         let plain = plain_table(table);
         let mviews = only_table("mview_name", table);
-        let tables = self
-            .lines(format!(
-                "SELECT table_name, comments, 'TABLE' FROM all_tab_comments \
-                 WHERE owner = {owner}{only} AND comments IS NOT NULL AND table_name NOT LIKE 'BIN$%' AND {plain} \
-                 AND table_name NOT IN (SELECT mview_name FROM all_mviews WHERE owner = {owner}) \
-                 UNION ALL SELECT mview_name, comments, 'MATERIALIZED VIEW' FROM all_mview_comments \
-                 WHERE owner = {owner}{mviews} AND comments IS NOT NULL ORDER BY 1"
-            ), scope(schema, table))
-            .await?;
+        let (tables, columns) = tokio::try_join!(
+            self.lines(
+                format!(
+                    "SELECT table_name, comments, 'TABLE' FROM all_tab_comments \
+                     WHERE owner = {owner}{only} AND comments IS NOT NULL AND table_name NOT LIKE 'BIN$%' AND {plain} \
+                     AND table_name NOT IN (SELECT mview_name FROM all_mviews WHERE owner = {owner}) \
+                     UNION ALL SELECT mview_name, comments, 'MATERIALIZED VIEW' FROM all_mview_comments \
+                     WHERE owner = {owner}{mviews} AND comments IS NOT NULL ORDER BY 1"
+                ),
+                scope(schema, table),
+            ),
+            self.lines(
+                format!(
+                    "SELECT table_name, column_name, comments FROM all_col_comments \
+                     WHERE owner = {owner}{only} AND comments IS NOT NULL AND table_name NOT LIKE 'BIN$%' AND {plain} ORDER BY table_name, column_name"
+                ),
+                scope(schema, table),
+            ),
+        )?;
+        let mut out = Vec::with_capacity(tables.len() + columns.len());
         for r in &tables {
             let table = s(r, 0);
-            let on = s(r, 2);
+            let on = col(r, 2);
             let ddl = format!(
                 "COMMENT ON {on} {}.{} IS {}",
                 quote(schema),
                 quote(&table),
-                lit(&s(r, 1))
+                lit(col(r, 1))
             );
             out.push(CatalogObject::new(
                 "comment",
@@ -1105,21 +1171,15 @@ impl OracleAdapter {
                 ddl,
             ));
         }
-        let columns = self
-            .lines(format!(
-                "SELECT table_name, column_name, comments FROM all_col_comments \
-                 WHERE owner = {owner}{only} AND comments IS NOT NULL AND table_name NOT LIKE 'BIN$%' AND {plain} ORDER BY table_name, column_name"
-            ), scope(schema, table))
-            .await?;
         for r in &columns {
             let table = s(r, 0);
-            let column = s(r, 1);
+            let column = col(r, 1);
             let ddl = format!(
                 "COMMENT ON COLUMN {}.{}.{} IS {}",
                 quote(schema),
                 quote(&table),
-                quote(&column),
-                lit(&s(r, 2))
+                quote(column),
+                lit(col(r, 2))
             );
             out.push(CatalogObject::new(
                 "comment",

@@ -1,4 +1,7 @@
+use std::collections::HashMap;
 use std::str::FromStr;
+use std::sync::{Mutex, OnceLock};
+use std::time::SystemTime;
 
 use postgres_native_tls::MakeTlsConnector;
 use sha2::{Digest, Sha256};
@@ -59,7 +62,7 @@ const PG_OPTIONS: [&str; 18] = [
     "load_balance_hosts",
 ];
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct PgTls {
     pub mode: SslMode,
     pub root_cert: Option<String>,
@@ -245,20 +248,57 @@ pub fn connection_base(key: &str) -> &str {
     key.get(..KEY_BASE_LEN).unwrap_or(key)
 }
 
-fn read_tls_file(path: &str, label: &str) -> Result<Vec<u8>, String> {
-    let expanded = match path.strip_prefix("~/") {
+fn expand_tls_path(path: &str) -> String {
+    match path.strip_prefix("~/") {
         Some(rest) => std::env::var("HOME")
             .map(|home| format!("{home}/{rest}"))
             .unwrap_or_else(|_| path.to_string()),
         None => path.to_string(),
-    };
+    }
+}
+
+fn read_tls_file(path: &str, label: &str) -> Result<Vec<u8>, String> {
+    let expanded = expand_tls_path(path);
     std::fs::read(&expanded)
         .map_err(|e| format!("{label} konnte nicht gelesen werden ({expanded}): {e}"))
 }
 
+type FileStamp = Option<(SystemTime, u64)>;
+
+fn tls_file_stamp(path: Option<&str>) -> FileStamp {
+    let path = path?;
+    let expanded = expand_tls_path(path);
+    let meta = std::fs::metadata(&expanded).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct TlsCacheKey {
+    tls: PgTls,
+    stamps: [FileStamp; 3],
+}
+
+fn tls_cache() -> &'static Mutex<HashMap<TlsCacheKey, MakeTlsConnector>> {
+    static CACHE: OnceLock<Mutex<HashMap<TlsCacheKey, MakeTlsConnector>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
 pub fn tls_connector(tls: &PgTls) -> Result<MakeTlsConnector, String> {
-    let mut builder = native_tls::TlsConnector::builder();
     let root = tls.root_cert.as_deref().filter(|path| *path != "system");
+    let cache_key = TlsCacheKey {
+        tls: tls.clone(),
+        stamps: [
+            tls_file_stamp(root),
+            tls_file_stamp(tls.cert.as_deref()),
+            tls_file_stamp(tls.key.as_deref()),
+        ],
+    };
+    if let Ok(cache) = tls_cache().lock() {
+        if let Some(cached) = cache.get(&cache_key) {
+            return Ok(cached.clone());
+        }
+    }
+    let mut builder = native_tls::TlsConnector::builder();
     let verify_chain = match tls.mode {
         SslMode::VerifyCa | SslMode::VerifyFull => true,
         SslMode::Require => root.is_some(),
@@ -292,10 +332,17 @@ pub fn tls_connector(tls: &PgTls) -> Result<MakeTlsConnector, String> {
         })?;
         builder.identity(identity);
     }
-    builder
+    let connector = builder
         .build()
         .map(MakeTlsConnector::new)
-        .map_err(|e| format!("TLS-Connector konnte nicht erstellt werden: {e}"))
+        .map_err(|e| format!("TLS-Connector konnte nicht erstellt werden: {e}"))?;
+    if let Ok(mut cache) = tls_cache().lock() {
+        if cache.len() >= 32 {
+            cache.clear();
+        }
+        cache.insert(cache_key, connector.clone());
+    }
+    Ok(connector)
 }
 
 #[cfg(test)]

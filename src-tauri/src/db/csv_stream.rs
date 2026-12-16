@@ -1,7 +1,6 @@
 use serde::Deserialize;
 use std::fs::File;
-use std::io::{BufReader, Read};
-use std::iter::Peekable;
+use std::io::{BufReader, Read, Seek, SeekFrom};
 
 pub const MAX_FILE_BYTES: u64 = 1024 * 1024 * 1024;
 const MAX_RECORD_BYTES: usize = 1024 * 1024;
@@ -75,7 +74,8 @@ fn read_sample(path: &str) -> Result<(Vec<u8>, bool), String> {
     if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES {
         return Err("CSV-Vorschau benötigt eine reguläre Datei bis 1 GiB.".into());
     }
-    let mut bytes = Vec::new();
+    let cap = metadata.len().min(SAMPLE_BYTES) as usize;
+    let mut bytes = Vec::with_capacity(cap);
     file.take(SAMPLE_BYTES)
         .read_to_end(&mut bytes)
         .map_err(|error| error.to_string())?;
@@ -187,23 +187,72 @@ struct TextChars {
 
 impl TextChars {
     fn open(path: &str) -> Result<Self, String> {
-        let (sample, partial) = read_sample(path)?;
-        let (encoding, bom) = detect_encoding(&sample, partial);
         let mut reader = File::open(path).map_err(|error| error.to_string())?;
-        std::io::copy(&mut (&mut reader).take(bom as u64), &mut std::io::sink())
+        let metadata = reader.metadata().map_err(|error| error.to_string())?;
+        if !metadata.is_file() {
+            return Err("Import benötigt eine reguläre Datei.".into());
+        }
+        let len = metadata.len();
+        if len > MAX_FILE_BYTES {
+            return Err("CSV-Datei überschreitet 1 GiB.".into());
+        }
+        let cap = len.min(SAMPLE_BYTES) as usize;
+        let mut sample = Vec::with_capacity(cap);
+        (&mut reader)
+            .take(SAMPLE_BYTES)
+            .read_to_end(&mut sample)
+            .map_err(|error| error.to_string())?;
+        let partial = len > sample.len() as u64;
+        let (encoding, bom) = detect_encoding(&sample, partial);
+        reader
+            .seek(SeekFrom::Start(bom as u64))
             .map_err(|error| error.to_string())?;
         Ok(Self {
             reader,
             encoding,
             decoder: encoding.new_decoder_without_bom_handling(),
             bytes: Vec::with_capacity(CHUNK_BYTES + 4),
-            text: String::new(),
+            text: String::with_capacity(CHUNK_BYTES),
             position: 0,
             consumed: bom as u64,
             may_switch: true,
             eof: false,
             error: None,
         })
+    }
+
+    #[inline]
+    fn remaining(&self) -> &str {
+        &self.text[self.position..]
+    }
+
+    #[inline]
+    fn advance(&mut self, bytes: usize) {
+        self.position += bytes;
+    }
+
+    #[inline]
+    fn ensure_buffered(&mut self) -> Result<bool, String> {
+        if self.position < self.text.len() {
+            return Ok(true);
+        }
+        self.refill()
+    }
+
+    #[inline]
+    fn peek_byte(&mut self) -> Result<Option<u8>, String> {
+        if !self.ensure_buffered()? {
+            return Ok(None);
+        }
+        Ok(self.remaining().as_bytes().first().copied())
+    }
+
+    #[inline]
+    fn peek_char(&mut self) -> Result<Option<char>, String> {
+        if !self.ensure_buffered()? {
+            return Ok(None);
+        }
+        Ok(self.remaining().chars().next())
     }
 
     fn refill(&mut self) -> Result<bool, String> {
@@ -253,7 +302,11 @@ impl TextChars {
             let valid = text.len();
             self.may_switch = self.may_switch && text.is_ascii();
             self.text.push_str(text);
-            self.bytes.drain(..valid);
+            if valid == self.bytes.len() {
+                self.bytes.clear();
+            } else {
+                self.bytes.drain(..valid);
+            }
             if !malformed {
                 return Ok(());
             }
@@ -301,9 +354,214 @@ impl Iterator for TextChars {
     }
 }
 
+#[inline]
+fn is_null_value(text: &str, quoted: bool, empty_as_null: bool, null_text: Option<&str>) -> bool {
+    !quoted && ((text.is_empty() && empty_as_null) || null_text == Some(text))
+}
+
+#[inline]
+fn find_unquoted_byte(bytes: &[u8], delim: u8) -> usize {
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == delim || b == b'\r' || b == b'\n' {
+            return i;
+        }
+        i += 1;
+    }
+    bytes.len()
+}
+
+#[inline]
+fn find_quoted_byte(bytes: &[u8], quote: u8) -> usize {
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == quote || b == b'\r' || b == b'\n' {
+            return i;
+        }
+        i += 1;
+    }
+    bytes.len()
+}
+
+fn find_unquoted_char(text: &str, delim: char) -> usize {
+    for (i, ch) in text.char_indices() {
+        if ch == delim || ch == '\r' || ch == '\n' {
+            return i;
+        }
+    }
+    text.len()
+}
+
+fn find_quoted_char(text: &str, quote: char) -> usize {
+    for (i, ch) in text.char_indices() {
+        if ch == quote || ch == '\r' || ch == '\n' {
+            return i;
+        }
+    }
+    text.len()
+}
+
+trait RecordSink {
+    fn is_empty(&self) -> bool;
+    fn len(&self) -> usize;
+    fn wants_text(&self, quoted: bool, null_text: Option<&str>, keep: bool) -> bool;
+    fn push_slice(
+        &mut self,
+        slice: &str,
+        quoted: bool,
+        empty_as_null: bool,
+        null_text: Option<&str>,
+        keep: bool,
+    );
+    fn push_owned(
+        &mut self,
+        text: String,
+        quoted: bool,
+        empty_as_null: bool,
+        null_text: Option<&str>,
+        keep: bool,
+    );
+    fn push_non_empty_untracked(&mut self);
+}
+
+struct ValuesSink {
+    values: Vec<Option<String>>,
+}
+
+impl ValuesSink {
+    fn new(capacity: usize) -> Self {
+        Self {
+            values: Vec::with_capacity(capacity),
+        }
+    }
+}
+
+impl RecordSink for ValuesSink {
+    #[inline]
+    fn is_empty(&self) -> bool {
+        self.values.is_empty()
+    }
+
+    #[inline]
+    fn len(&self) -> usize {
+        self.values.len()
+    }
+
+    #[inline]
+    fn wants_text(&self, _quoted: bool, _null_text: Option<&str>, keep: bool) -> bool {
+        keep
+    }
+
+    #[inline]
+    fn push_slice(
+        &mut self,
+        slice: &str,
+        quoted: bool,
+        empty_as_null: bool,
+        null_text: Option<&str>,
+        keep: bool,
+    ) {
+        if !keep || is_null_value(slice, quoted, empty_as_null, null_text) {
+            self.values.push(None);
+        } else {
+            self.values.push(Some(slice.to_owned()));
+        }
+    }
+
+    #[inline]
+    fn push_owned(
+        &mut self,
+        text: String,
+        quoted: bool,
+        empty_as_null: bool,
+        null_text: Option<&str>,
+        keep: bool,
+    ) {
+        if !keep || is_null_value(&text, quoted, empty_as_null, null_text) {
+            self.values.push(None);
+        } else {
+            self.values.push(Some(text));
+        }
+    }
+
+    #[inline]
+    fn push_non_empty_untracked(&mut self) {
+        self.values.push(None);
+    }
+}
+
+struct NullsSink<'a> {
+    is_null: &'a mut Vec<bool>,
+}
+
+impl RecordSink for NullsSink<'_> {
+    #[inline]
+    fn is_empty(&self) -> bool {
+        self.is_null.is_empty()
+    }
+
+    #[inline]
+    fn len(&self) -> usize {
+        self.is_null.len()
+    }
+
+    #[inline]
+    fn wants_text(&self, quoted: bool, null_text: Option<&str>, _keep: bool) -> bool {
+        !quoted && null_text.is_some()
+    }
+
+    #[inline]
+    fn push_slice(
+        &mut self,
+        slice: &str,
+        quoted: bool,
+        empty_as_null: bool,
+        null_text: Option<&str>,
+        _keep: bool,
+    ) {
+        self.is_null
+            .push(is_null_value(slice, quoted, empty_as_null, null_text));
+    }
+
+    #[inline]
+    fn push_owned(
+        &mut self,
+        text: String,
+        quoted: bool,
+        empty_as_null: bool,
+        null_text: Option<&str>,
+        _keep: bool,
+    ) {
+        self.is_null
+            .push(is_null_value(&text, quoted, empty_as_null, null_text));
+    }
+
+    #[inline]
+    fn push_non_empty_untracked(&mut self) {
+        self.is_null.push(false);
+    }
+}
+
+#[derive(Clone, Copy)]
+enum KeepMode {
+    All,
+    None,
+    Masked,
+}
+
 pub struct CsvRows {
-    characters: Peekable<TextChars>,
+    text: TextChars,
     source: CsvFileSource,
+    delimiter: char,
+    quote: char,
+    delim_byte: Option<u8>,
+    quote_byte: Option<u8>,
+    null_text: Option<String>,
+    keep_mask: Vec<bool>,
+    unique_indices: bool,
+    last_cols: usize,
     record: usize,
     line: usize,
     done: bool,
@@ -323,28 +581,52 @@ impl CsvRows {
         if cancel.is_cancelled() {
             return Err("Dateiprüfung abgebrochen.".into());
         }
-        if source.delimiter.chars().count() != 1
-            || source.quote.chars().count() != 1
-            || source.delimiter == source.quote
-            || source.delimiter.contains(['\r', '\n'])
-            || source.quote.contains(['\r', '\n'])
+        let mut delim_chars = source.delimiter.chars();
+        let mut quote_chars = source.quote.chars();
+        let (Some(delimiter), None, Some(quote), None) = (
+            delim_chars.next(),
+            delim_chars.next(),
+            quote_chars.next(),
+            quote_chars.next(),
+        ) else {
+            return Err("Streaming benötigt verschiedene einzelne Trenn- und Quote-Zeichen ohne Zeilenumbruch.".into());
+        };
+        if delimiter == quote
+            || delimiter == '\r'
+            || delimiter == '\n'
+            || quote == '\r'
+            || quote == '\n'
         {
             return Err("Streaming benötigt verschiedene einzelne Trenn- und Quote-Zeichen ohne Zeilenumbruch.".into());
         }
-        let file = File::open(&source.path).map_err(|error| error.to_string())?;
-        if !file
-            .metadata()
-            .map_err(|error| error.to_string())?
-            .is_file()
-        {
-            return Err("Import benötigt eine reguläre Datei.".into());
-        }
-        if file.metadata().map_err(|error| error.to_string())?.len() > MAX_FILE_BYTES {
-            return Err("CSV-Datei überschreitet 1 GiB.".into());
+        let text = TextChars::open(&source.path)?;
+        let delim_byte = delimiter.is_ascii().then_some(delimiter as u8);
+        let quote_byte = quote.is_ascii().then_some(quote as u8);
+        let null_text = source
+            .null_text
+            .as_deref()
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        let max_index = source.indices.iter().copied().max();
+        let mut keep_mask = max_index.map_or_else(Vec::new, |max| vec![false; max + 1]);
+        let mut unique_indices = true;
+        for &index in &source.indices {
+            if keep_mask[index] {
+                unique_indices = false;
+            }
+            keep_mask[index] = true;
         }
         Ok(Self {
-            characters: TextChars::open(&source.path)?.peekable(),
+            text,
             source: source.clone(),
+            delimiter,
+            quote,
+            delim_byte,
+            quote_byte,
+            null_text,
+            keep_mask,
+            unique_indices,
+            last_cols: source.indices.len(),
             record: 0,
             line: 1,
             done: false,
@@ -353,110 +635,369 @@ impl CsvRows {
         })
     }
 
-    fn character(&mut self) -> Result<Option<char>, String> {
+    #[inline]
+    fn ensure_buffered(&mut self) -> Result<bool, String> {
+        if self.text.position < self.text.text.len() {
+            return Ok(true);
+        }
         if self.cancel.is_cancelled() {
             return Err("Dateiprüfung abgebrochen.".into());
         }
-        self.characters.next().transpose()
+        self.text.refill()
     }
 
+    #[inline]
+    fn should_keep(&self, mode: KeepMode, col: usize) -> bool {
+        match mode {
+            KeepMode::All => true,
+            KeepMode::None => false,
+            KeepMode::Masked => self.keep_mask.get(col).copied().unwrap_or(false),
+        }
+    }
+
+    #[cfg(test)]
     pub(crate) fn next_record(&mut self) -> Result<Option<(usize, Vec<Option<String>>)>, String> {
-        self.record()
-            .map(|row| row.map(|values| (self.record_line, values)))
+        let mut sink = ValuesSink::new(self.last_cols);
+        if self.parse_record(&mut sink, KeepMode::All)? {
+            self.last_cols = sink.len();
+            Ok(Some((self.record_line, sink.values)))
+        } else {
+            Ok(None)
+        }
     }
 
-    fn record(&mut self) -> Result<Option<Vec<Option<String>>>, String> {
-        let mut values = Vec::new();
+    pub(crate) fn next_record_nulls(
+        &mut self,
+        is_null: &mut Vec<bool>,
+    ) -> Result<Option<usize>, String> {
+        is_null.clear();
+        let mut sink = NullsSink { is_null };
+        if self.parse_record(&mut sink, KeepMode::All)? {
+            self.last_cols = sink.len();
+            Ok(Some(self.record_line))
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn parse_record<S: RecordSink>(
+        &mut self,
+        sink: &mut S,
+        mode: KeepMode,
+    ) -> Result<bool, String> {
+        if self.cancel.is_cancelled() {
+            return Err("Dateiprüfung abgebrochen.".into());
+        }
         let mut field = String::new();
+        let mut has_buffered = false;
+        let mut field_non_empty = false;
         let mut quoted = false;
         let mut in_quotes = false;
         let mut started = false;
-        let mut size = 0;
+        let mut size = 0usize;
         let mut start_line = self.line;
+        let empty_as_null = self.source.empty_as_null;
+        let delim = self.delimiter;
+        let quote = self.quote;
+        let delim_byte = self.delim_byte;
+        let quote_byte = self.quote_byte;
+        let delim_len = delim.len_utf8();
+        let quote_len = quote.len_utf8();
+
         loop {
-            let next = self.character()?;
-            let Some(character) = next else {
+            if !self.ensure_buffered()? {
                 if in_quotes {
                     return Err(format!(
                         "Nicht geschlossenes Anführungszeichen ab Zeile {start_line}."
                     ));
                 }
-                if values.is_empty() && !started {
-                    return Ok(None);
+                if sink.is_empty() && !started {
+                    return Ok(false);
                 }
-                values.push(self.field(field, quoted));
+                let keep = self.should_keep(mode, sink.len());
+                let null_text = self.null_text.as_deref();
+                if has_buffered {
+                    sink.push_owned(field, quoted, empty_as_null, null_text, keep);
+                } else if !field_non_empty {
+                    sink.push_slice("", quoted, empty_as_null, null_text, keep);
+                } else {
+                    sink.push_non_empty_untracked();
+                }
                 self.record_line = start_line;
-                return Ok(Some(values));
+                return Ok(true);
+            }
+
+            let keep = self.should_keep(mode, sink.len());
+
+            if in_quotes {
+                let rem = self.text.remaining();
+                let span = match quote_byte {
+                    Some(qb) => find_quoted_byte(rem.as_bytes(), qb),
+                    None => find_quoted_char(rem, quote),
+                };
+                if span > 0 {
+                    size += span;
+                    if size > MAX_RECORD_BYTES {
+                        return Err(format!(
+                            "CSV-Datensatz ab Zeile {start_line} überschreitet 1 MiB."
+                        ));
+                    }
+                    if !has_buffered && span < rem.len() {
+                        if let (Some(qb), Some(db)) = (quote_byte, delim_byte) {
+                            let bytes = rem.as_bytes();
+                            if bytes[span] == qb && span + 1 < bytes.len() {
+                                let after = bytes[span + 1];
+                                if after == db {
+                                    size += 2;
+                                    if size > MAX_RECORD_BYTES {
+                                        return Err(format!(
+                                            "CSV-Datensatz ab Zeile {start_line} überschreitet 1 MiB."
+                                        ));
+                                    }
+                                    sink.push_slice(
+                                        &rem[..span],
+                                        true,
+                                        empty_as_null,
+                                        self.null_text.as_deref(),
+                                        keep,
+                                    );
+                                    self.text.advance(span + 2);
+                                    in_quotes = false;
+                                    quoted = false;
+                                    started = false;
+                                    field_non_empty = false;
+                                    continue;
+                                }
+                                if after == b'\n' || after == b'\r' {
+                                    size += 2;
+                                    if size > MAX_RECORD_BYTES {
+                                        return Err(format!(
+                                            "CSV-Datensatz ab Zeile {start_line} überschreitet 1 MiB."
+                                        ));
+                                    }
+                                    let is_cr = after == b'\r';
+                                    sink.push_slice(
+                                        &rem[..span],
+                                        true,
+                                        empty_as_null,
+                                        self.null_text.as_deref(),
+                                        keep,
+                                    );
+                                    self.text.advance(span + 2);
+                                    if is_cr && matches!(self.text.peek_byte()?, Some(b'\n')) {
+                                        self.text.advance(1);
+                                    }
+                                    self.line += 1;
+                                    self.record_line = start_line;
+                                    return Ok(true);
+                                }
+                            }
+                        }
+                    }
+                    if sink.wants_text(true, self.null_text.as_deref(), keep) {
+                        field.push_str(&rem[..span]);
+                        has_buffered = true;
+                    }
+                    field_non_empty = true;
+                    self.text.advance(span);
+                }
+                if self.text.position >= self.text.text.len() {
+                    continue;
+                }
+                let rem = self.text.remaining();
+                let first = rem.as_bytes()[0];
+                if first == b'\n' {
+                    size += 1;
+                    if size > MAX_RECORD_BYTES {
+                        return Err(format!(
+                            "CSV-Datensatz ab Zeile {start_line} überschreitet 1 MiB."
+                        ));
+                    }
+                    self.text.advance(1);
+                    if sink.wants_text(true, self.null_text.as_deref(), keep) {
+                        field.push('\n');
+                        has_buffered = true;
+                    }
+                    field_non_empty = true;
+                    self.line += 1;
+                    continue;
+                }
+                if first == b'\r' {
+                    size += 1;
+                    if size > MAX_RECORD_BYTES {
+                        return Err(format!(
+                            "CSV-Datensatz ab Zeile {start_line} überschreitet 1 MiB."
+                        ));
+                    }
+                    self.text.advance(1);
+                    if sink.wants_text(true, self.null_text.as_deref(), keep) {
+                        field.push('\r');
+                        has_buffered = true;
+                    }
+                    field_non_empty = true;
+                    if !matches!(self.text.peek_byte()?, Some(b'\n')) {
+                        self.line += 1;
+                    }
+                    continue;
+                }
+                size += quote_len;
+                if size > MAX_RECORD_BYTES {
+                    return Err(format!(
+                        "CSV-Datensatz ab Zeile {start_line} überschreitet 1 MiB."
+                    ));
+                }
+                self.text.advance(quote_len);
+                let escaped = match quote_byte {
+                    Some(qb) => matches!(self.text.peek_byte()?, Some(next) if next == qb),
+                    None => matches!(self.text.peek_char()?, Some(next) if next == quote),
+                };
+                if escaped {
+                    self.text.advance(quote_len);
+                    size += quote_len;
+                    if sink.wants_text(true, self.null_text.as_deref(), keep) {
+                        field.push(quote);
+                        has_buffered = true;
+                    }
+                    field_non_empty = true;
+                } else {
+                    in_quotes = false;
+                }
+                continue;
+            }
+
+            let rem = self.text.remaining();
+            if !started {
+                let starts_quote = match quote_byte {
+                    Some(qb) => rem.as_bytes()[0] == qb,
+                    None => rem.starts_with(quote),
+                };
+                if starts_quote {
+                    size += quote_len;
+                    if size > MAX_RECORD_BYTES {
+                        return Err(format!(
+                            "CSV-Datensatz ab Zeile {start_line} überschreitet 1 MiB."
+                        ));
+                    }
+                    self.text.advance(quote_len);
+                    quoted = true;
+                    in_quotes = true;
+                    started = true;
+                    continue;
+                }
+            }
+
+            let span = match delim_byte {
+                Some(db) => find_unquoted_byte(rem.as_bytes(), db),
+                None => find_unquoted_char(rem, delim),
             };
-            size += character.len_utf8();
+            if span > 0 {
+                size += span;
+                if size > MAX_RECORD_BYTES {
+                    return Err(format!(
+                        "CSV-Datensatz ab Zeile {start_line} überschreitet 1 MiB."
+                    ));
+                }
+                started = true;
+                field_non_empty = true;
+                if span == rem.len() {
+                    if sink.wants_text(quoted, self.null_text.as_deref(), keep) {
+                        field.push_str(rem);
+                        has_buffered = true;
+                    }
+                    self.text.advance(span);
+                    continue;
+                }
+                if !has_buffered {
+                    let after_byte = rem.as_bytes()[span];
+                    let null_text = self.null_text.as_deref();
+                    if after_byte == b'\r' || after_byte == b'\n' {
+                        size += 1;
+                        if size > MAX_RECORD_BYTES {
+                            return Err(format!(
+                                "CSV-Datensatz ab Zeile {start_line} überschreitet 1 MiB."
+                            ));
+                        }
+                        let is_cr = after_byte == b'\r';
+                        sink.push_slice(&rem[..span], quoted, empty_as_null, null_text, keep);
+                        self.text.advance(span + 1);
+                        if is_cr && matches!(self.text.peek_byte()?, Some(b'\n')) {
+                            self.text.advance(1);
+                        }
+                        self.line += 1;
+                        self.record_line = start_line;
+                        return Ok(true);
+                    }
+                    size += delim_len;
+                    if size > MAX_RECORD_BYTES {
+                        return Err(format!(
+                            "CSV-Datensatz ab Zeile {start_line} überschreitet 1 MiB."
+                        ));
+                    }
+                    sink.push_slice(&rem[..span], quoted, empty_as_null, null_text, keep);
+                    self.text.advance(span + delim_len);
+                    quoted = false;
+                    started = false;
+                    field_non_empty = false;
+                    continue;
+                }
+                if sink.wants_text(quoted, self.null_text.as_deref(), keep) {
+                    field.push_str(&rem[..span]);
+                }
+                self.text.advance(span);
+            }
+
+            let rem = self.text.remaining();
+            let first = rem.as_bytes()[0];
+            if first == b'\r' || first == b'\n' {
+                size += 1;
+                if size > MAX_RECORD_BYTES {
+                    return Err(format!(
+                        "CSV-Datensatz ab Zeile {start_line} überschreitet 1 MiB."
+                    ));
+                }
+                let is_cr = first == b'\r';
+                self.text.advance(1);
+                if is_cr && matches!(self.text.peek_byte()?, Some(b'\n')) {
+                    self.text.advance(1);
+                }
+                self.line += 1;
+                if sink.is_empty() && !started {
+                    size = 0;
+                    start_line = self.line;
+                    continue;
+                }
+                let null_text = self.null_text.as_deref();
+                if has_buffered {
+                    sink.push_owned(field, quoted, empty_as_null, null_text, keep);
+                } else if !field_non_empty {
+                    sink.push_slice("", quoted, empty_as_null, null_text, keep);
+                } else {
+                    sink.push_non_empty_untracked();
+                }
+                self.record_line = start_line;
+                return Ok(true);
+            }
+
+            size += delim_len;
             if size > MAX_RECORD_BYTES {
                 return Err(format!(
                     "CSV-Datensatz ab Zeile {start_line} überschreitet 1 MiB."
                 ));
             }
-            if in_quotes {
-                if self.source.quote.starts_with(character) {
-                    if matches!(self.characters.peek(), Some(Ok(next)) if *next == character) {
-                        self.character()?;
-                        size += character.len_utf8();
-                        field.push(character);
-                    } else {
-                        in_quotes = false;
-                    }
-                } else {
-                    field.push(character);
-                    if character == '\n'
-                        || (character == '\r' && !matches!(self.characters.peek(), Some(Ok('\n'))))
-                    {
-                        self.line += 1;
-                    }
-                }
-                continue;
-            }
-            if self.source.quote.starts_with(character) && !started {
-                quoted = true;
-                in_quotes = true;
-                started = true;
-                continue;
-            }
-            if self.source.delimiter.starts_with(character) {
+            self.text.advance(delim_len);
+            let null_text = self.null_text.as_deref();
+            if has_buffered {
                 let text = std::mem::take(&mut field);
-                values.push(self.field(text, quoted));
-                quoted = false;
-                started = false;
-                continue;
+                sink.push_owned(text, quoted, empty_as_null, null_text, keep);
+                has_buffered = false;
+            } else if !field_non_empty {
+                sink.push_slice("", quoted, empty_as_null, null_text, keep);
+            } else {
+                sink.push_non_empty_untracked();
             }
-            if character == '\r' || character == '\n' {
-                if character == '\r' && matches!(self.characters.peek(), Some(Ok('\n'))) {
-                    self.character()?;
-                }
-                self.line += 1;
-                if values.is_empty() && !started {
-                    size = 0;
-                    start_line = self.line;
-                    continue;
-                }
-                values.push(self.field(field, quoted));
-                self.record_line = start_line;
-                return Ok(Some(values));
-            }
-            field.push(character);
-            started = true;
-        }
-    }
-
-    fn field(&self, text: String, quoted: bool) -> Option<String> {
-        let null_text = self
-            .source
-            .null_text
-            .as_deref()
-            .filter(|value| !value.is_empty());
-        if !quoted
-            && ((text.is_empty() && self.source.empty_as_null) || null_text == Some(text.as_str()))
-        {
-            None
-        } else {
-            Some(text)
+            field_non_empty = false;
+            quoted = false;
+            started = false;
         }
     }
 }
@@ -468,29 +1009,39 @@ impl Iterator for CsvRows {
             return None;
         }
         loop {
-            match self.record() {
-                Ok(Some(row)) => {
+            let is_header = self.source.has_header && self.record == 0;
+            let mode = if is_header {
+                KeepMode::None
+            } else {
+                KeepMode::Masked
+            };
+            let mut sink = ValuesSink::new(self.last_cols);
+            match self.parse_record(&mut sink, mode) {
+                Ok(true) => {
+                    self.last_cols = sink.len();
                     self.record += 1;
-                    if self.source.has_header && self.record == 1 {
+                    if is_header {
                         continue;
                     }
-                    let mapped = self
-                        .source
-                        .indices
-                        .iter()
-                        .map(|index| {
-                            row.get(*index).cloned().ok_or_else(|| {
-                                format!(
-                                    "Datensatz {}: CSV-Spalte {} fehlt.",
-                                    self.record,
-                                    index + 1
-                                )
-                            })
-                        })
-                        .collect();
-                    return Some(mapped);
+                    let mut row = sink.values;
+                    let mut mapped = Vec::with_capacity(self.source.indices.len());
+                    for &index in &self.source.indices {
+                        let Some(slot) = row.get_mut(index) else {
+                            return Some(Err(format!(
+                                "Datensatz {}: CSV-Spalte {} fehlt.",
+                                self.record,
+                                index + 1
+                            )));
+                        };
+                        if self.unique_indices {
+                            mapped.push(slot.take());
+                        } else {
+                            mapped.push(slot.clone());
+                        }
+                    }
+                    return Some(Ok(mapped));
                 }
-                Ok(None) => {
+                Ok(false) => {
                     self.done = true;
                     return None;
                 }

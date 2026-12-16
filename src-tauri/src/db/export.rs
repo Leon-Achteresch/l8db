@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::fmt::Write as _;
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -102,53 +103,148 @@ pub fn value_text(value: &serde_json::Value) -> Option<String> {
     }
 }
 
-pub fn masked_text(
-    column: &str,
-    value: &serde_json::Value,
-    masks: &[ColumnMask],
-) -> Option<String> {
-    match masks.iter().find(|mask| mask.column == column) {
-        Some(mask) => super::masking::mask_value(column, value, mask.mode, mask.text.as_deref()),
-        None => value_text(value),
-    }
-}
-
 fn formula_like(text: &str) -> bool {
-    text.starts_with(['=', '+', '-', '@', '\t', '\r'])
-        && !(text.parse::<f64>().is_ok()
-            && text
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || b"+-.eE".contains(&byte)))
+    if !text.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        return false;
+    }
+    !(text
+        .bytes()
+        .all(|byte| byte.is_ascii_digit() || matches!(byte, b'+' | b'-' | b'.' | b'e' | b'E'))
+        && text.parse::<f64>().is_ok())
 }
 
-pub fn csv_field(text: Option<&str>, options: &CsvExportOptions) -> String {
-    let guarded = text
-        .filter(|value| options.escape_formulas && formula_like(value))
-        .map(|value| format!("'{value}"));
-    let text = guarded.as_deref().or(text);
-    let raw = text.unwrap_or(options.null_text.as_str());
-    let needs_quote = text.is_some_and(|value| value.is_empty() || value == options.null_text)
-        || raw.contains(&options.delimiter)
-        || raw.contains(&options.quote)
-        || raw.contains('\n')
-        || raw.contains('\r')
-        || raw != raw.trim();
-    if !needs_quote {
-        return raw.to_string();
+fn starts_with_ws(text: &str) -> bool {
+    match text.as_bytes().first() {
+        None => false,
+        Some(&b) if b < 0x80 => b.is_ascii_whitespace(),
+        _ => text.chars().next().is_some_and(char::is_whitespace),
     }
-    let escaped = raw.replace(
-        options.quote.as_str(),
-        &format!("{}{}", options.quote, options.quote),
-    );
-    format!("{}{}{}", options.quote, escaped, options.quote)
+}
+
+fn ends_with_ws(text: &str) -> bool {
+    match text.as_bytes().last() {
+        None => false,
+        Some(&b) if b < 0x80 => b.is_ascii_whitespace(),
+        _ => text.chars().next_back().is_some_and(char::is_whitespace),
+    }
+}
+
+fn push_csv_field(out: &mut String, text: Option<&str>, options: &CsvExportOptions) {
+    let escape_formula = text.is_some_and(|value| options.escape_formulas && formula_like(value));
+    let raw = text.unwrap_or(options.null_text.as_str());
+    let delim_bytes = options.delimiter.as_bytes();
+    let quote_bytes = options.quote.as_bytes();
+    let (has_special, has_quote) = if delim_bytes.len() == 1 && quote_bytes.len() == 1 {
+        let d = delim_bytes[0];
+        let q = quote_bytes[0];
+        let mut special = false;
+        let mut quoted = false;
+        for &b in raw.as_bytes() {
+            if b == q {
+                special = true;
+                quoted = true;
+                break;
+            }
+            if b == d || b == b'\n' || b == b'\r' {
+                special = true;
+            }
+        }
+        (special, quoted)
+    } else {
+        let quoted = raw.contains(&options.quote);
+        let special =
+            quoted || raw.contains(&options.delimiter) || raw.contains('\n') || raw.contains('\r');
+        (special, quoted)
+    };
+    let needs_quote = if escape_formula {
+        has_special || ends_with_ws(raw)
+    } else {
+        text.is_some_and(|value| value.is_empty() || value == options.null_text)
+            || has_special
+            || starts_with_ws(raw)
+            || ends_with_ws(raw)
+    };
+    if !needs_quote {
+        if escape_formula {
+            out.push('\'');
+        }
+        out.push_str(raw);
+        return;
+    }
+    let quote = options.quote.as_str();
+    out.push_str(quote);
+    if escape_formula {
+        out.push('\'');
+    }
+    if has_quote {
+        let mut first = true;
+        for part in raw.split(quote) {
+            if !first {
+                out.push_str(quote);
+                out.push_str(quote);
+            }
+            first = false;
+            out.push_str(part);
+        }
+    } else {
+        out.push_str(raw);
+    }
+    out.push_str(quote);
+}
+
+#[cfg(test)]
+pub fn csv_field(text: Option<&str>, options: &CsvExportOptions) -> String {
+    let mut out = String::with_capacity(text.map_or(options.null_text.len(), str::len) + 4);
+    push_csv_field(&mut out, text, options);
+    out
 }
 
 pub fn csv_line(fields: &[Option<String>], options: &CsvExportOptions) -> String {
-    fields
+    let capacity = fields
         .iter()
-        .map(|field| csv_field(field.as_deref(), options))
-        .collect::<Vec<_>>()
-        .join(options.delimiter.as_str())
+        .map(|field| field.as_deref().map_or(options.null_text.len(), str::len) + 3)
+        .sum();
+    let mut out = String::with_capacity(capacity);
+    for (index, field) in fields.iter().enumerate() {
+        if index > 0 {
+            out.push_str(&options.delimiter);
+        }
+        push_csv_field(&mut out, field.as_deref(), options);
+    }
+    out
+}
+
+fn push_csv_value(
+    out: &mut String,
+    num_buf: &mut String,
+    column: &str,
+    value: &serde_json::Value,
+    masks: &[ColumnMask],
+    options: &CsvExportOptions,
+) {
+    if !masks.is_empty() {
+        if let Some(mask) = masks.iter().find(|mask| mask.column == column) {
+            let text = super::masking::mask_value(column, value, mask.mode, mask.text.as_deref());
+            push_csv_field(out, text.as_deref(), options);
+            return;
+        }
+    }
+    match value {
+        serde_json::Value::Null => push_csv_field(out, None, options),
+        serde_json::Value::String(text) => push_csv_field(out, Some(text.as_str()), options),
+        serde_json::Value::Bool(flag) => {
+            push_csv_field(out, Some(if *flag { "true" } else { "false" }), options)
+        }
+        serde_json::Value::Number(num) => {
+            num_buf.clear();
+            let _ = write!(num_buf, "{num}");
+            push_csv_field(out, Some(num_buf.as_str()), options);
+        }
+        other => {
+            let text = other.to_string();
+            push_csv_field(out, Some(text.as_str()), options);
+        }
+    }
 }
 
 pub fn csv_row_line(
@@ -157,14 +253,16 @@ pub fn csv_row_line(
     masks: &[ColumnMask],
     options: &CsvExportOptions,
 ) -> String {
-    let fields: Vec<Option<String>> = columns
-        .iter()
-        .map(|column| {
-            let value = row.get(column).cloned().unwrap_or(serde_json::Value::Null);
-            masked_text(column, &value, masks)
-        })
-        .collect();
-    csv_line(&fields, options)
+    let mut out = String::with_capacity(columns.len() * 16);
+    let mut num_buf = String::with_capacity(32);
+    for (index, column) in columns.iter().enumerate() {
+        if index > 0 {
+            out.push_str(&options.delimiter);
+        }
+        let value = row.get(column).unwrap_or(&serde_json::Value::Null);
+        push_csv_value(&mut out, &mut num_buf, column, value, masks, options);
+    }
+    out
 }
 
 pub struct CsvFileWriter {
@@ -172,6 +270,8 @@ pub struct CsvFileWriter {
     writer: Option<BufWriter<tempfile::NamedTempFile>>,
     options: CsvExportOptions,
     wrote_line: bool,
+    line_buf: String,
+    num_buf: String,
 }
 
 impl CsvFileWriter {
@@ -185,9 +285,11 @@ impl CsvFileWriter {
             .map_err(|e| format!("Datei kann nicht geschrieben werden: {e}"))?;
         let mut writer = Self {
             path,
-            writer: Some(BufWriter::new(file)),
+            writer: Some(BufWriter::with_capacity(64 * 1024, file)),
             options: options.clone(),
             wrote_line: false,
+            line_buf: String::with_capacity(256),
+            num_buf: String::with_capacity(32),
         };
         if options.bom {
             writer.write_raw("\u{feff}")?;
@@ -205,12 +307,56 @@ impl CsvFileWriter {
             .map_err(|e| format!("Schreibfehler: {e}"))
     }
 
+    #[cfg(test)]
     pub fn write_line(&mut self, line: &str) -> Result<(), String> {
+        let writer = self
+            .writer
+            .as_mut()
+            .ok_or_else(|| "Exportdatei ist bereits geschlossen.".to_string())?;
         if self.wrote_line {
-            let eol = self.options.line_ending.clone();
-            self.write_raw(&eol)?;
+            writer
+                .write_all(self.options.line_ending.as_bytes())
+                .map_err(|e| format!("Schreibfehler: {e}"))?;
         }
-        self.write_raw(line)?;
+        writer
+            .write_all(line.as_bytes())
+            .map_err(|e| format!("Schreibfehler: {e}"))?;
+        self.wrote_line = true;
+        Ok(())
+    }
+
+    pub fn write_row(
+        &mut self,
+        columns: &[String],
+        row: &serde_json::Value,
+        masks: &[ColumnMask],
+        options: &CsvExportOptions,
+    ) -> Result<(), String> {
+        self.line_buf.clear();
+        if self.wrote_line {
+            self.line_buf.push_str(&self.options.line_ending);
+        }
+        for (index, column) in columns.iter().enumerate() {
+            if index > 0 {
+                self.line_buf.push_str(&options.delimiter);
+            }
+            let value = row.get(column).unwrap_or(&serde_json::Value::Null);
+            push_csv_value(
+                &mut self.line_buf,
+                &mut self.num_buf,
+                column,
+                value,
+                masks,
+                options,
+            );
+        }
+        let writer = self
+            .writer
+            .as_mut()
+            .ok_or_else(|| "Exportdatei ist bereits geschlossen.".to_string())?;
+        writer
+            .write_all(self.line_buf.as_bytes())
+            .map_err(|e| format!("Schreibfehler: {e}"))?;
         self.wrote_line = true;
         Ok(())
     }
@@ -219,9 +365,25 @@ impl CsvFileWriter {
         if !self.options.header {
             return Ok(());
         }
-        let fields: Vec<Option<String>> = columns.iter().map(|c| Some(c.clone())).collect();
-        let line = csv_line(&fields, &self.options);
-        self.write_line(&line)
+        self.line_buf.clear();
+        if self.wrote_line {
+            self.line_buf.push_str(&self.options.line_ending);
+        }
+        for (index, column) in columns.iter().enumerate() {
+            if index > 0 {
+                self.line_buf.push_str(&self.options.delimiter);
+            }
+            push_csv_field(&mut self.line_buf, Some(column.as_str()), &self.options);
+        }
+        let writer = self
+            .writer
+            .as_mut()
+            .ok_or_else(|| "Exportdatei ist bereits geschlossen.".to_string())?;
+        writer
+            .write_all(self.line_buf.as_bytes())
+            .map_err(|e| format!("Schreibfehler: {e}"))?;
+        self.wrote_line = true;
+        Ok(())
     }
 
     pub fn finish(mut self) -> Result<(), String> {

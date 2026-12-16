@@ -1,25 +1,63 @@
 use std::borrow::Cow;
+use std::fmt::Write as _;
 
 use serde_json::Value;
 
 const MAX_SAFE_INTEGER: i128 = 9_007_199_254_740_991;
+const MAX_SAFE_BYTES: &[u8] = b"9007199254740991";
 
-fn normalized(text: &str) -> Option<(bool, String, String)> {
+struct StackBuf {
+    buf: [u8; 64],
+    len: usize,
+}
+
+impl StackBuf {
+    fn new() -> Self {
+        Self {
+            buf: [0; 64],
+            len: 0,
+        }
+    }
+
+    fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.buf[..self.len]).unwrap_or("")
+    }
+}
+
+impl std::fmt::Write for StackBuf {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        let bytes = s.as_bytes();
+        let next = self.len.saturating_add(bytes.len());
+        if next > self.buf.len() {
+            return Err(std::fmt::Error);
+        }
+        self.buf[self.len..next].copy_from_slice(bytes);
+        self.len = next;
+        Ok(())
+    }
+}
+
+fn normalized(text: &str) -> Option<(bool, &str, &str)> {
     let (negative, body) = match text.strip_prefix('-') {
         Some(rest) => (true, rest),
         None => (false, text.strip_prefix('+').unwrap_or(text)),
     };
     let (whole, fraction) = body.split_once('.').unwrap_or((body, ""));
-    if whole.is_empty() && fraction.is_empty()
+    if (whole.is_empty() && fraction.is_empty())
         || !whole.bytes().all(|b| b.is_ascii_digit())
         || !fraction.bytes().all(|b| b.is_ascii_digit())
     {
         return None;
     }
-    let whole = whole.trim_start_matches('0').to_string();
-    let fraction = fraction.trim_end_matches('0').to_string();
+    let whole = whole.trim_start_matches('0');
+    let fraction = fraction.trim_end_matches('0');
     let zero = whole.is_empty() && fraction.is_empty();
     Some((negative && !zero, whole, fraction))
+}
+
+fn integer_fits_safe(whole: &str) -> bool {
+    let bytes = whole.as_bytes();
+    bytes.len() < 16 || (bytes.len() == 16 && bytes <= MAX_SAFE_BYTES)
 }
 
 pub(crate) fn is_exact_in_js(text: &str) -> bool {
@@ -27,34 +65,47 @@ pub(crate) fn is_exact_in_js(text: &str) -> bool {
         return false;
     };
     if decimal.2.is_empty() {
-        return decimal.1.is_empty()
-            || decimal
-                .1
-                .parse::<i128>()
-                .is_ok_and(|value| value <= MAX_SAFE_INTEGER);
+        return integer_fits_safe(decimal.1);
     }
-    text.parse::<f64>()
-        .ok()
-        .filter(|value| value.is_finite())
-        .and_then(|value| normalized(&value.to_string()))
-        .is_some_and(|shortest| shortest == decimal)
+    let Ok(value) = text.parse::<f64>() else {
+        return false;
+    };
+    if !value.is_finite() {
+        return false;
+    }
+    let mut stack = StackBuf::new();
+    if write!(&mut stack, "{value}").is_ok() {
+        normalized(stack.as_str()).is_some_and(|shortest| shortest == decimal)
+    } else {
+        let formatted = value.to_string();
+        normalized(&formatted).is_some_and(|shortest| shortest == decimal)
+    }
 }
 
 fn exact_exponent(text: &str) -> bool {
     let Some((mantissa, exponent)) = text.split_once(['e', 'E']) else {
         return false;
     };
-    text.parse::<f64>()
-        .ok()
-        .filter(|value| value.is_finite())
-        .is_some_and(|value| {
-            let shortest = format!("{value:e}");
-            shortest.split_once('e').is_some_and(|(m, e)| {
-                normalized(m).is_some()
-                    && normalized(m) == normalized(mantissa)
-                    && e.parse::<i32>().ok() == exponent.parse::<i32>().ok()
-            })
+    let Ok(value) = text.parse::<f64>() else {
+        return false;
+    };
+    if !value.is_finite() {
+        return false;
+    }
+    let mut stack = StackBuf::new();
+    let check = |shortest: &str| {
+        shortest.split_once('e').is_some_and(|(m, e)| {
+            normalized(m).is_some()
+                && normalized(m) == normalized(mantissa)
+                && e.parse::<i32>().ok() == exponent.parse::<i32>().ok()
         })
+    };
+    if write!(&mut stack, "{value:e}").is_ok() {
+        check(stack.as_str())
+    } else {
+        let shortest = format!("{value:e}");
+        check(&shortest)
+    }
 }
 
 fn keeps_scale(text: &str) -> bool {
@@ -311,6 +362,31 @@ impl<'a> tokio_postgres::types::FromSql<'a> for ExactJson {
         Ok(ExactJson(serde_json::from_str(
             &quote_unsafe_top_level_numbers(text),
         )?))
+    }
+
+    tokio_postgres::types::accepts!(JSON, JSONB);
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct ExactJsonRaw(pub String);
+
+impl<'a> tokio_postgres::types::FromSql<'a> for ExactJsonRaw {
+    fn from_sql(
+        ty: &tokio_postgres::types::Type,
+        raw: &'a [u8],
+    ) -> Result<Self, Box<dyn std::error::Error + Sync + Send>> {
+        let raw = if *ty == tokio_postgres::types::Type::JSONB {
+            match raw.split_first() {
+                Some((1, rest)) => rest,
+                _ => return Err("Unbekannte JSONB-Version".into()),
+            }
+        } else {
+            raw
+        };
+        let text = std::str::from_utf8(raw)?;
+        Ok(ExactJsonRaw(
+            quote_unsafe_top_level_numbers(text).into_owned(),
+        ))
     }
 
     tokio_postgres::types::accepts!(JSON, JSONB);

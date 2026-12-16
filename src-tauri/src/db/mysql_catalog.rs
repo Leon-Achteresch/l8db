@@ -130,6 +130,46 @@ fn key_parts(parts: &[KeyPart]) -> String {
         .join(", ")
 }
 
+fn push_catalog_tables(
+    schema: &str,
+    mariadb: bool,
+    rows: &[Row],
+    collations: &HashMap<String, String>,
+    versioned: &std::collections::HashSet<String>,
+    primary_keys: &HashMap<String, String>,
+    out: &mut Vec<CatalogObject>,
+) {
+    let mut by_table: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for table in collations.keys() {
+        by_table.entry(table.clone()).or_default();
+    }
+    for row in rows {
+        let (table, object) = column_object(row, mariadb, collations);
+        by_table.entry(table).or_default().push(object.ddl.clone());
+        out.push(object);
+    }
+    for (table, mut columns) in by_table {
+        if let Some(key) = primary_keys.get(&table) {
+            columns.push(format!("PRIMARY KEY ({key})"));
+        }
+        out.push(CatalogObject::new(
+            "table",
+            table.clone(),
+            None,
+            format!(
+                "CREATE TABLE {} (\n  {}\n){}",
+                table_name(schema, &table),
+                columns.join(",\n  "),
+                if versioned.contains(&table) {
+                    " WITH SYSTEM VERSIONING"
+                } else {
+                    ""
+                }
+            ),
+        ));
+    }
+}
+
 impl MysqlAdapter {
     async fn is_mariadb(&self) -> Result<bool, String> {
         Ok(self
@@ -147,23 +187,51 @@ impl MysqlAdapter {
     ) -> Result<Vec<CatalogObject>, String> {
         let want = |kind: &str| types.iter().any(|item| item == kind);
         let mariadb = self.is_mariadb().await?;
-        let mut out = Vec::new();
-        let tables = want("table");
-        let constraints = want("constraint");
-        if tables || constraints || want("index") {
-            self.catalog_relations(schema, mariadb, types, &mut out)
-                .await?;
-        }
-        if want("view") {
-            self.catalog_views(schema, &mut out).await?;
-        }
-        if want("function") || want("procedure") {
-            self.catalog_routines(schema, want("function"), want("procedure"), &mut out)
-                .await?;
-        }
-        if want("trigger") {
-            self.catalog_triggers(schema, &mut out).await?;
-        }
+        let want_relations = want("table") || want("constraint") || want("index");
+        let want_view = want("view");
+        let want_func = want("function");
+        let want_proc = want("procedure");
+        let want_trigger = want("trigger");
+
+        let (relations_out, views_out, routines_out, triggers_out) = tokio::try_join!(
+            async {
+                let mut buf = Vec::new();
+                if want_relations {
+                    self.catalog_relations(schema, mariadb, types, &mut buf)
+                        .await?;
+                }
+                Ok::<_, String>(buf)
+            },
+            async {
+                let mut buf = Vec::new();
+                if want_view {
+                    self.catalog_views(schema, &mut buf).await?;
+                }
+                Ok::<_, String>(buf)
+            },
+            async {
+                let mut buf = Vec::new();
+                if want_func || want_proc {
+                    self.catalog_routines(schema, want_func, want_proc, &mut buf)
+                        .await?;
+                }
+                Ok::<_, String>(buf)
+            },
+            async {
+                let mut buf = Vec::new();
+                if want_trigger {
+                    self.catalog_triggers(schema, &mut buf).await?;
+                }
+                Ok::<_, String>(buf)
+            },
+        )?;
+        let mut out = Vec::with_capacity(
+            relations_out.len() + views_out.len() + routines_out.len() + triggers_out.len(),
+        );
+        out.extend(relations_out);
+        out.extend(views_out);
+        out.extend(routines_out);
+        out.extend(triggers_out);
         Ok(out)
     }
 
@@ -175,13 +243,62 @@ impl MysqlAdapter {
         out: &mut Vec<CatalogObject>,
     ) -> Result<(), String> {
         let want = |kind: &str| types.iter().any(|item| item == kind);
+        let want_table = want("table");
+        let want_constraint = want("constraint");
+        let want_index = want("index");
         let s = lit(schema);
-        let table_rows = self
-            .rows(&format!(
-                "SELECT TABLE_NAME, TABLE_COLLATION, TABLE_TYPE FROM information_schema.TABLES \
-                 WHERE TABLE_SCHEMA = {s} AND TABLE_TYPE IN ('BASE TABLE','SYSTEM VERSIONED') ORDER BY TABLE_NAME"
-            ))
-            .await?;
+        let tables_sql = format!(
+            "SELECT TABLE_NAME, TABLE_COLLATION, TABLE_TYPE FROM information_schema.TABLES \
+             WHERE TABLE_SCHEMA = {s} AND TABLE_TYPE IN ('BASE TABLE','SYSTEM VERSIONED') ORDER BY TABLE_NAME"
+        );
+        let stats_sql = format!(
+            "SELECT TABLE_NAME, INDEX_NAME, NON_UNIQUE, COLUMN_NAME, SUB_PART, COLLATION, INDEX_TYPE, {} \
+             FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = {s} \
+             ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX",
+            if mariadb {
+                "NULL, 'YES'"
+            } else {
+                "EXPRESSION, IS_VISIBLE"
+            }
+        );
+        let constraints_sql = format!(
+            "SELECT TABLE_NAME, CONSTRAINT_NAME, CONSTRAINT_TYPE FROM information_schema.TABLE_CONSTRAINTS \
+             WHERE TABLE_SCHEMA = {s} ORDER BY TABLE_NAME, CONSTRAINT_NAME"
+        );
+        let columns_sql = format!(
+            "SELECT c.TABLE_NAME, c.COLUMN_NAME, c.COLUMN_TYPE, c.IS_NULLABLE, c.COLUMN_DEFAULT, c.EXTRA, \
+                    c.GENERATION_EXPRESSION, c.COLLATION_NAME \
+             FROM information_schema.COLUMNS c JOIN information_schema.TABLES t \
+               ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME \
+             WHERE c.TABLE_SCHEMA = {s} AND t.TABLE_TYPE IN ('BASE TABLE','SYSTEM VERSIONED') \
+             ORDER BY c.TABLE_NAME, c.ORDINAL_POSITION"
+        );
+        let (table_rows, statistics, constraint_rows, column_rows, fk_out, check_out) = tokio::try_join!(
+            self.rows(&tables_sql),
+            self.rows(&stats_sql),
+            self.rows(&constraints_sql),
+            async {
+                if want_table {
+                    self.rows(&columns_sql).await
+                } else {
+                    Ok(Vec::new())
+                }
+            },
+            async {
+                let mut buf = Vec::new();
+                if want_constraint {
+                    self.catalog_foreign_keys(schema, &mut buf).await?;
+                }
+                Ok::<_, String>(buf)
+            },
+            async {
+                let mut buf = Vec::new();
+                if want_constraint {
+                    self.catalog_checks(schema, mariadb, &mut buf).await?;
+                }
+                Ok::<_, String>(buf)
+            },
+        )?;
         let collations: HashMap<String, String> = table_rows
             .iter()
             .map(|row| (cell(row, 0), cell(row, 1)))
@@ -191,18 +308,6 @@ impl MysqlAdapter {
             .filter(|row| cell(row, 2) == "SYSTEM VERSIONED")
             .map(|row| cell(row, 0))
             .collect();
-        let statistics = self
-            .rows(&format!(
-                "SELECT TABLE_NAME, INDEX_NAME, NON_UNIQUE, COLUMN_NAME, SUB_PART, COLLATION, INDEX_TYPE, {} \
-                 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = {s} \
-                 ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX",
-                if mariadb {
-                    "NULL, 'YES'"
-                } else {
-                    "EXPRESSION, IS_VISIBLE"
-                }
-            ))
-            .await?;
         let mut indexes: BTreeMap<(String, String), IndexInfo> = BTreeMap::new();
         for row in &statistics {
             let table = cell(row, 0);
@@ -223,15 +328,9 @@ impl MysqlAdapter {
                 expression: cell_opt(row, 7),
             });
         }
-        let constraint_rows = self
-            .rows(&format!(
-                "SELECT TABLE_NAME, CONSTRAINT_NAME, CONSTRAINT_TYPE FROM information_schema.TABLE_CONSTRAINTS \
-                 WHERE TABLE_SCHEMA = {s} ORDER BY TABLE_NAME, CONSTRAINT_NAME"
-            ))
-            .await?;
         let mut key_constraints = std::collections::HashSet::new();
         let mut primary_keys: HashMap<String, String> = HashMap::new();
-        if want("table") {
+        if want_table {
             for row in &constraint_rows {
                 if cell(row, 2) == "PRIMARY KEY" {
                     if let Some(index) = indexes.get(&(cell(row, 0), cell(row, 1))) {
@@ -239,15 +338,22 @@ impl MysqlAdapter {
                     }
                 }
             }
-            self.catalog_tables(schema, mariadb, &collations, &versioned, &primary_keys, out)
-                .await?;
+            push_catalog_tables(
+                schema,
+                mariadb,
+                &column_rows,
+                &collations,
+                &versioned,
+                &primary_keys,
+                out,
+            );
         }
         for row in &constraint_rows {
             if matches!(cell(row, 2).as_str(), "PRIMARY KEY" | "UNIQUE") {
                 key_constraints.insert((cell(row, 0), cell(row, 1)));
             }
         }
-        if want("constraint") {
+        if want_constraint {
             for row in &constraint_rows {
                 let table = cell(row, 0);
                 let name = cell(row, 1);
@@ -289,10 +395,10 @@ impl MysqlAdapter {
                     _ => {}
                 }
             }
-            self.catalog_foreign_keys(schema, out).await?;
-            self.catalog_checks(schema, mariadb, out).await?;
+            out.extend(fk_out);
+            out.extend(check_out);
         }
-        if want("index") {
+        if want_index {
             for ((_, name), index) in &indexes {
                 if key_constraints.contains(&(index.table.clone(), name.clone())) {
                     continue;
@@ -317,58 +423,6 @@ impl MysqlAdapter {
                     ddl,
                 ));
             }
-        }
-        Ok(())
-    }
-
-    async fn catalog_tables(
-        &self,
-        schema: &str,
-        mariadb: bool,
-        collations: &HashMap<String, String>,
-        versioned: &std::collections::HashSet<String>,
-        primary_keys: &HashMap<String, String>,
-        out: &mut Vec<CatalogObject>,
-    ) -> Result<(), String> {
-        let rows = self
-            .rows(&format!(
-                "SELECT c.TABLE_NAME, c.COLUMN_NAME, c.COLUMN_TYPE, c.IS_NULLABLE, c.COLUMN_DEFAULT, c.EXTRA, \
-                        c.GENERATION_EXPRESSION, c.COLLATION_NAME \
-                 FROM information_schema.COLUMNS c JOIN information_schema.TABLES t \
-                   ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME \
-                 WHERE c.TABLE_SCHEMA = {} AND t.TABLE_TYPE IN ('BASE TABLE','SYSTEM VERSIONED') \
-                 ORDER BY c.TABLE_NAME, c.ORDINAL_POSITION",
-                lit(schema)
-            ))
-            .await?;
-        let mut by_table: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for table in collations.keys() {
-            by_table.entry(table.clone()).or_default();
-        }
-        for row in &rows {
-            let (table, object) = column_object(row, mariadb, collations);
-            by_table.entry(table).or_default().push(object.ddl.clone());
-            out.push(object);
-        }
-        for (table, mut columns) in by_table {
-            if let Some(key) = primary_keys.get(&table) {
-                columns.push(format!("PRIMARY KEY ({key})"));
-            }
-            out.push(CatalogObject::new(
-                "table",
-                table.clone(),
-                None,
-                format!(
-                    "CREATE TABLE {} (\n  {}\n){}",
-                    table_name(schema, &table),
-                    columns.join(",\n  "),
-                    if versioned.contains(&table) {
-                        " WITH SYSTEM VERSIONING"
-                    } else {
-                        ""
-                    }
-                ),
-            ));
         }
         Ok(())
     }

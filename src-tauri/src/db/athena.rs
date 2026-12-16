@@ -586,6 +586,46 @@ impl DatabaseAdapter for AthenaAdapter {
         })
     }
 
+    async fn fetch_rows_json(
+        &self,
+        schema: &str,
+        table: &str,
+        filter: Option<&str>,
+        limit: i64,
+        offset: i64,
+        order_by: Option<&str>,
+        order_desc: bool,
+        _is_view: bool,
+        allow_raw_filter: bool,
+    ) -> Result<String, String> {
+        let where_sql = where_clause(filter, allow_raw_filter)?;
+        let order = order_by
+            .map(|c| {
+                format!(
+                    " ORDER BY {} {}",
+                    quote_ident(c),
+                    if order_desc { "DESC" } else { "ASC" }
+                )
+            })
+            .unwrap_or_default();
+        let offset_sql = if offset > 0 {
+            format!(" OFFSET {offset}")
+        } else {
+            String::new()
+        };
+        let sql = format!(
+            "SELECT * FROM {}{where_sql}{order}{offset_sql} LIMIT {}",
+            Self::target(schema, table),
+            limit.max(0)
+        );
+        let result = self.run(&sql, limit.max(0) as usize).await?;
+        Ok(super::json_stream::serialize_grid_table_json(
+            &result.columns,
+            &result.columns,
+            &result.rows,
+        ))
+    }
+
     async fn count_rows(
         &self,
         schema: &str,
@@ -618,6 +658,31 @@ impl DatabaseAdapter for AthenaAdapter {
             execution_time_ms: start.elapsed().as_millis() as u64,
             truncated: result.truncated,
         })
+    }
+
+    async fn execute_query_json(
+        &self,
+        sql: &str,
+        cap: Option<usize>,
+    ) -> Result<super::RawQueryResult, String> {
+        let start = Instant::now();
+        let statement = sql.trim().trim_end_matches(';').trim();
+        let limit = cap.unwrap_or_else(super::execution::row_limit);
+        let result = self.run(statement, limit).await?;
+        server_output::emit(ServerMessage {
+            level: "INFO".to_string(),
+            message: cost_notice(result.scanned_bytes, result.engine_ms, &result.query_id),
+            detail: None,
+        });
+        let no_result = result.columns.is_empty();
+        Ok(super::json_stream::serialize_grid_query_json(
+            &result.columns,
+            &result.rows,
+            no_result.then_some(0),
+            start.elapsed().as_millis() as u64,
+            cap,
+            result.truncated,
+        ))
     }
 
     async fn set_server_output(&self, enabled: bool) -> Result<(), String> {

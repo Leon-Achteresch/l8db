@@ -899,6 +899,43 @@ impl DatabaseAdapter for SnowflakeAdapter {
         })
     }
 
+    async fn fetch_rows_json(
+        &self,
+        schema: &str,
+        table: &str,
+        filter: Option<&str>,
+        limit: i64,
+        offset: i64,
+        order_by: Option<&str>,
+        order_desc: bool,
+        _is_view: bool,
+        allow_raw_filter: bool,
+    ) -> Result<String, String> {
+        let where_sql = where_clause(filter, allow_raw_filter)?;
+        let order_sql = order_by
+            .map(|col| {
+                format!(
+                    " ORDER BY {} {}",
+                    quote(col),
+                    if order_desc { "DESC" } else { "ASC" }
+                )
+            })
+            .unwrap_or_default();
+        let sql = format!(
+            "SELECT * FROM {}{where_sql}{order_sql} LIMIT {} OFFSET {}",
+            self.qualified(schema, table)?,
+            limit.max(0),
+            offset.max(0)
+        );
+        let statement = self.run(&sql).await?;
+        let columns = statement.names();
+        Ok(super::json_stream::serialize_grid_table_json(
+            &columns,
+            &columns,
+            &statement.rows,
+        ))
+    }
+
     async fn count_rows(
         &self,
         schema: &str,
@@ -952,6 +989,24 @@ impl DatabaseAdapter for SnowflakeAdapter {
             rows_affected: statement.rows_affected,
             execution_time_ms: started.elapsed().as_millis() as u64,
         })
+    }
+
+    async fn execute_query_json(
+        &self,
+        sql: &str,
+        cap: Option<usize>,
+    ) -> Result<super::RawQueryResult, String> {
+        let started = Instant::now();
+        let statement = self.run(sql).await?;
+        let columns = statement.names();
+        Ok(super::json_stream::serialize_grid_query_json(
+            &columns,
+            &statement.rows,
+            statement.rows_affected,
+            started.elapsed().as_millis() as u64,
+            cap,
+            statement.truncated,
+        ))
     }
 
     async fn explain_query(&self, sql: &str, _analyze: bool) -> Result<Value, String> {

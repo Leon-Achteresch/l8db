@@ -177,6 +177,83 @@ fn union_json(column: &duckdb::arrow::array::ArrayRef, idx: usize) -> serde_json
     }
 }
 
+fn push_duckdb_value_json(out: &mut String, value: ValueRef<'_>, kind: LogicalTypeId) {
+    use super::json_stream::{
+        push_i64_digits, push_json_f64, push_json_hex_blob, push_json_i64_exact, push_json_string,
+        push_json_u64_exact, push_u64_digits,
+    };
+    use std::fmt::Write as _;
+    match value {
+        ValueRef::Null => out.push_str("null"),
+        ValueRef::Boolean(b) => out.push_str(if b { "true" } else { "false" }),
+        ValueRef::TinyInt(i) => push_i64_digits(out, i64::from(i)),
+        ValueRef::SmallInt(i) => push_i64_digits(out, i64::from(i)),
+        ValueRef::Int(i) => push_i64_digits(out, i64::from(i)),
+        ValueRef::BigInt(i) => push_json_i64_exact(out, i),
+        ValueRef::UTinyInt(u) => push_u64_digits(out, u64::from(u)),
+        ValueRef::USmallInt(u) => push_u64_digits(out, u64::from(u)),
+        ValueRef::UInt(u) => push_u64_digits(out, u64::from(u)),
+        ValueRef::UBigInt(u) => push_json_u64_exact(out, u),
+        ValueRef::Double(f) => push_json_f64(out, f),
+        ValueRef::Text(t) => match std::str::from_utf8(t) {
+            Ok(s) => push_json_string(out, s),
+            Err(_) => {
+                let lossy = String::from_utf8_lossy(t);
+                push_json_string(out, &lossy);
+            }
+        },
+        ValueRef::Blob(b) if kind != LogicalTypeId::Bit => push_json_hex_blob(out, b),
+        ValueRef::Geometry(b) => push_json_hex_blob(out, b),
+        ValueRef::Date32(days) => {
+            if let Some(date) = chrono::NaiveDate::from_ymd_opt(1970, 1, 1)
+                .and_then(|epoch| epoch.checked_add_signed(chrono::Duration::days(days.into())))
+            {
+                out.push('"');
+                let _ = write!(out, "{}", date.format("%Y-%m-%d"));
+                out.push('"');
+            } else {
+                out.push('"');
+                push_i64_digits(out, i64::from(days));
+                out.push('"');
+            }
+        }
+        ValueRef::Timestamp(unit, t) => {
+            if let Some(dt) = instant(unit, t) {
+                out.push('"');
+                if kind == LogicalTypeId::TimestampTZ {
+                    let _ = write!(out, "{}+00", dt.format("%Y-%m-%d %H:%M:%S%.f"));
+                } else {
+                    let _ = write!(out, "{}", dt.format("%Y-%m-%d %H:%M:%S%.f"));
+                }
+                out.push('"');
+            } else {
+                out.push('"');
+                push_i64_digits(out, t);
+                out.push('"');
+            }
+        }
+        ValueRef::Time64(unit, t) => {
+            if let Some(dt) = instant(unit, t) {
+                out.push('"');
+                let _ = write!(out, "{}", dt.time().format("%H:%M:%S%.f"));
+                out.push('"');
+            } else {
+                out.push('"');
+                push_i64_digits(out, t);
+                out.push('"');
+            }
+        }
+        other => {
+            let json_val = value_to_json(other, kind);
+            if let Ok(serialized) = serde_json::to_string(&json_val) {
+                out.push_str(&serialized);
+            } else {
+                out.push_str("null");
+            }
+        }
+    }
+}
+
 fn value_to_json(value: ValueRef<'_>, kind: LogicalTypeId) -> serde_json::Value {
     match value {
         ValueRef::Text(t) => serde_json::Value::String(String::from_utf8_lossy(t).into_owned()),
@@ -273,6 +350,125 @@ fn owned_to_json(value: duckdb::types::Value) -> serde_json::Value {
         V::Union(inner) => owned_to_json(*inner),
         other => text(format!("{other:?}")),
     }
+}
+
+fn query_json_rows(
+    conn: &Connection,
+    sql: &str,
+    limit: usize,
+    detect_truncation: bool,
+    header_columns: Option<&[String]>,
+    pk: &[String],
+) -> Result<(String, u64, bool), String> {
+    use super::json_stream::{preencode_keys, push_json_string, write_columns_header};
+    let mut stmt = conn.prepare(sql).map_err(map_err)?;
+    let mut result = stmt.query([]).map_err(map_err)?;
+    let mut cols: Vec<String> = Vec::new();
+    let mut kinds: Vec<LogicalTypeId> = Vec::new();
+    let mut encoded_keys: Vec<String> = Vec::new();
+    let mut pk_indices: Option<Vec<(String, usize)>> = None;
+    let mut pk_encoded_keys: Vec<String> = Vec::new();
+    let mut out = String::new();
+    let mut header_written = false;
+    let mut row_count: u64 = 0;
+    let mut truncated = false;
+    let mut ctid_buf = String::new();
+
+    while let Some(row) = result.next().map_err(map_err)? {
+        if !header_written {
+            cols = super::unique_column_names(row.as_ref().column_names());
+            kinds = (0..cols.len())
+                .map(|i| row.as_ref().column_logical_type(i).id())
+                .collect();
+            encoded_keys = preencode_keys(&cols);
+            if !pk.is_empty() {
+                let mut pairs: Vec<(String, usize)> = Vec::with_capacity(pk.len());
+                let mut all_found = true;
+                for col in pk {
+                    if let Some(pos) = cols.iter().position(|c| c == col) {
+                        pairs.push((col.clone(), pos));
+                    } else {
+                        all_found = false;
+                        break;
+                    }
+                }
+                if all_found {
+                    pk_encoded_keys = pairs
+                        .iter()
+                        .enumerate()
+                        .map(|(idx, (name, _))| {
+                            let mut k = String::with_capacity(name.len() + 4);
+                            if idx > 0 {
+                                k.push(',');
+                            }
+                            push_json_string(&mut k, name);
+                            k.push(':');
+                            k
+                        })
+                        .collect();
+                    pk_indices = Some(pairs);
+                }
+            }
+            let display_columns = match header_columns {
+                Some(h) if !h.is_empty() => h,
+                _ => &cols,
+            };
+            let reserve_rows = limit.min(1024);
+            out.reserve(64 + reserve_rows * cols.len().max(1) * 18);
+            write_columns_header(&mut out, display_columns);
+            header_written = true;
+        }
+        if (row_count as usize) >= limit {
+            if detect_truncation {
+                truncated = true;
+            }
+            break;
+        }
+        if row_count > 0 {
+            out.push(',');
+        }
+        out.push('{');
+        for (i, key) in encoded_keys.iter().enumerate() {
+            out.push_str(key);
+            push_duckdb_value_json(&mut out, row.get_ref(i).map_err(map_err)?, kinds[i]);
+        }
+        if let Some(ref pairs) = pk_indices {
+            ctid_buf.clear();
+            ctid_buf.push('{');
+            for (idx, (_, col_pos)) in pairs.iter().enumerate() {
+                ctid_buf.push_str(&pk_encoded_keys[idx]);
+                push_duckdb_value_json(
+                    &mut ctid_buf,
+                    row.get_ref(*col_pos).map_err(map_err)?,
+                    kinds[*col_pos],
+                );
+            }
+            ctid_buf.push('}');
+            if !cols.is_empty() {
+                out.push_str(",\"__ctid__\":");
+            } else {
+                out.push_str("\"__ctid__\":");
+            }
+            push_json_string(&mut out, &ctid_buf);
+        }
+        out.push('}');
+        row_count += 1;
+    }
+
+    if !header_written {
+        cols = super::unique_column_names(
+            result
+                .as_ref()
+                .map(|s| s.column_names())
+                .unwrap_or_default(),
+        );
+        let display_columns = match header_columns {
+            Some(h) if !h.is_empty() => h,
+            _ => &cols,
+        };
+        write_columns_header(&mut out, display_columns);
+    }
+    Ok((out, row_count, truncated))
 }
 
 fn query_all(
@@ -513,6 +709,64 @@ impl DuckdbAdapter {
     }
 }
 
+fn run_sql_json(
+    c: &Connection,
+    sql: &str,
+    cap: Option<usize>,
+) -> Result<super::RawQueryResult, String> {
+    use super::json_stream::{write_columns_header, write_query_result_footer};
+    let start = std::time::Instant::now();
+    let limit = cap.unwrap_or(usize::MAX);
+    let first = sql.split_whitespace().next().unwrap_or("").to_uppercase();
+    if matches!(
+        first.as_str(),
+        "SELECT"
+            | "WITH"
+            | "SHOW"
+            | "DESCRIBE"
+            | "EXPLAIN"
+            | "PRAGMA"
+            | "FROM"
+            | "SUMMARIZE"
+            | "CALL"
+    ) || (matches!(first.as_str(), "INSERT" | "UPDATE" | "DELETE")
+        && sql
+            .to_ascii_uppercase()
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .any(|word| word == "RETURNING"))
+    {
+        let (mut out, row_count, truncated) =
+            query_json_rows(c, sql, limit, cap.is_some(), None, &[])?;
+        write_query_result_footer(
+            &mut out,
+            None,
+            start.elapsed().as_millis() as u64,
+            truncated,
+        );
+        return Ok(super::RawQueryResult {
+            json: out,
+            row_count,
+            rows_affected: None,
+            truncated,
+        });
+    }
+    let affected = c.execute(sql, []).map_err(map_err)? as u64;
+    let mut out = String::with_capacity(96);
+    write_columns_header(&mut out, &[]);
+    write_query_result_footer(
+        &mut out,
+        Some(affected),
+        start.elapsed().as_millis() as u64,
+        false,
+    );
+    Ok(super::RawQueryResult {
+        json: out,
+        row_count: 0,
+        rows_affected: Some(affected),
+        truncated: false,
+    })
+}
+
 fn run_sql(c: &Connection, sql: &str, limit: usize) -> Result<QueryResult, String> {
     let start = std::time::Instant::now();
     let first = sql.split_whitespace().next().unwrap_or("").to_uppercase();
@@ -552,30 +806,41 @@ fn run_sql(c: &Connection, sql: &str, limit: usize) -> Result<QueryResult, Strin
     })
 }
 
-struct Running {
+#[derive(Default)]
+struct CancelSlot {
+    cancelled: bool,
     handle: Option<Arc<duckdb::InterruptHandle>>,
-    release: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+struct Running {
+    slot: Arc<Mutex<CancelSlot>>,
+    armed: bool,
 }
 
 impl Running {
-    fn interrupt(&self) {
-        if let Some(handle) = &self.handle {
+    fn interrupt(&self) -> bool {
+        let handle = {
+            let mut slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
+            slot.cancelled = true;
+            slot.handle.take()
+        };
+        if let Some(handle) = handle {
             handle.interrupt();
+            true
+        } else {
+            false
         }
     }
 
     fn finish(mut self) {
-        self.handle = None;
+        self.armed = false;
     }
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
-        self.interrupt();
-        if let Some(release) = self.release.take() {
-            if release.send(()).is_err() {
-                log::debug!("DuckDB: Abfrage-Worker war bereits beendet");
-            }
+        if self.armed {
+            let _ = self.interrupt();
         }
     }
 }
@@ -588,24 +853,22 @@ where
     let cancel = super::execution::cancellation_token();
     let pending = cancel.clone();
     let duration = super::execution::query_duration();
-    let (handle_sender, handle_receiver) = tokio::sync::oneshot::channel();
-    let (result_sender, mut result_receiver) = tokio::sync::oneshot::channel();
-    let (release_sender, release_receiver) = tokio::sync::oneshot::channel::<()>();
-    let work = tokio::task::spawn_blocking(move || {
+    let slot = Arc::new(Mutex::new(CancelSlot::default()));
+    let worker_slot = slot.clone();
+    let mut work = tokio::task::spawn_blocking(move || {
         let guard = conn
             .lock()
             .map_err(|_| "DuckDB-Verbindung ist blockiert".to_string())?;
-        if pending.is_cancelled() {
-            return Err("Abfrage abgebrochen, bevor sie gestartet wurde.".to_string());
+        {
+            let mut state = worker_slot.lock().unwrap_or_else(|e| e.into_inner());
+            if pending.is_cancelled() || state.cancelled {
+                return Err("Abfrage abgebrochen, bevor sie gestartet wurde.".to_string());
+            }
+            state.handle = Some(guard.interrupt_handle());
         }
-        if handle_sender.send(guard.interrupt_handle()).is_err() {
-            return Ok(());
-        }
-        if result_sender.send(f(&guard)).is_err() {
-            log::debug!("DuckDB: Ergebnis verworfen, die Abfrage wurde bereits beendet");
-        }
-        let _ = release_receiver.blocking_recv();
-        Ok(())
+        let outcome = f(&guard);
+        worker_slot.lock().unwrap_or_else(|e| e.into_inner()).handle = None;
+        outcome
     });
     let stopped = |timed_out: bool| {
         if timed_out {
@@ -617,48 +880,32 @@ where
             "Abfrage abgebrochen.".to_string()
         }
     };
+    let running = Running { slot, armed: true };
     let deadline = tokio::time::sleep(duration);
     tokio::pin!(deadline);
-    let handle = tokio::select! {
-        handle = handle_receiver => handle.ok(),
-        _ = cancel.cancelled() => return Err(stopped(false)),
-        _ = &mut deadline => return Err(stopped(true)),
-    };
-    let running = Running {
-        handle,
-        release: Some(release_sender),
-    };
-    if running.handle.is_none() {
-        work.await
-            .map_err(|e| format!("DuckDB-Task fehlgeschlagen: {e}"))??;
-        return Err("DuckDB-Abfrage konnte nicht gestartet werden.".into());
-    }
     let timed_out = tokio::select! {
         biased;
-        result = &mut result_receiver => {
+        result = &mut work => {
             running.finish();
-            work.await.map_err(|e| format!("DuckDB-Task fehlgeschlagen: {e}"))??;
-            return result.map_err(|e| format!("DuckDB-Ergebnis fehlt: {e}"))?;
+            return result.map_err(|e| format!("DuckDB-Task fehlgeschlagen: {e}"))?;
         }
         _ = cancel.cancelled() => false,
         _ = &mut deadline => true,
     };
-    running.interrupt();
-    let waited = tokio::time::timeout(
-        super::execution::connection_duration(),
-        &mut result_receiver,
-    )
-    .await;
+    let was_running = running.interrupt();
+    if !was_running {
+        running.finish();
+        return Err(stopped(timed_out));
+    }
+    let waited = tokio::time::timeout(super::execution::connection_duration(), &mut work).await;
     let Ok(outcome) = waited else {
         return Err(format!(
             "{} Der Abschluss ist nicht bestätigt.",
             stopped(timed_out)
         ));
     };
-    let outcome = outcome.map_err(|e| format!("DuckDB-Ergebnis fehlt: {e}"))?;
+    let outcome = outcome.map_err(|e| format!("DuckDB-Task fehlgeschlagen: {e}"))?;
     running.finish();
-    work.await
-        .map_err(|e| format!("DuckDB-Task fehlgeschlagen: {e}"))??;
     match outcome {
         Err(error) if error.to_lowercase().contains("interrupt") => Err(stopped(timed_out)),
         other => other,
@@ -841,6 +1088,51 @@ impl DatabaseAdapter for DuckdbAdapter {
         })
     }
 
+    async fn fetch_rows_json(
+        &self,
+        schema: &str,
+        table: &str,
+        filter: Option<&str>,
+        limit: i64,
+        offset: i64,
+        order_by: Option<&str>,
+        order_desc: bool,
+        _is_view: bool,
+        allow_raw_filter: bool,
+    ) -> Result<String, String> {
+        let where_sql = where_clause(filter, allow_raw_filter)?;
+        let detailed = self.list_table_columns_detailed(schema, table).await?;
+        let pk: Vec<String> = detailed
+            .iter()
+            .filter(|c| c.is_primary_key)
+            .map(|c| c.name.clone())
+            .collect();
+        let columns: Vec<String> = detailed.into_iter().map(|c| c.name).collect();
+        let order_sql = match order_by {
+            Some(col) if columns.iter().any(|c| c == col) => format!(
+                " ORDER BY {} {}",
+                quote(col),
+                if order_desc { "DESC" } else { "ASC" }
+            ),
+            _ => String::new(),
+        };
+        let sql = format!(
+            "SELECT * FROM {}.{}{}{} LIMIT {} OFFSET {}",
+            quote(schema),
+            quote(table),
+            where_sql,
+            order_sql,
+            limit.max(0),
+            offset.max(0)
+        );
+        self.run(move |c| {
+            let (mut out, _, _) = query_json_rows(c, &sql, usize::MAX, false, Some(&columns), &pk)?;
+            super::json_stream::write_table_data_footer(&mut out);
+            Ok(out)
+        })
+        .await
+    }
+
     async fn count_rows(
         &self,
         schema: &str,
@@ -866,6 +1158,20 @@ impl DatabaseAdapter for DuckdbAdapter {
         let sql = sql.trim().to_string();
         let limit = super::execution::row_limit();
         self.run(move |c| run_sql(c, &sql, limit)).await
+    }
+
+    async fn execute_query_json(
+        &self,
+        sql: &str,
+        cap: Option<usize>,
+    ) -> Result<super::RawQueryResult, String> {
+        let sql = sql.trim().to_string();
+        let effective_cap = cap.or_else(|| {
+            let limit = super::execution::row_limit();
+            (limit < usize::MAX).then_some(limit)
+        });
+        self.run(move |c| run_sql_json(c, &sql, effective_cap))
+            .await
     }
 
     async fn begin_transaction(&self) -> Result<Box<dyn super::TxSession>, String> {
@@ -1111,25 +1417,42 @@ impl DatabaseAdapter for DuckdbAdapter {
 
     async fn get_er_schema(&self, schema: Option<&str>) -> Result<super::ERSchema, String> {
         let schema = schema.unwrap_or("main");
+        let schema_lit = lit(schema);
         let tables_sql = format!(
-            "SELECT table_name FROM duckdb_tables() WHERE NOT internal AND schema_name = {}",
-            lit(schema)
+            "SELECT table_name FROM duckdb_tables() WHERE NOT internal AND schema_name = {schema_lit}"
         );
-        let columns = self
-            .rows(format!(
-                "SELECT c.table_name, c.column_name, c.data_type, c.is_nullable, \
-                 EXISTS (SELECT 1 FROM duckdb_constraints() k WHERE k.schema_name = c.schema_name AND k.table_name = c.table_name AND k.constraint_type = 'PRIMARY KEY' AND list_contains(k.constraint_column_names, c.column_name)) \
-                 FROM duckdb_columns() c WHERE c.schema_name = {} AND c.table_name IN ({tables_sql}) ORDER BY c.table_name, c.column_index",
-                lit(schema)
-            ))
-            .await?;
-        let keys = self
-            .rows(format!(
-                "SELECT table_name, constraint_name, constraint_column_names, referenced_table, referenced_column_names FROM duckdb_constraints() \
-                 WHERE schema_name = {} AND table_name IN ({tables_sql}) AND constraint_type = 'FOREIGN KEY' ORDER BY table_name, constraint_index",
-                lit(schema)
-            ))
-            .await?;
+        let columns_sql = format!(
+            "SELECT c.table_name, c.column_name, c.data_type, c.is_nullable \
+             FROM duckdb_columns() c WHERE c.schema_name = {schema_lit} AND c.table_name IN ({tables_sql}) ORDER BY c.table_name, c.column_index"
+        );
+        let constraints_sql = format!(
+            "SELECT table_name, constraint_type, constraint_name, constraint_column_names, referenced_table, referenced_column_names FROM duckdb_constraints() \
+             WHERE schema_name = {schema_lit} AND table_name IN ({tables_sql}) AND constraint_type IN ('PRIMARY KEY', 'FOREIGN KEY') ORDER BY table_name, constraint_index"
+        );
+        let columns = self.rows(columns_sql).await?;
+        let constraints = self.rows(constraints_sql).await?;
+        let mut pk_cols: std::collections::HashSet<(String, String)> =
+            std::collections::HashSet::new();
+        let mut fk_rows: Vec<Vec<serde_json::Value>> = Vec::new();
+        for row in constraints {
+            let ctype = text(&row[1]);
+            if ctype == "PRIMARY KEY" {
+                let table_name = text(&row[0]);
+                if let Some(cols) = row[3].as_array() {
+                    for col in cols {
+                        pk_cols.insert((table_name.clone(), text(col)));
+                    }
+                }
+            } else {
+                fk_rows.push(vec![
+                    row[0].clone(),
+                    row[2].clone(),
+                    row[3].clone(),
+                    row[4].clone(),
+                    row[5].clone(),
+                ]);
+            }
+        }
         let mut tables: Vec<super::ERTable> = Vec::new();
         for r in &columns {
             let name = text(&r[0]);
@@ -1141,17 +1464,19 @@ impl DatabaseAdapter for DuckdbAdapter {
                 });
             }
             if let Some(table) = tables.last_mut() {
+                let col_name = text(&r[1]);
+                let is_primary_key = pk_cols.contains(&(table.name.clone(), col_name.clone()));
                 table.columns.push(super::ERColumn {
-                    name: text(&r[1]),
+                    name: col_name,
                     data_type: text(&r[2]),
                     is_nullable: truthy(&r[3]),
-                    is_primary_key: truthy(&r[4]),
+                    is_primary_key,
                 });
             }
         }
         Ok(super::ERSchema {
             tables,
-            foreign_keys: foreign_keys(schema, &keys),
+            foreign_keys: foreign_keys(schema, &fk_rows),
         })
     }
 

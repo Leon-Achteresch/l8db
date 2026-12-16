@@ -488,26 +488,31 @@ fn profile_info(c: &Connection, detail: &mut PrincipalDetail, dba: bool) -> Resu
     if !dba {
         return Err("Profile sind nur mit Leserechten auf die DBA-Views sichtbar.".to_string());
     }
-    detail.limits = bound(
+    let rows = bound(
         c,
-        "SELECT resource_name, resource_type, limit FROM dba_profiles WHERE profile = :n ORDER BY 2, 1",
+        "SELECT 'L', resource_name, resource_type, limit FROM dba_profiles WHERE profile = :n \
+         UNION ALL \
+         SELECT 'M', username, CAST(NULL AS VARCHAR2(8)), CAST(NULL AS VARCHAR2(128)) FROM dba_users WHERE profile = :n \
+         ORDER BY 1, 3, 2",
         &detail.name,
-    )?
-    .iter()
-    .map(|row| ProfileLimit {
-        resource: s(row, 0),
-        kind: s(row, 1),
-        value: s(row, 2),
-    })
-    .collect();
+    )?;
+    for row in &rows {
+        if s(row, 0) == "L" {
+            detail.limits.push(ProfileLimit {
+                resource: s(row, 1),
+                kind: s(row, 2),
+                value: s(row, 3),
+            });
+        } else {
+            detail.members.push(Member {
+                name: s(row, 1),
+                admin: false,
+            });
+        }
+    }
     if detail.limits.is_empty() {
         return Err(format!("Profil \"{}\" nicht gefunden.", detail.name));
     }
-    detail.members = members(
-        c,
-        "SELECT username, 'NO' FROM dba_users WHERE profile = :n ORDER BY 1",
-        &detail.name,
-    )?;
     Ok(())
 }
 
@@ -517,37 +522,42 @@ fn grants(
     dba: bool,
     own: bool,
 ) -> Result<(), String> {
-    let sources = match (dba, detail.kind.as_str(), own) {
-        (true, _, _) => Some((
-            "SELECT granted_role, admin_option, default_role FROM dba_role_privs WHERE grantee = :n ORDER BY 1",
-            "SELECT privilege, admin_option FROM dba_sys_privs WHERE grantee = :n ORDER BY 1",
-        )),
-        (false, "role", _) => Some((
-            "SELECT granted_role, admin_option, 'YES' FROM role_role_privs WHERE role = :n ORDER BY 1",
-            "SELECT privilege, admin_option FROM role_sys_privs WHERE role = :n ORDER BY 1",
-        )),
-        (false, _, true) => Some((
-            "SELECT granted_role, admin_option, default_role FROM user_role_privs WHERE username = :n ORDER BY 1",
-            "SELECT privilege, admin_option FROM user_sys_privs WHERE username = :n ORDER BY 1",
-        )),
+    let combined_sql = match (dba, detail.kind.as_str(), own) {
+        (true, _, _) => Some(
+            "SELECT 'R', granted_role, admin_option, default_role FROM dba_role_privs WHERE grantee = :n \
+             UNION ALL \
+             SELECT 'S', privilege, admin_option, CAST(NULL AS VARCHAR2(3)) FROM dba_sys_privs WHERE grantee = :n \
+             ORDER BY 1, 2",
+        ),
+        (false, "role", _) => Some(
+            "SELECT 'R', granted_role, admin_option, 'YES' FROM role_role_privs WHERE role = :n \
+             UNION ALL \
+             SELECT 'S', privilege, admin_option, CAST(NULL AS VARCHAR2(3)) FROM role_sys_privs WHERE role = :n \
+             ORDER BY 1, 2",
+        ),
+        (false, _, true) => Some(
+            "SELECT 'R', granted_role, admin_option, default_role FROM user_role_privs WHERE username = :n \
+             UNION ALL \
+             SELECT 'S', privilege, admin_option, CAST(NULL AS VARCHAR2(3)) FROM user_sys_privs WHERE username = :n \
+             ORDER BY 1, 2",
+        ),
         _ => None,
     };
-    if let Some((roles, privileges)) = sources {
-        detail.roles = bound(c, roles, &detail.name)?
-            .iter()
-            .map(|row| RoleGrant {
-                name: s(row, 0),
-                admin: yes(row, 1),
-                default: yes(row, 2),
-            })
-            .collect();
-        detail.system_privileges = bound(c, privileges, &detail.name)?
-            .iter()
-            .map(|row| SystemGrant {
-                name: s(row, 0),
-                admin: yes(row, 1),
-            })
-            .collect();
+    if let Some(sql) = combined_sql {
+        for row in &bound(c, sql, &detail.name)? {
+            if s(row, 0) == "R" {
+                detail.roles.push(RoleGrant {
+                    name: s(row, 1),
+                    admin: yes(row, 2),
+                    default: yes(row, 3),
+                });
+            } else {
+                detail.system_privileges.push(SystemGrant {
+                    name: s(row, 1),
+                    admin: yes(row, 2),
+                });
+            }
+        }
     }
     let rows = bound(c, &object_grants_sql(dba), &detail.name)?;
     detail.object_privileges_truncated = rows.len() > OBJECT_GRANT_LIMIT;
@@ -633,24 +643,33 @@ fn options(c: &Connection, dba: bool) -> Result<PrincipalOptions, String> {
     } else {
         "user_tablespaces"
     };
-    let spaces = fetch(
+    let rows = fetch(
         c,
-        &format!("SELECT tablespace_name, contents FROM {source} ORDER BY 1"),
+        &format!(
+            "SELECT 'T', tablespace_name, contents FROM {source} \
+             UNION ALL \
+             SELECT 'P', name, CAST(NULL AS VARCHAR2(32)) FROM system_privilege_map \
+             ORDER BY 1, 2"
+        ),
     )?;
-    let named = |contents: &str| {
-        spaces
-            .iter()
-            .filter(|row| s(row, 1) == contents)
-            .map(|row| s(row, 0))
-            .collect::<Vec<_>>()
-    };
+    let mut tablespaces = Vec::new();
+    let mut temporary_tablespaces = Vec::new();
+    let mut system_privileges = Vec::new();
+    for row in &rows {
+        if s(row, 0) == "T" {
+            match s(row, 2).as_str() {
+                "PERMANENT" => tablespaces.push(s(row, 1)),
+                "TEMPORARY" => temporary_tablespaces.push(s(row, 1)),
+                _ => {}
+            }
+        } else {
+            system_privileges.push(s(row, 1));
+        }
+    }
     Ok(PrincipalOptions {
-        tablespaces: named("PERMANENT"),
-        temporary_tablespaces: named("TEMPORARY"),
-        system_privileges: fetch(c, "SELECT name FROM system_privilege_map ORDER BY name")?
-            .iter()
-            .map(|row| s(row, 0))
-            .collect(),
+        tablespaces,
+        temporary_tablespaces,
+        system_privileges,
     })
 }
 

@@ -1,10 +1,12 @@
+use std::borrow::Cow;
+use std::fmt::Write as _;
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use super::export::{masked_text, ColumnMask, CsvExportOptions, CsvFileWriter, MaskMode};
+use super::export::{ColumnMask, CsvExportOptions, CsvFileWriter, MaskMode};
 
 pub const PARQUET_ROW_GROUP_ROWS: usize = 50_000;
 
@@ -49,7 +51,7 @@ impl AtomicFile {
             .map_err(|e| format!("Datei kann nicht geschrieben werden: {e}"))?;
         Ok(Self {
             path,
-            writer: Some(BufWriter::new(file)),
+            writer: Some(BufWriter::with_capacity(64 * 1024, file)),
         })
     }
 
@@ -85,35 +87,84 @@ impl AtomicFile {
     }
 }
 
+fn push_escaped_xml(out: &mut String, text: &str) {
+    let bytes = text.as_bytes();
+    let needs = bytes.iter().position(|&b| {
+        matches!(b, b'&' | b'<' | b'>' | b'"' | b'\'')
+            || (b < 0x20 && !matches!(b, b'\t' | b'\n' | b'\r'))
+            || b == 0xEF
+    });
+    let Some(first) = needs else {
+        out.push_str(text);
+        return;
+    };
+    out.reserve(text.len() + 8);
+    out.push_str(&text[..first]);
+    let mut chunk_start = first;
+    for (rel, ch) in text[first..].char_indices() {
+        let replacement = match ch {
+            '&' => "&amp;",
+            '<' => "&lt;",
+            '>' => "&gt;",
+            '"' => "&quot;",
+            '\'' => "&apos;",
+            '\t' | '\n' | '\r' => continue,
+            c if (c as u32) < 0x20 || c == '\u{FFFE}' || c == '\u{FFFF}' => "\u{FFFD}",
+            _ => continue,
+        };
+        let pos = first + rel;
+        if pos > chunk_start {
+            out.push_str(&text[chunk_start..pos]);
+        }
+        out.push_str(replacement);
+        chunk_start = pos + ch.len_utf8();
+    }
+    if chunk_start < text.len() {
+        out.push_str(&text[chunk_start..]);
+    }
+}
+
 pub fn escape_xml(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    for ch in text.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&apos;"),
-            '\t' | '\n' | '\r' => out.push(ch),
-            c if (c as u32) < 0x20 || c == '\u{FFFE}' || c == '\u{FFFF}' => out.push('\u{FFFD}'),
-            c => out.push(c),
-        }
-    }
+    push_escaped_xml(&mut out, text);
     out
+}
+
+fn push_escaped_html(out: &mut String, text: &str) {
+    let bytes = text.as_bytes();
+    let needs = bytes
+        .iter()
+        .position(|&b| matches!(b, b'&' | b'<' | b'>' | b'"' | b'\''));
+    let Some(first) = needs else {
+        out.push_str(text);
+        return;
+    };
+    out.reserve(text.len() + 8);
+    out.push_str(&text[..first]);
+    let mut chunk_start = first;
+    for (idx, &b) in bytes.iter().enumerate().skip(first) {
+        let replacement = match b {
+            b'&' => "&amp;",
+            b'<' => "&lt;",
+            b'>' => "&gt;",
+            b'"' => "&quot;",
+            b'\'' => "&#39;",
+            _ => continue,
+        };
+        if idx > chunk_start {
+            out.push_str(&text[chunk_start..idx]);
+        }
+        out.push_str(replacement);
+        chunk_start = idx + 1;
+    }
+    if chunk_start < text.len() {
+        out.push_str(&text[chunk_start..]);
+    }
 }
 
 pub fn escape_html(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    for ch in text.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#39;"),
-            c => out.push(c),
-        }
-    }
+    push_escaped_html(&mut out, text);
     out
 }
 
@@ -174,21 +225,15 @@ pub fn infer_parquet_kind<'a>(values: impl Iterator<Item = &'a serde_json::Value
     kind.unwrap_or(ParquetKind::Text)
 }
 
-#[derive(Debug, Clone, PartialEq)]
-enum ParquetValue {
-    Bool(bool),
-    Int(i64),
-    Double(f64),
-    Date(i32),
-    Timestamp(i64),
-    Text(String),
-}
-
 fn parse_timestamp(text: &str) -> Option<i64> {
     if let Ok(moment) = chrono::DateTime::parse_from_rfc3339(text) {
         return Some(moment.timestamp_micros());
     }
-    let normalized = text.replace(' ', "T");
+    let normalized: Cow<'_, str> = if text.as_bytes().contains(&b' ') {
+        Cow::Owned(text.replace(' ', "T"))
+    } else {
+        Cow::Borrowed(text)
+    };
     if let Ok(moment) = chrono::DateTime::parse_from_str(&normalized, "%Y-%m-%dT%H:%M:%S%.f%#z") {
         return Some(moment.timestamp_micros());
     }
@@ -216,72 +261,263 @@ fn without_era(text: &str) -> Option<(&str, i64)> {
     Some((rest, (before - common).num_days()))
 }
 
-fn parquet_value(
-    kind: ParquetKind,
-    column: &str,
-    value: &serde_json::Value,
-) -> Result<Option<ParquetValue>, String> {
-    let mismatch = || {
-        format!(
-            "Spalte {column}: Wert {} passt nicht zum Parquet-Typ {kind:?}.",
-            value
-        )
-    };
-    if value.is_null() {
-        return Ok(None);
-    }
-    let text = super::export::value_text(value).unwrap_or_default();
-    Ok(Some(match kind {
-        ParquetKind::Bool => match value {
-            serde_json::Value::Bool(flag) => ParquetValue::Bool(*flag),
-            _ => match text.trim().to_ascii_lowercase().as_str() {
-                "true" | "t" | "1" => ParquetValue::Bool(true),
-                "false" | "f" | "0" => ParquetValue::Bool(false),
-                _ => return Err(mismatch()),
+enum ParquetColumnBuffer {
+    Bool {
+        values: Vec<bool>,
+        levels: Vec<i16>,
+    },
+    Int64 {
+        values: Vec<i64>,
+        levels: Vec<i16>,
+    },
+    Double {
+        values: Vec<f64>,
+        levels: Vec<i16>,
+    },
+    Date {
+        values: Vec<i32>,
+        levels: Vec<i16>,
+    },
+    Timestamp {
+        values: Vec<i64>,
+        levels: Vec<i16>,
+    },
+    Text {
+        values: Vec<parquet::data_type::ByteArray>,
+        levels: Vec<i16>,
+    },
+}
+
+impl ParquetColumnBuffer {
+    fn for_kind(kind: ParquetKind) -> Self {
+        match kind {
+            ParquetKind::Bool => Self::Bool {
+                values: Vec::new(),
+                levels: Vec::new(),
             },
-        },
-        ParquetKind::Int64 => ParquetValue::Int(
-            value
-                .as_i64()
-                .or_else(|| text.trim().parse().ok())
-                .ok_or_else(mismatch)?,
-        ),
-        ParquetKind::Double => ParquetValue::Double(
-            value
-                .as_f64()
-                .or_else(|| text.trim().parse().ok())
-                .ok_or_else(mismatch)?,
-        ),
-        ParquetKind::Date => match text.trim() {
-            "infinity" => ParquetValue::Date(i32::MAX),
-            "-infinity" => ParquetValue::Date(i32::MIN),
-            trimmed => {
-                let (plain, shift) = without_era(trimmed).ok_or_else(mismatch)?;
-                let date =
-                    chrono::NaiveDate::parse_from_str(plain.get(..10).unwrap_or(""), "%Y-%m-%d")
+            ParquetKind::Int64 => Self::Int64 {
+                values: Vec::new(),
+                levels: Vec::new(),
+            },
+            ParquetKind::Double => Self::Double {
+                values: Vec::new(),
+                levels: Vec::new(),
+            },
+            ParquetKind::Date => Self::Date {
+                values: Vec::new(),
+                levels: Vec::new(),
+            },
+            ParquetKind::Timestamp { .. } => Self::Timestamp {
+                values: Vec::new(),
+                levels: Vec::new(),
+            },
+            ParquetKind::Text => Self::Text {
+                values: Vec::new(),
+                levels: Vec::new(),
+            },
+        }
+    }
+
+    fn push_value(
+        &mut self,
+        kind: ParquetKind,
+        column: &str,
+        value: &serde_json::Value,
+    ) -> Result<(), String> {
+        let mismatch = || {
+            format!(
+                "Spalte {column}: Wert {} passt nicht zum Parquet-Typ {kind:?}.",
+                value
+            )
+        };
+        if value.is_null() {
+            match self {
+                Self::Bool { levels, .. }
+                | Self::Int64 { levels, .. }
+                | Self::Double { levels, .. }
+                | Self::Date { levels, .. }
+                | Self::Timestamp { levels, .. }
+                | Self::Text { levels, .. } => levels.push(0),
+            }
+            return Ok(());
+        }
+        match self {
+            Self::Bool { values, levels } => {
+                let parsed = match value {
+                    serde_json::Value::Bool(flag) => *flag,
+                    serde_json::Value::String(text) => {
+                        let trimmed = text.trim();
+                        if trimmed.eq_ignore_ascii_case("true")
+                            || trimmed.eq_ignore_ascii_case("t")
+                            || trimmed == "1"
+                        {
+                            true
+                        } else if trimmed.eq_ignore_ascii_case("false")
+                            || trimmed.eq_ignore_ascii_case("f")
+                            || trimmed == "0"
+                        {
+                            false
+                        } else {
+                            return Err(mismatch());
+                        }
+                    }
+                    other => match other.to_string().trim().to_ascii_lowercase().as_str() {
+                        "true" | "t" | "1" => true,
+                        "false" | "f" | "0" => false,
+                        _ => return Err(mismatch()),
+                    },
+                };
+                values.push(parsed);
+                levels.push(1);
+            }
+            Self::Int64 { values, levels } => {
+                let parsed = match value {
+                    serde_json::Value::Number(num) => num.as_i64(),
+                    serde_json::Value::String(text) => text.trim().parse::<i64>().ok(),
+                    _ => super::export::value_text(value)
+                        .and_then(|text| text.trim().parse::<i64>().ok()),
+                }
+                .ok_or_else(mismatch)?;
+                values.push(parsed);
+                levels.push(1);
+            }
+            Self::Double { values, levels } => {
+                let parsed = match value {
+                    serde_json::Value::Number(num) => num.as_f64(),
+                    serde_json::Value::String(text) => text.trim().parse::<f64>().ok(),
+                    _ => super::export::value_text(value)
+                        .and_then(|text| text.trim().parse::<f64>().ok()),
+                }
+                .ok_or_else(mismatch)?;
+                values.push(parsed);
+                levels.push(1);
+            }
+            Self::Date { values, levels } => {
+                let owned;
+                let text = match value {
+                    serde_json::Value::String(s) => s.as_str(),
+                    _ => {
+                        owned = super::export::value_text(value).unwrap_or_default();
+                        owned.as_str()
+                    }
+                };
+                let days = match text.trim() {
+                    "infinity" => i32::MAX,
+                    "-infinity" => i32::MIN,
+                    trimmed => {
+                        let (plain, shift) = without_era(trimmed).ok_or_else(mismatch)?;
+                        let date = chrono::NaiveDate::parse_from_str(
+                            plain.get(..10).unwrap_or(""),
+                            "%Y-%m-%d",
+                        )
                         .map_err(|_| mismatch())?;
-                let epoch = chrono::DateTime::UNIX_EPOCH.date_naive();
-                ParquetValue::Date(((date - epoch).num_days() + shift) as i32)
+                        let epoch = chrono::DateTime::UNIX_EPOCH.date_naive();
+                        ((date - epoch).num_days() + shift) as i32
+                    }
+                };
+                values.push(days);
+                levels.push(1);
             }
-        },
-        ParquetKind::Timestamp { .. } => match text.trim() {
-            "infinity" => ParquetValue::Timestamp(i64::MAX),
-            "-infinity" => ParquetValue::Timestamp(i64::MIN),
-            trimmed => {
-                let (plain, shift) = without_era(trimmed).ok_or_else(mismatch)?;
-                let micros = parse_timestamp(plain).ok_or_else(mismatch)?;
-                ParquetValue::Timestamp(micros + shift * 86_400_000_000)
+            Self::Timestamp { values, levels } => {
+                let owned;
+                let text = match value {
+                    serde_json::Value::String(s) => s.as_str(),
+                    _ => {
+                        owned = super::export::value_text(value).unwrap_or_default();
+                        owned.as_str()
+                    }
+                };
+                let micros = match text.trim() {
+                    "infinity" => i64::MAX,
+                    "-infinity" => i64::MIN,
+                    trimmed => {
+                        let (plain, shift) = without_era(trimmed).ok_or_else(mismatch)?;
+                        let micros = parse_timestamp(plain).ok_or_else(mismatch)?;
+                        micros + shift * 86_400_000_000
+                    }
+                };
+                values.push(micros);
+                levels.push(1);
             }
-        },
-        ParquetKind::Text => ParquetValue::Text(text),
-    }))
+            Self::Text { values, levels } => {
+                let bytes = match value {
+                    serde_json::Value::String(text) => text.as_bytes().to_vec(),
+                    other => other.to_string().into_bytes(),
+                };
+                values.push(parquet::data_type::ByteArray::from(bytes));
+                levels.push(1);
+            }
+        }
+        Ok(())
+    }
+
+    fn truncate_to(&mut self, rows: usize) {
+        match self {
+            Self::Bool { values, levels } => {
+                if levels.len() > rows {
+                    let removed_non_null = levels.drain(rows..).filter(|&l| l != 0).count();
+                    values.truncate(values.len().saturating_sub(removed_non_null));
+                }
+            }
+            Self::Int64 { values, levels } | Self::Timestamp { values, levels } => {
+                if levels.len() > rows {
+                    let removed_non_null = levels.drain(rows..).filter(|&l| l != 0).count();
+                    values.truncate(values.len().saturating_sub(removed_non_null));
+                }
+            }
+            Self::Double { values, levels } => {
+                if levels.len() > rows {
+                    let removed_non_null = levels.drain(rows..).filter(|&l| l != 0).count();
+                    values.truncate(values.len().saturating_sub(removed_non_null));
+                }
+            }
+            Self::Date { values, levels } => {
+                if levels.len() > rows {
+                    let removed_non_null = levels.drain(rows..).filter(|&l| l != 0).count();
+                    values.truncate(values.len().saturating_sub(removed_non_null));
+                }
+            }
+            Self::Text { values, levels } => {
+                if levels.len() > rows {
+                    let removed_non_null = levels.drain(rows..).filter(|&l| l != 0).count();
+                    values.truncate(values.len().saturating_sub(removed_non_null));
+                }
+            }
+        }
+    }
+
+    fn clear(&mut self) {
+        match self {
+            Self::Bool { values, levels } => {
+                values.clear();
+                levels.clear();
+            }
+            Self::Int64 { values, levels } | Self::Timestamp { values, levels } => {
+                values.clear();
+                levels.clear();
+            }
+            Self::Double { values, levels } => {
+                values.clear();
+                levels.clear();
+            }
+            Self::Date { values, levels } => {
+                values.clear();
+                levels.clear();
+            }
+            Self::Text { values, levels } => {
+                values.clear();
+                levels.clear();
+            }
+        }
+    }
 }
 
 pub struct ParquetSink {
     path: PathBuf,
     columns: Vec<String>,
     kinds: Vec<ParquetKind>,
-    buffer: Vec<Vec<Option<ParquetValue>>>,
+    buffers: Vec<ParquetColumnBuffer>,
+    buffered_rows: usize,
     writer: Option<parquet::file::writer::SerializedFileWriter<BufWriter<tempfile::NamedTempFile>>>,
 }
 
@@ -333,38 +569,82 @@ impl ParquetSink {
             Arc::new(properties),
         )
         .map_err(parquet_error)?;
+        let buffers = kinds
+            .iter()
+            .copied()
+            .map(ParquetColumnBuffer::for_kind)
+            .collect();
         Ok(Self {
             path: file.path.clone(),
             columns: columns.to_vec(),
             kinds,
-            buffer: Vec::new(),
+            buffers,
+            buffered_rows: 0,
             writer: Some(writer),
         })
     }
 
+    #[cfg(test)]
     pub fn write_values(&mut self, values: &[serde_json::Value]) -> Result<(), String> {
-        let row = self
-            .columns
-            .iter()
-            .zip(&self.kinds)
-            .zip(values)
-            .map(|((column, kind), value)| parquet_value(*kind, column, value))
-            .collect::<Result<Vec<_>, _>>()?;
-        self.buffer.push(row);
-        if self.buffer.len() >= PARQUET_ROW_GROUP_ROWS {
+        let prev = self.buffered_rows;
+        for (index, value) in values.iter().enumerate() {
+            if let Err(err) =
+                self.buffers[index].push_value(self.kinds[index], &self.columns[index], value)
+            {
+                for buf in &mut self.buffers[..index] {
+                    buf.truncate_to(prev);
+                }
+                return Err(err);
+            }
+        }
+        self.buffered_rows += 1;
+        if self.buffered_rows >= PARQUET_ROW_GROUP_ROWS {
+            self.flush()?;
+        }
+        Ok(())
+    }
+
+    pub fn write_row_masked(
+        &mut self,
+        columns: &[String],
+        row: &serde_json::Value,
+        masks: &[ColumnMask],
+    ) -> Result<(), String> {
+        let prev = self.buffered_rows;
+        for (index, column) in columns.iter().enumerate() {
+            let raw = row.get(column).unwrap_or(&serde_json::Value::Null);
+            let res = if masks.is_empty() {
+                self.buffers[index].push_value(self.kinds[index], &self.columns[index], raw)
+            } else if let Some(mask) = masks
+                .iter()
+                .find(|mask| &mask.column == column && mask.mode != MaskMode::Shuffle)
+            {
+                let masked =
+                    super::masking::mask_value(column, raw, mask.mode, mask.text.as_deref())
+                        .map_or(serde_json::Value::Null, serde_json::Value::String);
+                self.buffers[index].push_value(self.kinds[index], &self.columns[index], &masked)
+            } else {
+                self.buffers[index].push_value(self.kinds[index], &self.columns[index], raw)
+            };
+            if let Err(err) = res {
+                for buf in &mut self.buffers[..index] {
+                    buf.truncate_to(prev);
+                }
+                return Err(err);
+            }
+        }
+        self.buffered_rows += 1;
+        if self.buffered_rows >= PARQUET_ROW_GROUP_ROWS {
             self.flush()?;
         }
         Ok(())
     }
 
     fn flush(&mut self) -> Result<(), String> {
-        use parquet::data_type::{
-            BoolType, ByteArray, ByteArrayType, DoubleType, Int32Type, Int64Type,
-        };
-        if self.buffer.is_empty() {
+        use parquet::data_type::{BoolType, ByteArrayType, DoubleType, Int32Type, Int64Type};
+        if self.buffered_rows == 0 {
             return Ok(());
         }
-        let rows = std::mem::take(&mut self.buffer);
         let writer = self
             .writer
             .as_mut()
@@ -372,41 +652,45 @@ impl ParquetSink {
         let mut group = writer.next_row_group().map_err(parquet_error)?;
         let mut index = 0;
         while let Some(mut column) = group.next_column().map_err(parquet_error)? {
-            let cells = rows.iter().map(|row| row[index].as_ref());
-            let levels: Vec<i16> = rows
-                .iter()
-                .map(|row| i16::from(row[index].is_some()))
-                .collect();
-            macro_rules! write {
-                ($type:ty, $variant:ident, $map:expr) => {{
-                    let values: Vec<_> = cells
-                        .filter_map(|cell| match cell {
-                            Some(ParquetValue::$variant(value)) => Some($map(value)),
-                            _ => None,
-                        })
-                        .collect();
+            match &self.buffers[index] {
+                ParquetColumnBuffer::Bool { values, levels } => {
                     column
-                        .typed::<$type>()
-                        .write_batch(&values, Some(&levels), None)
+                        .typed::<BoolType>()
+                        .write_batch(values, Some(levels), None)
                         .map_err(parquet_error)?;
-                }};
-            }
-            match self.kinds[index] {
-                ParquetKind::Bool => write!(BoolType, Bool, |value: &bool| *value),
-                ParquetKind::Int64 => write!(Int64Type, Int, |value: &i64| *value),
-                ParquetKind::Double => write!(DoubleType, Double, |value: &f64| *value),
-                ParquetKind::Date => write!(Int32Type, Date, |value: &i32| *value),
-                ParquetKind::Timestamp { .. } => {
-                    write!(Int64Type, Timestamp, |value: &i64| *value)
                 }
-                ParquetKind::Text => write!(ByteArrayType, Text, |value: &String| {
-                    ByteArray::from(value.as_bytes().to_vec())
-                }),
+                ParquetColumnBuffer::Int64 { values, levels }
+                | ParquetColumnBuffer::Timestamp { values, levels } => {
+                    column
+                        .typed::<Int64Type>()
+                        .write_batch(values, Some(levels), None)
+                        .map_err(parquet_error)?;
+                }
+                ParquetColumnBuffer::Double { values, levels } => {
+                    column
+                        .typed::<DoubleType>()
+                        .write_batch(values, Some(levels), None)
+                        .map_err(parquet_error)?;
+                }
+                ParquetColumnBuffer::Date { values, levels } => {
+                    column
+                        .typed::<Int32Type>()
+                        .write_batch(values, Some(levels), None)
+                        .map_err(parquet_error)?;
+                }
+                ParquetColumnBuffer::Text { values, levels } => {
+                    column
+                        .typed::<ByteArrayType>()
+                        .write_batch(values, Some(levels), None)
+                        .map_err(parquet_error)?;
+                }
             }
             column.close().map_err(parquet_error)?;
+            self.buffers[index].clear();
             index += 1;
         }
         group.close().map_err(parquet_error)?;
+        self.buffered_rows = 0;
         Ok(())
     }
 
@@ -421,10 +705,44 @@ impl ParquetSink {
     }
 }
 
+fn cell_text<'a>(
+    column: &str,
+    value: &'a serde_json::Value,
+    masks: &[ColumnMask],
+    num_buf: &'a mut String,
+) -> Option<Cow<'a, str>> {
+    if !masks.is_empty() {
+        if let Some(mask) = masks.iter().find(|mask| mask.column == column) {
+            return super::masking::mask_value(column, value, mask.mode, mask.text.as_deref())
+                .map(Cow::Owned);
+        }
+    }
+    match value {
+        serde_json::Value::Null => None,
+        serde_json::Value::String(text) => Some(Cow::Borrowed(text.as_str())),
+        serde_json::Value::Bool(flag) => Some(Cow::Borrowed(if *flag { "true" } else { "false" })),
+        serde_json::Value::Number(num) => {
+            num_buf.clear();
+            let _ = write!(num_buf, "{num}");
+            Some(Cow::Borrowed(num_buf.as_str()))
+        }
+        other => Some(Cow::Owned(other.to_string())),
+    }
+}
+
 pub enum RowSink {
     Csv(CsvFileWriter),
-    Xml(AtomicFile),
-    Html(AtomicFile),
+    Xml {
+        file: AtomicFile,
+        col_prefixes: Vec<String>,
+        line_buf: String,
+        num_buf: String,
+    },
+    Html {
+        file: AtomicFile,
+        line_buf: String,
+        num_buf: String,
+    },
     Parquet(Box<ParquetSink>),
 }
 
@@ -451,7 +769,22 @@ impl RowSink {
             FileFormat::Xml => {
                 let mut file = AtomicFile::create(spec.path)?;
                 file.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<rows>\n")?;
-                Ok(RowSink::Xml(file))
+                let col_prefixes = spec
+                    .columns
+                    .iter()
+                    .map(|column| {
+                        let mut prefix = String::with_capacity(column.len() + 20);
+                        prefix.push_str("    <column name=\"");
+                        push_escaped_xml(&mut prefix, column);
+                        prefix
+                    })
+                    .collect();
+                Ok(RowSink::Xml {
+                    file,
+                    col_prefixes,
+                    line_buf: String::with_capacity(spec.columns.len() * 48 + 16),
+                    num_buf: String::with_capacity(32),
+                })
             }
             FileFormat::Html => {
                 let mut file = AtomicFile::create(spec.path)?;
@@ -467,7 +800,11 @@ impl RowSink {
                 }
                 head.push_str("</tr>\n</thead>\n<tbody>\n");
                 file.write(&head)?;
-                Ok(RowSink::Html(file))
+                Ok(RowSink::Html {
+                    file,
+                    line_buf: String::with_capacity(spec.columns.len() * 96 + 12),
+                    num_buf: String::with_capacity(32),
+                })
             }
             FileFormat::Parquet => Ok(RowSink::Parquet(Box::new(ParquetSink::create(
                 spec.path,
@@ -484,71 +821,74 @@ impl RowSink {
         masks: &[ColumnMask],
         csv: Option<&CsvExportOptions>,
     ) -> Result<(), String> {
-        let value = |column: &String| row.get(column).cloned().unwrap_or(serde_json::Value::Null);
         match self {
             RowSink::Csv(writer) => {
                 let options = csv.ok_or("CSV-Optionen fehlen.")?;
-                writer.write_line(&super::export::csv_row_line(columns, row, masks, options))
+                writer.write_row(columns, row, masks, options)
             }
-            RowSink::Xml(file) => {
-                let mut out = String::from("  <row>\n");
-                for column in columns {
-                    let name = escape_xml(column);
-                    match masked_text(column, &value(column), masks) {
-                        Some(text) => out.push_str(&format!(
-                            "    <column name=\"{name}\">{}</column>\n",
-                            escape_xml(&text)
-                        )),
-                        None => {
-                            out.push_str(&format!("    <column name=\"{name}\" null=\"true\"/>\n"))
+            RowSink::Xml {
+                file,
+                col_prefixes,
+                line_buf,
+                num_buf,
+            } => {
+                line_buf.clear();
+                line_buf.push_str("  <row>\n");
+                for (index, column) in columns.iter().enumerate() {
+                    let raw = row.get(column).unwrap_or(&serde_json::Value::Null);
+                    if let Some(prefix) = col_prefixes.get(index) {
+                        line_buf.push_str(prefix);
+                    } else {
+                        line_buf.push_str("    <column name=\"");
+                        push_escaped_xml(line_buf, column);
+                    }
+                    match cell_text(column, raw, masks, num_buf) {
+                        Some(text) => {
+                            line_buf.push_str("\">");
+                            push_escaped_xml(line_buf, &text);
+                            line_buf.push_str("</column>\n");
                         }
+                        None => line_buf.push_str("\" null=\"true\"/>\n"),
                     }
                 }
-                out.push_str("  </row>\n");
-                file.write(&out)
+                line_buf.push_str("  </row>\n");
+                file.write(line_buf)
             }
-            RowSink::Html(file) => {
-                let mut out = String::from("<tr>");
+            RowSink::Html {
+                file,
+                line_buf,
+                num_buf,
+            } => {
+                line_buf.clear();
+                line_buf.push_str("<tr>");
                 for column in columns {
-                    match masked_text(column, &value(column), masks) {
-                        Some(text) => out.push_str(&format!(
-                            "<td style=\"border:1px solid #d0d7de;padding:4px 8px;vertical-align:top;white-space:pre-wrap;\">{}</td>",
-                            escape_html(&text)
-                        )),
-                        None => out.push_str(
+                    let raw = row.get(column).unwrap_or(&serde_json::Value::Null);
+                    match cell_text(column, raw, masks, num_buf) {
+                        Some(text) => {
+                            line_buf.push_str("<td style=\"border:1px solid #d0d7de;padding:4px 8px;vertical-align:top;white-space:pre-wrap;\">");
+                            push_escaped_html(line_buf, &text);
+                            line_buf.push_str("</td>");
+                        }
+                        None => line_buf.push_str(
                             "<td style=\"border:1px solid #d0d7de;padding:4px 8px;color:#8c959f;font-style:italic;\">NULL</td>",
                         ),
                     }
                 }
-                out.push_str("</tr>\n");
-                file.write(&out)
+                line_buf.push_str("</tr>\n");
+                file.write(line_buf)
             }
-            RowSink::Parquet(sink) => {
-                let values: Vec<serde_json::Value> = columns
-                    .iter()
-                    .map(
-                        |column| match masks.iter().find(|mask| &mask.column == column) {
-                            Some(mask) if mask.mode != MaskMode::Shuffle => {
-                                masked_text(column, &value(column), masks)
-                                    .map_or(serde_json::Value::Null, serde_json::Value::String)
-                            }
-                            _ => value(column),
-                        },
-                    )
-                    .collect();
-                sink.write_values(&values)
-            }
+            RowSink::Parquet(sink) => sink.write_row_masked(columns, row, masks),
         }
     }
 
     pub fn finish(self) -> Result<(), String> {
         match self {
             RowSink::Csv(writer) => writer.finish(),
-            RowSink::Xml(mut file) => {
+            RowSink::Xml { mut file, .. } => {
                 file.write("</rows>\n")?;
                 file.finish()
             }
-            RowSink::Html(mut file) => {
+            RowSink::Html { mut file, .. } => {
                 file.write("</tbody>\n</table>\n</body>\n</html>\n")?;
                 file.finish()
             }
@@ -769,19 +1109,32 @@ pub mod tests {
         assert_eq!(parquet_kind_for_type("bit(1)"), ParquetKind::Bool);
         assert_eq!(parquet_kind_for_type("bit"), ParquetKind::Bool);
         assert_eq!(parquet_kind_for_type("Nullable(Int64)"), ParquetKind::Int64);
-        let date = |text: &str| parquet_value(ParquetKind::Date, "d", &serde_json::json!(text));
-        assert_eq!(date("infinity"), Ok(Some(ParquetValue::Date(i32::MAX))));
-        assert_eq!(date("-infinity"), Ok(Some(ParquetValue::Date(i32::MIN))));
-        assert_eq!(
-            date("0001-01-01 BC"),
-            Ok(Some(ParquetValue::Date(-719_528)))
-        );
-        let stamp = parquet_value(
-            ParquetKind::Timestamp { utc: false },
-            "t",
-            &serde_json::json!("infinity"),
-        );
-        assert_eq!(stamp, Ok(Some(ParquetValue::Timestamp(i64::MAX))));
+        let date = |text: &str| {
+            let mut buf = ParquetColumnBuffer::for_kind(ParquetKind::Date);
+            buf.push_value(ParquetKind::Date, "d", &serde_json::json!(text))?;
+            match buf {
+                ParquetColumnBuffer::Date { values, .. } => {
+                    Ok::<_, String>(values.first().copied())
+                }
+                _ => Ok(None),
+            }
+        };
+        assert_eq!(date("infinity"), Ok(Some(i32::MAX)));
+        assert_eq!(date("-infinity"), Ok(Some(i32::MIN)));
+        assert_eq!(date("0001-01-01 BC"), Ok(Some(-719_528)));
+        let mut ts_buf = ParquetColumnBuffer::for_kind(ParquetKind::Timestamp { utc: false });
+        ts_buf
+            .push_value(
+                ParquetKind::Timestamp { utc: false },
+                "t",
+                &serde_json::json!("infinity"),
+            )
+            .unwrap();
+        let stamp = match ts_buf {
+            ParquetColumnBuffer::Timestamp { values, .. } => values.first().copied(),
+            _ => None,
+        };
+        assert_eq!(stamp, Some(i64::MAX));
         let values = [
             serde_json::json!(1),
             serde_json::json!(2.5),
@@ -1030,5 +1383,83 @@ pub mod tests {
         assert!(write_rows_file(&failing).is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "sentinel");
         assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn csv_and_parquet_export_stay_fast_on_large_tables() {
+        let directory = tempfile::tempdir().unwrap();
+        let columns: Vec<String> = vec![
+            "id".into(),
+            "score".into(),
+            "active".into(),
+            "label".into(),
+            "email".into(),
+            "created".into(),
+            "notes".into(),
+            "amount".into(),
+        ];
+        let kinds = vec![
+            ParquetKind::Int64,
+            ParquetKind::Double,
+            ParquetKind::Bool,
+            ParquetKind::Text,
+            ParquetKind::Text,
+            ParquetKind::Date,
+            ParquetKind::Text,
+            ParquetKind::Int64,
+        ];
+        let rows: Vec<serde_json::Value> = (0..10_000i64)
+            .map(|i| {
+                serde_json::json!({
+                    "id": i,
+                    "score": (i as f64) * 0.25,
+                    "active": i % 2 == 0,
+                    "label": format!("item_{i}"),
+                    "email": format!("user{i}@example.com"),
+                    "created": "2024-06-15",
+                    "notes": if i % 5 == 0 { serde_json::Value::Null } else { serde_json::json!("plain text value") },
+                    "amount": i * 100
+                })
+            })
+            .collect();
+
+        let csv_path = directory.path().join("perf.csv");
+        let csv_opts = CsvExportOptions {
+            delimiter: ",".into(),
+            quote: "\"".into(),
+            header: true,
+            null_text: String::new(),
+            line_ending: "\n".into(),
+            bom: false,
+            escape_formulas: true,
+        };
+        let csv_start = std::time::Instant::now();
+        let mut csv_writer = CsvFileWriter::create(csv_path.to_str().unwrap(), &csv_opts).unwrap();
+        csv_writer.write_header(&columns).unwrap();
+        for row in &rows {
+            csv_writer.write_row(&columns, row, &[], &csv_opts).unwrap();
+        }
+        csv_writer.finish().unwrap();
+        let csv_ms = csv_start.elapsed().as_secs_f64() * 1000.0;
+
+        let parquet_path = directory.path().join("perf.parquet");
+        let pq_start = std::time::Instant::now();
+        let mut pq_sink =
+            ParquetSink::create(parquet_path.to_str().unwrap(), &columns, kinds).unwrap();
+        for row in &rows {
+            pq_sink.write_row_masked(&columns, row, &[]).unwrap();
+        }
+        pq_sink.finish().unwrap();
+        let pq_ms = pq_start.elapsed().as_secs_f64() * 1000.0;
+
+        eprintln!(
+            "export perf (10000 x 8): csv {:.2} ms ({} bytes), parquet {:.2} ms ({} bytes)",
+            csv_ms,
+            std::fs::metadata(&csv_path).unwrap().len(),
+            pq_ms,
+            std::fs::metadata(&parquet_path).unwrap().len(),
+        );
+        assert!(csv_ms < 2000.0, "csv export took {csv_ms:.1} ms");
+        assert!(pq_ms < 4000.0, "parquet export took {pq_ms:.1} ms");
     }
 }

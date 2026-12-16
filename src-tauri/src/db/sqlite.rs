@@ -12,6 +12,21 @@ use super::{
     RowCount, SchemaSize, TableData, TableInfo, TriggerInfo, TxSession,
 };
 
+struct SqliteConn {
+    conn: Mutex<Connection>,
+    interrupt: rusqlite::InterruptHandle,
+}
+
+impl SqliteConn {
+    fn new(conn: Connection) -> Self {
+        let interrupt = conn.get_interrupt_handle();
+        Self {
+            conn: Mutex::new(conn),
+            interrupt,
+        }
+    }
+}
+
 pub struct SqliteAdapter {
     path: String,
     read_only: bool,
@@ -124,6 +139,25 @@ pub fn existing_file_path(connection_string: &str) -> Result<String, String> {
     ))
 }
 
+fn push_sqlite_value_json(out: &mut String, value: ValueRef<'_>) {
+    use super::json_stream::{
+        push_json_f64, push_json_hex_blob, push_json_i64_exact, push_json_string,
+    };
+    match value {
+        ValueRef::Null => out.push_str("null"),
+        ValueRef::Integer(i) => push_json_i64_exact(out, i),
+        ValueRef::Real(f) => push_json_f64(out, f),
+        ValueRef::Text(t) => match std::str::from_utf8(t) {
+            Ok(s) => push_json_string(out, s),
+            Err(_) => {
+                let lossy = String::from_utf8_lossy(t);
+                push_json_string(out, &lossy);
+            }
+        },
+        ValueRef::Blob(b) => push_json_hex_blob(out, b),
+    }
+}
+
 fn value_to_json(value: ValueRef<'_>) -> serde_json::Value {
     match value {
         ValueRef::Null => serde_json::Value::Null,
@@ -230,16 +264,173 @@ fn query_all(conn: &Connection, sql: &str) -> Result<Rows, String> {
     collect(&mut conn.prepare(sql).map_err(map_err)?, 0, usize::MAX)
 }
 
-fn strings(conn: &Connection, sql: &str) -> Result<Vec<String>, String> {
-    let (_, rows) = query_all(conn, sql)?;
-    Ok(rows
-        .into_iter()
-        .filter_map(|r| r.into_iter().next())
-        .map(|v| match v {
-            serde_json::Value::String(s) => s,
-            other => other.to_string(),
+fn collect_json_rows(
+    stmt: &mut rusqlite::Statement<'_>,
+    mut skip: usize,
+    limit: usize,
+    detect_truncation: bool,
+    header_columns: Option<&[String]>,
+    pk: &[String],
+) -> Result<(String, u64, bool), String> {
+    use super::json_stream::{preencode_keys, push_json_string, write_columns_header};
+    let cols = super::unique_column_names(stmt.column_names().map(|c| c.to_string()).collect());
+    let count = cols.len();
+    let encoded_keys = preencode_keys(&cols);
+    let pk_indices: Option<Vec<(String, usize)>> = if pk.is_empty() {
+        None
+    } else {
+        let mut pairs: Vec<(String, usize)> = Vec::with_capacity(pk.len());
+        let mut all_found = true;
+        for col in pk {
+            if let Some(pos) = cols.iter().position(|c| c == col) {
+                pairs.push((col.clone(), pos));
+            } else {
+                all_found = false;
+                break;
+            }
+        }
+        if all_found {
+            Some(pairs)
+        } else {
+            None
+        }
+    };
+    let pk_encoded_keys: Vec<String> = pk_indices
+        .as_ref()
+        .map(|pairs| {
+            pairs
+                .iter()
+                .enumerate()
+                .map(|(idx, (name, _))| {
+                    let mut k = String::with_capacity(name.len() + 4);
+                    if idx > 0 {
+                        k.push(',');
+                    }
+                    push_json_string(&mut k, name);
+                    k.push(':');
+                    k
+                })
+                .collect()
         })
-        .collect())
+        .unwrap_or_default();
+
+    let single_int_pk_prefix: Option<(usize, String)> = pk_indices.as_ref().and_then(|pairs| {
+        if pairs.len() == 1 {
+            let (ref name, col_pos) = pairs[0];
+            let mut key_json = String::with_capacity(name.len() + 24);
+            push_json_string(&mut key_json, name);
+            let mut escaped_prefix = String::with_capacity(key_json.len() + 20);
+            if count > 0 {
+                escaped_prefix.push(',');
+            }
+            escaped_prefix.push_str("\"__ctid__\":\"{");
+            for ch in key_json.chars() {
+                if ch == '"' || ch == '\\' {
+                    escaped_prefix.push('\\');
+                }
+                escaped_prefix.push(ch);
+            }
+            escaped_prefix.push(':');
+            Some((col_pos, escaped_prefix))
+        } else {
+            None
+        }
+    });
+
+    let display_columns = match header_columns {
+        Some(h) if !h.is_empty() => h,
+        _ => &cols,
+    };
+    let reserve_rows = limit.min(1024);
+    let mut out = String::with_capacity(64 + reserve_rows * count.max(1) * 18);
+    write_columns_header(&mut out, display_columns);
+
+    let mut row_count: u64 = 0;
+    let mut truncated = false;
+    let mut ctid_buf = String::new();
+    let mut result = stmt.query([]).map_err(map_err)?;
+    while let Some(row) = result.next().map_err(map_err)? {
+        if skip > 0 {
+            skip -= 1;
+            continue;
+        }
+        if (row_count as usize) >= limit {
+            if detect_truncation {
+                truncated = true;
+            }
+            break;
+        }
+        if row_count > 0 {
+            out.push(',');
+        }
+        out.push('{');
+        for (i, key) in encoded_keys.iter().enumerate() {
+            out.push_str(key);
+            push_sqlite_value_json(&mut out, row.get_ref(i).map_err(map_err)?);
+        }
+        if let Some((col_pos, ref prefix)) = single_int_pk_prefix {
+            if let Ok(ValueRef::Integer(i)) = row.get_ref(col_pos) {
+                if (-9_007_199_254_740_991..=9_007_199_254_740_991).contains(&i) {
+                    out.push_str(prefix);
+                    super::json_stream::push_i64_digits(&mut out, i);
+                    out.push_str("}\"");
+                } else {
+                    out.push_str(prefix);
+                    out.push_str("\\\"");
+                    super::json_stream::push_i64_digits(&mut out, i);
+                    out.push_str("\\\"}\"");
+                }
+            } else if let Some(ref pairs) = pk_indices {
+                ctid_buf.clear();
+                ctid_buf.push('{');
+                for (idx, (_, pos)) in pairs.iter().enumerate() {
+                    ctid_buf.push_str(&pk_encoded_keys[idx]);
+                    push_sqlite_value_json(&mut ctid_buf, row.get_ref(*pos).map_err(map_err)?);
+                }
+                ctid_buf.push('}');
+                if count > 0 {
+                    out.push_str(",\"__ctid__\":");
+                } else {
+                    out.push_str("\"__ctid__\":");
+                }
+                push_json_string(&mut out, &ctid_buf);
+            }
+        } else if let Some(ref pairs) = pk_indices {
+            ctid_buf.clear();
+            ctid_buf.push('{');
+            for (idx, (_, col_pos)) in pairs.iter().enumerate() {
+                ctid_buf.push_str(&pk_encoded_keys[idx]);
+                push_sqlite_value_json(&mut ctid_buf, row.get_ref(*col_pos).map_err(map_err)?);
+            }
+            ctid_buf.push('}');
+            if count > 0 {
+                out.push_str(",\"__ctid__\":");
+            } else {
+                out.push_str("\"__ctid__\":");
+            }
+            push_json_string(&mut out, &ctid_buf);
+        }
+        out.push('}');
+        row_count += 1;
+    }
+    Ok((out, row_count, truncated))
+}
+
+fn strings(conn: &Connection, sql: &str) -> Result<Vec<String>, String> {
+    let mut stmt = conn.prepare(sql).map_err(map_err)?;
+    let mut rows = stmt.query([]).map_err(map_err)?;
+    let mut out = Vec::new();
+    while let Some(row) = rows.next().map_err(map_err)? {
+        let value = match row.get_ref(0).map_err(map_err)? {
+            ValueRef::Null => "null".to_string(),
+            ValueRef::Integer(i) => i.to_string(),
+            ValueRef::Real(f) => f.to_string(),
+            ValueRef::Text(t) => String::from_utf8_lossy(t).into_owned(),
+            ValueRef::Blob(b) => hex_blob(b),
+        };
+        out.push(value);
+    }
+    Ok(out)
 }
 
 fn text(v: &serde_json::Value) -> String {
@@ -299,7 +490,7 @@ impl SqliteAdapter {
         Ok(conn)
     }
 
-    async fn conn(&self) -> Result<Arc<Mutex<Connection>>, String> {
+    async fn conn(&self) -> Result<Arc<SqliteConn>, String> {
         let path = self.path.clone();
         let read_only = self.read_only;
         self.pool_state
@@ -307,7 +498,7 @@ impl SqliteAdapter {
                 tokio::task::spawn_blocking(move || Self::open(&path, read_only))
                     .await
                     .map_err(|e| format!("SQLite-Task fehlgeschlagen: {e}"))?
-                    .map(Mutex::new)
+                    .map(SqliteConn::new)
             })
             .await
     }
@@ -389,36 +580,119 @@ impl SqliteAdapter {
         Ok(out)
     }
 
+    fn cell_string(row: &rusqlite::Row<'_>, idx: usize) -> String {
+        match row.get_ref(idx) {
+            Ok(ValueRef::Text(t)) => String::from_utf8_lossy(t).into_owned(),
+            Ok(ValueRef::Integer(i)) => i.to_string(),
+            Ok(ValueRef::Real(f)) => f.to_string(),
+            Ok(ValueRef::Blob(b)) => hex_blob(b),
+            _ => String::new(),
+        }
+    }
+
     fn table_info(
         conn: &Connection,
         schema: &str,
         table: &str,
     ) -> Result<Vec<DetailedColumnInfo>, String> {
-        let (_, rows) = query_all(
-            conn,
-            &format!("PRAGMA {}.table_xinfo({})", quote(schema), quote(table)),
-        )?;
-        Ok(rows
-            .iter()
-            .filter_map(|r| {
-                let generated = match r.get(6).and_then(|v| v.as_i64()).unwrap_or(0) {
-                    1 => return None,
-                    2 => Some("Generiert (VIRTUAL)".to_string()),
-                    3 => Some("Generiert (STORED)".to_string()),
-                    _ => None,
-                };
-                Some(DetailedColumnInfo {
-                    name: text(&r[1]),
-                    data_type: text(&r[2]),
-                    is_nullable: !truthy(&r[3]),
-                    column_default: r.get(4).filter(|v| !v.is_null()).map(text),
-                    is_primary_key: truthy(&r[5]),
-                    ordinal_position: r[0].as_i64().unwrap_or(0) as i32 + 1,
-                    character_maximum_length: None,
-                    comment: generated,
-                })
+        let sql = format!("PRAGMA {}.table_xinfo({})", quote(schema), quote(table));
+        let mut stmt = conn.prepare(&sql).map_err(map_err)?;
+        let mut rows = stmt.query([]).map_err(map_err)?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next().map_err(map_err)? {
+            let hidden = row.get::<_, i64>(6).unwrap_or(0);
+            let generated = match hidden {
+                1 => continue,
+                2 => Some("Generiert (VIRTUAL)".to_string()),
+                3 => Some("Generiert (STORED)".to_string()),
+                _ => None,
+            };
+            let column_default = match row.get_ref(4) {
+                Ok(ValueRef::Null) | Err(_) => None,
+                Ok(ValueRef::Text(t)) => Some(String::from_utf8_lossy(t).into_owned()),
+                Ok(ValueRef::Integer(i)) => Some(i.to_string()),
+                Ok(ValueRef::Real(f)) => Some(f.to_string()),
+                Ok(ValueRef::Blob(b)) => Some(hex_blob(b)),
+            };
+            let notnull = row.get::<_, i64>(3).unwrap_or(0) != 0;
+            let pk = row.get::<_, i64>(5).unwrap_or(0) != 0;
+            let cid = row.get::<_, i64>(0).unwrap_or(0) as i32;
+            out.push(DetailedColumnInfo {
+                name: Self::cell_string(row, 1),
+                data_type: Self::cell_string(row, 2),
+                is_nullable: !notnull,
+                column_default,
+                is_primary_key: pk,
+                ordinal_position: cid + 1,
+                character_maximum_length: None,
+                comment: generated,
+            });
+        }
+        Ok(out)
+    }
+}
+
+fn run_query_json(
+    c: &Connection,
+    sql: &str,
+    cap: Option<usize>,
+) -> Result<super::RawQueryResult, String> {
+    use super::json_stream::{write_columns_header, write_query_result_footer};
+    let start = std::time::Instant::now();
+    let limit = cap.unwrap_or(usize::MAX);
+    match c.prepare(sql) {
+        Ok(mut stmt) if stmt.column_count() > 0 => {
+            let (mut out, row_count, truncated) =
+                collect_json_rows(&mut stmt, 0, limit, cap.is_some(), None, &[])?;
+            write_query_result_footer(
+                &mut out,
+                None,
+                start.elapsed().as_millis() as u64,
+                truncated,
+            );
+            Ok(super::RawQueryResult {
+                json: out,
+                row_count,
+                rows_affected: None,
+                truncated,
             })
-            .collect())
+        }
+        Ok(mut stmt) => {
+            let affected = stmt.execute([]).map_err(map_err)? as u64;
+            let mut out = String::with_capacity(96);
+            write_columns_header(&mut out, &[]);
+            write_query_result_footer(
+                &mut out,
+                Some(affected),
+                start.elapsed().as_millis() as u64,
+                false,
+            );
+            Ok(super::RawQueryResult {
+                json: out,
+                row_count: 0,
+                rows_affected: Some(affected),
+                truncated: false,
+            })
+        }
+        Err(rusqlite::Error::MultipleStatement) => {
+            c.execute_batch(sql).map_err(map_err)?;
+            let affected = c.changes();
+            let mut out = String::with_capacity(96);
+            write_columns_header(&mut out, &[]);
+            write_query_result_footer(
+                &mut out,
+                Some(affected),
+                start.elapsed().as_millis() as u64,
+                false,
+            );
+            Ok(super::RawQueryResult {
+                json: out,
+                row_count: 0,
+                rows_affected: Some(affected),
+                truncated: false,
+            })
+        }
+        Err(e) => Err(map_err(e)),
     }
 }
 
@@ -459,63 +733,67 @@ fn run_query(c: &Connection, sql: &str, limit: usize) -> Result<QueryResult, Str
     }
 }
 
-async fn run_blocking<T, F>(conn: Arc<Mutex<Connection>>, f: F) -> Result<T, String>
+async fn run_blocking<T, F>(conn: Arc<SqliteConn>, f: F) -> Result<T, String>
 where
     T: Send + 'static,
     F: FnOnce(&Connection) -> Result<T, String> + Send + 'static,
 {
+    const WAITING: u8 = 0;
+    const RUNNING: u8 = 1;
+    const CANCELLED: u8 = 2;
+    const DONE: u8 = 3;
+
     let cancel = super::execution::cancellation_token();
     let pending_cancel = cancel.clone();
     let duration = super::execution::query_duration();
-    let (sender, receiver) = tokio::sync::oneshot::channel();
-    let (result_sender, mut result_receiver) = tokio::sync::oneshot::channel();
-    let (release_sender, release_receiver) = tokio::sync::oneshot::channel::<()>();
-    let work = tokio::task::spawn_blocking(move || {
-        let outcome = (|| {
-            let guard = conn
+    let state = Arc::new(Mutex::new(WAITING));
+    let worker_state = state.clone();
+    let worker_conn = conn.clone();
+    let mut work = tokio::task::spawn_blocking(move || {
+        let guard = worker_conn
+            .conn
+            .lock()
+            .map_err(|_| "SQLite-Verbindung ist blockiert".to_string())?;
+        {
+            let mut current = worker_state
                 .lock()
                 .map_err(|_| "SQLite-Verbindung ist blockiert".to_string())?;
-            if pending_cancel.is_cancelled() {
+            if pending_cancel.is_cancelled() || *current != WAITING {
                 return Err("Abfrage abgebrochen, bevor sie gestartet wurde.".to_string());
             }
-            if sender.send(guard.get_interrupt_handle()).is_err() {
-                return Err("Abfrage abgebrochen, bevor sie gestartet wurde.".to_string());
-            }
-            let result = f(&guard);
-            if result_sender.send(result).is_ok() {
-                let _ = release_receiver.blocking_recv();
-            }
-            Ok(())
-        })();
-        outcome
-    });
-    let handle = match receiver.await {
-        Ok(handle) => handle,
-        Err(_) => {
-            work.await
-                .map_err(|error| format!("SQLite-Task fehlgeschlagen: {error}"))??;
-            return Err("SQLite-Abfrage konnte nicht gestartet werden.".into());
+            *current = RUNNING;
         }
-    };
+        let result = f(&guard);
+        if let Ok(mut current) = worker_state.lock() {
+            *current = DONE;
+        }
+        drop(guard);
+        result
+    });
     let timed_out = tokio::select! {
         biased;
-        result = &mut result_receiver => {
-            drop(handle);
-            let _ = release_sender.send(());
-            work.await.map_err(|error| format!("SQLite-Task fehlgeschlagen: {error}"))??;
-            return result.map_err(|error| format!("SQLite-Ergebnis fehlt: {error}"))?;
+        outcome = &mut work => {
+            return outcome.map_err(|error| format!("SQLite-Task fehlgeschlagen: {error}"))?;
         }
         _ = cancel.cancelled() => false,
         _ = tokio::time::sleep(duration) => true,
     };
-    handle.interrupt();
-    let outcome = result_receiver
+    {
+        let mut current = state
+            .lock()
+            .map_err(|_| "SQLite-Verbindung ist blockiert".to_string())?;
+        match *current {
+            WAITING => {
+                *current = CANCELLED;
+                return Err("Abfrage abgebrochen, bevor sie gestartet wurde.".to_string());
+            }
+            RUNNING => conn.interrupt.interrupt(),
+            _ => {}
+        }
+    }
+    let outcome = work
         .await
-        .map_err(|error| format!("SQLite-Ergebnis fehlt: {error}"))?;
-    drop(handle);
-    let _ = release_sender.send(());
-    work.await
-        .map_err(|error| format!("SQLite-Task fehlgeschlagen: {error}"))??;
+        .map_err(|error| format!("SQLite-Task fehlgeschlagen: {error}"))?;
 
     match outcome {
         Err(error) if error.to_lowercase().contains("interrupt") => Err(if timed_out {
@@ -528,7 +806,7 @@ where
 }
 
 struct SqliteTx {
-    conn: Arc<Mutex<Connection>>,
+    conn: Arc<SqliteConn>,
 }
 
 #[async_trait]
@@ -621,19 +899,8 @@ impl DatabaseAdapter for SqliteAdapter {
             "table"
         };
         self.run(move |c| {
-            let tables = match table {
-                Some(t) => vec![t],
-                None if object_type == "view" => strings(
-                    c,
-                    &format!(
-                        "SELECT name FROM {} WHERE type = 'view' ORDER BY name",
-                        Self::master(&schema)
-                    ),
-                )?,
-                None => strings(c, &Self::tables_sql(&schema))?,
-            };
-            let mut out = Vec::new();
-            for t in tables {
+            if let Some(t) = table {
+                let mut out = Vec::new();
                 for col in Self::table_info(c, &schema, &t)? {
                     out.push(ColumnInfo {
                         schema: schema.clone(),
@@ -642,6 +909,34 @@ impl DatabaseAdapter for SqliteAdapter {
                         data_type: col.data_type,
                     });
                 }
+                return Ok(out);
+            }
+            let sql = if object_type == "view" {
+                format!(
+                    "SELECT m.name, p.name, p.type FROM {} m \
+                     JOIN pragma_table_xinfo(m.name, ?1) p \
+                     WHERE m.type = 'view' AND p.hidden != 1 \
+                     ORDER BY m.name, p.cid",
+                    Self::master(&schema)
+                )
+            } else {
+                "SELECT tl.name, p.name, p.type FROM pragma_table_list tl \
+                 JOIN pragma_table_xinfo(tl.name, tl.schema) p \
+                 WHERE tl.schema = ?1 AND tl.type IN ('table', 'virtual') \
+                   AND tl.name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND p.hidden != 1 \
+                 ORDER BY tl.name, p.cid"
+                    .to_string()
+            };
+            let mut stmt = c.prepare(&sql).map_err(map_err)?;
+            let mut rows = stmt.query([&schema]).map_err(map_err)?;
+            let mut out = Vec::new();
+            while let Some(row) = rows.next().map_err(map_err)? {
+                out.push(ColumnInfo {
+                    schema: schema.clone(),
+                    table: Self::cell_string(row, 0),
+                    name: Self::cell_string(row, 1),
+                    data_type: Self::cell_string(row, 2),
+                });
             }
             Ok(out)
         })
@@ -722,6 +1017,81 @@ impl DatabaseAdapter for SqliteAdapter {
         .await
     }
 
+    async fn fetch_rows_json(
+        &self,
+        schema: &str,
+        table: &str,
+        filter: Option<&str>,
+        limit: i64,
+        offset: i64,
+        order_by: Option<&str>,
+        order_desc: bool,
+        _is_view: bool,
+        allow_raw_filter: bool,
+    ) -> Result<String, String> {
+        let where_sql = where_clause(filter, allow_raw_filter)?;
+        let (schema, table, order_by) = (
+            schema.to_string(),
+            table.to_string(),
+            order_by.map(str::to_string),
+        );
+        self.run(move |c| {
+            let detailed = Self::table_info(c, &schema, &table)?;
+            let pk: Vec<String> = detailed
+                .iter()
+                .filter(|c| c.is_primary_key)
+                .map(|c| c.name.clone())
+                .collect();
+            let columns: Vec<String> = detailed.into_iter().map(|c| c.name).collect();
+            let order_sql = match order_by {
+                Some(col) if columns.contains(&col) => format!(
+                    " ORDER BY {} {}",
+                    quote(&col),
+                    if order_desc { "DESC" } else { "ASC" }
+                ),
+                _ => String::new(),
+            };
+            let from = format!("{}.{}{}", quote(&schema), quote(&table), where_sql);
+            let deep = !order_sql.is_empty()
+                && offset >= DEEP_SORT_OFFSET
+                && offset.saturating_mul(16)
+                    >= c.query_row(&format!("SELECT COUNT(*) FROM {from}"), [], |r| {
+                        r.get::<_, i64>(0)
+                    })
+                    .map_err(map_err)?;
+            let (mut out, _, _) = if deep {
+                collect_json_rows(
+                    &mut c
+                        .prepare(&format!("SELECT * FROM {from}{order_sql}"))
+                        .map_err(map_err)?,
+                    offset as usize,
+                    limit.max(0) as usize,
+                    false,
+                    Some(&columns),
+                    &pk,
+                )?
+            } else {
+                collect_json_rows(
+                    &mut c
+                        .prepare(&format!(
+                            "SELECT * FROM {from}{order_sql} LIMIT {} OFFSET {}",
+                            limit.max(0),
+                            offset.max(0)
+                        ))
+                        .map_err(map_err)?,
+                    0,
+                    usize::MAX,
+                    false,
+                    Some(&columns),
+                    &pk,
+                )?
+            };
+            super::json_stream::write_table_data_footer(&mut out);
+            Ok(out)
+        })
+        .await
+    }
+
     async fn count_rows(
         &self,
         schema: &str,
@@ -774,7 +1144,7 @@ impl DatabaseAdapter for SqliteAdapter {
             let conn = tokio::task::spawn_blocking(move || Self::open(&path, read_only))
                 .await
                 .map_err(|e| format!("SQLite-Task fehlgeschlagen: {e}"))??;
-            Arc::new(Mutex::new(conn))
+            Arc::new(SqliteConn::new(conn))
         };
         run_blocking(conn.clone(), |c| c.execute_batch("BEGIN").map_err(map_err)).await?;
         Ok(Box::new(SqliteTx { conn }))
@@ -784,6 +1154,20 @@ impl DatabaseAdapter for SqliteAdapter {
         let sql = sql.trim().to_string();
         let limit = super::execution::row_limit();
         self.run(move |c| run_query(c, &sql, limit)).await
+    }
+
+    async fn execute_query_json(
+        &self,
+        sql: &str,
+        cap: Option<usize>,
+    ) -> Result<super::RawQueryResult, String> {
+        let sql = sql.trim().to_string();
+        let effective_cap = cap.or_else(|| {
+            let limit = super::execution::row_limit();
+            (limit < usize::MAX).then_some(limit)
+        });
+        self.run(move |c| run_query_json(c, &sql, effective_cap))
+            .await
     }
 
     async fn list_views(&self, schema: Option<&str>) -> Result<Vec<TableInfo>, String> {
@@ -962,26 +1346,103 @@ impl DatabaseAdapter for SqliteAdapter {
     async fn get_er_schema(&self, schema: Option<&str>) -> Result<super::ERSchema, String> {
         let schema = schema.unwrap_or("main").to_string();
         self.run(move |c| {
-            let mut tables = Vec::new();
-            let mut foreign_keys = Vec::new();
-            for name in strings(c, &Self::tables_sql(&schema))? {
-                let columns = Self::table_info(c, &schema, &name)?
-                    .into_iter()
-                    .map(|c| super::ERColumn {
-                        name: c.name,
-                        data_type: c.data_type,
-                        is_primary_key: c.is_primary_key,
-                        is_nullable: c.is_nullable,
-                    })
-                    .collect();
-                if let Ok(keys) = Self::foreign_keys(c, &schema, &name) {
-                    foreign_keys.extend(keys);
-                }
+            let names = strings(c, &Self::tables_sql(&schema))?;
+            let mut tables: Vec<super::ERTable> = Vec::with_capacity(names.len());
+            let mut table_index: std::collections::HashMap<String, usize> =
+                std::collections::HashMap::with_capacity(names.len());
+            for (idx, name) in names.into_iter().enumerate() {
+                table_index.insert(name.clone(), idx);
                 tables.push(super::ERTable {
                     schema: schema.clone(),
                     name,
-                    columns,
+                    columns: Vec::new(),
                 });
+            }
+            let mut pk_cols: std::collections::HashMap<String, Vec<(i64, String)>> =
+                std::collections::HashMap::new();
+            let col_sql = "SELECT tl.name, p.name, p.type, p.\"notnull\", p.pk \
+                 FROM pragma_table_list tl \
+                 JOIN pragma_table_xinfo(tl.name, tl.schema) p \
+                 WHERE tl.schema = ?1 AND tl.type IN ('table', 'virtual') \
+                   AND tl.name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND p.hidden != 1 \
+                 ORDER BY tl.name, p.cid";
+            let mut stmt = c.prepare(col_sql).map_err(map_err)?;
+            let mut rows = stmt.query([&schema]).map_err(map_err)?;
+            while let Some(row) = rows.next().map_err(map_err)? {
+                let table_name = Self::cell_string(row, 0);
+                let col_name = Self::cell_string(row, 1);
+                let data_type = Self::cell_string(row, 2);
+                let notnull = row.get::<_, i64>(3).unwrap_or(0) != 0;
+                let pk_pos = row.get::<_, i64>(4).unwrap_or(0);
+                if pk_pos > 0 {
+                    pk_cols
+                        .entry(table_name.clone())
+                        .or_default()
+                        .push((pk_pos, col_name.clone()));
+                }
+                if let Some(&idx) = table_index.get(&table_name) {
+                    tables[idx].columns.push(super::ERColumn {
+                        name: col_name,
+                        data_type,
+                        is_primary_key: pk_pos > 0,
+                        is_nullable: !notnull,
+                    });
+                }
+            }
+            drop(rows);
+            drop(stmt);
+            let mut sorted_pks: std::collections::HashMap<String, Vec<String>> =
+                std::collections::HashMap::with_capacity(pk_cols.len());
+            for (table_name, mut cols) in pk_cols {
+                cols.sort_by_key(|(pos, _)| *pos);
+                sorted_pks.insert(table_name, cols.into_iter().map(|(_, n)| n).collect());
+            }
+            let mut foreign_keys = Vec::new();
+            let fk_sql = "SELECT tl.name, fk.id, fk.seq, fk.\"table\", fk.\"from\", fk.\"to\" \
+                 FROM pragma_table_list tl \
+                 JOIN pragma_foreign_key_list(tl.name, tl.schema) fk \
+                 WHERE tl.schema = ?1 AND tl.type IN ('table', 'virtual') \
+                   AND tl.name NOT LIKE 'sqlite\\_%' ESCAPE '\\' \
+                 ORDER BY tl.name, fk.id, fk.seq";
+            let fk_batch = (|| -> Result<Vec<ForeignKeyInfo>, String> {
+                let mut fk_stmt = c.prepare(fk_sql).map_err(map_err)?;
+                let mut fk_rows = fk_stmt.query([&schema]).map_err(map_err)?;
+                let mut out = Vec::new();
+                while let Some(row) = fk_rows.next().map_err(map_err)? {
+                    let from_table = Self::cell_string(row, 0);
+                    let id = Self::cell_string(row, 1);
+                    let seq = row.get::<_, i64>(2).unwrap_or(0) as usize;
+                    let to_table = Self::cell_string(row, 3);
+                    let from_column = Self::cell_string(row, 4);
+                    let to_column = match row.get_ref(5) {
+                        Ok(ValueRef::Null) | Err(_) => sorted_pks
+                            .get(&to_table)
+                            .and_then(|cols| cols.get(seq))
+                            .cloned()
+                            .unwrap_or_else(|| "rowid".to_string()),
+                        _ => Self::cell_string(row, 5),
+                    };
+                    out.push(ForeignKeyInfo {
+                        constraint_name: format!("fk_{from_table}_{id}"),
+                        from_schema: schema.clone(),
+                        from_table,
+                        from_column,
+                        to_schema: schema.clone(),
+                        to_table,
+                        to_column,
+                    });
+                }
+                Ok(out)
+            })();
+            match fk_batch {
+                Ok(keys) => foreign_keys = keys,
+                Err(_) => {
+                    for table in &tables {
+                        if let Ok(keys) = Self::foreign_keys(c, &schema, &table.name) {
+                            foreign_keys.extend(keys);
+                        }
+                    }
+                }
             }
             Ok(super::ERSchema {
                 tables,
@@ -1548,7 +2009,8 @@ mod tests {
             assert_eq!((result.count, result.exact), (2_000_000, true));
         }
         let conn = db.conn().await.unwrap();
-        conn.lock()
+        conn.conn
+            .lock()
             .unwrap()
             .progress_handler(2_000_000, Some(|| true))
             .unwrap();

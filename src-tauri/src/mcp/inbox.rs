@@ -5,7 +5,9 @@ use tauri::{AppHandle, Emitter, Manager};
 pub const OPEN_EVENT: &str = "mcp-open-requests";
 pub const DASHBOARDS_EVENT: &str = "mcp-dashboards-changed";
 pub const ACTIVITY_EVENT: &str = "automation-ai-activity";
-const TICK: Duration = Duration::from_millis(250);
+const ACTIVE_TICK: Duration = Duration::from_millis(250);
+const IDLE_TICK: Duration = Duration::from_millis(750);
+const IDLE_STREAK_LIMIT: u8 = 16;
 
 type Stamp = Option<(SystemTime, u64)>;
 
@@ -48,34 +50,68 @@ fn changed<T: PartialEq>(last: &mut Option<T>, next: T) -> bool {
     changed
 }
 
+struct ProbeResult {
+    open_pending: bool,
+    dashboards: (Stamp, Vec<(PathBuf, Stamp)>),
+    activity: Option<(Stamp, Stamp)>,
+}
+
 pub fn spawn(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut dashboards = None;
         let mut activity = None;
         let mut seq = None;
+        let mut idle_streak: u8 = 0;
         loop {
-            if super::open::pending()
-                && app.get_webview_window(crate::windows::MAIN_LABEL).is_some()
-            {
-                let _ = app.emit_to(crate::windows::MAIN_LABEL, OPEN_EVENT, ());
-            }
-            if changed(&mut dashboards, dashboards_stamp()) {
-                let _ = app.emit(DASHBOARDS_EVENT, ());
-            }
-            if let Some(services) = crate::automation::APP_SERVICES.get() {
-                let moved = changed(&mut activity, activity_stamp(services.store.path()));
-                if moved || seq.is_none() {
-                    let after = seq.unwrap_or(0);
-                    if let Ok(entries) = services.store.activity(after).await {
-                        let newest = entries.last().map_or(after, |entry| entry.seq);
-                        if seq.is_some_and(|last| newest > last) {
-                            let _ = app.emit(ACTIVITY_EVENT, ());
+            let db_path = crate::automation::APP_SERVICES
+                .get()
+                .map(|services| services.store.path().to_path_buf());
+            let probe = tokio::task::spawn_blocking(move || ProbeResult {
+                open_pending: super::open::pending(),
+                dashboards: dashboards_stamp(),
+                activity: db_path.as_deref().map(activity_stamp),
+            })
+            .await;
+            let mut had_event = false;
+            if let Ok(probe) = probe {
+                if probe.open_pending
+                    && app.get_webview_window(crate::windows::MAIN_LABEL).is_some()
+                {
+                    let _ = app.emit_to(crate::windows::MAIN_LABEL, OPEN_EVENT, ());
+                    had_event = true;
+                }
+                if changed(&mut dashboards, probe.dashboards) {
+                    let _ = app.emit(DASHBOARDS_EVENT, ());
+                    had_event = true;
+                }
+                if let (Some(services), Some(next_activity)) =
+                    (crate::automation::APP_SERVICES.get(), probe.activity)
+                {
+                    let moved = changed(&mut activity, next_activity);
+                    if moved || seq.is_none() {
+                        let after = seq.unwrap_or(0);
+                        if let Ok(entries) = services.store.activity(after).await {
+                            let newest = entries.last().map_or(after, |entry| entry.seq);
+                            if seq.is_some_and(|last| newest > last) {
+                                let _ = app.emit(ACTIVITY_EVENT, ());
+                                had_event = true;
+                            }
+                            seq = Some(newest);
                         }
-                        seq = Some(newest);
                     }
                 }
             }
-            tokio::time::sleep(TICK).await;
+            if had_event {
+                idle_streak = 0;
+            } else {
+                idle_streak = idle_streak.saturating_add(1);
+            }
+            let delay = if idle_streak >= IDLE_STREAK_LIMIT {
+                IDLE_TICK
+            } else {
+                ACTIVE_TICK
+            };
+            tokio::time::sleep(delay).await;
         }
     });
 }

@@ -108,50 +108,145 @@ impl PostgresAdapter {
             tx.batch_execute("SET LOCAL search_path TO pg_catalog")
                 .await
                 .map_err(map_pg_err)?;
-            let mut out = Vec::new();
-            if want("type") {
-                catalog_types(&tx, schema, &mut out).await?;
-            }
-            if want("sequence") {
-                catalog_sequences(&tx, schema, &mut out).await?;
-            }
-            if want("table") {
-                catalog_tables(&tx, schema, &mut out).await?;
-            }
-            if want("constraint") {
-                catalog_constraints(&tx, schema, &mut out).await?;
-            }
-            if want("index") {
-                catalog_indexes(&tx, schema, &mut out).await?;
-            }
-            if want("view") || want("materialized_view") {
-                catalog_views(
-                    &tx,
-                    schema,
-                    want("view"),
-                    want("materialized_view"),
-                    &mut out,
-                )
-                .await?;
-            }
-            if want("function") || want("procedure") {
-                catalog_routines(&tx, schema, want("function"), want("procedure"), &mut out)
-                    .await?;
-            }
-            if want("trigger") {
-                catalog_triggers(&tx, schema, &mut out).await?;
-            }
-            if want("policy") {
-                catalog_policies(&tx, schema, &mut out).await?;
-            }
-            if want("comment") {
-                catalog_comments(&tx, schema, &mut out).await?;
-            }
-            if want("grant") {
-                catalog_grants(&tx, schema, &mut out).await?;
-            }
-            if DEPENDENT_TYPES.iter().any(|kind| want(kind)) {
-                let edges = catalog_dependencies(&tx, schema).await?;
+            let want_type = want("type");
+            let want_seq = want("sequence");
+            let want_table = want("table");
+            let want_constraint = want("constraint");
+            let want_index = want("index");
+            let want_view = want("view");
+            let want_matview = want("materialized_view");
+            let want_func = want("function");
+            let want_proc = want("procedure");
+            let want_trigger = want("trigger");
+            let want_policy = want("policy");
+            let want_comment = want("comment");
+            let want_grant = want("grant");
+            let want_deps = DEPENDENT_TYPES.iter().any(|kind| want(kind));
+
+            let (
+                types_out,
+                sequences_out,
+                tables_out,
+                constraints_out,
+                indexes_out,
+                views_out,
+                routines_out,
+                triggers_out,
+                policies_out,
+                comments_out,
+                grants_out,
+                deps_out,
+            ) = tokio::try_join!(
+                async {
+                    let mut buf = Vec::new();
+                    if want_type {
+                        catalog_types(&tx, schema, &mut buf).await?;
+                    }
+                    Ok::<_, String>(buf)
+                },
+                async {
+                    let mut buf = Vec::new();
+                    if want_seq {
+                        catalog_sequences(&tx, schema, &mut buf).await?;
+                    }
+                    Ok::<_, String>(buf)
+                },
+                async {
+                    let mut buf = Vec::new();
+                    if want_table {
+                        catalog_tables(&tx, schema, &mut buf).await?;
+                    }
+                    Ok::<_, String>(buf)
+                },
+                async {
+                    let mut buf = Vec::new();
+                    if want_constraint {
+                        catalog_constraints(&tx, schema, &mut buf).await?;
+                    }
+                    Ok::<_, String>(buf)
+                },
+                async {
+                    let mut buf = Vec::new();
+                    if want_index {
+                        catalog_indexes(&tx, schema, &mut buf).await?;
+                    }
+                    Ok::<_, String>(buf)
+                },
+                async {
+                    let mut buf = Vec::new();
+                    if want_view || want_matview {
+                        catalog_views(&tx, schema, want_view, want_matview, &mut buf).await?;
+                    }
+                    Ok::<_, String>(buf)
+                },
+                async {
+                    let mut buf = Vec::new();
+                    if want_func || want_proc {
+                        catalog_routines(&tx, schema, want_func, want_proc, &mut buf).await?;
+                    }
+                    Ok::<_, String>(buf)
+                },
+                async {
+                    let mut buf = Vec::new();
+                    if want_trigger {
+                        catalog_triggers(&tx, schema, &mut buf).await?;
+                    }
+                    Ok::<_, String>(buf)
+                },
+                async {
+                    let mut buf = Vec::new();
+                    if want_policy {
+                        catalog_policies(&tx, schema, &mut buf).await?;
+                    }
+                    Ok::<_, String>(buf)
+                },
+                async {
+                    let mut buf = Vec::new();
+                    if want_comment {
+                        catalog_comments(&tx, schema, &mut buf).await?;
+                    }
+                    Ok::<_, String>(buf)
+                },
+                async {
+                    let mut buf = Vec::new();
+                    if want_grant {
+                        catalog_grants(&tx, schema, &mut buf).await?;
+                    }
+                    Ok::<_, String>(buf)
+                },
+                async {
+                    if want_deps {
+                        catalog_dependencies(&tx, schema).await.map(Some)
+                    } else {
+                        Ok(None)
+                    }
+                },
+            )?;
+            let mut out = Vec::with_capacity(
+                types_out.len()
+                    + sequences_out.len()
+                    + tables_out.len()
+                    + constraints_out.len()
+                    + indexes_out.len()
+                    + views_out.len()
+                    + routines_out.len()
+                    + triggers_out.len()
+                    + policies_out.len()
+                    + comments_out.len()
+                    + grants_out.len(),
+            );
+            out.extend(types_out);
+            out.extend(sequences_out);
+            out.extend(tables_out);
+            out.extend(constraints_out);
+            out.extend(indexes_out);
+            out.extend(views_out);
+            out.extend(routines_out);
+            out.extend(triggers_out);
+            out.extend(policies_out);
+            out.extend(comments_out);
+            out.extend(grants_out);
+            if let Some(edges) = deps_out {
                 attach_dependencies(&mut out, &DEPENDENT_TYPES, edges);
             }
             tx.rollback().await.map_err(map_pg_err)?;
@@ -166,32 +261,42 @@ async fn catalog_tables(
     schema: &str,
     out: &mut Vec<CatalogObject>,
 ) -> Result<(), String> {
-    let columns = rows(
-        tx,
-        &format!(
-            "SELECT c.relname, a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, \
-                    pg_get_expr(d.adbin, d.adrelid), a.attidentity::text, a.attgenerated::text, \
-                    CASE WHEN a.attcollation <> 0 AND a.attcollation <> t.typcollation THEN \
-                      (SELECT quote_ident(cn.nspname) || '.' || quote_ident(co.collname) FROM pg_collation co \
-                       JOIN pg_namespace cn ON cn.oid = co.collnamespace WHERE co.oid = a.attcollation) END, \
-                    CASE WHEN a.attidentity <> '' THEN ( \
-                      SELECT concat_ws(' ', CASE WHEN s.seqstart <> 1 THEN 'START WITH ' || s.seqstart END, \
-                                            CASE WHEN s.seqincrement <> 1 THEN 'INCREMENT BY ' || s.seqincrement END) \
-                      FROM pg_sequence s \
-                      WHERE s.seqrelid = pg_get_serial_sequence(quote_ident(n.nspname) || '.' || quote_ident(c.relname), a.attname)::regclass) END \
-             FROM pg_attribute a \
-             JOIN pg_class c ON c.oid = a.attrelid \
-             JOIN pg_namespace n ON n.oid = c.relnamespace \
-             JOIN pg_type t ON t.oid = a.atttypid \
-             LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum \
-             WHERE n.nspname = $1 AND c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped \
-               AND a.attislocal AND {} \
-             ORDER BY c.relname, a.attnum",
-            not_extension("pg_class", "c.oid")
-        ),
-        schema,
-    )
-    .await?;
+    let columns_sql = format!(
+        "SELECT c.relname, a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, \
+                pg_get_expr(d.adbin, d.adrelid), a.attidentity::text, a.attgenerated::text, \
+                CASE WHEN a.attcollation <> 0 AND a.attcollation <> t.typcollation THEN \
+                  (SELECT quote_ident(cn.nspname) || '.' || quote_ident(co.collname) FROM pg_collation co \
+                   JOIN pg_namespace cn ON cn.oid = co.collnamespace WHERE co.oid = a.attcollation) END, \
+                CASE WHEN a.attidentity <> '' THEN ( \
+                  SELECT concat_ws(' ', CASE WHEN s.seqstart <> 1 THEN 'START WITH ' || s.seqstart END, \
+                                        CASE WHEN s.seqincrement <> 1 THEN 'INCREMENT BY ' || s.seqincrement END) \
+                  FROM pg_sequence s \
+                  WHERE s.seqrelid = pg_get_serial_sequence(quote_ident(n.nspname) || '.' || quote_ident(c.relname), a.attname)::regclass) END \
+         FROM pg_attribute a \
+         JOIN pg_class c ON c.oid = a.attrelid \
+         JOIN pg_namespace n ON n.oid = c.relnamespace \
+         JOIN pg_type t ON t.oid = a.atttypid \
+         LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum \
+         WHERE n.nspname = $1 AND c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped \
+           AND a.attislocal AND {} \
+         ORDER BY c.relname, a.attnum",
+        not_extension("pg_class", "c.oid")
+    );
+    let tables_sql = format!(
+        "SELECT c.relname, c.relkind::text, c.relpersistence::text, c.relispartition, \
+                CASE WHEN c.relkind = 'p' THEN pg_get_partkeydef(c.oid) END, \
+                CASE WHEN c.relispartition THEN (SELECT i.inhparent::regclass::text FROM pg_inherits i WHERE i.inhrelid = c.oid LIMIT 1) END, \
+                CASE WHEN c.relispartition THEN pg_get_expr(c.relpartbound, c.oid) END, \
+                array_to_string(c.reloptions, ', ') \
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+         WHERE n.nspname = $1 AND c.relkind IN ('r', 'p') AND {} \
+         ORDER BY c.relname",
+        not_extension("pg_class", "c.oid")
+    );
+    let (columns, tables) = tokio::try_join!(
+        rows(tx, &columns_sql, schema),
+        rows(tx, &tables_sql, schema)
+    )?;
     let mut by_table: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for r in &columns {
         let table: String = r.get(0);
@@ -237,22 +342,6 @@ async fn catalog_tables(
         object.ddl = ddl;
         out.push(object);
     }
-    let tables = rows(
-        tx,
-        &format!(
-            "SELECT c.relname, c.relkind::text, c.relpersistence::text, c.relispartition, \
-                    CASE WHEN c.relkind = 'p' THEN pg_get_partkeydef(c.oid) END, \
-                    CASE WHEN c.relispartition THEN (SELECT i.inhparent::regclass::text FROM pg_inherits i WHERE i.inhrelid = c.oid LIMIT 1) END, \
-                    CASE WHEN c.relispartition THEN pg_get_expr(c.relpartbound, c.oid) END, \
-                    array_to_string(c.reloptions, ', ') \
-             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
-             WHERE n.nspname = $1 AND c.relkind IN ('r', 'p') AND {} \
-             ORDER BY c.relname",
-            not_extension("pg_class", "c.oid")
-        ),
-        schema,
-    )
-    .await?;
     for r in &tables {
         let name: String = r.get(0);
         let persistence: String = r.get(2);

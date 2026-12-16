@@ -193,6 +193,36 @@ fn numeric_text(value: i128, scale: u8) -> String {
     format!("{sign}{whole}.{fraction}")
 }
 
+fn push_mssql_value_json(out: &mut String, data: &ColumnData<'static>) {
+    use super::json_stream::{
+        push_i64_digits, push_json_f64, push_json_hex_0x, push_json_i64_exact, push_json_string,
+        push_json_value, push_u64_digits,
+    };
+    match data {
+        ColumnData::U8(Some(v)) => push_u64_digits(out, u64::from(*v)),
+        ColumnData::I16(Some(v)) => push_i64_digits(out, i64::from(*v)),
+        ColumnData::I32(Some(v)) => push_i64_digits(out, i64::from(*v)),
+        ColumnData::I64(Some(v)) => push_json_i64_exact(out, *v),
+        ColumnData::F32(Some(f)) => {
+            push_json_f64(out, f.to_string().parse().unwrap_or(f64::from(*f)));
+        }
+        ColumnData::F64(Some(f)) => push_json_f64(out, *f),
+        ColumnData::Bit(Some(b)) => out.push_str(if *b { "true" } else { "false" }),
+        ColumnData::String(Some(s)) => push_json_string(out, s.as_ref()),
+        ColumnData::Binary(Some(b)) => push_json_hex_0x(out, b.as_ref()),
+        ColumnData::U8(None)
+        | ColumnData::I16(None)
+        | ColumnData::I32(None)
+        | ColumnData::I64(None)
+        | ColumnData::F32(None)
+        | ColumnData::F64(None)
+        | ColumnData::Bit(None)
+        | ColumnData::String(None)
+        | ColumnData::Binary(None) => out.push_str("null"),
+        other => push_json_value(out, &value_to_json(other)),
+    }
+}
+
 fn value_to_json(data: &ColumnData<'static>) -> serde_json::Value {
     fn num(f: f64) -> serde_json::Value {
         serde_json::Number::from_f64(f)
@@ -1092,6 +1122,21 @@ async fn run_query(client: &mut MsClient, sql: &str) -> Result<QueryResult, Stri
     result
 }
 
+async fn run_query_json(
+    client: &mut MsClient,
+    sql: &str,
+    cap: Option<usize>,
+    table_columns: Option<&[String]>,
+    pk: &[String],
+) -> Result<super::RawQueryResult, String> {
+    client.take_info_messages();
+    let result = run_statement_json(client, sql, cap, table_columns, pk).await;
+    for info in client.take_info_messages() {
+        super::server_output::emit(info_message(info));
+    }
+    result
+}
+
 fn info_message(info: tiberius::TokenInfo) -> ServerMessage {
     if info.number == 0 {
         return ServerMessage {
@@ -1165,6 +1210,138 @@ async fn run_statement(client: &mut MsClient, sql: &str) -> Result<QueryResult, 
             },
             columns,
             execution_time_ms: start.elapsed().as_millis() as u64,
+            truncated,
+        })
+    }))
+    .await
+}
+
+async fn run_statement_json(
+    client: &mut MsClient,
+    sql: &str,
+    cap: Option<usize>,
+    table_columns: Option<&[String]>,
+    pk: &[String],
+) -> Result<super::RawQueryResult, String> {
+    use super::json_stream::{
+        preencode_keys, push_json_string, write_columns_header, write_query_result_footer,
+        write_table_data_footer,
+    };
+    let start = std::time::Instant::now();
+    guarded(timed(async {
+        let limit = cap.unwrap_or_else(super::execution::row_limit);
+        let mut stream = client.simple_query(sql).await.map_err(map_err)?;
+        let mut columns: Option<Vec<String>> = None;
+        let mut encoded_keys: Vec<String> = Vec::new();
+        let mut pk_indices: Vec<(String, usize)> = Vec::new();
+        let mut pk_complete = false;
+        let mut out = String::with_capacity(1024);
+        let mut header_written = false;
+        let mut row_count: usize = 0;
+        let mut key_buf = String::new();
+        let (mut truncated, mut extra) = (false, 0usize);
+        while let Some(item) = stream.try_next().await.map_err(map_err)? {
+            match item {
+                QueryItem::Metadata(meta) if columns.is_none() => {
+                    let cols = super::unique_column_names(
+                        meta.columns()
+                            .iter()
+                            .map(|c| c.name().to_string())
+                            .collect(),
+                    );
+                    encoded_keys = preencode_keys(&cols);
+                    if !pk.is_empty() {
+                        let mut mapped = Vec::with_capacity(pk.len());
+                        for name in pk {
+                            if let Some(pos) = cols.iter().position(|c| c == name) {
+                                mapped.push((name.clone(), pos));
+                            }
+                        }
+                        if mapped.len() == pk.len() {
+                            pk_indices = mapped;
+                            pk_complete = true;
+                        }
+                    }
+                    let display = table_columns.filter(|c| !c.is_empty()).unwrap_or(&cols);
+                    write_columns_header(&mut out, display);
+                    header_written = true;
+                    columns = Some(cols);
+                }
+                QueryItem::Metadata(_) => extra += 1,
+                QueryItem::Row(row) if extra == 0 => {
+                    if row_count < limit {
+                        if row_count > 0 {
+                            out.push(',');
+                        }
+                        out.push('{');
+                        let cells: Vec<&ColumnData<'static>> =
+                            row.cells().map(|(_, d)| d).collect();
+                        for (key, cell) in encoded_keys.iter().zip(cells.iter()) {
+                            out.push_str(key);
+                            push_mssql_value_json(&mut out, cell);
+                        }
+                        if pk_complete {
+                            key_buf.clear();
+                            key_buf.push('{');
+                            for (index, (name, pos)) in pk_indices.iter().enumerate() {
+                                if index > 0 {
+                                    key_buf.push(',');
+                                }
+                                push_json_string(&mut key_buf, name);
+                                key_buf.push(':');
+                                if let Some(cell) = cells.get(*pos) {
+                                    push_mssql_value_json(&mut key_buf, cell);
+                                } else {
+                                    key_buf.push_str("null");
+                                }
+                            }
+                            key_buf.push('}');
+                            if !encoded_keys.is_empty() {
+                                out.push(',');
+                            }
+                            out.push_str("\"__ctid__\":");
+                            push_json_string(&mut out, &key_buf);
+                        }
+                        out.push('}');
+                        row_count += 1;
+                    } else {
+                        truncated = true;
+                    }
+                }
+                QueryItem::Row(_) => {}
+            }
+        }
+        let rows_affected = stream.rows_affected();
+        if extra > 0 {
+            super::server_output::emit(ServerMessage {
+                level: "INFO".into(),
+                message: match extra {
+                    1 => "1 weitere Ergebnismenge wird nicht angezeigt.".into(),
+                    n => format!("{n} weitere Ergebnismengen werden nicht angezeigt."),
+                },
+                detail: None,
+            });
+        }
+        let has_columns = columns.as_ref().is_some_and(|c| !c.is_empty());
+        if !header_written {
+            let empty: &[String] = &[];
+            write_columns_header(&mut out, table_columns.unwrap_or(empty));
+        }
+        let effective_affected = if has_columns { None } else { rows_affected };
+        if table_columns.is_some() {
+            write_table_data_footer(&mut out);
+        } else {
+            write_query_result_footer(
+                &mut out,
+                effective_affected,
+                start.elapsed().as_millis() as u64,
+                truncated,
+            );
+        }
+        Ok(super::RawQueryResult {
+            json: out,
+            row_count: row_count as u64,
+            rows_affected: effective_affected,
             truncated,
         })
     }))
@@ -1363,6 +1540,61 @@ impl DatabaseAdapter for MssqlAdapter {
         })
     }
 
+    async fn fetch_rows_json(
+        &self,
+        schema: &str,
+        table: &str,
+        filter: Option<&str>,
+        limit: i64,
+        offset: i64,
+        order_by: Option<&str>,
+        order_desc: bool,
+        _is_view: bool,
+        allow_raw_filter: bool,
+    ) -> Result<String, String> {
+        let where_sql = where_clause(filter, allow_raw_filter)?;
+        let detailed = self.list_table_columns_detailed(schema, table).await?;
+        let pk: Vec<String> = detailed
+            .iter()
+            .filter(|c| c.is_primary_key)
+            .map(|c| c.name.clone())
+            .collect();
+        let select_list = if detailed.is_empty() {
+            "*".to_string()
+        } else {
+            detailed
+                .iter()
+                .map(|c| select_expression(&c.name, &c.data_type))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let columns: Vec<String> = detailed.into_iter().map(|c| c.name).collect();
+        let order = order_by
+            .filter(|col| columns.iter().any(|c| c == col))
+            .map(|col| (col, order_desc));
+        let terms = super::stable_order_terms(order, &pk, quote);
+        let order_sql = if terms.is_empty() && super::filter_order_start(&where_sql).is_none() {
+            " ORDER BY (SELECT NULL)".to_string()
+        } else {
+            super::order_clause(&where_sql, &terms)
+        };
+        let sql = format!(
+            "SELECT {} FROM {}{}{} OFFSET {} ROWS FETCH NEXT {} ROWS ONLY",
+            select_list,
+            Self::object(schema, table),
+            where_sql,
+            order_sql,
+            offset.max(0),
+            limit.max(1)
+        );
+        let mut client = self.connect().await?;
+        let result = run_query_json(&mut client, &sql, None, Some(&columns), &pk).await;
+        if result.is_err() {
+            client.discard();
+        }
+        result.map(|r| r.json)
+    }
+
     async fn count_rows(
         &self,
         schema: &str,
@@ -1434,6 +1666,27 @@ impl DatabaseAdapter for MssqlAdapter {
         }
         let mut client = self.connect().await?;
         let mut result = run_query(&mut client, sql).await;
+        if result.is_ok() && opens_transaction(sql) && open_transactions(&mut client).await != 0 {
+            let _ = run_query(&mut client, "IF @@TRANCOUNT > 0 ROLLBACK").await;
+            result = Err(OPEN_TRANSACTION.into());
+        }
+        if result.is_err() || may_change_session(sql) {
+            client.discard();
+        }
+        result
+    }
+
+    async fn execute_query_json(
+        &self,
+        sql: &str,
+        cap: Option<usize>,
+    ) -> Result<super::RawQueryResult, String> {
+        if let Some(session) = super::execution::session_id() {
+            let result = self.execute_in_session(&session, sql).await?;
+            return super::RawQueryResult::from_query_result(result, cap);
+        }
+        let mut client = self.connect().await?;
+        let mut result = run_query_json(&mut client, sql, cap, None, &[]).await;
         if result.is_ok() && opens_transaction(sql) && open_transactions(&mut client).await != 0 {
             let _ = run_query(&mut client, "IF @@TRANCOUNT > 0 ROLLBACK").await;
             result = Err(OPEN_TRANSACTION.into());
@@ -1880,32 +2133,29 @@ impl DatabaseAdapter for MssqlAdapter {
                 .map(|s| format!(" WHERE {column} = {}", lit(s)))
                 .unwrap_or_default()
         };
-        let columns = self
-            .rows(&format!(
-                "SELECT s.name, t.name, c.COLUMN_NAME, c.DATA_TYPE, c.IS_NULLABLE, \
-                 CASE WHEN pk.column_id IS NULL THEN 0 ELSE 1 END, \
-                 c.NUMERIC_PRECISION, c.NUMERIC_SCALE, c.DATETIME_PRECISION \
-                 FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id \
-                 JOIN INFORMATION_SCHEMA.COLUMNS c ON c.TABLE_SCHEMA = s.name AND c.TABLE_NAME = t.name \
-                 JOIN sys.columns sc ON sc.object_id = t.object_id AND sc.name = c.COLUMN_NAME \
-                 LEFT JOIN (SELECT ic.object_id, ic.column_id FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id WHERE i.is_primary_key = 1) pk \
-                 ON pk.object_id = sc.object_id AND pk.column_id = sc.column_id{} \
-                 ORDER BY s.name, t.name, c.ORDINAL_POSITION",
-                filter("s.name")
-            ))
-            .await?;
-        let keys = self
-            .rows(&format!(
-                "SELECT fk.name, ps.name, pt.name, pc.name, rs.name, rt.name, rc.name FROM sys.foreign_keys fk \
-                 JOIN sys.foreign_key_columns fkc ON fkc.constraint_object_id = fk.object_id \
-                 JOIN sys.tables pt ON pt.object_id = fk.parent_object_id JOIN sys.schemas ps ON ps.schema_id = pt.schema_id \
-                 JOIN sys.columns pc ON pc.object_id = fkc.parent_object_id AND pc.column_id = fkc.parent_column_id \
-                 JOIN sys.tables rt ON rt.object_id = fk.referenced_object_id JOIN sys.schemas rs ON rs.schema_id = rt.schema_id \
-                 JOIN sys.columns rc ON rc.object_id = fkc.referenced_object_id AND rc.column_id = fkc.referenced_column_id{} \
-                 ORDER BY ps.name, pt.name, fk.name, fkc.constraint_column_id",
-                filter("ps.name")
-            ))
-            .await?;
+        let cols_sql = format!(
+            "SELECT s.name, t.name, c.COLUMN_NAME, c.DATA_TYPE, c.IS_NULLABLE, \
+             CASE WHEN pk.column_id IS NULL THEN 0 ELSE 1 END, \
+             c.NUMERIC_PRECISION, c.NUMERIC_SCALE, c.DATETIME_PRECISION \
+             FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id \
+             JOIN INFORMATION_SCHEMA.COLUMNS c ON c.TABLE_SCHEMA = s.name AND c.TABLE_NAME = t.name \
+             JOIN sys.columns sc ON sc.object_id = t.object_id AND sc.name = c.COLUMN_NAME \
+             LEFT JOIN (SELECT ic.object_id, ic.column_id FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id WHERE i.is_primary_key = 1) pk \
+             ON pk.object_id = sc.object_id AND pk.column_id = sc.column_id{} \
+             ORDER BY s.name, t.name, c.ORDINAL_POSITION",
+            filter("s.name")
+        );
+        let keys_sql = format!(
+            "SELECT fk.name, ps.name, pt.name, pc.name, rs.name, rt.name, rc.name FROM sys.foreign_keys fk \
+             JOIN sys.foreign_key_columns fkc ON fkc.constraint_object_id = fk.object_id \
+             JOIN sys.tables pt ON pt.object_id = fk.parent_object_id JOIN sys.schemas ps ON ps.schema_id = pt.schema_id \
+             JOIN sys.columns pc ON pc.object_id = fkc.parent_object_id AND pc.column_id = fkc.parent_column_id \
+             JOIN sys.tables rt ON rt.object_id = fk.referenced_object_id JOIN sys.schemas rs ON rs.schema_id = rt.schema_id \
+             JOIN sys.columns rc ON rc.object_id = fkc.referenced_object_id AND rc.column_id = fkc.referenced_column_id{} \
+             ORDER BY ps.name, pt.name, fk.name, fkc.constraint_column_id",
+            filter("ps.name")
+        );
+        let (columns, keys) = tokio::try_join!(self.rows(&cols_sql), self.rows(&keys_sql))?;
         let mut tables: Vec<super::ERTable> = Vec::new();
         for r in &columns {
             let (owner, name) = (text(r, 0), text(r, 1));
@@ -2261,16 +2511,14 @@ impl DatabaseAdapter for MssqlAdapter {
     }
 
     async fn get_database_overview(&self) -> Result<DatabaseOverview, String> {
-        let database = self
-            .rows("SELECT DB_NAME()")
-            .await?
+        let (meta_rows, rows) = tokio::try_join!(
+            self.rows("SELECT DB_NAME(), ISNULL(CAST(SUM(CAST(size AS BIGINT)) * 8 * 1024 AS BIGINT), 0) FROM sys.database_files"),
+            self.rows("SELECT s.name, COUNT(DISTINCT t.object_id), ISNULL(SUM(CAST(p.used_page_count AS BIGINT)) * 8 * 1024, 0) FROM sys.schemas s LEFT JOIN sys.tables t ON t.schema_id = s.schema_id LEFT JOIN sys.dm_db_partition_stats p ON p.object_id = t.object_id WHERE s.schema_id < 16384 AND s.name NOT IN ('sys', 'INFORMATION_SCHEMA', 'guest') GROUP BY s.name ORDER BY s.name"),
+        )?;
+        let (database, size_bytes) = meta_rows
             .first()
-            .map(|r| text(r, 0))
+            .map(|r| (text(r, 0), int(r, 1)))
             .unwrap_or_default();
-        let size_bytes = self.rows("SELECT CAST(SUM(CAST(size AS BIGINT)) * 8 * 1024 AS BIGINT) FROM sys.database_files").await?.first().map(|r| int(r, 0)).unwrap_or(0);
-        let rows = self
-            .rows("SELECT s.name, COUNT(DISTINCT t.object_id), ISNULL(SUM(CAST(p.used_page_count AS BIGINT)) * 8 * 1024, 0) FROM sys.schemas s LEFT JOIN sys.tables t ON t.schema_id = s.schema_id LEFT JOIN sys.dm_db_partition_stats p ON p.object_id = t.object_id WHERE s.schema_id < 16384 AND s.name NOT IN ('sys', 'INFORMATION_SCHEMA', 'guest') GROUP BY s.name ORDER BY s.name")
-            .await?;
         Ok(DatabaseOverview {
             database,
             size_bytes,

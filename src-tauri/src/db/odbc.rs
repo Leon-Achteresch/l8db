@@ -227,7 +227,28 @@ fn read_cursor(mut cursor: impl Cursor, max_rows: Option<usize>) -> Result<Curso
         .collect::<Result<_, _>>()
         .map_err(map_err)?;
     let columns = super::unique_column_names(columns);
-    let mut buffers = TextRowSet::for_cursor(500, &mut cursor, Some(65536)).map_err(map_err)?;
+    let max_cell_bytes: usize = 65_536;
+    let max_batch_bytes: usize = 16 * 1024 * 1024;
+    let row_bytes: usize = (1..=columns.len())
+        .map(|index| {
+            cursor
+                .col_display_size(index as u16)
+                .ok()
+                .flatten()
+                .map_or(max_cell_bytes, |size| {
+                    (size.get() as usize).min(max_cell_bytes)
+                })
+                .max(16)
+        })
+        .sum::<usize>()
+        .max(64);
+    let mem_capped_rows = (max_batch_bytes / row_bytes).clamp(1, 500);
+    let batch_rows = match max_rows {
+        Some(limit) => limit.clamp(1, mem_capped_rows),
+        None => mem_capped_rows,
+    };
+    let mut buffers =
+        TextRowSet::for_cursor(batch_rows, &mut cursor, Some(max_cell_bytes)).map_err(map_err)?;
     let mut block = cursor.bind_buffer(&mut buffers).map_err(map_err)?;
     let mut rows = Vec::new();
     let mut truncated = false;
@@ -494,6 +515,49 @@ impl DatabaseAdapter for OdbcAdapter {
         })
     }
 
+    async fn fetch_rows_json(
+        &self,
+        schema: &str,
+        table: &str,
+        filter: Option<&str>,
+        limit: i64,
+        offset: i64,
+        order_by: Option<&str>,
+        order_desc: bool,
+        _is_view: bool,
+        allow_raw_filter: bool,
+    ) -> Result<String, String> {
+        let where_sql = where_clause(filter, allow_raw_filter)?;
+        let target = if schema.is_empty() {
+            quote(table)
+        } else {
+            format!("{}.{}", quote(schema), quote(table))
+        };
+        let order_sql = order_by
+            .map(|c| {
+                format!(
+                    " ORDER BY {} {}",
+                    quote(c),
+                    if order_desc { "DESC" } else { "ASC" }
+                )
+            })
+            .unwrap_or_default();
+        let (limit, offset) = (limit.max(0) as usize, offset.max(0) as usize);
+        let (columns, rows) = self
+            .query(
+                format!("SELECT * FROM {target}{where_sql}{order_sql}"),
+                Some(limit + offset),
+            )
+            .await?;
+        let start = offset.min(rows.len());
+        let end = start.saturating_add(limit).min(rows.len());
+        Ok(super::json_stream::serialize_grid_table_json(
+            &columns,
+            &columns,
+            &rows[start..end],
+        ))
+    }
+
     async fn count_rows(
         &self,
         schema: &str,
@@ -554,6 +618,47 @@ impl DatabaseAdapter for OdbcAdapter {
             execution_time_ms: start.elapsed().as_millis() as u64,
             truncated,
         })
+    }
+
+    async fn execute_query_json(
+        &self,
+        sql: &str,
+        cap: Option<usize>,
+    ) -> Result<super::RawQueryResult, String> {
+        let start = std::time::Instant::now();
+        let sql = sql.trim().to_string();
+        let timeout = super::execution::query_duration().as_secs() as usize;
+        let max_rows = Some(cap.map_or(10_000, |c| c.min(10_000)));
+        let (outcome, messages) = self
+            .run(move |conn| {
+                Ok(super::server_output::capture_driver_log(|| {
+                    let mut statement = conn.preallocate().map_err(map_err)?;
+                    statement.set_query_timeout_sec(timeout).map_err(map_err)?;
+                    let fetched = match statement.execute(&sql, ()).map_err(map_err)? {
+                        Some(cursor) => Some(read_cursor(cursor, max_rows)?),
+                        None => None,
+                    };
+                    match fetched {
+                        Some(result) => Ok((result, None)),
+                        None => {
+                            let affected =
+                                statement.row_count().map_err(map_err)?.map(|n| n as u64);
+                            Ok::<_, String>(((vec![], vec![], false), affected))
+                        }
+                    }
+                }))
+            })
+            .await?;
+        messages.into_iter().for_each(super::server_output::emit);
+        let ((columns, rows, truncated), affected) = outcome?;
+        Ok(super::json_stream::serialize_grid_query_json(
+            &columns,
+            &rows,
+            affected,
+            start.elapsed().as_millis() as u64,
+            cap,
+            truncated,
+        ))
     }
 
     async fn drop_table(&self, schema: &str, table: &str) -> Result<(), String> {

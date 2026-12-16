@@ -35,7 +35,42 @@ fn pooled_on_cockroach(messages: &[tokio_postgres::SimpleQueryMessage]) -> bool 
     })
 }
 
-type IdleClients = std::sync::Mutex<Vec<(tokio_postgres::Client, std::time::SystemTime)>>;
+struct IdlePool {
+    clients: std::sync::Mutex<Vec<(tokio_postgres::Client, std::time::SystemTime)>>,
+    sweeper_active: std::sync::atomic::AtomicBool,
+}
+
+impl Default for IdlePool {
+    fn default() -> Self {
+        Self {
+            clients: std::sync::Mutex::new(Vec::new()),
+            sweeper_active: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct PgBrowseColumn {
+    name: String,
+    data_type: String,
+    pk_default: bool,
+    pk_explicit: bool,
+    text_sortable: bool,
+}
+
+#[derive(Clone)]
+struct PgBrowseMeta {
+    columns: Vec<PgBrowseColumn>,
+    has_row_ids: bool,
+    can_deep_join: bool,
+    loaded_at: std::time::Instant,
+}
+
+type BrowseMetaCache =
+    std::sync::Mutex<std::collections::HashMap<(String, String, bool), PgBrowseMeta>>;
+
+const BROWSE_META_TTL: std::time::Duration = std::time::Duration::from_secs(15);
+const BROWSE_META_MAX: usize = 256;
 
 const IDLE_TTL: std::time::Duration = std::time::Duration::from_secs(60);
 
@@ -189,9 +224,60 @@ impl PostgresAdapter {
                 tx.batch_execute("SAVEPOINT l8_page")
                     .await
                     .map_err(map_pg_err)?;
-                return page.read(&tx, Some("ROLLBACK TO SAVEPOINT l8_page")).await;
+                return page
+                    .read_cached(&tx, Some("ROLLBACK TO SAVEPOINT l8_page"), None)
+                    .await;
             }
-            page.read(&*conn, None).await
+            page.read_cached(&*conn, None, None).await
+        })
+        .await
+    }
+
+    async fn browse_rows_json(
+        &self,
+        schema: &str,
+        table: &str,
+        filter: Option<&str>,
+        limit: i64,
+        offset: i64,
+        order_by: Option<&str>,
+        order_desc: bool,
+        is_view: bool,
+        allow_raw_filter: bool,
+        after: Option<&super::PageBoundary>,
+    ) -> Result<String, String> {
+        let where_sql = super::where_clause_in(filter, allow_raw_filter, false)?;
+        let mut conn = self.get_conn().await?;
+        let token = conn.cancel_token();
+        let guarded = !where_sql.is_empty() && matches!(conn, AdapterConnection::Pooled(_));
+        self.timed(token, async {
+            let page = TablePage {
+                schema,
+                table,
+                where_sql: &where_sql,
+                order_by,
+                order_desc,
+                is_view,
+                limit,
+                offset,
+                server: self.server(&conn).await,
+                after,
+            };
+            if guarded {
+                let tx = conn
+                    .build_transaction()
+                    .read_only(true)
+                    .start()
+                    .await
+                    .map_err(map_pg_err)?;
+                tx.batch_execute("SAVEPOINT l8_page")
+                    .await
+                    .map_err(map_pg_err)?;
+                return page
+                    .read_json_cached(&tx, Some("ROLLBACK TO SAVEPOINT l8_page"), None)
+                    .await;
+            }
+            page.read_json_cached(&*conn, None, None).await
         })
         .await
     }
@@ -347,21 +433,36 @@ impl PostgresAdapter {
 
     async fn run_ddl(&self, statements: &[String], commit: bool) -> Result<(), String> {
         let mut conn = self.get_conn().await?;
-        self.timed(conn.cancel_token(), async {
-            if self.session.is_some() {
-                for statement in statements {
-                    conn.execute(statement.as_str(), &[])
-                        .await
-                        .map_err(map_pg_err)?;
+        let outcome = self
+            .timed(conn.cancel_token(), async {
+                if self.session.is_some() {
+                    for statement in statements {
+                        conn.execute(statement.as_str(), &[])
+                            .await
+                            .map_err(map_pg_err)?;
+                    }
+                    return Ok(());
                 }
-                return Ok(());
-            }
-            let statements: Vec<&str> = statements.iter().map(String::as_str).collect();
-            guarded_transaction(&mut conn, &statements, false, commit)
+                let statements: Vec<&str> = statements.iter().map(String::as_str).collect();
+                guarded_transaction(&mut conn, &statements, false, commit)
+                    .await
+                    .map_err(map_pg_err)
+            })
+            .await;
+        if outcome.is_ok() && !self.pool_key.is_empty() {
+            if let Ok(cache) = self
+                .pool_state
+                .shared(&format!("{}#browse_meta", self.pool_key), || async {
+                    Ok::<BrowseMetaCache, String>(Default::default())
+                })
                 .await
-                .map_err(map_pg_err)
-        })
-        .await
+            {
+                if let Ok(mut guard) = cache.lock() {
+                    guard.clear();
+                }
+            }
+        }
+        outcome
     }
 }
 
@@ -898,6 +999,7 @@ impl SimpleResult {
         self.limit.is_some_and(|limit| self.rows.len() >= limit)
     }
 
+    #[cfg(test)]
     fn row(&mut self, values: Vec<Option<String>>) {
         if !self.collecting || self.full() {
             return;
@@ -934,14 +1036,23 @@ impl SimpleResult {
                 if self.columns.is_none() {
                     self.describe(row.columns().iter().map(|c| c.name().to_string()).collect());
                 }
-                if self.full() {
+                if !self.collecting || self.full() {
                     return;
                 }
-                self.row(
-                    (0..row.len())
-                        .map(|i| row.try_get(i).ok().flatten().map(str::to_string))
-                        .collect(),
-                );
+                let Some(columns) = &self.columns else {
+                    return;
+                };
+                let mut object = serde_json::Map::with_capacity(columns.len());
+                for (index, column) in columns.iter().enumerate() {
+                    let value = row
+                        .try_get(index)
+                        .ok()
+                        .flatten()
+                        .map(|text| serde_json::Value::String(text.to_string()))
+                        .unwrap_or(serde_json::Value::Null);
+                    object.insert(column.clone(), value);
+                }
+                self.rows.push(serde_json::Value::Object(object));
             }
             SimpleQueryMessage::CommandComplete(count) => self.complete(count),
             _ => {}
@@ -975,6 +1086,110 @@ pub(crate) async fn run_simple_query(
         result.push(message);
     }
     Ok(result.finish(start))
+}
+
+async fn run_simple_query_json(
+    client: &tokio_postgres::Client,
+    sql: &str,
+    cap: Option<usize>,
+) -> Result<super::RawQueryResult, String> {
+    use super::json_stream::{
+        preencode_keys, push_json_string, write_columns_header, write_query_result_footer,
+    };
+    let start = std::time::Instant::now();
+    let failed = |error| copy_hint(sql, map_pg_err(error));
+    let messages = client.simple_query_raw(sql).await.map_err(failed)?;
+    futures_util::pin_mut!(messages);
+    let limit = cap.unwrap_or_else(super::execution::row_limit);
+    let mut out = String::new();
+    let mut encoded_keys: Vec<String> = Vec::new();
+    let mut described = false;
+    let mut collecting = false;
+    let mut row_count: u64 = 0;
+    let mut rows_affected: Option<u64> = None;
+    let mut truncated = false;
+
+    let init_columns = |names: Vec<String>,
+                        out: &mut String,
+                        encoded_keys: &mut Vec<String>,
+                        described: &mut bool,
+                        collecting: &mut bool| {
+        *collecting = !*described;
+        if *collecting {
+            let unique = super::unique_column_names(names);
+            out.reserve(64 + unique.len().max(1) * 32);
+            write_columns_header(out, &unique);
+            *encoded_keys = preencode_keys(&unique);
+            *described = true;
+        }
+    };
+
+    while let Some(message) = messages.try_next().await.map_err(failed)? {
+        match message {
+            SimpleQueryMessage::RowDescription(columns) => {
+                init_columns(
+                    columns.iter().map(|c| c.name().to_string()).collect(),
+                    &mut out,
+                    &mut encoded_keys,
+                    &mut described,
+                    &mut collecting,
+                );
+            }
+            SimpleQueryMessage::Row(row) => {
+                if !described {
+                    init_columns(
+                        row.columns().iter().map(|c| c.name().to_string()).collect(),
+                        &mut out,
+                        &mut encoded_keys,
+                        &mut described,
+                        &mut collecting,
+                    );
+                }
+                if !collecting {
+                    continue;
+                }
+                if (row_count as usize) >= limit {
+                    if cap.is_some() {
+                        truncated = true;
+                    }
+                    continue;
+                }
+                if row_count > 0 {
+                    out.push(',');
+                }
+                out.push('{');
+                for (index, key) in encoded_keys.iter().enumerate() {
+                    out.push_str(key);
+                    match row.try_get(index).ok().flatten() {
+                        Some(text) => push_json_string(&mut out, text),
+                        None => out.push_str("null"),
+                    }
+                }
+                out.push('}');
+                row_count += 1;
+            }
+            SimpleQueryMessage::CommandComplete(count) => {
+                collecting = false;
+                rows_affected = Some(count);
+            }
+            _ => {}
+        }
+    }
+    if !described {
+        write_columns_header(&mut out, &[]);
+    }
+    write_query_result_footer(
+        &mut out,
+        rows_affected,
+        start.elapsed().as_millis() as u64,
+        truncated,
+    );
+    Ok(super::RawQueryResult {
+        json: out,
+        row_count,
+        rows_affected,
+        truncated,
+    })
 }
 
 fn privilege_fits(object_type: &str, privilege: &str) -> bool {
@@ -1082,6 +1297,50 @@ impl TablePage<'_> {
         conn: &C,
         rollback_to: Option<&'static str>,
     ) -> Result<TableData, String> {
+        self.read_cached(conn, rollback_to, None).await
+    }
+
+    async fn read_cached<C: tokio_postgres::GenericClient + Sync>(
+        &self,
+        conn: &C,
+        rollback_to: Option<&'static str>,
+        cache: Option<&BrowseMetaCache>,
+    ) -> Result<TableData, String> {
+        let (columns, data_rows) = self.query_rows_cached(conn, rollback_to, cache).await?;
+        let rows: Vec<serde_json::Value> = data_rows
+            .iter()
+            .map(|row| row.get::<_, super::exact_number::ExactJson>(0).0)
+            .collect();
+        Ok(TableData { columns, rows })
+    }
+
+    async fn read_json_cached<C: tokio_postgres::GenericClient + Sync>(
+        &self,
+        conn: &C,
+        rollback_to: Option<&'static str>,
+        cache: Option<&BrowseMetaCache>,
+    ) -> Result<String, String> {
+        use super::json_stream::{write_columns_header, write_table_data_footer};
+        let (columns, data_rows) = self.query_rows_cached(conn, rollback_to, cache).await?;
+        let mut out = String::with_capacity(64 + data_rows.len() * columns.len().max(1) * 20);
+        write_columns_header(&mut out, &columns);
+        for (index, row) in data_rows.iter().enumerate() {
+            if index > 0 {
+                out.push(',');
+            }
+            let raw = row.get::<_, super::exact_number::ExactJsonRaw>(0).0;
+            out.push_str(&raw);
+        }
+        write_table_data_footer(&mut out);
+        Ok(out)
+    }
+
+    async fn query_rows_cached<C: tokio_postgres::GenericClient + Sync>(
+        &self,
+        conn: &C,
+        rollback_to: Option<&'static str>,
+        cache: Option<&BrowseMetaCache>,
+    ) -> Result<(Vec<String>, Vec<tokio_postgres::Row>), String> {
         let (schema, table, where_sql) = (self.schema, self.table, self.where_sql);
         let (limit, offset, is_view) = (self.limit, self.offset, self.is_view);
         let deep = self.server == PgServer::Native
@@ -1090,96 +1349,179 @@ impl TablePage<'_> {
             && limit > 0
             && limit <= 1000
             && where_sql.is_empty();
-        let column_rows = conn
-            .query(
-                &self.server.columns_sql(self.order_by.is_some() || deep),
-                &[&schema, &table],
-            )
-            .await
-            .map_err(map_pg_err)?;
-        let columns: Vec<String> = column_rows.iter().map(|row| row.get(0)).collect();
-        let order = self
-            .order_by
-            .filter(|column| columns.iter().any(|name| name == column))
-            .map(|column| (column, self.order_desc));
-        let primary_key = primary_key_columns(&column_rows, order.is_some());
-        let with_ctid = !is_view && has_row_ids(&column_rows);
-        let join_keys = if deep && column_rows.first().is_some_and(|row| row.get::<_, bool>(5)) {
-            primary_key_columns(&column_rows, true)
-        } else {
-            Vec::new()
-        };
-        let boundary = self.after.filter(|a| {
-            join_keys.len() == 1
-                && join_keys[0] == a.key
-                && primary_key == join_keys
-                && column_rows.iter().any(|r| {
-                    r.get::<_, &str>(0) == a.key
-                        && matches!(r.get::<_, &str>(1), "integer" | "bigint" | "smallint")
-                })
+        let explicit_order = self.order_by.is_some() || deep;
+        let cache_key = (schema.to_string(), table.to_string(), explicit_order);
+        let mut from_cache = false;
+        let mut meta = cache.and_then(|store| {
+            let guard = store.lock().ok()?;
+            let entry = guard.get(&cache_key)?;
+            if entry.loaded_at.elapsed() < BROWSE_META_TTL {
+                from_cache = true;
+                Some(entry.clone())
+            } else {
+                None
+            }
         });
-        let mut params: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = vec![&limit, &offset];
-        let seek = boundary.and_then(|a| {
-            let key = format!("t.{}", quote_ident(&a.key));
-            let predicate = match order {
-                Some((name, desc)) if name != a.key => {
-                    let text_sort = column_rows.iter().any(|r| {
-                        r.get::<_, &str>(0) == name && r.get::<_, bool>(6)
-                            && matches!(r.get::<_, &str>(1), "text" | "character varying")
-                    });
-                    if !text_sort { return None; }
-                    let value = a.sort_text.as_ref()?;
-                    params = vec![&limit, &a.value, value];
-                    let col = format!("t.{}", quote_ident(name));
-                    if desc {
-                        format!("{col} <= $3::text AND ({col} < $3::text OR {key} > $2::bigint)")
-                    } else {
-                        format!("({col}, {key}) > ($3::text, $2::bigint)")
+        loop {
+            let current = match meta.take() {
+                Some(entry) => entry,
+                None => {
+                    let column_rows = conn
+                        .query(&self.server.columns_sql(explicit_order), &[&schema, &table])
+                        .await
+                        .map_err(map_pg_err)?;
+                    let built = PgBrowseMeta {
+                        has_row_ids: has_row_ids(&column_rows),
+                        can_deep_join: column_rows.first().is_some_and(|row| row.get::<_, bool>(5)),
+                        columns: column_rows
+                            .iter()
+                            .map(|row| PgBrowseColumn {
+                                name: row.get(0),
+                                data_type: row.get(1),
+                                pk_default: row.get(2),
+                                pk_explicit: row.get(4),
+                                text_sortable: row.get(6),
+                            })
+                            .collect(),
+                        loaded_at: std::time::Instant::now(),
+                    };
+                    if let Some(store) = cache {
+                        if let Ok(mut guard) = store.lock() {
+                            if guard.len() >= BROWSE_META_MAX {
+                                guard.retain(|_, v| v.loaded_at.elapsed() < BROWSE_META_TTL);
+                            }
+                            guard.insert(cache_key.clone(), built.clone());
+                        }
                     }
-                }
-                _ => {
-                    params = vec![&limit, &a.value];
-                    let cmp = if order.is_some_and(|(_, desc)| desc) { "<" } else { ">" };
-                    format!("{key} {cmp} $2::bigint")
+                    from_cache = false;
+                    built
                 }
             };
-            let sort = super::stable_order_terms(order, &primary_key, |col| format!("t.{}", quote_ident(col))).join(", ");
-            let outer = super::stable_order_terms(order, &primary_key, |col| format!("p.{}", quote_ident(col))).join(", ");
-            let target = relation_name(schema, table);
-            Some(format!("SELECT row_to_json(p) FROM (SELECT t.*, t.ctid::text || '@' || t.tableoid::text || '@' || t.xmin::text AS \"__ctid__\" FROM {target} t WHERE {predicate} ORDER BY {sort} LIMIT $1) p ORDER BY {outer}"))
-        });
-        let sql = seek.unwrap_or_else(|| {
-            if join_keys.is_empty() {
-                table_page_sql(schema, table, where_sql, order, with_ctid, &primary_key)
+            let columns: Vec<String> = current.columns.iter().map(|c| c.name.clone()).collect();
+            let order = self
+                .order_by
+                .filter(|column| columns.iter().any(|name| name == column))
+                .map(|column| (column, self.order_desc));
+            let pk_for = |explicit: bool| -> Vec<String> {
+                current
+                    .columns
+                    .iter()
+                    .filter(|col| {
+                        if explicit {
+                            col.pk_explicit
+                        } else {
+                            col.pk_default
+                        }
+                    })
+                    .map(|col| col.name.clone())
+                    .collect()
+            };
+            let primary_key = pk_for(order.is_some());
+            let with_ctid = !is_view && current.has_row_ids;
+            let join_keys = if deep && current.can_deep_join {
+                pk_for(true)
             } else {
-                deep_page_sql(schema, table, order, &primary_key, &join_keys)
-            }
-        });
-        let data_rows = match conn.query(&sql, &params).await {
-            Ok(rows) => rows,
-            Err(e)
-                if with_ctid
-                    && matches!(
-                        e.code(),
-                        Some(&tokio_postgres::error::SqlState::UNDEFINED_COLUMN)
-                            | Some(&tokio_postgres::error::SqlState::INVALID_COLUMN_REFERENCE)
-                    ) =>
-            {
-                if let Some(rollback) = rollback_to {
-                    conn.batch_execute(rollback).await.map_err(map_pg_err)?;
+                Vec::new()
+            };
+            let boundary = self.after.filter(|a| {
+                join_keys.len() == 1
+                    && join_keys[0] == a.key
+                    && primary_key == join_keys
+                    && current.columns.iter().any(|col| {
+                        col.name == a.key
+                            && matches!(col.data_type.as_str(), "integer" | "bigint" | "smallint")
+                    })
+            });
+            let mut params: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = vec![&limit, &offset];
+            let seek = boundary.and_then(|a| {
+                let key = format!("t.{}", quote_ident(&a.key));
+                let predicate = match order {
+                    Some((name, desc)) if name != a.key => {
+                        let text_sort = current.columns.iter().any(|col| {
+                            col.name == name
+                                && col.text_sortable
+                                && matches!(col.data_type.as_str(), "text" | "character varying")
+                        });
+                        if !text_sort {
+                            return None;
+                        }
+                        let value = a.sort_text.as_ref()?;
+                        params = vec![&limit, &a.value, value];
+                        let col = format!("t.{}", quote_ident(name));
+                        if desc {
+                            format!("{col} <= $3::text AND ({col} < $3::text OR {key} > $2::bigint)")
+                        } else {
+                            format!("({col}, {key}) > ($3::text, $2::bigint)")
+                        }
+                    }
+                    _ => {
+                        params = vec![&limit, &a.value];
+                        let cmp = if order.is_some_and(|(_, desc)| desc) {
+                            "<"
+                        } else {
+                            ">"
+                        };
+                        format!("{key} {cmp} $2::bigint")
+                    }
+                };
+                let sort = super::stable_order_terms(order, &primary_key, |col| {
+                    format!("t.{}", quote_ident(col))
+                })
+                .join(", ");
+                let outer = super::stable_order_terms(order, &primary_key, |col| {
+                    format!("p.{}", quote_ident(col))
+                })
+                .join(", ");
+                let target = relation_name(schema, table);
+                Some(format!("SELECT row_to_json(p) FROM (SELECT t.*, t.ctid::text || '@' || t.tableoid::text || '@' || t.xmin::text AS \"__ctid__\" FROM {target} t WHERE {predicate} ORDER BY {sort} LIMIT $1) p ORDER BY {outer}"))
+            });
+            let sql = seek.unwrap_or_else(|| {
+                if join_keys.is_empty() {
+                    table_page_sql(schema, table, where_sql, order, with_ctid, &primary_key)
+                } else {
+                    deep_page_sql(schema, table, order, &primary_key, &join_keys)
                 }
-                let sql = table_page_sql(schema, table, where_sql, order, false, &primary_key);
-                conn.query(&sql, &[&limit, &offset])
-                    .await
-                    .map_err(map_pg_err)?
-            }
-            Err(e) => return Err(map_pg_err(e)),
-        };
-        let rows: Vec<serde_json::Value> = data_rows
-            .iter()
-            .map(|row| row.get::<_, super::exact_number::ExactJson>(0).0)
-            .collect();
-        Ok(TableData { columns, rows })
+            });
+            let data_rows = match conn.query(&sql, &params).await {
+                Ok(rows) => rows,
+                Err(e)
+                    if from_cache
+                        && matches!(
+                            e.code(),
+                            Some(&tokio_postgres::error::SqlState::UNDEFINED_COLUMN)
+                                | Some(&tokio_postgres::error::SqlState::INVALID_COLUMN_REFERENCE)
+                        ) =>
+                {
+                    if let Some(rollback) = rollback_to {
+                        conn.batch_execute(rollback).await.map_err(map_pg_err)?;
+                    }
+                    if let Some(store) = cache {
+                        if let Ok(mut guard) = store.lock() {
+                            guard.remove(&cache_key);
+                        }
+                    }
+                    continue;
+                }
+                Err(e)
+                    if with_ctid
+                        && matches!(
+                            e.code(),
+                            Some(&tokio_postgres::error::SqlState::UNDEFINED_COLUMN)
+                                | Some(&tokio_postgres::error::SqlState::INVALID_COLUMN_REFERENCE)
+                        ) =>
+                {
+                    if let Some(rollback) = rollback_to {
+                        conn.batch_execute(rollback).await.map_err(map_pg_err)?;
+                    }
+                    let sql = table_page_sql(schema, table, where_sql, order, false, &primary_key);
+                    conn.query(&sql, &[&limit, &offset])
+                        .await
+                        .map_err(map_pg_err)?
+                }
+                Err(e) => return Err(map_pg_err(e)),
+            };
+            return Ok((columns, data_rows));
+        }
     }
 }
 
@@ -1281,6 +1623,49 @@ const NATIVE_TABLE_COLUMNS_SQL: &str = "SELECT n.nspname, c.relname, a.attname, 
          OR pg_catalog.has_column_privilege(c.oid, a.attnum, 'SELECT, INSERT, UPDATE, REFERENCES')) \
      ORDER BY n.nspname, c.relname, a.attnum";
 
+const NATIVE_SCHEMA_TABLE_COLUMNS_SQL: &str = "SELECT n.nspname, c.relname, a.attname, \
+     CASE WHEN t.typtype = 'd' THEN CASE WHEN bt.typelem <> 0 AND bt.typlen = -1 THEN 'ARRAY' \
+       WHEN nbt.nspname = 'pg_catalog' THEN pg_catalog.format_type(t.typbasetype, NULL) \
+       ELSE 'USER-DEFINED' END \
+     WHEN t.typelem <> 0 AND t.typlen = -1 THEN 'ARRAY' \
+     WHEN nt.nspname = 'pg_catalog' THEN pg_catalog.format_type(a.atttypid, NULL) \
+     ELSE 'USER-DEFINED' END \
+     FROM pg_catalog.pg_attribute a \
+     JOIN pg_catalog.pg_class c ON c.oid = a.attrelid \
+     JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace \
+     JOIN pg_catalog.pg_type t ON t.oid = a.atttypid \
+     JOIN pg_catalog.pg_namespace nt ON nt.oid = t.typnamespace \
+     LEFT JOIN (pg_catalog.pg_type bt JOIN pg_catalog.pg_namespace nbt ON nbt.oid = bt.typnamespace) \
+       ON t.typtype = 'd' AND t.typbasetype = bt.oid \
+     WHERE c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped \
+       AND n.nspname = $1 \
+       AND (pg_catalog.pg_has_role(c.relowner, 'USAGE') \
+         OR pg_catalog.has_column_privilege(c.oid, a.attnum, 'SELECT, INSERT, UPDATE, REFERENCES')) \
+     ORDER BY n.nspname, c.relname, a.attnum";
+
+const NATIVE_ER_COLUMNS_SQL: &str = "SELECT n.nspname, c.relname, a.attname, \
+     CASE WHEN t.typtype = 'd' THEN CASE WHEN bt.typelem <> 0 AND bt.typlen = -1 THEN 'ARRAY' \
+       WHEN nbt.nspname = 'pg_catalog' THEN pg_catalog.format_type(t.typbasetype, NULL) \
+       ELSE 'USER-DEFINED' END \
+     WHEN t.typelem <> 0 AND t.typlen = -1 THEN 'ARRAY' \
+     WHEN nt.nspname = 'pg_catalog' THEN pg_catalog.format_type(a.atttypid, NULL) \
+     ELSE 'USER-DEFINED' END, \
+     CASE WHEN a.attnotnull OR (t.typtype = 'd' AND t.typnotnull) THEN 'NO' ELSE 'YES' END, \
+     COALESCE(a.attnum = ANY(pk.conkey), false) \
+     FROM pg_catalog.pg_attribute a \
+     JOIN pg_catalog.pg_class c ON c.oid = a.attrelid \
+     JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace \
+     JOIN pg_catalog.pg_type t ON t.oid = a.atttypid \
+     JOIN pg_catalog.pg_namespace nt ON nt.oid = t.typnamespace \
+     LEFT JOIN (pg_catalog.pg_type bt JOIN pg_catalog.pg_namespace nbt ON nbt.oid = bt.typnamespace) \
+       ON t.typtype = 'd' AND t.typbasetype = bt.oid \
+     LEFT JOIN pg_catalog.pg_constraint pk ON pk.conrelid = c.oid AND pk.contype = 'p' \
+     WHERE c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped \
+       AND n.nspname = $1 \
+       AND (pg_catalog.pg_has_role(c.relowner, 'USAGE') \
+         OR pg_catalog.has_column_privilege(c.oid, a.attnum, 'SELECT, INSERT, UPDATE, REFERENCES')) \
+     ORDER BY n.nspname, c.relname, a.attnum";
+
 pub(crate) fn visible_columns(sql: &str, cockroach: bool) -> std::borrow::Cow<'_, str> {
     if cockroach {
         sql.into()
@@ -1293,17 +1678,6 @@ pub(crate) fn visible_columns(sql: &str, cockroach: bool) -> std::borrow::Cow<'_
 
 pub(crate) fn has_row_ids(rows: &[tokio_postgres::Row]) -> bool {
     !rows.first().is_some_and(|row| row.get::<_, bool>(3))
-}
-
-pub(crate) fn primary_key_columns(
-    rows: &[tokio_postgres::Row],
-    explicit_order: bool,
-) -> Vec<String> {
-    let key_flag = if explicit_order { 4 } else { 2 };
-    rows.iter()
-        .filter(|row| row.get::<_, bool>(key_flag))
-        .map(|row| row.get(0))
-        .collect()
 }
 
 pub(crate) const LOCK_GUARD: &str = "lock_timeout = '5s'";
@@ -1562,6 +1936,12 @@ impl DatabaseAdapter for PostgresAdapter {
                         &[&s, &t],
                     )
                     .await
+                }
+                (Some(s), None)
+                    if type_filter == "BASE TABLE"
+                        && self.server(&conn).await == PgServer::Native =>
+                {
+                    conn.query(NATIVE_SCHEMA_TABLE_COLUMNS_SQL, &[&s]).await
                 }
                 (Some(s), None) => {
                     conn.query(
@@ -2029,6 +2409,53 @@ impl DatabaseAdapter for PostgresAdapter {
         .await
     }
 
+    async fn fetch_rows_json(
+        &self,
+        schema: &str,
+        table: &str,
+        filter: Option<&str>,
+        limit: i64,
+        offset: i64,
+        order_by: Option<&str>,
+        order_desc: bool,
+        is_view: bool,
+        allow_raw_filter: bool,
+    ) -> Result<String, String> {
+        self.browse_rows_json(
+            schema,
+            table,
+            filter,
+            limit,
+            offset,
+            order_by,
+            order_desc,
+            is_view,
+            allow_raw_filter,
+            None,
+        )
+        .await
+    }
+
+    async fn fetch_rows_after_json(
+        &self,
+        r: &super::transaction::TransactionTableRead,
+        after: &super::PageBoundary,
+    ) -> Result<String, String> {
+        self.browse_rows_json(
+            &r.schema,
+            &r.table,
+            r.filter.as_deref(),
+            r.limit,
+            r.offset,
+            r.order_by.as_deref(),
+            r.order_desc,
+            r.is_view,
+            r.allow_raw,
+            Some(after),
+        )
+        .await
+    }
+
     async fn export_table_csv(
         &self,
         request: &super::export::TableExportRequest,
@@ -2083,20 +2510,58 @@ impl DatabaseAdapter for PostgresAdapter {
         let max_rows = export::effective_max_rows(request.max_rows);
         let kinds =
             super::export_formats::parquet_kinds(&columns, &column_types, &[], &request.masks);
-        let mut writer = match RowSink::create(SinkSpec {
-            format: request.format,
-            path: &request.path,
-            columns: &columns,
-            kinds,
-            csv: Some(&request.options),
-            title: Some(&request.table),
-        }) {
+        let sink_path = request.path.clone();
+        let sink_columns = columns.clone();
+        let sink_options = request.options.clone();
+        let sink_title = request.table.clone();
+        let sink_format = request.format;
+        let writer = tokio::task::spawn_blocking(move || {
+            RowSink::create(SinkSpec {
+                format: sink_format,
+                path: &sink_path,
+                columns: &sink_columns,
+                kinds,
+                csv: Some(&sink_options),
+                title: Some(&sink_title),
+            })
+        })
+        .await
+        .map_err(|e| format!("Export-Task fehlgeschlagen: {e}"))?;
+        let mut writer = match writer {
             Ok(writer) => writer,
             Err(e) => {
                 let _ = conn.batch_execute("COMMIT").await;
                 return Err(e);
             }
         };
+
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<serde_json::Value>>(4);
+        let commit_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let commit_worker = commit_flag.clone();
+        let worker_columns = columns.clone();
+        let worker_masks = request.masks.clone();
+        let worker_options = request.options.clone();
+        let writer_handle = tokio::task::spawn_blocking(move || -> Result<(), String> {
+            while let Some(batch) = rx.blocking_recv() {
+                for value in &batch {
+                    if let Err(err) = writer.write_row(
+                        &worker_columns,
+                        value,
+                        &worker_masks,
+                        Some(&worker_options),
+                    ) {
+                        writer.abort();
+                        return Err(err);
+                    }
+                }
+            }
+            if commit_worker.load(std::sync::atomic::Ordering::Acquire) {
+                writer.finish()
+            } else {
+                writer.abort();
+                Ok(())
+            }
+        });
 
         let mut total: i64 = 0;
         let mut truncated = false;
@@ -2152,15 +2617,7 @@ impl DatabaseAdapter for PostgresAdapter {
                     shuffle_seed ^ total as u64,
                 );
             }
-            for value in &values {
-                if let Err(e) =
-                    writer.write_row(&columns, value, &request.masks, Some(&request.options))
-                {
-                    failure = Some(e);
-                    break;
-                }
-            }
-            if failure.is_some() {
+            if tx.send(values).await.is_err() {
                 break;
             }
             total += fetched.min(remaining);
@@ -2175,16 +2632,24 @@ impl DatabaseAdapter for PostgresAdapter {
             failure.get_or_insert_with(|| map_pg_err(error));
         }
 
+        let should_commit =
+            !cancelled && !export::is_cancelled(&request.job_id) && failure.is_none();
+        if should_commit {
+            commit_flag.store(true, std::sync::atomic::Ordering::Release);
+        }
+        drop(tx);
+        let write_result = writer_handle
+            .await
+            .map_err(|e| format!("Export-Task fehlgeschlagen: {e}"))?;
+
         if cancelled || export::is_cancelled(&request.job_id) {
-            writer.abort();
             export::clear_cancel(&request.job_id);
             return Err("Export abgebrochen.".to_string());
         }
         if let Some(message) = failure {
-            writer.abort();
             return Err(message);
         }
-        writer.finish()?;
+        write_result?;
         Ok(export::TableExportOutcome {
             rows: total,
             path: request.path.clone(),
@@ -2353,11 +2818,11 @@ impl DatabaseAdapter for PostgresAdapter {
         let idle = self
             .pool_state
             .shared(&format!("{}#dashboard", self.pool_key), || async {
-                Ok::<IdleClients, String>(Default::default())
+                Ok::<IdlePool, String>(Default::default())
             })
             .await?;
         let reused = {
-            let mut clients = idle.lock().unwrap_or_else(|e| e.into_inner());
+            let mut clients = idle.clients.lock().unwrap_or_else(|e| e.into_inner());
             clients.retain(|(client, since)| {
                 !client.is_closed() && since.elapsed().is_ok_and(|age| age < IDLE_TTL)
             });
@@ -2381,22 +2846,189 @@ impl DatabaseAdapter for PostgresAdapter {
                 _ => "ROLLBACK",
             };
             let _ = futures_util::FutureExt::now_or_never(conn.simple_query(reset));
-            let mut clients = idle.lock().unwrap_or_else(|e| e.into_inner());
+            let mut clients = idle.clients.lock().unwrap_or_else(|e| e.into_inner());
             if clients.len() < MAX_IDLE {
                 clients.push((conn, std::time::SystemTime::now()));
-                let idle = std::sync::Arc::downgrade(&idle);
-                tokio::spawn(async move {
-                    tokio::time::sleep(IDLE_TTL).await;
-                    if let Some(idle) = idle.upgrade() {
-                        idle.lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .retain(|(_, since)| since.elapsed().is_ok_and(|age| age < IDLE_TTL));
-                    }
-                });
+                drop(clients);
+                if idle
+                    .sweeper_active
+                    .compare_exchange(
+                        false,
+                        true,
+                        std::sync::atomic::Ordering::AcqRel,
+                        std::sync::atomic::Ordering::Acquire,
+                    )
+                    .is_ok()
+                {
+                    let weak = std::sync::Arc::downgrade(&idle);
+                    tokio::spawn(async move {
+                        loop {
+                            tokio::time::sleep(IDLE_TTL).await;
+                            let Some(pool) = weak.upgrade() else {
+                                break;
+                            };
+                            let mut guard = pool.clients.lock().unwrap_or_else(|e| e.into_inner());
+                            guard.retain(|(client, since)| {
+                                !client.is_closed()
+                                    && since.elapsed().is_ok_and(|age| age < IDLE_TTL)
+                            });
+                            if guard.is_empty() {
+                                pool.sweeper_active
+                                    .store(false, std::sync::atomic::Ordering::Release);
+                                break;
+                            }
+                        }
+                    });
+                }
             }
         }
         match outcome {
             Err(error) if error.contains("SQLSTATE 25006") => self.execute_query(sql).await,
+            outcome => outcome,
+        }
+    }
+
+    async fn execute_query_json(
+        &self,
+        sql: &str,
+        cap: Option<usize>,
+    ) -> Result<super::RawQueryResult, String> {
+        if self.session.is_some() {
+            let result = match cap {
+                Some(cap) => {
+                    super::execution::with_row_limit(cap + 1, self.execute_query(sql)).await?
+                }
+                None => self.execute_query(sql).await?,
+            };
+            return super::RawQueryResult::from_query_result(result, cap);
+        }
+        if let Some(client) =
+            server_output::pg_session(&self.pool_key, &self.config, &self.ssl).await?
+        {
+            let conn = client.lock().await?;
+            let outcome = match cap {
+                Some(cap) => {
+                    super::execution::with_row_limit(
+                        cap + 1,
+                        super::execution::postgres(
+                            &conn,
+                            &self.ssl,
+                            Some(&client),
+                            server_output::pg_run_query(&conn, sql, self.read_only),
+                        ),
+                    )
+                    .await
+                }
+                None => {
+                    super::execution::postgres(
+                        &conn,
+                        &self.ssl,
+                        Some(&client),
+                        server_output::pg_run_query(&conn, sql, self.read_only),
+                    )
+                    .await
+                }
+            };
+            let result = client.finish(outcome)?;
+            return super::RawQueryResult::from_query_result(result, cap);
+        }
+        if self.read_only {
+            read_only_batch_guard(sql)?;
+        }
+        let conn = super::execution::connect_postgres(&self.config, &self.ssl).await?;
+        if self.read_only {
+            conn.simple_query(READ_ONLY_BEGIN)
+                .await
+                .map_err(map_pg_err)?;
+        }
+        let outcome = self
+            .controlled(&conn, run_simple_query_json(&conn, sql, cap))
+            .await;
+        if self.read_only {
+            let _ = conn.simple_query("ROLLBACK").await;
+        }
+        outcome
+    }
+
+    async fn execute_pooled_query_json(
+        &self,
+        sql: &str,
+        cap: Option<usize>,
+    ) -> Result<super::RawQueryResult, String> {
+        if self.session.is_some() || self.read_only || !single_read_statement(sql) {
+            return self.execute_query_json(sql, cap).await;
+        }
+        let idle = self
+            .pool_state
+            .shared(&format!("{}#dashboard", self.pool_key), || async {
+                Ok::<IdlePool, String>(Default::default())
+            })
+            .await?;
+        let reused = {
+            let mut clients = idle.clients.lock().unwrap_or_else(|e| e.into_inner());
+            clients.retain(|(client, since)| {
+                !client.is_closed() && since.elapsed().is_ok_and(|age| age < IDLE_TTL)
+            });
+            clients.pop().map(|(client, _)| client)
+        };
+        let fresh = reused.is_none();
+        let conn = match reused {
+            Some(conn) => conn,
+            None => super::execution::connect_postgres(&self.config, &self.ssl).await?,
+        };
+        let (begin, outcome) = tokio::join!(
+            conn.simple_query(POOLED_BEGIN),
+            self.controlled(&conn, run_simple_query_json(&conn, sql, cap)),
+        );
+        if begin.is_err() && conn.is_closed() && !fresh {
+            return self.execute_query_json(sql, cap).await;
+        }
+        if begin.is_ok() && !conn.is_closed() && !super::execution::interrupted() {
+            let reset = match begin.as_deref().map(pooled_on_cockroach) {
+                Ok(true) => "ROLLBACK; RESET ALL",
+                _ => "ROLLBACK",
+            };
+            let _ = futures_util::FutureExt::now_or_never(conn.simple_query(reset));
+            let mut clients = idle.clients.lock().unwrap_or_else(|e| e.into_inner());
+            if clients.len() < MAX_IDLE {
+                clients.push((conn, std::time::SystemTime::now()));
+                drop(clients);
+                if idle
+                    .sweeper_active
+                    .compare_exchange(
+                        false,
+                        true,
+                        std::sync::atomic::Ordering::AcqRel,
+                        std::sync::atomic::Ordering::Acquire,
+                    )
+                    .is_ok()
+                {
+                    let weak = std::sync::Arc::downgrade(&idle);
+                    tokio::spawn(async move {
+                        loop {
+                            tokio::time::sleep(IDLE_TTL).await;
+                            let Some(pool) = weak.upgrade() else {
+                                break;
+                            };
+                            let mut guard = pool.clients.lock().unwrap_or_else(|e| e.into_inner());
+                            guard.retain(|(client, since)| {
+                                !client.is_closed()
+                                    && since.elapsed().is_ok_and(|age| age < IDLE_TTL)
+                            });
+                            if guard.is_empty() {
+                                pool.sweeper_active
+                                    .store(false, std::sync::atomic::Ordering::Release);
+                                break;
+                            }
+                        }
+                    });
+                }
+            }
+        }
+        match outcome {
+            Err(error) if error.contains("SQLSTATE 25006") => {
+                self.execute_query_json(sql, cap).await
+            }
             outcome => outcome,
         }
     }
@@ -3497,72 +4129,10 @@ impl DatabaseAdapter for PostgresAdapter {
         let conn = self.get_meta().await?;
         self.timed(conn.cancel_token(), async {
             let schema_filter = schema.unwrap_or("public");
+            let server = self.server(&conn).await;
+            let cockroach = server == PgServer::Cockroach;
 
-            let cockroach = self.cockroach(&conn).await;
-            let primary_keys = if cockroach {
-                "SELECT ku.table_schema, ku.table_name, ku.column_name \
-                 FROM information_schema.table_constraints tc \
-                 JOIN information_schema.key_column_usage ku \
-                   ON tc.constraint_name = ku.constraint_name \
-                  AND tc.table_schema = ku.table_schema \
-                 WHERE tc.constraint_type = 'PRIMARY KEY'"
-            } else {
-                "SELECT n.nspname AS table_schema, cl.relname AS table_name, a.attname AS column_name \
-                 FROM pg_catalog.pg_constraint co \
-                 JOIN pg_catalog.pg_class cl ON cl.oid = co.conrelid \
-                 JOIN pg_catalog.pg_namespace n ON n.oid = cl.relnamespace \
-                 JOIN pg_catalog.pg_attribute a \
-                   ON a.attrelid = co.conrelid AND a.attnum = ANY(co.conkey) \
-                 WHERE co.contype = 'p' AND n.nspname = $1"
-            };
-            let col_rows = conn
-                .query(
-                    &*visible_columns(&format!("SELECT c.table_schema, c.table_name, c.column_name, c.data_type, c.is_nullable, \
-                         CASE WHEN pk.column_name IS NOT NULL THEN true ELSE false END AS is_pk \
-                     FROM information_schema.columns c \
-                     JOIN information_schema.tables t \
-                       ON c.table_schema = t.table_schema AND c.table_name = t.table_name \
-                     LEFT JOIN ({primary_keys}) pk ON pk.table_schema = c.table_schema \
-                         AND pk.table_name = c.table_name \
-                         AND pk.column_name = c.column_name \
-                     WHERE t.table_type = 'BASE TABLE' AND c.table_schema = $1 \
-                       AND COALESCE(to_jsonb(c) ->> 'is_hidden', 'NO') <> 'YES' \
-                     ORDER BY c.table_schema, c.table_name, c.ordinal_position"), cockroach),
-                    &[&schema_filter],
-                )
-                .await
-                .map_err(map_pg_err)?;
-
-            let mut tables: Vec<ERTable> = Vec::new();
-            let mut current_key = String::new();
-
-            for row in &col_rows {
-                let tbl_schema: String = row.get(0);
-                let tbl_name: String = row.get(1);
-                let key = format!("{}.{}", tbl_schema, tbl_name);
-
-                let col = ERColumn {
-                    name: row.get(2),
-                    data_type: row.get(3),
-                    is_nullable: row.get::<_, String>(4) == "YES",
-                    is_primary_key: row.get(5),
-                };
-
-                if key != current_key {
-                    tables.push(ERTable {
-                        schema: tbl_schema,
-                        name: tbl_name,
-                        columns: vec![col],
-                    });
-                    current_key = key;
-                } else if let Some(last) = tables.last_mut() {
-                    last.columns.push(col);
-                }
-            }
-
-            let fk_rows = conn
-                .query(
-                    "SELECT \
+            let fk_sql = "SELECT \
                          con.conname, \
                          ns_from.nspname, \
                          cl_from.relname, \
@@ -3583,11 +4153,73 @@ impl DatabaseAdapter for PostgresAdapter {
                          ON att_to.attrelid = con.confrelid AND att_to.attnum = u.to_attnum \
                      WHERE con.contype = 'f' \
                        AND (ns_from.nspname = $1 OR ns_to.nspname = $1) \
-                     ORDER BY con.conname, u.ord",
-                    &[&schema_filter],
-                )
-                .await
-                .map_err(map_pg_err)?;
+                     ORDER BY con.conname, u.ord";
+
+            let params: &[&(dyn tokio_postgres::types::ToSql + Sync)] = &[&schema_filter];
+            let (col_rows, fk_rows) = if server == PgServer::Native {
+                let col_fut = conn.query(NATIVE_ER_COLUMNS_SQL, params);
+                let fk_fut = conn.query(fk_sql, params);
+                tokio::try_join!(col_fut, fk_fut).map_err(map_pg_err)?
+            } else {
+                let primary_keys = if cockroach {
+                    "SELECT ku.table_schema, ku.table_name, ku.column_name \
+                     FROM information_schema.table_constraints tc \
+                     JOIN information_schema.key_column_usage ku \
+                       ON tc.constraint_name = ku.constraint_name \
+                      AND tc.table_schema = ku.table_schema \
+                     WHERE tc.constraint_type = 'PRIMARY KEY'"
+                } else {
+                    "SELECT n.nspname AS table_schema, cl.relname AS table_name, a.attname AS column_name \
+                     FROM pg_catalog.pg_constraint co \
+                     JOIN pg_catalog.pg_class cl ON cl.oid = co.conrelid \
+                     JOIN pg_catalog.pg_namespace n ON n.oid = cl.relnamespace \
+                     JOIN pg_catalog.pg_attribute a \
+                       ON a.attrelid = co.conrelid AND a.attnum = ANY(co.conkey) \
+                     WHERE co.contype = 'p' AND n.nspname = $1"
+                };
+                let raw_col_sql = format!(
+                    "SELECT c.table_schema, c.table_name, c.column_name, c.data_type, c.is_nullable, \
+                         CASE WHEN pk.column_name IS NOT NULL THEN true ELSE false END AS is_pk \
+                     FROM information_schema.columns c \
+                     JOIN information_schema.tables t \
+                       ON c.table_schema = t.table_schema AND c.table_name = t.table_name \
+                     LEFT JOIN ({primary_keys}) pk ON pk.table_schema = c.table_schema \
+                         AND pk.table_name = c.table_name \
+                         AND pk.column_name = c.column_name \
+                     WHERE t.table_type = 'BASE TABLE' AND c.table_schema = $1 \
+                       AND COALESCE(to_jsonb(c) ->> 'is_hidden', 'NO') <> 'YES' \
+                     ORDER BY c.table_schema, c.table_name, c.ordinal_position"
+                );
+                let col_sql = visible_columns(&raw_col_sql, cockroach);
+                let col_fut = conn.query(col_sql.as_ref(), params);
+                let fk_fut = conn.query(fk_sql, params);
+                tokio::try_join!(col_fut, fk_fut).map_err(map_pg_err)?
+            };
+
+            let mut tables: Vec<ERTable> = Vec::new();
+            for row in &col_rows {
+                let tbl_schema: &str = row.get(0);
+                let tbl_name: &str = row.get(1);
+                let col = ERColumn {
+                    name: row.get(2),
+                    data_type: row.get(3),
+                    is_nullable: row.get::<_, &str>(4) == "YES",
+                    is_primary_key: row.get(5),
+                };
+
+                if tables
+                    .last()
+                    .is_none_or(|last| last.schema != tbl_schema || last.name != tbl_name)
+                {
+                    tables.push(ERTable {
+                        schema: tbl_schema.to_string(),
+                        name: tbl_name.to_string(),
+                        columns: vec![col],
+                    });
+                } else if let Some(last) = tables.last_mut() {
+                    last.columns.push(col);
+                }
+            }
 
             let foreign_keys: Vec<ForeignKeyInfo> = fk_rows
                 .into_iter()
@@ -5318,26 +5950,22 @@ impl DatabaseAdapter for PostgresAdapter {
     async fn get_database_overview(&self) -> Result<super::DatabaseOverview, String> {
         let conn = self.get_meta().await?;
         self.timed(conn.cancel_token(), async {
-            let row = conn
-                .query_one(
-                    "SELECT current_database(), pg_database_size(current_database()), \
-                            pg_size_pretty(pg_database_size(current_database()))",
-                    &[],
-                )
-                .await
-                .map_err(map_pg_err)?;
-            let mut schemas: Vec<super::SchemaSize> = conn
-                .query(
-                    "SELECT n.nspname, COUNT(c.oid), COALESCE(SUM(pg_relation_size(c.oid)), 0)::bigint \
-                     FROM pg_namespace n \
-                     LEFT JOIN pg_class c ON c.relnamespace = n.oid AND c.relkind IN ('r', 'm', 'p') \
-                     WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast') \
-                       AND n.nspname NOT LIKE 'pg\\_temp\\_%' \
-                     GROUP BY n.nspname ORDER BY 3 DESC",
-                    &[],
-                )
-                .await
-                .map_err(map_pg_err)?
+            let db_fut = conn.query_one(
+                "SELECT db, sz, pg_size_pretty(sz) \
+                 FROM (SELECT current_database() AS db, pg_database_size(current_database()) AS sz) s",
+                &[],
+            );
+            let schema_fut = conn.query(
+                "SELECT n.nspname, COUNT(c.oid), COALESCE(SUM(pg_relation_size(c.oid)), 0)::bigint \
+                 FROM pg_namespace n \
+                 LEFT JOIN pg_class c ON c.relnamespace = n.oid AND c.relkind IN ('r', 'm', 'p') \
+                 WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast') \
+                   AND n.nspname NOT LIKE 'pg\\_temp\\_%' \
+                 GROUP BY n.nspname ORDER BY 3 DESC",
+                &[],
+            );
+            let (row, schema_rows) = tokio::try_join!(db_fut, schema_fut).map_err(map_pg_err)?;
+            let mut schemas: Vec<super::SchemaSize> = schema_rows
                 .iter()
                 .map(|row| super::SchemaSize {
                     schema: row.get(0),
@@ -6179,23 +6807,34 @@ pub async fn run_params_query(
     );
     let wrapped = bind_wrapped_sql(trimmed, columns.len());
     let wrapped_statement = client.prepare(&wrapped).await.map_err(map_pg_err)?;
-    let data = client
-        .query(&wrapped_statement, &values)
+    let limit = super::execution::row_limit();
+    let stream = client
+        .query_raw(&wrapped_statement, values.iter().copied())
         .await
         .map_err(map_pg_err)?;
-    let rows: Vec<serde_json::Value> = data
-        .iter()
-        .take(super::execution::row_limit())
-        .map(|row| bind_row(&columns, row.get::<_, super::exact_number::ExactJson>(0).0))
-        .collect();
-    let count = data.len() as u64;
+    futures_util::pin_mut!(stream);
+    let mut rows = Vec::new();
+    let mut count: u64 = 0;
+    let mut truncated = false;
+    while let Some(row) = stream.try_next().await.map_err(map_pg_err)? {
+        if rows.len() < limit {
+            rows.push(bind_row(
+                &columns,
+                row.get::<_, super::exact_number::ExactJson>(0).0,
+            ));
+            count += 1;
+        } else {
+            truncated = true;
+            break;
+        }
+    }
 
     Ok(QueryResult {
         columns,
         rows,
         rows_affected: Some(count),
         execution_time_ms: start.elapsed().as_millis() as u64,
-        truncated: false,
+        truncated,
     })
 }
 
@@ -6228,10 +6867,13 @@ fn bind_row(columns: &[String], mut values: serde_json::Value) -> serde_json::Va
 }
 
 fn routine_ddl_in_pg_temp(sql: &str) -> Option<String> {
-    let re = regex::Regex::new(
-        r#"(?is)\bCREATE\s+(?:OR\s+REPLACE\s+)?(FUNCTION|PROCEDURE)\s+(?:(?:"(?:[^"]|"")+"|[a-z_][\w$]*)\s*\.\s*)?("(?:[^"]|"")+"|[a-z_][\w$]*)"#,
-    )
-    .ok()?;
+    static RE: std::sync::LazyLock<Option<regex::Regex>> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r#"(?is)\bCREATE\s+(?:OR\s+REPLACE\s+)?(FUNCTION|PROCEDURE)\s+(?:(?:"(?:[^"]|"")+"|[a-z_][\w$]*)\s*\.\s*)?("(?:[^"]|"")+"|[a-z_][\w$]*)"#,
+        )
+        .ok()
+    });
+    let re = RE.as_ref()?;
     let m = re.captures(sql)?;
     let whole = m.get(0)?;
     Some(format!(

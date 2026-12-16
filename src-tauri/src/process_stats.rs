@@ -51,7 +51,9 @@ pub fn sample() -> Result<ProcessStats, String> {
     );
     system.refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
     let own = Pid::from_u32(std::process::id());
+    let own_u32 = own.as_u32();
     let mut members = HashSet::from([own]);
+    let mut first_pass = true;
     loop {
         let before = members.len();
         for (pid, process) in system.processes() {
@@ -64,10 +66,11 @@ pub fn sample() -> Result<ProcessStats, String> {
                         .process(parent)
                         .is_some_and(|parent| process.start_time() >= parent.start_time())
             });
-            if child || responsible_for(pid.as_u32()) == Some(own.as_u32()) {
+            if child || (first_pass && responsible_for(pid.as_u32()) == Some(own_u32)) {
                 members.insert(*pid);
             }
         }
+        first_pass = false;
         if members.len() == before {
             break;
         }

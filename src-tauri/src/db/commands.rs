@@ -39,7 +39,9 @@ async fn run_schema_metadata<T>(
 
 #[tauri::command]
 pub async fn list_providers() -> Vec<super::provider::ProviderInfo> {
-    let mut providers = super::provider::list_providers();
+    let mut providers = tokio::task::spawn_blocking(super::provider::list_providers)
+        .await
+        .unwrap_or_else(|_| super::provider::list_providers());
     if let Some(available) = super::jdbc::cached_available() {
         for provider in &mut providers {
             if provider.kind == DatabaseKind::Jdbc {
@@ -258,13 +260,13 @@ pub async fn fetch_table_rows(
     tx_state: tauri::State<'_, TransactionState>,
     pool_state: tauri::State<'_, PoolState>,
     options: Option<super::execution::ExecutionOptions>,
-) -> Result<TableData, String> {
+) -> Result<tauri::ipc::Response, String> {
     let filter = if order_by.is_some() {
         unordered_filter(kind, filter, allow_raw)
     } else {
         filter
     };
-    super::execution::run(
+    let json = super::execution::run(
         options,
         matches!(
             kind,
@@ -283,7 +285,8 @@ pub async fn fetch_table_rows(
                 allow_raw: allow_raw.unwrap_or(false),
             };
             if let Some(tx_id) = tx_id {
-                return tx_state.fetch_rows(&tx_id, request).await;
+                let data = tx_state.fetch_rows(&tx_id, request).await?;
+                return serde_json::to_string(&data).map_err(|e| e.to_string());
             }
             let adapter = create_adapter_from_string(
                 kind,
@@ -299,10 +302,10 @@ pub async fn fetch_table_rows(
                     && a.key.len() <= 512
                     && a.sort_text.as_ref().is_none_or(|v| v.len() <= 1024)
             }) {
-                return adapter.fetch_rows_after(&request, &boundary).await;
+                return adapter.fetch_rows_after_json(&request, &boundary).await;
             }
             adapter
-                .fetch_rows(
+                .fetch_rows_json(
                     &request.schema,
                     &request.table,
                     request.filter.as_deref(),
@@ -316,7 +319,10 @@ pub async fn fetch_table_rows(
                 .await
         },
     )
-    .await
+    .await?;
+    Ok(tauri::ipc::Response::new(
+        tauri::ipc::InvokeResponseBody::Json(json),
+    ))
 }
 
 #[tauri::command]
@@ -717,36 +723,40 @@ pub async fn execute_query(
     options: Option<super::execution::ExecutionOptions>,
     session: Option<String>,
     pooled: Option<bool>,
-) -> Result<QueryResult, String> {
-    super::execution::run_query(options, kind.capabilities().query_cancel, async {
+) -> Result<tauri::ipc::Response, String> {
+    let raw = super::execution::run_query(options, kind.capabilities().query_cancel, async {
         let adapter = create_adapter_from_string(
             kind,
             &connection_string,
             database.as_deref(),
             pool_state.inner().clone(),
         )?;
+        let cap = super::execution::result_row_cap(MAX_RESULT_ROWS);
         let run = super::server_output::capture(
             output_sink(&connection_string, database.as_deref()),
             super::execution::with_session(session, async {
                 if pooled == Some(true) {
-                    adapter.execute_pooled_query(&sql).await
+                    adapter.execute_pooled_query_json(&sql, Some(cap)).await
                 } else {
-                    adapter.execute_query(&sql).await
+                    adapter.execute_query_json(&sql, Some(cap)).await
                 }
             }),
         );
         if kind == DatabaseKind::Oracle {
-            return capped_query(run).await;
+            return run.await;
         }
-        capped_query(super::sql_log::logged_async(
+        super::sql_log::logged_async(
             "query",
             &sql,
-            |r: &QueryResult| Some(r.rows_affected.unwrap_or(r.rows.len() as u64)),
+            |r: &super::RawQueryResult| Some(r.rows_affected.unwrap_or(r.row_count)),
             run,
-        ))
+        )
         .await
     })
-    .await
+    .await?;
+    Ok(tauri::ipc::Response::new(
+        tauri::ipc::InvokeResponseBody::Json(raw.json),
+    ))
 }
 
 #[tauri::command]

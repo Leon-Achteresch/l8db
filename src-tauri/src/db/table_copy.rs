@@ -442,19 +442,15 @@ pub fn create_index_sql(
     )
 }
 
-pub(super) async fn primary_key(
-    adapter: &dyn DatabaseAdapter,
-    schema: &str,
-    table: &str,
+pub(super) fn primary_key_from(
+    constraints: &[ConstraintInfo],
     columns: &[DetailedColumnInfo],
 ) -> Vec<String> {
-    if let Ok(constraints) = adapter.list_constraints(schema, table).await {
-        if let Some(pk) = constraints
-            .into_iter()
-            .find(|c| c.constraint_type == "PRIMARY KEY" && !c.columns.is_empty())
-        {
-            return pk.columns;
-        }
+    if let Some(pk) = constraints
+        .iter()
+        .find(|c| c.constraint_type == "PRIMARY KEY" && !c.columns.is_empty())
+    {
+        return pk.columns.clone();
     }
     columns
         .iter()
@@ -503,18 +499,23 @@ async fn plan_ddl(
     target: Dialect,
     columns: &[DetailedColumnInfo],
 ) -> Result<Planned, String> {
-    let primary_key = primary_key(
-        source,
-        &request.source.schema,
-        &request.source.table,
-        columns,
-    )
-    .await;
+    let (constraints_res, indexes_res) = tokio::join!(
+        source.list_constraints(&request.source.schema, &request.source.table),
+        async {
+            if request.include_indexes {
+                Some(
+                    source
+                        .list_indexes(&request.source.schema, &request.source.table)
+                        .await,
+                )
+            } else {
+                None
+            }
+        }
+    );
+    let constraints = constraints_res.unwrap_or_default();
+    let primary_key = primary_key_from(&constraints, columns);
     let mut warnings = Vec::new();
-    let constraints = source
-        .list_constraints(&request.source.schema, &request.source.table)
-        .await
-        .unwrap_or_default();
     let (order_by, total_order) = copy_order(&primary_key, columns, &constraints);
     if !total_order {
         warnings.push(
@@ -522,22 +523,16 @@ async fn plan_ddl(
                 .into(),
         );
     }
-    let indexes_source = if request.include_indexes {
-        match source
-            .list_indexes(&request.source.schema, &request.source.table)
-            .await
-        {
-            Ok(indexes) => indexes
-                .into_iter()
-                .filter(|index| !index.is_primary)
-                .collect(),
-            Err(error) => {
-                warnings.push(format!("Indizes nicht übernommen: {error}"));
-                Vec::new()
-            }
+    let indexes_source = match indexes_res {
+        Some(Ok(indexes)) => indexes
+            .into_iter()
+            .filter(|index| !index.is_primary)
+            .collect(),
+        Some(Err(error)) => {
+            warnings.push(format!("Indizes nicht übernommen: {error}"));
+            Vec::new()
         }
-    } else {
-        Vec::new()
+        None => Vec::new(),
     };
     let mut keyed: Vec<String> = if request.include_primary_key {
         primary_key.clone()
@@ -740,6 +735,68 @@ async fn clear_target(
     Ok(())
 }
 
+async fn fetch_copy_page(
+    source: &dyn DatabaseAdapter,
+    schema: &str,
+    table: &str,
+    order_by: Option<&str>,
+    seek_key: Option<&str>,
+    offset: i64,
+    last_key_value: Option<i64>,
+) -> Result<super::TableData, String> {
+    match (seek_key, last_key_value) {
+        (Some(key), Some(value)) if offset >= 4096 => {
+            let read = super::transaction::TransactionTableRead {
+                schema: schema.to_string(),
+                table: table.to_string(),
+                filter: None,
+                limit: COPY_BATCH_ROWS,
+                offset,
+                order_by: order_by.map(str::to_string),
+                order_desc: false,
+                is_view: false,
+                allow_raw: false,
+            };
+            let boundary = super::PageBoundary {
+                key: key.to_string(),
+                value,
+                sort_text: None,
+            };
+            source.fetch_rows_after(&read, &boundary).await
+        }
+        _ => {
+            source
+                .fetch_rows(
+                    schema,
+                    table,
+                    None,
+                    COPY_BATCH_ROWS,
+                    offset,
+                    order_by,
+                    false,
+                    false,
+                    false,
+                )
+                .await
+        }
+    }
+}
+
+async fn write_copy_page(
+    writer: &mut BatchWriter,
+    rows: &[serde_json::Value],
+    pairs: &[(String, String)],
+) -> Result<(), import::Failure> {
+    for row in rows {
+        let mut values = Vec::with_capacity(pairs.len());
+        for (source_col, _) in pairs {
+            values.push(row.get(source_col).and_then(super::export::value_text));
+        }
+        writer.push(values).await?;
+    }
+    Ok(())
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "source and target adapters, dialect, pool and outcome are borrowed separately from the request"
@@ -784,13 +841,14 @@ async fn copy_rows(
         return Err("Keine gemeinsamen Spalten zwischen Quelle und Ziel.".into());
     }
     let target_names: Vec<String> = pairs.iter().map(|(_, target)| target.clone()).collect();
-    let mut plan = import::prepare_plan(
+    let mut plan = import::prepare_plan_with_columns(
         target,
         target_adapter,
         &request.target_schema,
         &request.target_table,
         &target_names,
         None,
+        &target_columns,
     )
     .await?;
     let mut session = import::open_session(kind, connection_string, database, pool).await?;
@@ -810,26 +868,48 @@ async fn copy_rows(
         }
     }
     let mut writer = BatchWriter::new(plan, session);
+    let pk_columns: Vec<&DetailedColumnInfo> = columns
+        .iter()
+        .filter(|column| column.is_primary_key)
+        .collect();
+    let seek_key: Option<&str> = match (pk_columns.as_slice(), order_by) {
+        ([pk], Some(order)) if pk.name == order => {
+            let lower = pk.data_type.to_ascii_lowercase();
+            matches!(
+                lower.as_str(),
+                "integer" | "bigint" | "smallint" | "int" | "int2" | "int4" | "int8"
+            )
+            .then_some(pk.name.as_str())
+        }
+        _ => None,
+    };
+    let pipeline = !(matches!(kind, DatabaseKind::Sqlite | DatabaseKind::Duckdb)
+        && request.source.connection_string == connection_string);
     let mut offset = 0i64;
-    loop {
+    let mut last_key_value: Option<i64> = None;
+    let mut next_page = if super::execution::cancellation_token().is_cancelled() {
+        let _ = writer.abort().await;
+        return Err("Kopie vom Benutzer abgebrochen.".into());
+    } else {
+        Some(
+            fetch_copy_page(
+                source,
+                &request.source.schema,
+                &request.source.table,
+                order_by,
+                seek_key,
+                offset,
+                last_key_value,
+            )
+            .await,
+        )
+    };
+    while let Some(page_result) = next_page.take() {
         if super::execution::cancellation_token().is_cancelled() {
             let _ = writer.abort().await;
             return Err("Kopie vom Benutzer abgebrochen.".into());
         }
-        let page = match source
-            .fetch_rows(
-                &request.source.schema,
-                &request.source.table,
-                None,
-                COPY_BATCH_ROWS,
-                offset,
-                order_by,
-                false,
-                false,
-                false,
-            )
-            .await
-        {
+        let page = match page_result {
             Ok(page) => page,
             Err(error) => {
                 let _ = writer.abort().await;
@@ -837,20 +917,57 @@ async fn copy_rows(
             }
         };
         let fetched = page.rows.len() as i64;
-        for row in &page.rows {
-            let values = pairs
-                .iter()
-                .map(|(source, _)| row.get(source).and_then(super::export::value_text))
-                .collect();
-            if let Err(failure) = writer.push(values).await {
+        if let (Some(key), Some(last_row)) = (seek_key, page.rows.last()) {
+            last_key_value = last_row.get(key).and_then(|v| {
+                v.as_i64()
+                    .or_else(|| v.as_str().and_then(|s| s.parse::<i64>().ok()))
+            });
+        }
+        offset += fetched;
+        let has_more = fetched >= COPY_BATCH_ROWS;
+        if pipeline && has_more {
+            let (write_res, prefetched) = tokio::join!(
+                write_copy_page(&mut writer, &page.rows, &pairs),
+                fetch_copy_page(
+                    source,
+                    &request.source.schema,
+                    &request.source.table,
+                    order_by,
+                    seek_key,
+                    offset,
+                    last_key_value,
+                )
+            );
+            if let Err(failure) = write_res {
                 let message = failure.message.clone();
                 let result = import::finish_failure(writer, failure, &target_names).await;
                 return Err(result.error.unwrap_or(message));
             }
-        }
-        offset += fetched;
-        if fetched < COPY_BATCH_ROWS {
-            break;
+            next_page = Some(prefetched);
+        } else {
+            if let Err(failure) = write_copy_page(&mut writer, &page.rows, &pairs).await {
+                let message = failure.message.clone();
+                let result = import::finish_failure(writer, failure, &target_names).await;
+                return Err(result.error.unwrap_or(message));
+            }
+            if has_more {
+                if super::execution::cancellation_token().is_cancelled() {
+                    let _ = writer.abort().await;
+                    return Err("Kopie vom Benutzer abgebrochen.".into());
+                }
+                next_page = Some(
+                    fetch_copy_page(
+                        source,
+                        &request.source.schema,
+                        &request.source.table,
+                        order_by,
+                        seek_key,
+                        offset,
+                        last_key_value,
+                    )
+                    .await,
+                );
+            }
         }
     }
     match writer.commit().await {

@@ -1,7 +1,9 @@
-use regex::{Captures, Regex, RegexBuilder};
+use regex::{Captures, Regex, RegexBuilder, RegexSet, RegexSetBuilder};
 use serde_json::Value;
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
-use std::sync::{LazyLock, Mutex};
+use std::fmt::Write as _;
+use std::sync::{Arc, LazyLock, Mutex};
 
 use super::config::{Redaction, PHONE_PATTERN};
 
@@ -18,12 +20,48 @@ static CALENDAR_DATES: LazyLock<Regex> = LazyLock::new(|| {
     .expect("calendar date pattern")
 });
 
-#[derive(Clone)]
-pub struct Redactor {
+struct RedactorInner {
     columns: Vec<Regex>,
+    column_set: Option<RegexSet>,
     values: Vec<Regex>,
+    value_set: Option<RegexSet>,
     replacement: String,
     invalid: Option<String>,
+}
+
+#[derive(Clone)]
+pub struct Redactor {
+    inner: Arc<RedactorInner>,
+}
+
+struct NumStackBuf {
+    buf: [u8; 48],
+    len: usize,
+}
+
+impl NumStackBuf {
+    fn new() -> Self {
+        Self {
+            buf: [0; 48],
+            len: 0,
+        }
+    }
+
+    fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.buf[..self.len]).unwrap_or("")
+    }
+}
+
+impl std::fmt::Write for NumStackBuf {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        let bytes = s.as_bytes();
+        if self.len + bytes.len() > self.buf.len() {
+            return Err(std::fmt::Error);
+        }
+        self.buf[self.len..self.len + bytes.len()].copy_from_slice(bytes);
+        self.len += bytes.len();
+        Ok(())
+    }
 }
 
 pub fn compile(pattern: &str, case_insensitive: bool) -> Result<Regex, String> {
@@ -75,60 +113,101 @@ impl Redactor {
                 }
             }
         }
-        let values = redaction
+        let column_set = (!columns.is_empty())
+            .then(|| {
+                RegexSetBuilder::new(columns.iter().map(Regex::as_str))
+                    .case_insensitive(true)
+                    .size_limit(4 << 20)
+                    .build()
+                    .ok()
+            })
+            .flatten();
+        let values: Vec<Regex> = redaction
             .values
             .iter()
             .filter(|rule| rule.enabled)
             .filter_map(|rule| compile(&rule.pattern, false).ok())
             .filter(|re| !re.is_match(""))
             .collect();
+        let value_set = (!values.is_empty())
+            .then(|| {
+                RegexSetBuilder::new(values.iter().map(Regex::as_str))
+                    .size_limit(4 << 20)
+                    .build()
+                    .ok()
+            })
+            .flatten();
         Self {
-            columns,
-            values,
-            replacement: redaction.replacement.clone(),
-            invalid,
+            inner: Arc::new(RedactorInner {
+                columns,
+                column_set,
+                values,
+                value_set,
+                replacement: redaction.replacement.clone(),
+                invalid,
+            }),
         }
     }
 
     pub fn check_valid(&self) -> Result<(), String> {
-        match &self.invalid {
+        match &self.inner.invalid {
             Some(pattern) => Err(invalid_pattern_error(pattern)),
             None => Ok(()),
         }
     }
 
     pub fn column_key(&self) -> String {
-        let mut key: Vec<&str> = self.columns.iter().map(Regex::as_str).collect();
-        key.extend(self.invalid.as_deref());
+        let mut key: Vec<&str> = self.inner.columns.iter().map(Regex::as_str).collect();
+        key.extend(self.inner.invalid.as_deref());
         key.join("\u{1}")
     }
 
     pub fn column_is_sensitive(&self, name: &str) -> bool {
-        self.invalid.is_some() || self.columns.iter().any(|re| re.is_match(name))
+        if self.inner.invalid.is_some() {
+            return true;
+        }
+        match &self.inner.column_set {
+            Some(set) => set.is_match(name),
+            None => self.inner.columns.iter().any(|re| re.is_match(name)),
+        }
     }
 
-    pub fn redact_text(&self, text: &str) -> String {
-        let mut out = text.to_string();
-        for re in &self.values {
-            if !re.is_match(&out) {
+    fn redact_text_cow<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        if self.inner.values.is_empty() {
+            return Cow::Borrowed(text);
+        }
+        if let Some(set) = &self.inner.value_set {
+            if !set.is_match(text) {
+                return Cow::Borrowed(text);
+            }
+        }
+        let mut out: Cow<'a, str> = Cow::Borrowed(text);
+        for re in &self.inner.values {
+            if !re.is_match(out.as_ref()) {
                 continue;
             }
-            out = if re.as_str() == PHONE_PATTERN {
-                re.replace_all(&out, |caps: &Captures| {
+            let replaced = if re.as_str() == PHONE_PATTERN {
+                re.replace_all(out.as_ref(), |caps: &Captures| {
                     if CALENDAR_DATES.is_match(&caps[0]) {
                         caps[0].to_string()
                     } else {
                         let mut masked = String::new();
-                        caps.expand(&self.replacement, &mut masked);
+                        caps.expand(&self.inner.replacement, &mut masked);
                         masked
                     }
                 })
                 .into_owned()
             } else {
-                re.replace_all(&out, self.replacement.as_str()).into_owned()
+                re.replace_all(out.as_ref(), self.inner.replacement.as_str())
+                    .into_owned()
             };
+            out = Cow::Owned(replaced);
         }
         out
+    }
+
+    pub fn redact_text(&self, text: &str) -> String {
+        self.redact_text_cow(text).into_owned()
     }
 
     fn redact_nested(&self, value: &Value) -> Value {
@@ -143,7 +222,7 @@ impl Redactor {
                         let masked = if v.is_null() {
                             Value::Null
                         } else if self.column_is_sensitive(key) {
-                            Value::String(self.replacement.clone())
+                            Value::String(self.inner.replacement.clone())
                         } else {
                             self.redact_nested(v)
                         };
@@ -160,17 +239,29 @@ impl Redactor {
             return Value::Null;
         }
         if self.column_is_sensitive(column) {
-            return Value::String(self.replacement.clone());
+            return Value::String(self.inner.replacement.clone());
         }
         match value {
             Value::String(text) => Value::String(self.redact_text(text)),
             Value::Number(number) => {
-                let text = number.to_string();
-                let redacted = self.redact_text(&text);
-                if redacted == text {
-                    value.clone()
+                if self.inner.values.is_empty() {
+                    return value.clone();
+                }
+                let mut stack = NumStackBuf::new();
+                if write!(&mut stack, "{number}").is_ok() {
+                    let text = stack.as_str();
+                    match self.redact_text_cow(text) {
+                        Cow::Borrowed(_) => value.clone(),
+                        Cow::Owned(redacted) if redacted == text => value.clone(),
+                        Cow::Owned(redacted) => Value::String(redacted),
+                    }
                 } else {
-                    Value::String(redacted)
+                    let text = number.to_string();
+                    match self.redact_text_cow(&text) {
+                        Cow::Borrowed(_) => value.clone(),
+                        Cow::Owned(redacted) if redacted == text => value.clone(),
+                        Cow::Owned(redacted) => Value::String(redacted),
+                    }
                 }
             }
             Value::Array(_) | Value::Object(_) => {
@@ -1142,7 +1233,7 @@ pub struct SchemaIndex {
     pub allowed_schemas: HashSet<String>,
     schemas: HashSet<String>,
     listed_schemas: Option<HashSet<String>>,
-    column_rules: Vec<Regex>,
+    redactor: Redactor,
     invalid_pattern: Option<String>,
 }
 
@@ -1188,8 +1279,8 @@ impl SchemaIndex {
             allowed_schemas: allowed_schemas.iter().map(|s| s.to_lowercase()).collect(),
             schemas,
             listed_schemas: None,
-            column_rules: redactor.columns.clone(),
-            invalid_pattern: redactor.invalid.clone(),
+            redactor: redactor.clone(),
+            invalid_pattern: redactor.inner.invalid.clone(),
         }
     }
 
@@ -1417,7 +1508,7 @@ pub fn check_s3_select(sql: &str, index: &SchemaIndex) -> Result<(), String> {
                 "Positionsspalte '{word}' ist über den MCP gesperrt. Spalten per Namen wählen."
             ));
         }
-        if index.column_rules.iter().any(|re| re.is_match(&word)) {
+        if index.redactor.column_is_sensitive(&word) {
             return Err(format!(
                 "Spalte '{word}' ist redigiert und darf in SQL nicht referenziert werden. SELECT * liefert sie maskiert."
             ));
@@ -2798,5 +2889,46 @@ end;
             let error = check_references(sql, &idx, true).unwrap_err();
             assert!(error.contains(expected), "{sql}: {error}");
         }
+    }
+
+    #[test]
+    fn redactor_handles_large_result_sets_quickly() {
+        let redactor = Redactor::new(&McpConfig::default().redaction, &[]);
+        let cols = [
+            "id",
+            "order_number",
+            "status",
+            "created_at",
+            "amount",
+            "notes",
+            "password",
+            "email",
+        ];
+        let vals = [
+            Value::from(42_123),
+            Value::from("ORD-2024-000123"),
+            Value::from("shipped"),
+            Value::from("2024-05-12T10:20:30Z"),
+            Value::from(199.95),
+            Value::from("Standard delivery without secrets"),
+            Value::from("s3cr3t"),
+            Value::from("user@example.com"),
+        ];
+        let started = std::time::Instant::now();
+        let mut masked_count = 0usize;
+        for _ in 0..2_000 {
+            for (col, val) in cols.iter().zip(vals.iter()) {
+                let out = redactor.redact_cell(col, val);
+                if out.as_str() == Some("[redacted]") {
+                    masked_count += 1;
+                }
+            }
+        }
+        let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+        eprintln!(
+            "perf mcp-redactor: 16000 cells (2000x8) in {elapsed_ms:.2} ms (masked={masked_count})"
+        );
+        assert_eq!(masked_count, 4_000);
+        assert!(elapsed_ms < 2_000.0, "redactor took {elapsed_ms:.2} ms");
     }
 }
