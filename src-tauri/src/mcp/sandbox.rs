@@ -1,6 +1,6 @@
 use super::config::{McpConfig, McpConnection};
 use super::redact::{self, Redactor};
-use super::server::{adapter, check_read_sql, check_write_sql, format_result, run, Server};
+use super::server::{check_read_sql, check_write_sql, format_result, open_adapter, run, Server};
 use crate::db::{self, DatabaseKind, QueryResult, TxSession};
 use serde_json::{json, Value};
 
@@ -240,7 +240,7 @@ impl Server {
     ) -> Result<Vec<RuleStatus>, String> {
         let redactor = Redactor::new(&config.redaction, &connection.sensitive_columns());
         let index = self.schema_index(config, connection, &redactor).await?;
-        let adapter = adapter(connection, &self.pool)?;
+        let adapter = open_adapter(connection, &self.pool).await?;
         let mut out = Vec::new();
         for rule in rules {
             let count_sql = violation_count_sql(&rule.sql);
@@ -341,7 +341,7 @@ impl Server {
         } else {
             Vec::new()
         };
-        let url = super::server::connection_url(connection)?;
+        let url = super::server::resolve_url(connection).await?;
         let mut session = db::import::open_session(
             connection.kind,
             &url,

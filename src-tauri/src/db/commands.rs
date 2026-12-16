@@ -1625,14 +1625,18 @@ pub async fn get_er_schema(
     database: Option<String>,
     schema: Option<String>,
     pool_state: tauri::State<'_, PoolState>,
+    options: Option<super::execution::ExecutionOptions>,
 ) -> Result<ERSchema, String> {
-    create_adapter_from_string(
-        kind,
-        &connection_string,
-        database.as_deref(),
-        pool_state.inner().clone(),
-    )?
-    .get_er_schema(schema.as_deref())
+    run_schema_metadata(kind, options, async {
+        create_adapter_from_string(
+            kind,
+            &connection_string,
+            database.as_deref(),
+            pool_state.inner().clone(),
+        )?
+        .get_er_schema(schema.as_deref())
+        .await
+    })
     .await
 }
 

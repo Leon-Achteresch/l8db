@@ -619,6 +619,69 @@ pub trait TxSession: Send {
         let _ = (sql, numeric, rows);
         Err(unsupported("Array-DML"))
     }
+    fn failed_row(&mut self) -> Option<usize> {
+        None
+    }
+    async fn execute_text(&mut self, sql: &str) -> Result<TextRows, String> {
+        self.execute(sql).await.map(TextRows::from)
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct TextRows {
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<Option<String>>>,
+    pub truncated: bool,
+}
+
+impl From<QueryResult> for TextRows {
+    fn from(result: QueryResult) -> Self {
+        let QueryResult {
+            columns,
+            rows,
+            truncated,
+            ..
+        } = result;
+        let mut order: Vec<(&str, usize)> = columns
+            .iter()
+            .enumerate()
+            .map(|(index, column)| (column.as_str(), index))
+            .collect();
+        order.sort_unstable();
+        let rows = rows
+            .into_iter()
+            .map(|row| {
+                let mut cells = vec![None; columns.len()];
+                if let serde_json::Value::Object(map) = row {
+                    let mut next = 0;
+                    for (key, value) in map {
+                        let slot = match order.get(next) {
+                            Some((name, _)) if *name == key => Some(next),
+                            _ => order.binary_search_by(|(name, _)| (*name).cmp(&key)).ok(),
+                        };
+                        if let Some(slot) = slot {
+                            cells[order[slot].1] = owned_text(value);
+                            next = slot + 1;
+                        }
+                    }
+                }
+                cells
+            })
+            .collect();
+        Self {
+            columns,
+            rows,
+            truncated,
+        }
+    }
+}
+
+fn owned_text(value: serde_json::Value) -> Option<String> {
+    match value {
+        serde_json::Value::Null => None,
+        serde_json::Value::String(text) => Some(text),
+        other => Some(other.to_string()),
+    }
 }
 
 pub struct RawQueryResult {
@@ -1118,13 +1181,49 @@ pub trait DatabaseAdapter: Send + Sync {
         let _ = sql;
         Err(unsupported("Spaltenherkunft"))
     }
+    async fn list_schema_columns_detailed(
+        &self,
+        schema: &str,
+    ) -> Result<Vec<(String, DetailedColumnInfo)>, String> {
+        let _ = schema;
+        Err(unsupported("Spaltendetails je Schema"))
+    }
     async fn get_er_schema(&self, schema: Option<&str>) -> Result<ERSchema, String> {
+        let listed = self.list_tables(schema).await?;
+        let mut batched: std::collections::HashMap<
+            String,
+            std::collections::HashMap<String, Vec<DetailedColumnInfo>>,
+        > = std::collections::HashMap::new();
+        for table in &listed {
+            if batched.contains_key(&table.schema) {
+                continue;
+            }
+            let mut grouped: std::collections::HashMap<String, Vec<DetailedColumnInfo>> =
+                std::collections::HashMap::new();
+            match self.list_schema_columns_detailed(&table.schema).await {
+                Ok(columns) => {
+                    for (name, column) in columns {
+                        grouped.entry(name).or_default().push(column);
+                    }
+                }
+                Err(error) => log::debug!("ER-Schema: Spalten je Tabelle laden: {error}"),
+            }
+            batched.insert(table.schema.clone(), grouped);
+        }
         let mut tables = Vec::new();
         let mut foreign_keys = Vec::new();
-        for table in self.list_tables(schema).await? {
-            let columns = self
-                .list_table_columns_detailed(&table.schema, &table.name)
-                .await?
+        for table in listed {
+            let cached = batched
+                .get_mut(&table.schema)
+                .and_then(|grouped| grouped.remove(&table.name));
+            let detailed = match cached {
+                Some(columns) => columns,
+                None => {
+                    self.list_table_columns_detailed(&table.schema, &table.name)
+                        .await?
+                }
+            };
+            let columns = detailed
                 .into_iter()
                 .map(|c| ERColumn {
                     name: c.name,

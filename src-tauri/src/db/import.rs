@@ -1175,6 +1175,26 @@ pub async fn prepare_plan_with_columns(
 pub struct PgTx {
     client: tokio_postgres::Client,
     ssl: super::connection::PgTls,
+    failed_line: Option<usize>,
+}
+
+pub(crate) fn copy_failed_line(context: &str) -> Option<usize> {
+    let line = context
+        .lines()
+        .find_map(|line| line.strip_prefix("COPY "))?;
+    let (_, rest) = line.split_once(", ")?;
+    let (_, number) = rest.split_once(' ')?;
+    let digits = number
+        .find(|c: char| !c.is_ascii_digit())
+        .map_or(number, |end| &number[..end]);
+    digits.parse::<usize>().ok()?.checked_sub(1)
+}
+
+fn copy_error_line(error: &tokio_postgres::Error) -> Option<usize> {
+    error
+        .as_db_error()
+        .and_then(|db| db.where_())
+        .and_then(copy_failed_line)
 }
 
 impl PgTx {
@@ -1197,6 +1217,7 @@ impl PgTx {
         Ok(Self {
             client,
             ssl: ssl.clone(),
+            failed_line: None,
         })
     }
 }
@@ -1212,6 +1233,21 @@ impl TxSession for PgTx {
             super::postgres::run_simple_query(client, sql),
         )
         .await
+    }
+
+    async fn execute_text(&mut self, sql: &str) -> Result<super::TextRows, String> {
+        let client = &self.client;
+        super::execution::postgres(
+            client,
+            &self.ssl,
+            None,
+            super::postgres::run_simple_text(client, sql),
+        )
+        .await
+    }
+
+    fn failed_row(&mut self) -> Option<usize> {
+        self.failed_line.take()
     }
 
     async fn commit(&mut self) -> Result<(), String> {
@@ -1282,18 +1318,26 @@ impl TxSession for PgTx {
             data.push('\n');
         }
         let client = &self.client;
-        super::execution::postgres(client, &self.ssl, None, async {
+        let mut failed_line = None;
+        let failed = &mut failed_line;
+        let result = super::execution::postgres(client, &self.ssl, None, async move {
+            let mut fail = |error: tokio_postgres::Error| {
+                *failed = copy_error_line(&error);
+                super::map_pg_err(error)
+            };
             let sink = client
                 .copy_in::<_, bytes::Bytes>(sql)
                 .await
-                .map_err(super::map_pg_err)?;
+                .map_err(&mut fail)?;
             futures_util::pin_mut!(sink);
             sink.send(bytes::Bytes::from(data))
                 .await
-                .map_err(super::map_pg_err)?;
-            sink.finish().await.map_err(super::map_pg_err)
+                .map_err(&mut fail)?;
+            sink.finish().await.map_err(&mut fail)
         })
-        .await
+        .await;
+        self.failed_line = failed_line;
+        result
     }
 }
 
@@ -1662,13 +1706,17 @@ impl BatchWriter {
         )
     }
 
-    async fn run_bulk(&mut self, rows: &[Vec<Option<String>>]) -> Result<Counts, String> {
+    async fn run_bulk(
+        &mut self,
+        rows: &[Vec<Option<String>>],
+    ) -> Result<Counts, (String, Option<usize>)> {
         let Some(bulk) = &self.bulk else {
-            return Err("Array-DML nicht verfügbar.".into());
+            return Err(("Array-DML nicht verfügbar.".into(), None));
         };
         let mut index = 0;
         let mut written = 0;
         while index < rows.len() {
+            let start = index;
             let mut binds = Vec::new();
             while let Some(row) = rows
                 .get(index)
@@ -1678,10 +1726,20 @@ impl BatchWriter {
                 index += 1;
             }
             if !binds.is_empty() {
-                written += self
+                match self
                     .session
                     .execute_many(&bulk.sql, &bulk.numeric, binds)
-                    .await?;
+                    .await
+                {
+                    Ok(count) => written += count,
+                    Err(message) => {
+                        let failed = self
+                            .session
+                            .failed_row()
+                            .map(|line| (start + line).min(index - 1));
+                        return Err((message, failed));
+                    }
+                }
                 continue;
             }
             let mut literals = Vec::new();
@@ -1696,7 +1754,8 @@ impl BatchWriter {
             let result = self
                 .session
                 .execute(&self.plan.insert_sql(&literals))
-                .await?;
+                .await
+                .map_err(|message| (message, None))?;
             written += if self.plan.dialect == Dialect::Postgres && self.plan.xmax {
                 result.rows.len() as u64
             } else {
@@ -1750,7 +1809,8 @@ impl BatchWriter {
         let pending = std::mem::take(&mut self.pending);
         self.batch_keys.clear();
         self.batch_bytes = 0;
-        let savepoint = self.plan.dialect.savepoint();
+        let copy = !pending.is_empty() && self.plan.dialect == Dialect::Postgres;
+        let savepoint = self.plan.dialect.savepoint().filter(|_| !copy);
         if let Some((create, _)) = savepoint.filter(|_| self.plan.dialect != Dialect::Sqlite) {
             self.session
                 .execute(create)
@@ -1761,7 +1821,9 @@ impl BatchWriter {
                 })?;
         }
         let result = if pending.is_empty() {
-            self.run_batch(&rows).await
+            self.run_batch(&rows)
+                .await
+                .map_err(|message| (message, None))
         } else {
             self.run_bulk(&pending).await
         };
@@ -1773,22 +1835,28 @@ impl BatchWriter {
                 super::execution::progress(self.processed as u64);
                 Ok(())
             }
-            Err(message) => {
-                let rows = if pending.is_empty() {
-                    rows
-                } else {
-                    pending
-                        .iter()
-                        .map(|row| self.plan.row_literals(row))
-                        .collect()
-                };
-                let offset = if rows.len() > 1 && savepoint.is_some() {
-                    self.locate(&rows).await.unwrap_or(0)
-                } else {
-                    0
+            Err((message, located)) => {
+                let offset = match located {
+                    Some(offset) => Some(offset),
+                    None if copy => None,
+                    None => {
+                        let rows = if pending.is_empty() {
+                            rows
+                        } else {
+                            pending
+                                .iter()
+                                .map(|row| self.plan.row_literals(row))
+                                .collect()
+                        };
+                        if rows.len() > 1 && savepoint.is_some() {
+                            Some(self.locate(&rows).await.unwrap_or(0))
+                        } else {
+                            Some(0)
+                        }
+                    }
                 };
                 Err(Failure {
-                    row: Some((self.batch_start + offset + 1) as u32),
+                    row: offset.map(|offset| (self.batch_start + offset + 1) as u32),
                     message,
                 })
             }
@@ -2482,6 +2550,177 @@ mod tests {
             .lock()
             .unwrap()
             .contains(&"ROLLBACK TO SAVEPOINT l8db_import".to_string()));
+    }
+
+    #[test]
+    fn copy_error_context_names_the_failing_line() {
+        assert_eq!(
+            copy_failed_line("COPY orders, line 3, column name: \"abc\""),
+            Some(2)
+        );
+        assert_eq!(copy_failed_line("COPY orders, line 7: \"7\tx\""), Some(6));
+        assert_eq!(copy_failed_line("COPY orders, line 12"), Some(11));
+        assert_eq!(
+            copy_failed_line("PL/pgSQL function check_row() line 3 at RAISE\nCOPY orders, line 5"),
+            Some(4)
+        );
+        assert_eq!(
+            copy_failed_line("COPY orders, Zeile 4, Spalte id: \"x\""),
+            Some(3)
+        );
+        assert_eq!(copy_failed_line("SQL statement \"SELECT 1\""), None);
+        assert_eq!(copy_failed_line(""), None);
+        assert_eq!(copy_failed_line("COPY orders, line 0"), None);
+        assert_eq!(
+            copy_failed_line("COPY orders, line 99999999999999999999999999"),
+            None
+        );
+        assert_eq!(copy_failed_line("COPY orders"), None);
+    }
+
+    struct CopySink {
+        log: Arc<std::sync::Mutex<Vec<String>>>,
+        fail: Option<(usize, Option<usize>)>,
+        calls: usize,
+        failed: Option<usize>,
+    }
+
+    #[async_trait]
+    impl TxSession for CopySink {
+        async fn execute(&mut self, sql: &str) -> Result<QueryResult, String> {
+            self.log.lock().unwrap().push(sql.to_string());
+            Ok(QueryResult {
+                columns: vec!["c".into()],
+                rows: vec![serde_json::json!({ "c": "t" })],
+                rows_affected: None,
+                execution_time_ms: 0,
+                truncated: false,
+            })
+        }
+        async fn commit(&mut self) -> Result<(), String> {
+            self.log.lock().unwrap().push("COMMIT".into());
+            Ok(())
+        }
+        async fn rollback(&mut self) -> Result<(), String> {
+            self.log.lock().unwrap().push("ROLLBACK".into());
+            Ok(())
+        }
+        fn bulk_binds(&self) -> bool {
+            true
+        }
+        async fn execute_many(
+            &mut self,
+            sql: &str,
+            _numeric: &[bool],
+            rows: Vec<Vec<Option<String>>>,
+        ) -> Result<u64, String> {
+            self.calls += 1;
+            self.log
+                .lock()
+                .unwrap()
+                .push(format!("{sql} [{}]", rows.len()));
+            match self.fail {
+                Some((call, line)) if call == self.calls => {
+                    self.failed = line;
+                    Err("ERROR: invalid input syntax for type integer".into())
+                }
+                _ => Ok(rows.len() as u64),
+            }
+        }
+        fn failed_row(&mut self) -> Option<usize> {
+            self.failed.take()
+        }
+    }
+
+    fn copy_writer(
+        fail: Option<(usize, Option<usize>)>,
+    ) -> (BatchWriter, Arc<std::sync::Mutex<Vec<String>>>) {
+        let log = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let writer = BatchWriter::new(
+            plan(Dialect::Postgres, None),
+            Box::new(CopySink {
+                log: log.clone(),
+                fail,
+                calls: 0,
+                failed: None,
+            }),
+        );
+        (writer, log)
+    }
+
+    #[tokio::test]
+    async fn postgres_copy_batches_need_no_savepoints() {
+        let (mut writer, log) = copy_writer(None);
+        let started = std::time::Instant::now();
+        for n in 0..30_000 {
+            writer
+                .push(vec![Some(n.to_string()), Some(format!("name {n}"))])
+                .await
+                .ok()
+                .unwrap();
+        }
+        let counts = writer.commit().await.ok().unwrap();
+        eprintln!("30000 Zeilen per COPY geplant: {:?}", started.elapsed());
+        assert_eq!(counts.inserted, 30_000);
+        let log = log.lock().unwrap();
+        assert_eq!(
+            log.iter().filter(|sql| sql.contains("SAVEPOINT")).count(),
+            0,
+            "{log:?}"
+        );
+        assert_eq!(
+            log.iter()
+                .filter(|sql| sql.starts_with("COPY ") && sql.ends_with("[10000]"))
+                .count(),
+            3
+        );
+        assert_eq!(log.last().map(String::as_str), Some("COMMIT"));
+    }
+
+    #[tokio::test]
+    async fn postgres_copy_failures_report_the_server_line() {
+        let (mut writer, log) = copy_writer(Some((2, Some(41))));
+        let mut failure = None;
+        for n in 0..30_000 {
+            if let Err(error) = writer
+                .push(vec![Some(n.to_string()), Some(format!("name {n}"))])
+                .await
+            {
+                failure = Some(error);
+                break;
+            }
+        }
+        let failure = failure.unwrap();
+        assert_eq!(failure.row, Some(10_042));
+        let log = log.lock().unwrap();
+        assert!(log.iter().all(|sql| !sql.starts_with("INSERT")), "{log:?}");
+        assert!(log.iter().all(|sql| !sql.contains("SAVEPOINT")), "{log:?}");
+    }
+
+    #[tokio::test]
+    async fn postgres_copy_failures_without_a_line_report_no_row() {
+        let (mut writer, log) = copy_writer(Some((2, None)));
+        let mut failure = None;
+        for n in 0..30_000 {
+            if let Err(error) = writer
+                .push(vec![Some(n.to_string()), Some(format!("name {n}"))])
+                .await
+            {
+                failure = Some(error);
+                break;
+            }
+        }
+        let failure = failure.unwrap();
+        assert_eq!(failure.row, None);
+        assert!(
+            failure.message.contains("invalid input"),
+            "{}",
+            failure.message
+        );
+        let log = log.lock().unwrap();
+        assert!(log.iter().all(|sql| !sql.starts_with("INSERT")), "{log:?}");
+        assert!(log.iter().all(|sql| !sql.contains("SAVEPOINT")), "{log:?}");
+        assert!(log.iter().all(|sql| sql != "COMMIT"), "{log:?}");
     }
 
     fn amounts(dialect: Dialect, decimal_comma: Option<bool>) -> ImportPlan {

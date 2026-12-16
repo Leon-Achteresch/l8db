@@ -307,7 +307,29 @@ async fn open_first_stream(
     let stream = TcpStream::connect(addr)
         .await
         .map_err(|e| format!("TCP-Verbindung fehlgeschlagen: {e}"))?;
+    no_delay(&stream, "SSH-Verbindung");
     Ok(Box::new(stream))
+}
+
+const TUNNEL_BUFFER: usize = 64 * 1024;
+
+fn no_delay(socket: &TcpStream, side: &str) {
+    if let Err(error) = socket.set_nodelay(true) {
+        log::debug!("Tunnel: TCP_NODELAY für {side} nicht gesetzt: {error}");
+    }
+}
+
+async fn pipe<A, B>(upstream: &mut A, socket: &mut B)
+where
+    A: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + ?Sized,
+    B: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + ?Sized,
+{
+    if let Err(error) =
+        tokio::io::copy_bidirectional_with_sizes(upstream, socket, TUNNEL_BUFFER, TUNNEL_BUFFER)
+            .await
+    {
+        log::debug!("Tunnel: Weiterleitung beendet: {error}");
+    }
 }
 
 async fn connect_hop(
@@ -606,7 +628,7 @@ async fn serve_ssh_client(mut socket: TcpStream, forward: Arc<SshForward>) {
     if !pending.is_empty() && stream.write_all(&pending).await.is_err() {
         return;
     }
-    let _ = tokio::io::copy_bidirectional(&mut stream, &mut socket).await;
+    pipe(&mut stream, &mut socket).await;
 }
 
 async fn run_ssh_forwarder(listener: TcpListener, forward: Arc<SshForward>) {
@@ -615,6 +637,7 @@ async fn run_ssh_forwarder(listener: TcpListener, forward: Arc<SshForward>) {
             Ok(pair) => pair,
             Err(_) => break,
         };
+        no_delay(&socket, "lokale Tunnel-Verbindung");
         tokio::spawn(serve_ssh_client(socket, forward.clone()));
     }
 }
@@ -630,13 +653,14 @@ async fn run_proxy_forwarder(
             Ok(pair) => pair,
             Err(_) => break,
         };
+        no_delay(&socket, "lokale Tunnel-Verbindung");
         let proxy = proxy.clone();
         let remote_host = remote_host.clone();
         tokio::spawn(async move {
             let Ok(mut upstream) = proxy::connect(&proxy, &remote_host, remote_port).await else {
                 return;
             };
-            let _ = tokio::io::copy_bidirectional(&mut upstream, &mut socket).await;
+            pipe(&mut upstream, &mut socket).await;
         });
     }
 }

@@ -3647,9 +3647,12 @@ async fn sources_without_unique_key_are_read_in_a_total_order() {
         " ORDER BY [a], CAST([b] AS VARBINARY(MAX)), CAST([c] AS VARBINARY(MAX)) OFFSET 0 ROWS FETCH NEXT 5000 ROWS ONLY"
     ));
     for dialect in [Dialect::Sqlite, Dialect::Duckdb] {
-        assert!(first_page(dialect, &mixed)
-            .await
-            .ends_with(" ORDER BY rowid LIMIT 5000 OFFSET 0"));
+        let sql = first_page(dialect, &mixed).await;
+        assert!(
+            sql.contains(", rowid AS \"l8db_rid\" FROM ")
+                && sql.ends_with(" ORDER BY rowid LIMIT 5000"),
+            "{sql}"
+        );
     }
     let sorted = source_table(&[("b", "String"), ("a", "Int64")], &["a", "b"]);
     let nested = source_table(&[("a", "Int64"), ("tags", "Array(String)")], &["a"]);
@@ -3675,7 +3678,7 @@ async fn sources_without_unique_key_are_read_in_a_total_order() {
     let keyed = source_table(&[("a", "int"), ("note", "text")], &["a"]);
     assert!(first_page(Dialect::Mysql, &keyed)
         .await
-        .ends_with(" ORDER BY `a` LIMIT 5000 OFFSET 0"));
+        .ends_with(" ORDER BY `a` LIMIT 5000"));
 }
 
 #[tokio::test]
@@ -3978,5 +3981,630 @@ fn single_reads_stop_one_row_past_the_limit() {
     assert_eq!(
         single_sql(Dialect::Mssql, "a", "t"),
         format!("SELECT TOP {n} a FROM t")
+    );
+}
+
+struct Script {
+    log: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    pages: std::collections::VecDeque<crate::db::QueryResult>,
+    delay: std::time::Duration,
+    count: u64,
+}
+
+#[async_trait::async_trait]
+impl TxSession for Script {
+    async fn execute(&mut self, sql: &str) -> Result<crate::db::QueryResult, String> {
+        self.log.lock().unwrap().push(sql.to_string());
+        if sql.starts_with("SELECT COUNT(*)") {
+            return Ok(result(&["n"], vec![vec![serde_json::json!(self.count)]]));
+        }
+        tokio::time::sleep(self.delay).await;
+        Ok(self
+            .pages
+            .pop_front()
+            .unwrap_or_else(|| result(&["l8db_c0"], Vec::new())))
+    }
+    async fn commit(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+    async fn rollback(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+fn result(columns: &[&str], rows: Vec<Vec<serde_json::Value>>) -> crate::db::QueryResult {
+    crate::db::QueryResult {
+        columns: columns.iter().map(|c| c.to_string()).collect(),
+        rows: rows
+            .into_iter()
+            .map(|row| {
+                serde_json::Value::Object(columns.iter().map(|c| c.to_string()).zip(row).collect())
+            })
+            .collect(),
+        rows_affected: None,
+        execution_time_ms: 0,
+        truncated: false,
+    }
+}
+
+fn script_reader(
+    dialect: Dialect,
+    pages: Vec<crate::db::QueryResult>,
+    delay: std::time::Duration,
+    count: u64,
+) -> (Reader, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let reader = Reader {
+        dialect,
+        session: Box::new(Script {
+            log: log.clone(),
+            pages: pages.into(),
+            delay,
+            count,
+        }),
+        page: Page::Single,
+        done: true,
+        isolated: true,
+    };
+    (reader, log)
+}
+
+async fn drain(reader: &mut Reader, table: &TransferTable) -> Vec<Vec<Option<String>>> {
+    let mut rows = Vec::new();
+    loop {
+        let page = reader.next(table).await.unwrap();
+        if page.is_empty() {
+            return rows;
+        }
+        rows.extend(page);
+    }
+}
+
+#[test]
+fn keyset_filters_bound_every_leading_column() {
+    let terms = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    };
+    assert_eq!(keyset_filter(&terms(&[("a", "1")])), "a > 1");
+    assert_eq!(
+        keyset_filter(&terms(&[("a", "1"), ("b", "2")])),
+        "a >= 1 AND (a > 1 OR b > 2)"
+    );
+    assert_eq!(
+        keyset_filter(&terms(&[("a", "1"), ("b", "2"), ("c", "3")])),
+        "a >= 1 AND (a > 1 OR (b >= 2 AND (b > 2 OR c > 3)))"
+    );
+}
+
+#[tokio::test]
+async fn composite_keys_page_by_keyset_without_offset() {
+    let table = source_table(
+        &[("a", "int"), ("b", "varchar(20)"), ("note", "text")],
+        &["a", "b"],
+    );
+    let page = |from: i64, n: i64| {
+        result(
+            &["l8db_c0", "l8db_c1", "l8db_c2"],
+            (from..from + n)
+                .map(|i| {
+                    vec![
+                        serde_json::json!(i / 2),
+                        serde_json::json!(format!("k'{}", i % 2)),
+                        serde_json::json!("x"),
+                    ]
+                })
+                .collect(),
+        )
+    };
+    for (dialect, first, second) in [
+        (
+            Dialect::Mysql,
+            " ORDER BY `a`, `b` LIMIT 5000",
+            " WHERE `a` >= 2499 AND (`a` > 2499 OR `b` > 'k''1') ORDER BY `a`, `b` LIMIT 5000",
+        ),
+        (
+            Dialect::Sqlite,
+            " ORDER BY \"a\", \"b\" LIMIT 5000",
+            " WHERE \"a\" >= 2499 AND (\"a\" > 2499 OR \"b\" > 'k''1') ORDER BY \"a\", \"b\" LIMIT 5000",
+        ),
+        (
+            Dialect::Mssql,
+            " ORDER BY [a], [b] OFFSET 0 ROWS FETCH NEXT 5000 ROWS ONLY",
+            " WHERE [a] >= 2499 AND ([a] > 2499 OR [b] > N'k''1') ORDER BY [a], [b] OFFSET 0 ROWS FETCH NEXT 5000 ROWS ONLY",
+        ),
+    ] {
+        let (mut reader, log) = script_reader(
+            dialect,
+            vec![page(0, 5000), page(5000, 7)],
+            std::time::Duration::ZERO,
+            0,
+        );
+        reader.start(&table).await.unwrap();
+        let rows = drain(&mut reader, &table).await;
+        assert_eq!(rows.len(), 5007);
+        assert_eq!(rows[5006][0].as_deref(), Some("2503"));
+        let log = log.lock().unwrap();
+        assert_eq!(log.len(), 2, "{dialect:?}");
+        assert!(log[0].ends_with(first), "{}", log[0]);
+        assert!(log[1].ends_with(second), "{}", log[1]);
+        if dialect != Dialect::Mssql {
+            assert!(log.iter().all(|sql| !sql.contains("OFFSET")), "{log:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn null_key_values_fall_back_to_offset_paging() {
+    let table = source_table(&[("a", "int"), ("b", "int")], &["a", "b"]);
+    let mut rows: Vec<Vec<serde_json::Value>> = (0..4999)
+        .map(|i| vec![serde_json::json!(i), serde_json::json!(i)])
+        .collect();
+    rows.push(vec![serde_json::json!(5000), serde_json::Value::Null]);
+    let (mut reader, log) = script_reader(
+        Dialect::Sqlite,
+        vec![
+            result(&["l8db_c0", "l8db_c1"], rows),
+            result(
+                &["l8db_c0", "l8db_c1"],
+                vec![vec![serde_json::json!(5000), serde_json::json!(1)]],
+            ),
+        ],
+        std::time::Duration::ZERO,
+        0,
+    );
+    reader.start(&table).await.unwrap();
+    assert_eq!(drain(&mut reader, &table).await.len(), 5001);
+    let log = log.lock().unwrap();
+    assert!(
+        log[1].ends_with(" ORDER BY \"a\", \"b\" LIMIT 5000 OFFSET 5000"),
+        "{}",
+        log[1]
+    );
+}
+
+#[tokio::test]
+async fn keyless_embedded_tables_page_by_rowid() {
+    let table = source_table(&[("g", "INTEGER"), ("note", "TEXT")], &[]);
+    let page = |from: i64, n: i64| {
+        result(
+            &["l8db_c0", "l8db_c1", "l8db_rid"],
+            (from..from + n)
+                .map(|i| {
+                    vec![
+                        serde_json::json!(7),
+                        serde_json::json!(format!("n{i}")),
+                        serde_json::json!(i * 2 + 1),
+                    ]
+                })
+                .collect(),
+        )
+    };
+    for dialect in [Dialect::Sqlite, Dialect::Duckdb] {
+        let (mut reader, log) = script_reader(
+            dialect,
+            vec![page(0, 5000), page(5000, 3)],
+            std::time::Duration::ZERO,
+            0,
+        );
+        reader.start(&table).await.unwrap();
+        let rows = drain(&mut reader, &table).await;
+        assert_eq!(rows.len(), 5003);
+        assert!(rows.iter().all(|row| row.len() == 2));
+        assert_eq!(rows[5002][1].as_deref(), Some("n5002"));
+        let log = log.lock().unwrap();
+        assert!(
+            log[1].ends_with(" WHERE rowid > 9999 ORDER BY rowid LIMIT 5000"),
+            "{}",
+            log[1]
+        );
+        assert!(log.iter().all(|sql| !sql.contains("OFFSET")), "{log:?}");
+    }
+    let unique_blob = source_table(&[("k", "BLOB"), ("note", "TEXT")], &["k"]);
+    assert!(first_page(Dialect::Sqlite, &unique_blob)
+        .await
+        .ends_with(" ORDER BY \"k\" LIMIT 5000 OFFSET 0"));
+    assert!(first_page(Dialect::Duckdb, &unique_blob)
+        .await
+        .ends_with(" ORDER BY rowid LIMIT 5000"));
+}
+
+struct Sink {
+    log: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    keys: std::sync::Arc<std::sync::Mutex<Vec<i64>>>,
+    delay: std::time::Duration,
+}
+
+#[async_trait::async_trait]
+impl TxSession for Sink {
+    async fn execute(&mut self, sql: &str) -> Result<crate::db::QueryResult, String> {
+        self.log
+            .lock()
+            .unwrap()
+            .push(sql.chars().take(40).collect());
+        if sql.starts_with("SELECT COUNT(*)") {
+            let n = self.keys.lock().unwrap().len();
+            return Ok(result(&["n"], vec![vec![serde_json::json!(n)]]));
+        }
+        if let Some((_, values)) = sql.split_once(" VALUES ") {
+            let keys: Vec<i64> = values
+                .split("), (")
+                .map(|tuple| {
+                    tuple
+                        .trim_start_matches('(')
+                        .split(',')
+                        .next()
+                        .unwrap()
+                        .trim()
+                        .parse::<i64>()
+                        .unwrap()
+                })
+                .collect();
+            if keys.first().is_some_and(|key| key % READ_PAGE as i64 == 0) {
+                tokio::time::sleep(self.delay).await;
+            }
+            self.keys.lock().unwrap().extend(keys);
+        }
+        Ok(result(&["n"], Vec::new()))
+    }
+    async fn commit(&mut self) -> Result<(), String> {
+        self.log.lock().unwrap().push("COMMIT".into());
+        Ok(())
+    }
+    async fn rollback(&mut self) -> Result<(), String> {
+        self.log.lock().unwrap().push("ROLLBACK".into());
+        Ok(())
+    }
+}
+
+type Shared<T> = std::sync::Arc<std::sync::Mutex<T>>;
+
+fn overlapped_load(
+    pages: usize,
+    delay: std::time::Duration,
+) -> (
+    Reader,
+    Box<dyn TxSession>,
+    TransferTable,
+    Shared<Vec<String>>,
+    Shared<Vec<i64>>,
+) {
+    let table = source_table(&[("a", "int"), ("b", "varchar(20)")], &["a"]);
+    let source: Vec<crate::db::QueryResult> = (0..pages)
+        .map(|page| {
+            let from = (page * READ_PAGE) as i64;
+            result(
+                &["l8db_c0", "l8db_c1"],
+                (from..from + READ_PAGE as i64)
+                    .map(|i| vec![serde_json::json!(i), serde_json::json!(format!("v{i}"))])
+                    .collect(),
+            )
+        })
+        .collect();
+    let total = (pages * READ_PAGE) as u64;
+    let (reader, _) = script_reader(Dialect::Mysql, source, delay, total);
+    let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let keys = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = Box::new(Sink {
+        log: log.clone(),
+        keys: keys.clone(),
+        delay,
+    });
+    (reader, sink, table, log, keys)
+}
+
+#[tokio::test]
+async fn table_load_reads_the_next_page_while_writing() {
+    let pages = 20;
+    let target = endpoint(DatabaseKind::Mysql, "mysql://app@db.example.com/shop");
+    let mut elapsed = Vec::new();
+    for delay in [0, 50] {
+        let (mut reader, sink, table, log, keys) =
+            overlapped_load(pages, std::time::Duration::from_millis(delay));
+        let pool = create_pool_state();
+        let mut runner = Runner {
+            target: &target,
+            dialect: Dialect::Mysql,
+            pool: pool.clone(),
+            adapter: create_adapter_from_string(DatabaseKind::Sqlite, ":memory:", None, pool)
+                .unwrap(),
+            session: Some(sink),
+            journal: Vec::new(),
+            loaded: Vec::new(),
+        };
+        let mut reports = Vec::new();
+        let started = std::time::Instant::now();
+        let read = runner
+            .load_table(&mut reader, &table, &mut |n| reports.push(n))
+            .await
+            .unwrap();
+        elapsed.push(started.elapsed());
+        assert_eq!(read, (pages * READ_PAGE) as u64);
+        assert_eq!(
+            *keys.lock().unwrap(),
+            (0..(pages * READ_PAGE) as i64).collect::<Vec<_>>()
+        );
+        assert_eq!(reports.len(), pages);
+        assert_eq!(
+            log.lock().unwrap().last().map(String::as_str),
+            Some("COMMIT")
+        );
+    }
+    let waited = elapsed[1].saturating_sub(elapsed[0]);
+    eprintln!(
+        "Transfer {pages} x {READ_PAGE} Zeilen: ohne Wartezeit {:?}, Quelle und Ziel je 50 ms pro Seite {:?}, Wartezeit {waited:?} (sequenziell mindestens 2,05 s)",
+        elapsed[0], elapsed[1]
+    );
+    assert!(
+        waited < std::time::Duration::from_millis(1550),
+        "{waited:?}"
+    );
+
+    let (mut reader, sink, table, log, keys) =
+        overlapped_load(pages, std::time::Duration::from_millis(50));
+    let pool = create_pool_state();
+    let mut runner = Runner {
+        target: &target,
+        dialect: Dialect::Mysql,
+        pool: pool.clone(),
+        adapter: create_adapter_from_string(DatabaseKind::Sqlite, ":memory:", None, pool).unwrap(),
+        session: Some(sink),
+        journal: Vec::new(),
+        loaded: Vec::new(),
+    };
+    let mut ignore = |_: u64| {};
+    let started = std::time::Instant::now();
+    let load = crate::db::execution::run(
+        Some(crate::db::execution::ExecutionOptions {
+            job_id: Some("transfer-overlap-cancel".into()),
+            ..Default::default()
+        }),
+        true,
+        runner.load_table(&mut reader, &table, &mut ignore),
+    );
+    let cancel = async {
+        tokio::time::sleep(std::time::Duration::from_millis(275)).await;
+        assert!(crate::db::execution::cancel("transfer-overlap-cancel").unwrap());
+    };
+    let (outcome, _) = tokio::join!(load, cancel);
+    let error = outcome.unwrap_err();
+    assert!(error.contains("abgebrochen"), "{error}");
+    assert!(
+        std::env::var_os("CI").is_some()
+            || started.elapsed() < std::time::Duration::from_millis(600)
+    );
+    let log = log.lock().unwrap();
+    assert_eq!(log.last().map(String::as_str), Some("ROLLBACK"));
+    assert!(!log.iter().any(|sql| sql == "COMMIT"));
+    let keys = keys.lock().unwrap();
+    assert!(keys.len() < pages * READ_PAGE);
+    assert_eq!(*keys, (0..keys.len() as i64).collect::<Vec<_>>());
+}
+
+async fn pair_source(url: &str, rows: usize) {
+    let adapter =
+        create_adapter_from_string(DatabaseKind::Sqlite, url, None, create_pool_state()).unwrap();
+    exec_all(
+        adapter.as_ref(),
+        &[
+            "CREATE TABLE pair (a INTEGER NOT NULL, b VARCHAR(10) NOT NULL, v TEXT, PRIMARY KEY (a, b))",
+            &format!(
+                "WITH RECURSIVE s(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM s WHERE n < {}) INSERT INTO pair SELECT n / 3, 'k' || (n % 3), CASE WHEN n % 7 = 0 THEN NULL ELSE 'v' || n END FROM s",
+                rows - 1
+            ),
+        ],
+    )
+    .await;
+}
+
+async fn pair_rows(url: &str) -> Vec<serde_json::Value> {
+    create_adapter_from_string(DatabaseKind::Sqlite, url, None, create_pool_state())
+        .unwrap()
+        .execute_query("SELECT a, b, v FROM pair ORDER BY a, b")
+        .await
+        .unwrap()
+        .rows
+}
+
+#[tokio::test]
+async fn sqlite_composite_keys_transfer_exactly_and_page_linearly() {
+    let lab = Lab::new("composite");
+    let source_url = lab.url("sqlite", "source.sqlite");
+    let target_url = lab.url("sqlite", "target.sqlite");
+    pair_source(&source_url, 12_345).await;
+    let pool = create_pool_state();
+    let target = endpoint(DatabaseKind::Sqlite, &target_url);
+    let source = endpoint(DatabaseKind::Sqlite, &source_url);
+    let request = PlanRequest {
+        source: source.clone(),
+        schemas: vec![SchemaPair {
+            source: "main".into(),
+            target: "main".into(),
+            tables: None,
+        }],
+        fold_names: true,
+        replace: false,
+        mirror: false,
+        content: Content::All,
+    };
+    let mut plan = plan(&target, &request, pool.clone()).await.unwrap();
+    assert_eq!(plan.tables[0].key, ["a", "b"]);
+    plan.pre_data = vec![Statement::object(
+        "CREATE TABLE pair (a INTEGER NOT NULL, b VARCHAR(10) NOT NULL, v TEXT, PRIMARY KEY (a, b))",
+        "table",
+        "main",
+        "pair",
+    )];
+    let done = run(&target, &RunRequest { source, plan }, pool, &no_progress)
+        .await
+        .unwrap();
+    assert_eq!(done.error, None);
+    let expected = pair_rows(&source_url).await;
+    assert_eq!(expected.len(), 12_345);
+    assert_eq!(pair_rows(&target_url).await, expected);
+
+    let mut timings = Vec::new();
+    for rows in [20_000usize, 80_000] {
+        let url = lab.url("sqlite", &format!("scale{rows}.sqlite"));
+        pair_source(&url, rows).await;
+        let table = TransferTable {
+            source_schema: "main".into(),
+            source_name: "pair".into(),
+            ..source_table(
+                &[("a", "INTEGER"), ("b", "VARCHAR(10)"), ("v", "TEXT")],
+                &["a", "b"],
+            )
+        };
+        let mut best = std::time::Duration::MAX;
+        for _ in 0..3 {
+            let (mut reader, _) =
+                Reader::open(&endpoint(DatabaseKind::Sqlite, &url), &create_pool_state())
+                    .await
+                    .unwrap();
+            reader.start(&table).await.unwrap();
+            let started = std::time::Instant::now();
+            let read = drain(&mut reader, &table).await.len();
+            best = best.min(started.elapsed());
+            assert_eq!(read, rows);
+            reader.close().await;
+        }
+        timings.push(best);
+    }
+    let ratio = timings[1].as_secs_f64() / timings[0].as_secs_f64();
+    eprintln!(
+        "Keyset-Lesen SQLite: 20000 Zeilen {:?}, 80000 Zeilen {:?}, Faktor {ratio:.2}",
+        timings[0], timings[1]
+    );
+    assert!(
+        std::env::var_os("CI").is_some() || ratio < 6.0,
+        "{ratio:.2}"
+    );
+}
+
+struct Prepared(std::collections::VecDeque<crate::db::QueryResult>);
+
+#[async_trait::async_trait]
+impl TxSession for Prepared {
+    async fn execute(&mut self, _sql: &str) -> Result<crate::db::QueryResult, String> {
+        Ok(self
+            .0
+            .pop_front()
+            .unwrap_or_else(|| result(&["l8db_c0"], Vec::new())))
+    }
+    async fn commit(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+    async fn rollback(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+fn percentile(samples: &mut [std::time::Duration], share: f64) -> std::time::Duration {
+    samples.sort();
+    samples[((samples.len() - 1) as f64 * share).round() as usize]
+}
+
+#[tokio::test]
+async fn reader_moves_cells_out_of_query_results() {
+    let allocations = crate::db::row_path_perf_tests::thread_allocations;
+    let (rows, width, runs) = (5000usize, 20usize, 15usize);
+    let names: Vec<String> = (0..width).map(|c| format!("c{c}")).collect();
+    let columns: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "varchar(40)")).collect();
+    let table = source_table(&columns, &[]);
+    let aliases: Vec<String> = (0..width).map(|c| format!("l8db_c{c}")).collect();
+    let cell = |r: usize, c: usize| format!("row {r} cell {c}");
+    let page = crate::db::QueryResult {
+        columns: aliases.clone(),
+        rows: (0..rows)
+            .map(|r| {
+                serde_json::Value::Object(
+                    aliases
+                        .iter()
+                        .enumerate()
+                        .map(|(c, alias)| (alias.clone(), serde_json::json!(cell(r, c))))
+                        .collect(),
+                )
+            })
+            .collect(),
+        rows_affected: None,
+        execution_time_ms: 0,
+        truncated: false,
+    };
+    let cells = (rows * width) as f64;
+
+    let mut cloned_allocations = u64::MAX;
+    let mut cloned_times = Vec::new();
+    for _ in 0..runs {
+        let input = page.clone();
+        let before = allocations();
+        let started = std::time::Instant::now();
+        let copied: Vec<Vec<Option<String>>> = input
+            .rows
+            .iter()
+            .map(|row| {
+                aliases
+                    .iter()
+                    .map(|alias| row.get(alias).and_then(crate::db::export::value_text))
+                    .collect()
+            })
+            .collect();
+        drop(input);
+        cloned_times.push(started.elapsed());
+        cloned_allocations = cloned_allocations.min(allocations() - before);
+        assert_eq!(copied.len(), rows);
+    }
+
+    let mut reader = Reader {
+        dialect: Dialect::Mysql,
+        session: Box::new(Prepared((0..runs).map(|_| page.clone()).collect())),
+        page: Page::Single,
+        done: false,
+        isolated: false,
+    };
+    let mut moved_allocations = u64::MAX;
+    let mut moved_times = Vec::new();
+    for run in 0..runs {
+        let before = allocations();
+        let started = std::time::Instant::now();
+        let read = reader.read(&table, "SELECT").await.unwrap();
+        moved_times.push(started.elapsed());
+        moved_allocations = moved_allocations.min(allocations() - before);
+        if run == 0 {
+            assert_eq!(read.len(), rows);
+            for (r, row) in read.iter().enumerate() {
+                assert_eq!(row.len(), width);
+                for (c, value) in row.iter().enumerate() {
+                    assert_eq!(value.as_deref(), Some(cell(r, c).as_str()));
+                }
+            }
+        }
+    }
+    let (cloned_median, cloned_p95) = (
+        percentile(&mut cloned_times, 0.5),
+        percentile(&mut cloned_times, 0.95),
+    );
+    let (moved_median, moved_p95) = (
+        percentile(&mut moved_times, 0.5),
+        percentile(&mut moved_times, 0.95),
+    );
+    eprintln!(
+        "Reader::read {rows} x {width}: kopiert {cloned_allocations} Allokationen ({:.3}/Zelle), median {cloned_median:?}, p95 {cloned_p95:?}; verschoben {moved_allocations} Allokationen ({:.3}/Zelle), median {moved_median:?}, p95 {moved_p95:?}",
+        cloned_allocations as f64 / cells,
+        moved_allocations as f64 / cells
+    );
+    assert!(
+        moved_allocations as f64 / cells <= 0.1,
+        "{moved_allocations}"
+    );
+    assert!(moved_allocations * 10 <= cloned_allocations);
+    assert!(
+        std::env::var_os("CI").is_some()
+            || moved_median.as_secs_f64() <= cloned_median.as_secs_f64() * 1.2
+    );
+    assert!(
+        std::env::var_os("CI").is_some() || moved_p95 < std::time::Duration::from_millis(40),
+        "{moved_p95:?}"
     );
 }

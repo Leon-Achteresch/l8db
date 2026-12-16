@@ -797,7 +797,7 @@ impl Server {
         let Some(catalog) = known else {
             return self.load_catalog(config, connection, None).await;
         };
-        let adapter = adapter(connection, &self.pool)?;
+        let adapter = open_adapter(connection, &self.pool).await?;
         let print = run(config, connection.kind, adapter.catalog_fingerprint())
             .await
             .ok()
@@ -817,7 +817,7 @@ impl Server {
     ) -> Result<Arc<Catalog>, String> {
         let key = cache_key(connection);
         let started = Instant::now();
-        let adapter = adapter(connection, &self.pool)?;
+        let adapter = open_adapter(connection, &self.pool).await?;
         let print = match print {
             Some(print) => print,
             None => run(config, connection.kind, adapter.catalog_fingerprint())
@@ -890,6 +890,7 @@ impl Server {
         self.columns.clear();
         super::persist::forget_all();
         super::insight::forget_all();
+        super::secret_cache::forget_all();
     }
 
     pub(super) fn flush(&self, config: &McpConfig, connection: &McpConnection) {
@@ -951,7 +952,7 @@ impl Server {
             read_only: connection.read_only || connection.is_production(),
             ..connection.clone()
         };
-        let adapter = adapter(&guarded, &self.pool)?;
+        let adapter = open_adapter(&guarded, &self.pool).await?;
         let result = db::execution::with_row_limit(
             limit + 1,
             run(
@@ -1013,7 +1014,7 @@ impl Server {
                 check_write_sql(sql, connection, &index)?;
             }
         }
-        let adapter = adapter(connection, &self.pool)?;
+        let adapter = open_adapter(connection, &self.pool).await?;
         let result = run(config, connection.kind, async {
             adapter.execute_query(sql).await
         })
@@ -1589,26 +1590,59 @@ pub fn with_password(connection: &McpConnection, password: Option<&str>) -> Stri
     url.to_string()
 }
 
-pub(crate) fn connection_url(connection: &McpConnection) -> Result<String, String> {
-    let password = match connection.kind {
+fn secret_account(connection: &McpConnection) -> Option<&str> {
+    match connection.kind {
         DatabaseKind::Sqlite | DatabaseKind::Duckdb => None,
         _ if config::pinned() && connection.id == "url" => None,
-        _ => crate::db::secrets::read_secret(&connection.id)?,
+        _ => Some(&connection.id),
+    }
+}
+
+fn url_with(connection: &McpConnection, password: super::secret_cache::Secret) -> String {
+    with_password(connection, password.as_ref().map(|secret| secret.as_str()))
+}
+
+pub(crate) fn connection_url(connection: &McpConnection) -> Result<String, String> {
+    let password = match secret_account(connection) {
+        Some(account) => super::secret_cache::read_blocking(account)?,
+        None => None,
     };
-    Ok(with_password(connection, password.as_deref()))
+    Ok(url_with(connection, password))
+}
+
+pub(crate) async fn resolve_url(connection: &McpConnection) -> Result<String, String> {
+    let password = match secret_account(connection) {
+        Some(account) => super::secret_cache::read(account).await?,
+        None => None,
+    };
+    Ok(url_with(connection, password))
+}
+
+fn adapter_from(
+    connection: &McpConnection,
+    pool: &PoolState,
+    url: &str,
+) -> Result<Box<dyn db::DatabaseAdapter>, String> {
+    db::create_adapter_from_string(
+        connection.kind,
+        url,
+        connection.database.as_deref(),
+        pool.clone(),
+    )
 }
 
 pub(crate) fn adapter(
     connection: &McpConnection,
     pool: &PoolState,
 ) -> Result<Box<dyn db::DatabaseAdapter>, String> {
-    let url = connection_url(connection)?;
-    db::create_adapter_from_string(
-        connection.kind,
-        &url,
-        connection.database.as_deref(),
-        pool.clone(),
-    )
+    adapter_from(connection, pool, &connection_url(connection)?)
+}
+
+pub(crate) async fn open_adapter(
+    connection: &McpConnection,
+    pool: &PoolState,
+) -> Result<Box<dyn db::DatabaseAdapter>, String> {
+    adapter_from(connection, pool, &resolve_url(connection).await?)
 }
 
 pub(super) async fn run<T, F>(

@@ -760,6 +760,27 @@ fn column_type(row: &std::collections::HashMap<String, Value>) -> Value {
     serde_json::from_str(&text(row, "data_type")).unwrap_or(Value::Null)
 }
 
+const SHOW_LIMIT: usize = 10_000;
+
+fn detailed_column(
+    row: &std::collections::HashMap<String, Value>,
+    index: usize,
+) -> DetailedColumnInfo {
+    let data_type = column_type(row);
+    DetailedColumnInfo {
+        name: text(row, "column_name"),
+        data_type: type_label(&data_type),
+        is_nullable: data_type["nullable"].as_bool().unwrap_or(true),
+        column_default: Some(text(row, "default")).filter(|d| !d.is_empty()),
+        is_primary_key: false,
+        ordinal_position: index as i32 + 1,
+        character_maximum_length: data_type["length"]
+            .as_i64()
+            .and_then(|n| i32::try_from(n).ok()),
+        comment: Some(text(row, "comment")).filter(|c| !c.is_empty()),
+    }
+}
+
 #[async_trait]
 impl DatabaseAdapter for SnowflakeAdapter {
     async fn test_connection(&self) -> Result<(), String> {
@@ -845,20 +866,33 @@ impl DatabaseAdapter for SnowflakeAdapter {
             .await?
             .iter()
             .enumerate()
-            .map(|(index, r)| {
-                let data_type = column_type(r);
-                DetailedColumnInfo {
-                    name: text(r, "column_name"),
-                    data_type: type_label(&data_type),
-                    is_nullable: data_type["nullable"].as_bool().unwrap_or(true),
-                    column_default: Some(text(r, "default")).filter(|d| !d.is_empty()),
-                    is_primary_key: false,
-                    ordinal_position: index as i32 + 1,
-                    character_maximum_length: data_type["length"]
-                        .as_i64()
-                        .and_then(|n| i32::try_from(n).ok()),
-                    comment: Some(text(r, "comment")).filter(|c| !c.is_empty()),
-                }
+            .map(|(index, r)| detailed_column(r, index))
+            .collect())
+    }
+
+    async fn list_schema_columns_detailed(
+        &self,
+        schema: &str,
+    ) -> Result<Vec<(String, DetailedColumnInfo)>, String> {
+        let statement = self
+            .run(&format!("SHOW COLUMNS IN {}", self.scope(Some(schema))?))
+            .await?;
+        if statement.truncated || statement.rows.len() >= SHOW_LIMIT {
+            return Err(format!(
+                "SHOW COLUMNS liefert für {schema} mehr als {SHOW_LIMIT} Zeilen."
+            ));
+        }
+        let mut positions: std::collections::HashMap<String, usize> =
+            std::collections::HashMap::new();
+        Ok(statement
+            .by_name()
+            .iter()
+            .map(|r| {
+                let table = text(r, "table_name");
+                let position = positions.entry(table.clone()).or_default();
+                let column = detailed_column(r, *position);
+                *position += 1;
+                (table, column)
             })
             .collect())
     }
@@ -1510,6 +1544,111 @@ mod tests {
         );
         let err = a.execute_query("SELECT * FROM MISSING").await.unwrap_err();
         assert!(err.starts_with("Snowflake 422 (42S02): unbekannt"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn er_schema_reads_all_columns_with_one_show_command() {
+        let tables: Vec<String> = (0..50).map(|n| format!("ORDERS_{n:02}")).collect();
+        let fields = [
+            "table_name",
+            "schema_name",
+            "column_name",
+            "data_type",
+            "null?",
+            "default",
+            "comment",
+        ];
+        let columns_of = |table: &str| -> Vec<Value> {
+            vec![
+                json!([
+                    table,
+                    "PUBLIC",
+                    "ID",
+                    "{\"type\":\"FIXED\",\"precision\":38,\"scale\":0,\"nullable\":false}",
+                    "NOT_NULL",
+                    "",
+                    ""
+                ]),
+                json!([
+                    table,
+                    "PUBLIC",
+                    "NOTE",
+                    "{\"type\":\"TEXT\",\"length\":100,\"nullable\":true}",
+                    "true",
+                    "'x'",
+                    "Hinweis"
+                ]),
+                json!([
+                    table,
+                    "PUBLIC",
+                    "AMOUNT",
+                    "{\"type\":\"FIXED\",\"precision\":12,\"scale\":2,\"nullable\":true}",
+                    "true",
+                    "",
+                    ""
+                ]),
+            ]
+        };
+        let listed: Vec<Value> = tables
+            .iter()
+            .map(|t| json!([t, "TABLE", "SALES", "PUBLIC"]))
+            .collect();
+        let all: Vec<Value> = tables.iter().rev().flat_map(|t| columns_of(t)).collect();
+        let server = http_mock::start(move |req| {
+            let statement = req.json()["statement"].as_str().unwrap_or("").to_string();
+            let response = match statement.as_str() {
+                "SHOW TERSE TABLES IN SCHEMA \"SALES\".\"PUBLIC\"" => show(
+                    &["name", "kind", "database_name", "schema_name"],
+                    json!(listed),
+                ),
+                "SHOW COLUMNS IN SCHEMA \"SALES\".\"PUBLIC\"" => show(&fields, json!(all)),
+                other => match other
+                    .strip_prefix("SHOW COLUMNS IN TABLE \"SALES\".\"PUBLIC\".\"")
+                    .and_then(|rest| rest.strip_suffix('"'))
+                {
+                    Some(table) => show(&fields, json!(columns_of(table))),
+                    None => return (422, json!({"message": other}).to_string().into()),
+                },
+            };
+            (200, response)
+        });
+        let a = pat_adapter(&server.base);
+        let er = a.get_er_schema(Some("PUBLIC")).await.unwrap();
+        let batched = server.requests().len();
+        let mut expected = Vec::new();
+        for table in a.list_tables(Some("PUBLIC")).await.unwrap() {
+            let columns = a
+                .list_table_columns_detailed(&table.schema, &table.name)
+                .await
+                .unwrap();
+            expected.push((
+                table.schema,
+                table.name,
+                columns
+                    .into_iter()
+                    .map(|c| (c.name, c.data_type, c.is_primary_key, c.is_nullable))
+                    .collect::<Vec<_>>(),
+            ));
+        }
+        let per_table = server.requests().len() - batched;
+        let actual: Vec<_> = er
+            .tables
+            .into_iter()
+            .map(|t| {
+                (
+                    t.schema,
+                    t.name,
+                    t.columns
+                        .into_iter()
+                        .map(|c| (c.name, c.data_type, c.is_primary_key, c.is_nullable))
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .collect();
+        eprintln!("Snowflake ER-Schema 50 Tabellen: {batched} Anfragen, je Tabelle {per_table}");
+        assert_eq!((batched, per_table), (2, 51));
+        assert_eq!(actual.len(), 50);
+        assert_eq!(actual, expected);
     }
 
     #[tokio::test]

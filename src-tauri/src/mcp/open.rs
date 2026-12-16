@@ -8,7 +8,7 @@ use super::config::{self, McpConfig, McpConnection};
 use super::redact::Redactor;
 use super::redact::SchemaIndex;
 use super::server::{
-    adapter, arg_str, check_read_sql, find_connection, run, with_database, Server,
+    arg_str, check_read_sql, find_connection, open_adapter, run, with_database, Server,
 };
 use crate::db::{self, datagen::qualified, validate_table_filter_in, DatabaseKind};
 
@@ -467,7 +467,7 @@ impl Server {
         pane: &Value,
         stats: &mut Stats,
     ) -> Result<Sample, Fail> {
-        let adapter = adapter(connection, &self.pool)?;
+        let adapter = open_adapter(connection, &self.pool).await?;
         stats.queries += 1;
         if let Some((schema, table)) = pane_table(pane) {
             let filter = pane["filter"].as_str().filter(|filter| !filter.is_empty());
@@ -528,7 +528,7 @@ impl Server {
             ));
         }
         let own = pane["sql"].as_str().unwrap_or("");
-        let adapter = adapter(connection, &self.pool)?;
+        let adapter = open_adapter(connection, &self.pool).await?;
         let link = match pane["link"].as_str() {
             Some(link) => link.to_string(),
             None if own.contains(":master.") => own.to_string(),
@@ -1110,7 +1110,7 @@ mod tests {
             super::super::sandbox::sqlite_fixture("");
         connection.kind = DatabaseKind::Oracle;
         connection.connection_string = admin_url.clone();
-        let system = adapter(&connection, &server.pool).unwrap();
+        let system = open_adapter(&connection, &server.pool).await.unwrap();
         let cleanup = format!(
             "BEGIN
   FOR s IN (SELECT sid, serial# AS serial FROM v$session WHERE username LIKE '{app}%') LOOP
@@ -1165,7 +1165,7 @@ END;"
         }
         connection.schemas = Vec::new();
         config.connections = vec![connection.clone()];
-        let reader = adapter(&connection, &server.pool).unwrap();
+        let reader = open_adapter(&connection, &server.pool).await.unwrap();
         let spread = |mut times: Vec<std::time::Duration>| {
             times.sort();
             (times[times.len() / 2], times[times.len() * 95 / 100])
@@ -1228,7 +1228,7 @@ END;"
         connection.schemas = vec![schema.clone()];
         config.connections = vec![connection.clone()];
         config.test_views = true;
-        let admin = adapter(&connection, &server.pool).unwrap();
+        let admin = open_adapter(&connection, &server.pool).await.unwrap();
         for sql in [
             format!("DROP SCHEMA IF EXISTS {schema} CASCADE"),
             format!("CREATE SCHEMA {schema}"),

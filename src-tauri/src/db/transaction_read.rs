@@ -84,16 +84,7 @@ impl TransactionManager {
                     .await
             }
             TransactionEntry::Generic(g) => {
-                let detailed = g
-                    .adapter
-                    .list_table_columns_detailed(&request.schema, &request.table)
-                    .await?;
-                let pk: Vec<String> = detailed
-                    .iter()
-                    .filter(|column| column.is_primary_key)
-                    .map(|column| column.name.clone())
-                    .collect();
-                let columns: Vec<String> = detailed.into_iter().map(|column| column.name).collect();
+                let (columns, pk) = g.shape(&request.schema, &request.table).await?;
                 let order_sql = request.order_sql(&columns, g.kind);
                 let pagination = if g.kind == DatabaseKind::Mssql {
                     format!(
@@ -345,4 +336,158 @@ fn count_value(rows: &[serde_json::Value]) -> Result<i64, String> {
         .and_then(|row| row.values().next())
         .and_then(|value| value.as_i64().or_else(|| value.as_str()?.parse().ok()))
         .ok_or_else(|| "Zeilenanzahl konnte nicht gelesen werden".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Generic, Messages};
+    use super::*;
+    use crate::db::{ColumnInfo, DetailedColumnInfo, QueryResult, TableInfo};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    struct Counting {
+        inner: Box<dyn DatabaseAdapter>,
+        calls: Arc<AtomicUsize>,
+    }
+
+    #[async_trait::async_trait]
+    impl DatabaseAdapter for Counting {
+        async fn test_connection(&self) -> Result<(), String> {
+            self.inner.test_connection().await
+        }
+        async fn list_databases(&self) -> Result<Vec<String>, String> {
+            self.inner.list_databases().await
+        }
+        async fn list_schemas(&self) -> Result<Vec<String>, String> {
+            self.inner.list_schemas().await
+        }
+        async fn list_tables(&self, schema: Option<&str>) -> Result<Vec<TableInfo>, String> {
+            self.inner.list_tables(schema).await
+        }
+        async fn list_columns(
+            &self,
+            schema: Option<&str>,
+            table: Option<&str>,
+            table_type: Option<&str>,
+        ) -> Result<Vec<ColumnInfo>, String> {
+            self.inner.list_columns(schema, table, table_type).await
+        }
+        async fn list_table_columns_detailed(
+            &self,
+            schema: &str,
+            table: &str,
+        ) -> Result<Vec<DetailedColumnInfo>, String> {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            self.inner.list_table_columns_detailed(schema, table).await
+        }
+        async fn fetch_rows(
+            &self,
+            schema: &str,
+            table: &str,
+            filter: Option<&str>,
+            limit: i64,
+            offset: i64,
+            order_by: Option<&str>,
+            order_desc: bool,
+            is_view: bool,
+            allow_raw_filter: bool,
+        ) -> Result<TableData, String> {
+            self.inner
+                .fetch_rows(
+                    schema,
+                    table,
+                    filter,
+                    limit,
+                    offset,
+                    order_by,
+                    order_desc,
+                    is_view,
+                    allow_raw_filter,
+                )
+                .await
+        }
+        async fn count_rows(
+            &self,
+            schema: &str,
+            table: &str,
+            filter: Option<&str>,
+            allow_raw_filter: bool,
+        ) -> Result<i64, String> {
+            self.inner
+                .count_rows(schema, table, filter, allow_raw_filter)
+                .await
+        }
+        async fn execute_query(&self, sql: &str) -> Result<QueryResult, String> {
+            self.inner.execute_query(sql).await
+        }
+    }
+
+    fn page(offset: i64) -> TransactionTableRead {
+        TransactionTableRead {
+            schema: "main".into(),
+            table: "orders".into(),
+            filter: None,
+            limit: 100,
+            offset,
+            order_by: Some("id".into()),
+            order_desc: false,
+            is_view: false,
+            allow_raw: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn generic_reads_cache_table_shape_until_the_next_statement() {
+        let path =
+            std::env::temp_dir().join(format!("l8db-tx-shape-{}.sqlite", std::process::id()));
+        let url = format!("sqlite://{}?mode=rwc", path.display());
+        let pool = crate::db::pool::create_pool_state();
+        let open = || {
+            crate::db::create_adapter_from_string(DatabaseKind::Sqlite, &url, None, pool.clone())
+                .unwrap()
+        };
+        let seed = open();
+        for sql in [
+            "CREATE TABLE orders (id INTEGER PRIMARY KEY, note TEXT)",
+            "WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < 1000) INSERT INTO orders SELECT n, 'n' || n FROM s",
+        ] {
+            seed.execute_query(sql).await.unwrap();
+        }
+        let calls = Arc::new(AtomicUsize::new(0));
+        let session = seed.begin_transaction().await.unwrap();
+        let manager = crate::db::transaction::create_transaction_state();
+        let id = manager
+            .insert_entry(
+                TransactionEntry::Generic(Generic {
+                    kind: DatabaseKind::Sqlite,
+                    adapter: Box::new(Counting {
+                        inner: open(),
+                        calls: calls.clone(),
+                    }),
+                    session: tokio::sync::Mutex::new(session),
+                    shapes: tokio::sync::Mutex::new(Default::default()),
+                }),
+                Messages::default(),
+            )
+            .await;
+        let mut seen = Vec::new();
+        for n in 0..10 {
+            let data = manager.fetch_rows(&id, page(n * 100)).await.unwrap();
+            assert_eq!(data.columns, ["id", "note"]);
+            assert_eq!(data.rows.len(), 100);
+            seen.extend(data.rows.iter().map(|row| row["id"].as_i64().unwrap()));
+        }
+        assert_eq!(seen, (1..=1000).collect::<Vec<_>>());
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+        manager
+            .execute(&id, "ALTER TABLE orders ADD COLUMN extra TEXT")
+            .await
+            .unwrap();
+        manager.fetch_rows(&id, page(0)).await.unwrap();
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
+        manager.rollback(&id).await.unwrap();
+        drop(seed);
+        let _ = std::fs::remove_file(&path);
+    }
 }

@@ -204,7 +204,7 @@ pub fn run() {
             desktop::install_logger(app.handle())?;
             windows::install_quick_menu(app.handle());
             windows::handle_args(app.handle(), &args, false);
-            automation::init(app.handle());
+            automation::spawn_init(app.handle().clone());
             mcp::inbox::spawn(app.handle().clone());
             desktop::mark_setup_finished();
             Ok(())

@@ -1,8 +1,7 @@
 use super::config::{self, McpConfig, McpConnection, Redaction};
 use super::redact::Redactor;
 use super::server::{
-    arg_str, audit, connection_url, database_arg, exposed, find_connection, scrub_error,
-    with_database,
+    arg_str, audit, database_arg, exposed, find_connection, resolve_url, scrub_error, with_database,
 };
 use crate::db::{connection, execution, map_pg_err, quote_ident, DatabaseKind};
 use serde_json::{json, Value};
@@ -208,7 +207,7 @@ impl Watches {
         redactor.check_valid()?;
         let started = Instant::now();
         let settings = (configured.clone(), config.redaction.clone());
-        let result = match connection_url(&connection) {
+        let result = match resolve_url(&connection).await {
             Ok(url) => {
                 self.start(&connection, &url, args, redactor, settings)
                     .await

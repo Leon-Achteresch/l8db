@@ -611,7 +611,7 @@ async fn workflow(run: &Run, args: Value) -> Value {
     use crate::mcp::workflow;
     let id = super::new_id();
     let outcome = async {
-        let services = workflow::services()?;
+        let services = workflow::services().await?;
         let plan = workflow::plan(&services, &args).await?;
         if let Some((title, risky, details)) = plan.approval() {
             if run.plan_only {

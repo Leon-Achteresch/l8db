@@ -6,7 +6,7 @@ use tokio::io::AsyncReadExt;
 use super::config::{McpConfig, McpConnection};
 use super::redact::Redactor;
 use super::server::{
-    adapter, arg_str, cap, check_read_sql, check_write_sql, connection_url, format_result, run,
+    arg_str, cap, check_read_sql, check_write_sql, format_result, open_adapter, resolve_url, run,
     Server,
 };
 use crate::db::{self, DatabaseAdapter, DatabaseKind, QueryResult, TxSession};
@@ -567,9 +567,12 @@ impl Server {
             .clamp(1, config.max_rows.max(1));
 
         let mut runner = if connection.writes_blocked() {
-            Runner::Direct(adapter(connection, &self.pool)?, Default::default())
+            Runner::Direct(
+                open_adapter(connection, &self.pool).await?,
+                Default::default(),
+            )
         } else {
-            let url = connection_url(connection)?;
+            let url = resolve_url(connection).await?;
             match db::import::open_session(
                 connection.kind,
                 &url,
@@ -579,9 +582,10 @@ impl Server {
             .await
             {
                 Ok(session) => Runner::Session(session),
-                Err(e) if e.contains("nicht unterstützt") => {
-                    Runner::Direct(adapter(connection, &self.pool)?, Default::default())
-                }
+                Err(e) if e.contains("nicht unterstützt") => Runner::Direct(
+                    open_adapter(connection, &self.pool).await?,
+                    Default::default(),
+                ),
                 Err(e) => return Err(e),
             }
         };

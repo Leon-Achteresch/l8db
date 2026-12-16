@@ -218,10 +218,13 @@ enum TransactionEntry {
     Convex(Box<super::convex::ConvexTx>),
 }
 
+type TableShape = (Vec<String>, Vec<String>);
+
 struct Generic {
     kind: DatabaseKind,
     adapter: Box<dyn DatabaseAdapter>,
     session: Mutex<Box<dyn TxSession>>,
+    shapes: Mutex<(u64, HashMap<(String, String), TableShape>)>,
 }
 
 type Key = serde_json::Map<String, serde_json::Value>;
@@ -373,6 +376,46 @@ impl Generic {
 
     async fn execute(&self, sql: &str) -> Result<QueryResult, String> {
         self.session.lock().await.execute(sql).await
+    }
+
+    async fn forget_shapes(&self) {
+        let mut shapes = self.shapes.lock().await;
+        shapes.0 = shapes.0.wrapping_add(1);
+        shapes.1.clear();
+    }
+
+    async fn run_statement(&self, sql: &str) -> Result<QueryResult, String> {
+        self.forget_shapes().await;
+        let result = self.execute(sql).await;
+        self.forget_shapes().await;
+        result
+    }
+
+    async fn shape(&self, schema: &str, table: &str) -> Result<TableShape, String> {
+        let key = (schema.to_string(), table.to_string());
+        let generation = {
+            let shapes = self.shapes.lock().await;
+            if let Some(shape) = shapes.1.get(&key) {
+                return Ok(shape.clone());
+            }
+            shapes.0
+        };
+        let detailed = self
+            .adapter
+            .list_table_columns_detailed(schema, table)
+            .await?;
+        let pk: Vec<String> = detailed
+            .iter()
+            .filter(|column| column.is_primary_key)
+            .map(|column| column.name.clone())
+            .collect();
+        let columns: Vec<String> = detailed.into_iter().map(|column| column.name).collect();
+        let shape = (columns, pk);
+        let mut shapes = self.shapes.lock().await;
+        if shapes.0 == generation {
+            shapes.1.insert(key, shape.clone());
+        }
+        Ok(shape)
     }
 
     async fn single_row(&self, schema: &str, table: &str, key: &Key) -> Result<(), String> {
@@ -775,6 +818,7 @@ impl TransactionManager {
                     kind,
                     adapter,
                     session: Mutex::new(session),
+                    shapes: Mutex::new((0, HashMap::new())),
                 }));
             }
         }
@@ -907,7 +951,7 @@ impl TransactionManager {
                 })
                 .await;
             }
-            TransactionEntry::Generic(g) => return g.execute(sql).await,
+            TransactionEntry::Generic(g) => return g.run_statement(sql).await,
             TransactionEntry::Dynamo(d) => return d.execute(sql).await,
             TransactionEntry::Convex(c) => return c.execute(sql).await,
         };
