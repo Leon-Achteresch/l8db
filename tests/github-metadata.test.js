@@ -6,6 +6,8 @@ import {
   labelChanges,
   labels,
   pullRequestLabels,
+  riskAnalysis,
+  riskComment,
   run,
 } from "../.github/scripts/metadata.mjs";
 
@@ -30,6 +32,7 @@ function client({
   item = pr(),
   files = [file("src/features/query/query-view.tsx")],
   current = [],
+  comments = [],
 } = {}) {
   const github = {
     rest: {
@@ -42,6 +45,9 @@ function client({
         listLabelsOnIssue: mock(async () => ({ data: current.map((name) => ({ name })) })),
         addLabels: mock(async () => ({})),
         removeLabel: mock(async () => ({})),
+        listComments: mock(async () => ({ data: comments })),
+        createComment: mock(async () => ({})),
+        updateComment: mock(async () => ({})),
         get: mock(async () => ({ data: item })),
         listForRepo: mock(async () => ({ data: [item] })),
       },
@@ -71,52 +77,65 @@ const workflowContext = (overrides = {}) =>
   });
 
 describe("GitHub metadata classification", () => {
-  test("labels title, both sides of a rename, languages, areas, and draft state", () => {
+  test("replaces per-file labels with one risk tier from both sides of a rename", () => {
     const result = pullRequestLabels(pr({ title: "feat(storage)!: add search", draft: true }), [
       file("src/features/storage/search.tsx", 10, 5, {
-        previous_filename: "src/features/query/search.tsx",
+        previous_filename: "src/lib/secrets.ts",
       }),
       file("src-tauri/src/db/s3/select.rs"),
       file(".github/workflows/ci.yml"),
     ]);
-    expect(result).toEqual(
-      new Set([
-        "enhancement",
-        "breaking-change",
-        "area:frontend",
-        "area:storage",
-        "area:query",
-        "javascript",
-        "area:backend",
-        "area:providers",
-        "rust",
-        "area:ci",
-        "github_actions",
-        "size:S",
-        "status:draft",
-      ]),
-    );
+    expect(result).toEqual(new Set(["enhancement", "breaking-change", "risk:critical"]));
     for (const name of result) expect(labels.some((label) => label.name === name)).toBe(true);
   });
 
   test.each([
-    [0, "XS"],
-    [9, "XS"],
-    [10, "S"],
-    [99, "S"],
-    [100, "M"],
-    [499, "M"],
-    [500, "L"],
-    [999, "L"],
-    [1000, "XL"],
-  ])("classifies %i changed lines as %s without counting generated files", (changes, size) => {
-    const result = pullRequestLabels(pr(), [
-      file("src/main.tsx", changes, 0),
-      file("bun.lock", 5000),
-      file("src-tauri/Cargo.lock", 5000),
-      file("src/routeTree.gen.ts", 5000),
-    ]);
-    expect([...result].filter((name) => name.startsWith("size:"))).toEqual([`size:${size}`]);
+    [[file("docs/guide.md"), file("tests/a.test.ts"), file("src/styles/app.css")], "low"],
+    [[file("src/features/query/query-view.tsx")], "medium"],
+    [[file("src-tauri/src/db/postgres.rs")], "high"],
+    [[file("package.json")], "high"],
+    [[file("src-tauri/src/mcp/tools.rs")], "critical"],
+    [[file("src-tauri/src/updates.rs")], "critical"],
+    [[file("src/lib/ssh/tunnel.ts")], "critical"],
+  ])("classifies paths %#", (files, tier) => {
+    expect(riskAnalysis(pr({ title: "fix: x" }), files).tier).toBe(tier);
+  });
+
+  test("reads added lines only and scopes Rust-only patterns", () => {
+    const ui = "src/features/query/a.tsx";
+    const removed = file(ui, 1, 1, { patch: "@@\n-el.innerHTML = x\n-eval(code)" });
+    expect(riskAnalysis(pr(), [removed]).tier).toBe("medium");
+    const added = file(ui, 1, 0, { patch: "@@\n+<div dangerouslySetInnerHTML={x} />" });
+    expect(riskAnalysis(pr(), [added]).tier).toBe("high");
+    const ts = file(ui, 1, 0, { patch: "@@\n+const unsafe = { a: 1 }" });
+    expect(riskAnalysis(pr(), [ts]).tier).toBe("medium");
+    const rs = file("src-tauri/src/lib.rs", 1, 0, { patch: "@@\n+    unsafe { f() }" });
+    const analysis = riskAnalysis(pr(), [rs]);
+    expect(analysis.tier).toBe("critical");
+    expect(analysis.findings[0]).toMatchObject({
+      reason: "unsafe Rust",
+      files: ["src-tauri/src/lib.rs"],
+    });
+    const test = file("tests/x.test.ts", 1, 0, { patch: "@@\n+DROP TABLE orders" });
+    expect(riskAnalysis(pr(), [test]).tier).toBe("low");
+  });
+
+  test("raises the tier for large and breaking changes, ignoring generated files", () => {
+    const docs = [file("docs/a.md", 2000, 0)];
+    expect(riskAnalysis(pr(), docs).tier).toBe("medium");
+    expect(riskAnalysis(pr(), [file("bun.lock", 5000, 0)]).changes).toBe(0);
+    expect(riskAnalysis(pr({ title: "docs!: rewrite" }), [file("docs/a.md")]).tier).toBe("high");
+    expect(riskAnalysis(pr(), [file("src-tauri/src/mcp/a.rs", 2000, 0)]).tier).toBe("critical");
+  });
+
+  test("renders a compact comment with at most three files per reason", () => {
+    const files = Array.from({ length: 5 }, (_, i) => file(`src-tauri/src/db/a${i}.rs`));
+    const body = riskComment(riskAnalysis(pr(), files));
+    expect(body).toContain("**Risk: high**");
+    expect(body).toContain("+2 |");
+    expect(riskComment(riskAnalysis(pr(), [file("docs/a.md")]))).toContain(
+      "Docs, tests, or styles only.",
+    );
   });
 
   test("reads exact form fields with CRLF and rejects arbitrary text and prototype keys", () => {
@@ -141,13 +160,13 @@ describe("GitHub metadata classification", () => {
   test("reconciles managed labels and preserves manual labels", () => {
     expect(
       labelChanges(
-        ["size:XL", "area:backend", "help wanted", "bug"].map((name) => ({ name })),
-        new Set(["size:S", "area:frontend", "enhancement"]),
-        (name) => name.startsWith("size:") || name.startsWith("area:"),
+        ["risk:high", "area:backend", "help wanted", "bug"].map((name) => ({ name })),
+        new Set(["risk:low", "enhancement"]),
+        (name) => name.startsWith("risk:") || name.startsWith("area:"),
       ),
     ).toEqual({
-      add: ["size:S", "area:frontend", "enhancement"],
-      remove: ["size:XL", "area:backend"],
+      add: ["risk:low", "enhancement"],
+      remove: ["risk:high", "area:backend"],
     });
   });
 
@@ -202,17 +221,42 @@ describe("GitHub metadata API orchestration", () => {
     },
   );
 
-  test("replaces draft and size labels using fresh PR data, preserving custom labels", async () => {
-    const api = client({ current: ["status:draft", "size:XL", "help wanted"] });
+  test("removes legacy labels, sets the risk tier, and keeps custom labels", async () => {
+    const api = client({
+      current: ["status:draft", "size:XL", "area:query", "javascript", "risk:low", "help wanted"],
+    });
     await run({ ...api, context: workflowContext() });
-    expect(api.github.rest.issues.addLabels.mock.calls[0][0].labels).toContain(
-      "status:ready-for-review",
-    );
+    expect(api.github.rest.issues.addLabels.mock.calls[0][0].labels).toEqual([
+      "bug",
+      "risk:medium",
+    ]);
     expect(api.github.rest.issues.removeLabel.mock.calls.map(([args]) => args.name)).toEqual([
       "status:draft",
       "size:XL",
+      "area:query",
+      "javascript",
+      "risk:low",
     ]);
+    expect(api.github.rest.issues.createComment.mock.calls[0][0].body).toContain(
+      "**Risk: medium**",
+    );
     expect(api.github.rest.pulls.list).not.toHaveBeenCalled();
+  });
+
+  test("updates its own risk comment, skips unchanged ones and closed PRs", async () => {
+    const own = { id: 9, user: { type: "Bot" }, body: "<!-- l8db-risk -->\nold" };
+    const api = client({ comments: [{ id: 1, user: { type: "User" }, body: own.body }, own] });
+    await run({ ...api, context: workflowContext() });
+    expect(api.github.rest.issues.createComment).not.toHaveBeenCalled();
+    const body = api.github.rest.issues.updateComment.mock.calls[0][0].body;
+    expect(api.github.rest.issues.updateComment.mock.calls[0][0].comment_id).toBe(9);
+    own.body = body;
+    api.github.rest.issues.updateComment.mockClear();
+    await run({ ...api, context: workflowContext() });
+    expect(api.github.rest.issues.updateComment).not.toHaveBeenCalled();
+    const closed = client({ item: pr({ state: "closed" }) });
+    await run({ ...closed, context: workflowContext() });
+    expect(closed.github.rest.issues.listComments).not.toHaveBeenCalled();
   });
 
   test("resolves empty fork event PR lists, including closed PRs", async () => {
@@ -278,7 +322,7 @@ describe("GitHub metadata API orchestration", () => {
     );
     const api = client({ files, item: pr({ changed_files: 101 }) });
     await run({ ...api, context: workflowContext() });
-    expect(api.github.rest.issues.addLabels.mock.calls[0][0].labels).toContain("area:backend");
+    expect(api.github.rest.issues.addLabels.mock.calls[0][0].labels).toContain("risk:high");
     expect(api.github.paginate).toHaveBeenCalledWith(api.github.rest.pulls.listFiles, {
       ...repo,
       pull_number: 42,

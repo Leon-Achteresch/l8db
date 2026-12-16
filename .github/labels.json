@@ -25,21 +25,6 @@
     "description": "Dependency updates"
   },
   {
-    "name": "github_actions",
-    "color": "000000",
-    "description": "GitHub Actions changes"
-  },
-  {
-    "name": "rust",
-    "color": "000000",
-    "description": "Rust changes"
-  },
-  {
-    "name": "javascript",
-    "color": "168700",
-    "description": "JavaScript or TypeScript changes"
-  },
-  {
     "name": "performance",
     "color": "f9d0c4",
     "description": "Performance improvements"
@@ -63,16 +48,6 @@
     "name": "breaking-change",
     "color": "b60205",
     "description": "Breaking change declared in the title"
-  },
-  {
-    "name": "area:frontend",
-    "color": "1d76db",
-    "description": "React frontend"
-  },
-  {
-    "name": "area:backend",
-    "color": "1d76db",
-    "description": "Rust backend"
   },
   {
     "name": "area:tables",
@@ -125,11 +100,6 @@
     "description": "GitHub automation and tooling"
   },
   {
-    "name": "area:tests",
-    "color": "1d76db",
-    "description": "Regression tests"
-  },
-  {
     "name": "os:macos",
     "color": "5319e7",
     "description": "Reported on macos"
@@ -145,43 +115,28 @@
     "description": "Reported on linux"
   },
   {
-    "name": "size:XS",
-    "color": "3cbf00",
-    "description": "Fewer than 10 changed lines, excluding lockfiles and generated routes"
-  },
-  {
-    "name": "size:S",
-    "color": "5d9801",
-    "description": "10\u201399 changed lines, excluding lockfiles and generated routes"
-  },
-  {
-    "name": "size:M",
-    "color": "fbca04",
-    "description": "100\u2013499 changed lines, excluding lockfiles and generated routes"
-  },
-  {
-    "name": "size:L",
-    "color": "f9a602",
-    "description": "500\u2013999 changed lines, excluding lockfiles and generated routes"
-  },
-  {
-    "name": "size:XL",
-    "color": "d93f0b",
-    "description": "At least 1,000 changed lines, excluding lockfiles and generated routes"
-  },
-  {
     "name": "status:needs-triage",
     "color": "fbca04",
     "description": "New or reopened issue awaiting maintainer triage"
   },
   {
-    "name": "status:draft",
-    "color": "ededed",
-    "description": "Draft pull request"
+    "name": "risk:low",
+    "color": "0e8a16",
+    "description": "Docs, tests, styles, or isolated UI"
   },
   {
-    "name": "status:ready-for-review",
-    "color": "0e8a16",
-    "description": "Open non-draft pull request"
+    "name": "risk:medium",
+    "color": "fbca04",
+    "description": "Application logic"
+  },
+  {
+    "name": "risk:high",
+    "color": "f9a602",
+    "description": "Database, storage, dependencies, CI, or risky code patterns"
+  },
+  {
+    "name": "risk:critical",
+    "color": "b60205",
+    "description": "Secrets, auth, updater, releases, MCP, or unsafe code"
   }
 ]
