@@ -60,7 +60,16 @@ pub(crate) async fn refresh(base: Option<&url::Url>, path: &Path) {
     let Ok(client) = client() else {
         return;
     };
-    let Ok(reply) = send(client.get(url), SMALL).await else {
+    let mut request = client.get(url);
+    if let Some(session) = super::session(base)
+        .await
+        .ok()
+        .flatten()
+        .filter(super::live)
+    {
+        request = request.bearer_auth(session.token);
+    }
+    let Ok(reply) = send(request, SMALL).await else {
         return;
     };
     if reply.status != 200 {
