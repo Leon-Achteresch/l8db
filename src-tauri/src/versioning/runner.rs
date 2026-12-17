@@ -361,8 +361,9 @@ pub(super) async fn code(
         .first()
         .filter(|_| change.touches.len() == 1)
         .ok_or("Programmcode-Änderung muss genau ein Objekt berühren")?;
-    let ist = if snapshot::exists(adapter, soll).await? {
-        Some(snapshot::definition(adapter, kind, soll).await?)
+    let mut listings = snapshot::Listings::default();
+    let ist = if snapshot::exists_with(adapter, soll, &mut listings).await? {
+        Some(snapshot::definition_with(adapter, kind, soll, &mut listings).await?)
     } else {
         None
     };
@@ -429,7 +430,8 @@ pub(super) async fn precheck(
     let variances: std::collections::HashSet<&str> =
         plan.variances.iter().map(|v| v.id.as_str()).collect();
     let snapshots: Vec<Snapshot> = plan.variances.iter().map(|v| v.snapshot.clone()).collect();
-    snapshot::verify(adapter, c.kind, &snapshots)
+    let mut listings = snapshot::Listings::default();
+    snapshot::verify_with(adapter, c.kind, &snapshots, &mut listings)
         .await
         .map_err(|e| format!("Festgehaltene Abweichung hat sich verändert. {e}"))?;
     if let Some(missing) = plan.ahead.iter().find(|a| !ledger.contains(&a.change)) {
@@ -451,7 +453,7 @@ pub(super) async fn precheck(
         })
         .map(|o| o.snapshot.clone())
         .collect();
-    snapshot::verify(adapter, c.kind, &untouched).await
+    snapshot::verify_with(adapter, c.kind, &untouched, &mut listings).await
 }
 
 fn change_sql(c: &Connection, change: &PlannedChange, release: Option<&str>, run: &str) -> String {
@@ -473,12 +475,18 @@ async fn before(
     kind: DatabaseKind,
     change: &PlannedChange,
 ) -> Result<(), String> {
+    let mut listings = snapshot::Listings::default();
     for touch in &change.touches {
         match touch.expect.as_str() {
-            "definition" => snapshot::verify(adapter, kind, std::slice::from_ref(&touch.object))
-                .await
-                .map_err(|e| format!("{}: Vorher-Stand stimmt nicht. {e}", change.id))?,
-            "absent" => snapshot::verify_absent(adapter, &touch.object)
+            "definition" => snapshot::verify_with(
+                adapter,
+                kind,
+                std::slice::from_ref(&touch.object),
+                &mut listings,
+            )
+            .await
+            .map_err(|e| format!("{}: Vorher-Stand stimmt nicht. {e}", change.id))?,
+            "absent" => snapshot::verify_absent(adapter, &touch.object, &mut listings)
                 .await
                 .map_err(|e| format!("{}: {e}", change.id))?,
             "check" => {}
@@ -596,8 +604,9 @@ async fn run(
                 let last_step = index + 1 == count && !change_mode;
                 if c.kind==DatabaseKind::Postgres {
                     let session = transactions.versioning_adapter(&tx,pool.clone()).await?;
-                    snapshot::verify(session.as_ref(),c.kind,&settled_snapshots).await?;
-                    if last_step { snapshot::verify_removed(session.as_ref(),&plan.from_objects,&all_targets).await?; }
+                    let mut listings = snapshot::Listings::default();
+                    snapshot::verify_with(session.as_ref(),c.kind,&settled_snapshots,&mut listings).await?;
+                    if last_step { snapshot::verify_removed(session.as_ref(),&plan.from_objects,&all_targets,&mut listings).await?; }
                     for (id, snapshot) in &settled { transactions.execute(&tx,&object_sql(c,id,&control::hash(&snapshot.definition),None)).await?; }
                     if transactions.execute(&tx,&advance).await?.rows_affected!=Some(1) { return Err("Deployment-Sperre verloren".into()); }
                 }
@@ -607,8 +616,9 @@ async fn run(
                 committed = true;
                 journal(adapter.as_ref(),request,"commit_confirmed",json!({"release":release.id})).await?;
                 if c.kind==DatabaseKind::Oracle {
-                    snapshot::verify(adapter.as_ref(),c.kind,&settled_snapshots).await?;
-                    if last_step { snapshot::verify_removed(adapter.as_ref(),&plan.from_objects,&all_targets).await?; }
+                    let mut listings = snapshot::Listings::default();
+                    snapshot::verify_with(adapter.as_ref(),c.kind,&settled_snapshots,&mut listings).await?;
+                    if last_step { snapshot::verify_removed(adapter.as_ref(),&plan.from_objects,&all_targets,&mut listings).await?; }
                     let invalid = adapter.list_invalid_objects(Some(&c.schema)).await?;
                     if invalid.iter().any(|item| all_targets.iter().any(|o|o.name==item.name) || !invalid_before.iter().any(|old|old.name==item.name && old.object_type==item.object_type)) { return Err("Oracle enthält ungültige Objekte; vor dem Fortsetzen kompilieren und prüfen".into()); }
                     control::check_lock(c,&lock,&transactions).await?;

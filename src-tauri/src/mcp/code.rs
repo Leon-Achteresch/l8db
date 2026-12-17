@@ -4,8 +4,8 @@ use super::discovery::{glob, mask_hidden, resolve, Found, Missing, Notes, View};
 use super::insight::{cached_source, Excerpt};
 use super::redact::Redactor;
 use super::server::{
-    adapter, arg_str, audit, cap, check_read_sql, database_arg, find_connection, format_result,
-    qualified, run, scrub_error, with_database, Server,
+    arg_str, audit, cap, check_read_sql, database_arg, find_connection, format_result,
+    open_adapter, qualified, run, scrub_error, with_database, Server,
 };
 use crate::db::{self, DatabaseAdapter, DatabaseKind, QueryResult};
 use futures_util::{future::BoxFuture, stream::FuturesUnordered, StreamExt};
@@ -904,7 +904,7 @@ impl Server {
         let redactor = Redactor::new(&config.redaction, &connection.sensitive_columns());
         let index = self.schema_index(config, connection, &redactor).await?;
         check_read_sql(sql, connection, &index)?;
-        Ok((adapter(connection, &self.pool)?, redactor))
+        Ok((open_adapter(connection, &self.pool).await?, redactor))
     }
 
     async fn catalog_call(
@@ -970,7 +970,7 @@ impl Server {
                     arg_str(args, "name"),
                     config.max_chars,
                 )?;
-                let adapter = adapter(connection, &self.pool)?;
+                let adapter = open_adapter(connection, &self.pool).await?;
                 let text = cached_source(
                     config,
                     connection.kind,

@@ -330,14 +330,50 @@ pub fn only(mut config: McpConfig, wanted: &str) -> Result<McpConfig, String> {
     Ok(config)
 }
 
-fn read() -> McpConfig {
-    match std::fs::read(config_path()) {
+type Stamp = (PathBuf, std::time::SystemTime, u64);
+type Parsed = std::sync::Mutex<Option<(Stamp, McpConfig)>>;
+
+static PARSED: Parsed = std::sync::Mutex::new(None);
+
+fn parse(bytes: std::io::Result<Vec<u8>>) -> McpConfig {
+    match bytes {
         Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or(McpConfig {
             auto_issues: false,
             ..McpConfig::default()
         }),
         Err(_) => McpConfig::default(),
     }
+}
+
+fn read() -> McpConfig {
+    cached_read(&config_path(), &PARSED, parse)
+}
+
+fn stamp(path: &std::path::Path) -> Option<Stamp> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((path.to_path_buf(), meta.modified().ok()?, meta.len()))
+}
+
+fn cached_read(
+    path: &std::path::Path,
+    cache: &Parsed,
+    parse: fn(std::io::Result<Vec<u8>>) -> McpConfig,
+) -> McpConfig {
+    let Some(stamp) = stamp(path) else {
+        return parse(std::fs::read(path));
+    };
+    let mut cached = cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((seen, config)) = cached.as_ref() {
+        if *seen == stamp {
+            return config.clone();
+        }
+        super::secret_cache::forget_all();
+    }
+    let config = parse(std::fs::read(path));
+    *cached = Some((stamp, config.clone()));
+    config
 }
 
 pub fn load_error() -> Option<String> {
@@ -418,6 +454,9 @@ pub fn save(config: &McpConfig) -> Result<(), String> {
     }
     let json = serde_json::to_vec_pretty(config).map_err(|e| e.to_string())?;
     std::fs::write(&path, json).map_err(|e| format!("mcp.json schreiben: {e}"))?;
+    *PARSED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     restrict(&path);
     super::persist::prune(config);
     Ok(())
@@ -793,5 +832,81 @@ mod tests {
         assert!(validate(&config, &stored).is_ok());
         config.redaction.columns[0].pattern = "(".into();
         assert!(validate(&config, &stored).is_err());
+    }
+
+    #[test]
+    fn unchanged_config_file_is_parsed_once() {
+        static PARSES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        fn counted(bytes: std::io::Result<Vec<u8>>) -> McpConfig {
+            PARSES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            parse(bytes)
+        }
+        let parses = || PARSES.load(std::sync::atomic::Ordering::SeqCst);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mcp.json");
+        let cache: Parsed = std::sync::Mutex::new(None);
+        std::fs::write(&path, r#"{"enabled":true}"#).unwrap();
+        for _ in 0..5 {
+            assert!(cached_read(&path, &cache, counted).enabled);
+        }
+        assert_eq!(parses(), 1);
+
+        std::fs::write(&path, r#"{"enabled":false}"#).unwrap();
+        assert!(!cached_read(&path, &cache, counted).enabled);
+        assert_eq!(parses(), 2);
+
+        std::fs::write(&path, r#"{"enabled":true }"#).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(5))
+            .unwrap();
+        assert!(cached_read(&path, &cache, counted).enabled);
+        assert_eq!(parses(), 3);
+
+        std::fs::remove_file(&path).unwrap();
+        assert!(!cached_read(&path, &cache, counted).enabled);
+        assert_eq!(parses(), 4);
+    }
+
+    #[test]
+    fn perf_cached_config_load_skips_parsing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mcp.json");
+        let config = McpConfig {
+            enabled: true,
+            connections: (0..200)
+                .map(|index| shared(&format!("orders-{index}"), true, true))
+                .collect(),
+            ..McpConfig::default()
+        };
+        std::fs::write(&path, serde_json::to_vec_pretty(&config).unwrap()).unwrap();
+        let measure = |cached: bool| {
+            let cache: Parsed = std::sync::Mutex::new(None);
+            let mut samples: Vec<std::time::Duration> = (0..200)
+                .map(|_| {
+                    let started = std::time::Instant::now();
+                    let loaded = if cached {
+                        cached_read(&path, &cache, parse)
+                    } else {
+                        parse(std::fs::read(&path))
+                    };
+                    assert_eq!(loaded.connections.len(), 200);
+                    started.elapsed()
+                })
+                .collect();
+            samples.sort();
+            (samples[100], samples[190])
+        };
+        let (before, before_p95) = measure(false);
+        let (after, after_p95) = measure(true);
+        eprintln!(
+            "mcp config load: 200 connections, 200 loads, read+parse median {before:?} p95 {before_p95:?}, stat cache median {after:?} p95 {after_p95:?}"
+        );
+        assert!(
+            std::env::var_os("CI").is_some() || after < before,
+            "{after:?} vs {before:?}"
+        );
     }
 }

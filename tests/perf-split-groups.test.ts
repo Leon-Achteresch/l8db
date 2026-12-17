@@ -1,6 +1,7 @@
 import { expect, mock, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { shallow } from "zustand/shallow";
 import { measureScenario, reportScenario } from "../scripts/performance-report";
 
 const invocations: string[] = [];
@@ -34,6 +35,7 @@ const {
   openDetached,
   parkedViews,
   standaloneTabs,
+  tabBarTabsSelector,
   useSplitView,
 } = await import("../src/lib/split-view");
 const { resolveDrop } = await import("../src/lib/tab-drop");
@@ -265,6 +267,8 @@ test("tab environment and transaction markers stay cheap with 200 tabs over 20 c
     { id: "prod", name: "Prod", pattern: "db-prod-*", environment: "production" as const },
   ];
   useConnectionsStore.setState({ connections, hostGroupRules, activeId: "env0" });
+  const { useProvidersStore } = await import("../src/lib/providers");
+  useProvidersStore.setState({ loaded: true });
   invocations.length = 0;
   const local = Array.from({ length: 180 }, (_, index) =>
     index % 2
@@ -373,4 +377,51 @@ test("tab environment and transaction markers stay cheap with 200 tabs over 20 c
   expect(render.p95Ms).toBeLessThan(40);
   expect(focus.p95Ms / 100).toBeLessThan(0.5);
   expect(closeAll.p95Ms).toBeLessThan(20);
+});
+
+test("SQL edits keep pane tabs and saved-query open ids stable", async () => {
+  const { openQueryIds } = await import(
+    "../src/features/sidebar/app-sidebar-panel/saved-queries-list"
+  );
+  const tabs = Array.from({ length: 40 }, (_, index) => ({
+    kind: "query" as const,
+    id: `pq${index}`,
+    title: `ORDERS ${index}`,
+    sql: "SELECT 1",
+  }));
+  useTableTabs.setState({ tabs, tabsByConnection: {} });
+  useSplitView.setState({ panes: [tabKey(tabs[0]), tabKey(tabs[1])], focusedPane: 0 });
+  const selectPaneTabs = [tabBarTabsSelector(), tabBarTabsSelector()];
+  const shown = selectPaneTabs.map((select) => select(useTableTabs.getState()));
+  let shownIds = openQueryIds(useTableTabs.getState());
+  let paneStable = 0;
+  let idsStable = 0;
+  let typed = 0;
+  const edit = await measureScenario(() => {
+    for (let index = 0; index < 200; index++) {
+      useTableTabs.getState().updateQuerySql(`pq${index % 2}`, `SELECT ${typed++}`);
+      const state = useTableTabs.getState();
+      if (selectPaneTabs.every((select, pane) => select(state) === shown[pane])) paneStable++;
+      const ids = openQueryIds(state);
+      if (shallow(shownIds, ids)) idsStable++;
+      else shownIds = ids;
+    }
+  });
+  useTableTabs.setState({ tabs: tabs.slice(1) });
+  const afterClose = selectPaneTabs[0](useTableTabs.getState());
+  const idsAfterClose = openQueryIds(useTableTabs.getState());
+
+  await reportScenario("split-pane-sql-edits", {
+    tabs: tabs.length,
+    panes: 2,
+    edits: 200,
+    edit,
+    paneStable,
+    idsStable,
+  });
+  expect(paneStable).toBe(200 * 11);
+  expect(idsStable).toBe(200 * 11);
+  expect(afterClose).not.toBe(shown[0]);
+  expect(idsAfterClose).toHaveLength(39);
+  expect(edit.p95Ms).toBeLessThan(200);
 });

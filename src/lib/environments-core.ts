@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { type HostGroupRule, matchingHostRule } from "@/lib/connection-groups";
 import type { ConnectionEnvironment, SavedConnection } from "@/lib/connections";
 import { useConnectionsStore } from "@/lib/connections/store";
+import { useOrganizationStore } from "@/lib/organization-state";
 import { useSettingsStore } from "@/lib/settings";
 
 export interface EnvironmentInfo {
@@ -40,12 +41,21 @@ export function connectionsLeavingProduction<T extends EnvironmentTarget>(
 ): T[] {
   return connections.filter(
     (connection) =>
-      connectionEnvironment(connection, before) === "production" &&
-      connectionEnvironment(connection, after) !== "production",
+      configuredEnvironment(connection, before) === "production" &&
+      configuredEnvironment(connection, after) !== "production",
   );
 }
 
 export function connectionEnvironment(
+  connection: EnvironmentTarget | null | undefined,
+  rules?: HostGroupRule[],
+  exempt = useOrganizationStore.getState().policy?.ignoreProduction,
+): ConnectionEnvironment | null {
+  const environment = configuredEnvironment(connection, rules);
+  return environment === "production" && exempt ? null : environment;
+}
+
+export function configuredEnvironment(
   connection: EnvironmentTarget | null | undefined,
   rules: HostGroupRule[] = useConnectionsStore.getState().hostGroupRules,
 ): ConnectionEnvironment | null {
@@ -108,7 +118,8 @@ export function useConnectionEnvironment(
   connection: EnvironmentTarget | null | undefined,
 ): EnvironmentInfo | null {
   const rules = useConnectionsStore((state) => state.hostGroupRules);
-  return environmentInfo(connectionEnvironment(connection, rules));
+  const exempt = useOrganizationStore((state) => state.policy?.ignoreProduction);
+  return environmentInfo(connectionEnvironment(connection, rules, exempt));
 }
 
 export function useWriteModeRemaining(id: string | null | undefined): number | null {

@@ -1088,6 +1088,56 @@ pub(crate) async fn run_simple_query(
     Ok(result.finish(start))
 }
 
+pub(crate) async fn run_simple_text(
+    client: &tokio_postgres::Client,
+    sql: &str,
+) -> Result<super::TextRows, String> {
+    let failed = |error| copy_hint(sql, map_pg_err(error));
+    let messages = client.simple_query_raw(sql).await.map_err(failed)?;
+    futures_util::pin_mut!(messages);
+    let limit = super::execution::row_limit();
+    let mut out = super::TextRows::default();
+    let mut described = false;
+    let mut collecting = false;
+    while let Some(message) = messages.try_next().await.map_err(failed)? {
+        match message {
+            SimpleQueryMessage::RowDescription(columns) => {
+                collecting = !described;
+                if collecting {
+                    out.columns = super::unique_column_names(
+                        columns.iter().map(|c| c.name().to_string()).collect(),
+                    );
+                    described = true;
+                }
+            }
+            SimpleQueryMessage::Row(row) => {
+                if !described {
+                    out.columns = super::unique_column_names(
+                        row.columns().iter().map(|c| c.name().to_string()).collect(),
+                    );
+                    described = true;
+                    collecting = true;
+                }
+                if !collecting {
+                    continue;
+                }
+                if out.rows.len() >= limit {
+                    out.truncated = true;
+                    continue;
+                }
+                out.rows.push(
+                    (0..out.columns.len())
+                        .map(|index| row.try_get(index).ok().flatten().map(str::to_string))
+                        .collect(),
+                );
+            }
+            SimpleQueryMessage::CommandComplete(_) => collecting = false,
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
 async fn run_simple_query_json(
     client: &tokio_postgres::Client,
     sql: &str,

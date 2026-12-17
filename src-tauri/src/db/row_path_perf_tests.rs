@@ -10,11 +10,24 @@ struct Counting;
 
 static ALLOCATIONS: AtomicU64 = AtomicU64::new(0);
 
+thread_local! {
+    static THREAD_ALLOCATIONS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+pub(crate) fn thread_allocations() -> u64 {
+    THREAD_ALLOCATIONS.with(std::cell::Cell::get)
+}
+
+fn count_allocation() {
+    ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+    THREAD_ALLOCATIONS.with(|count| count.set(count.get() + 1));
+}
+
 // SAFETY: every method forwards its arguments unchanged to MiMalloc, which upholds GlobalAlloc
 unsafe impl GlobalAlloc for Counting {
     // SAFETY: the caller's layout goes unchanged to MiMalloc::alloc
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+        count_allocation();
         mimalloc::MiMalloc.alloc(layout)
     }
     // SAFETY: ptr came from MiMalloc via alloc/realloc above with this same layout
@@ -23,7 +36,7 @@ unsafe impl GlobalAlloc for Counting {
     }
     // SAFETY: ptr came from MiMalloc via alloc/realloc above, layout and size pass through unchanged
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+        count_allocation();
         mimalloc::MiMalloc.realloc(ptr, layout, size)
     }
 }

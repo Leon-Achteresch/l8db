@@ -6,7 +6,7 @@ import {
   type OnChangeFn,
   type SortingState,
 } from "@tanstack/react-table";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { DataTableColumnSettings } from "@/features/table/data-table-column-settings";
 import { DataTableHeaderCell } from "@/features/table/data-table-header-cell";
@@ -99,6 +99,30 @@ export function useTableHeader({
     compiledFilter,
     applyColumnFilter,
   } = filter;
+  const changeFilterOpen = useCallback(
+    (columnId: string, open: boolean) => setFilterColumn(open ? columnId : null),
+    [setFilterColumn],
+  );
+  const hideColumn = useCallback(
+    (columnId: string) => setHidden(toggleHiddenColumn(order, hidden, columnId)),
+    [setHidden, order, hidden],
+  );
+  const togglePin = useCallback(
+    (columnId: string) => setPinned(togglePinnedColumn(order, pinned, columnId)),
+    [setPinned, order, pinned],
+  );
+  const activeFilter = useMemo(
+    () =>
+      filterColumn === null
+        ? null
+        : {
+            operator: filterOperator,
+            value: filterValue,
+            compiled: compiledFilter,
+            apply: applyColumnFilter,
+          },
+    [filterColumn, filterOperator, filterValue, compiledFilter, applyColumnFilter],
+  );
   return useMemo(
     () => (
       <thead className="select-none" role={columnWindow.enabled ? "rowgroup" : undefined}>
@@ -154,34 +178,32 @@ export function useTableHeader({
                   key={header.id}
                   gridColumn={gridColumn}
                   header={header}
+                  size={header.getSize()}
+                  resizing={header.column.getIsResizing()}
+                  pinnedOffset={
+                    header.column.getIsPinned() === "left" ? header.column.getStart("left") : null
+                  }
+                  typeInfo={typeInfoByColumn.get(header.id)}
                   isFetching={isFetching}
                   sorting={sorting}
                   onSortingChange={onSortingChange}
-                  filterOpen={filterColumn === header.id}
-                  onFilterOpenChange={(open) => {
-                    if (open) setFilterColumn(header.id);
-                    else setFilterColumn(null);
-                  }}
-                  filterOperator={filterOperator}
+                  filter={filterColumn === header.id ? activeFilter : null}
+                  onFilterOpenChange={changeFilterOpen}
                   onFilterOperatorChange={setFilterOperator}
-                  filterValue={filterValue}
                   onFilterValueChange={setFilterValue}
-                  compiledFilter={filterColumn === header.id ? compiledFilter : ""}
                   filterOperators={filterOperators}
-                  dateFilter={typeInfoByColumn.get(header.id)?.kind === "date"}
                   filterPrefix={filterPrefix}
                   onApplyFilter={
                     !filterableColumns || filterableColumns.includes(header.id)
                       ? onApplyFilter
                       : undefined
                   }
-                  onApplyColumnFilter={applyColumnFilter}
-                  onHideColumn={() => setHidden(toggleHiddenColumn(order, hidden, header.id))}
+                  onHideColumn={hideColumn}
                   canHide={visibleDataColumns.length > 1}
                   isPinned={pinnedSet.has(header.id)}
-                  onTogglePin={() => setPinned(togglePinnedColumn(order, pinned, header.id))}
-                  onCopyColumn={() => copyColumnValues(header.id)}
-                  onAutosize={() => autosizeColumn(header.id)}
+                  onTogglePin={togglePin}
+                  onCopyColumn={copyColumnValues}
+                  onAutosize={autosizeColumn}
                 />
               );
             })}
@@ -201,10 +223,17 @@ export function useTableHeader({
       hidden,
       pinned,
       isCustomized,
+      togglingColumn,
+      handleColumnToggle,
       setHidden,
       setOrder,
       reset,
       setPinned,
+      hideColumn,
+      togglePin,
+      changeFilterOpen,
+      setFilterOperator,
+      setFilterValue,
       copyColumnNames,
       copyColumnValues,
       autosizeColumn,
@@ -222,14 +251,11 @@ export function useTableHeader({
       sorting,
       onSortingChange,
       filterColumn,
-      filterOperator,
-      filterValue,
-      compiledFilter,
+      activeFilter,
       onApplyFilter,
       filterableColumns,
       filterOperators,
       filterPrefix,
-      applyColumnFilter,
       pinnedSet,
     ],
   );

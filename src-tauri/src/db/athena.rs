@@ -538,6 +538,32 @@ impl DatabaseAdapter for AthenaAdapter {
         Ok(table_columns(&meta))
     }
 
+    async fn list_schema_columns_detailed(
+        &self,
+        schema: &str,
+    ) -> Result<Vec<(String, DetailedColumnInfo)>, String> {
+        let tables = self
+            .paged(
+                "ListTableMetadata",
+                json!({"CatalogName": self.catalog, "DatabaseName": schema, "MaxResults": 50}),
+                "TableMetadataList",
+            )
+            .await?;
+        Ok(tables
+            .iter()
+            .flat_map(|meta| {
+                let name = meta
+                    .get("Name")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                table_columns(meta)
+                    .into_iter()
+                    .map(move |column| (name.clone(), column))
+            })
+            .collect())
+    }
+
     async fn table_comment(&self, schema: &str, table: &str) -> Result<Option<String>, String> {
         let meta = self.table_metadata(schema, table).await?;
         Ok(meta
@@ -896,6 +922,74 @@ mod tests {
             ),
             log,
         )
+    }
+
+    #[tokio::test]
+    async fn er_schema_reads_table_metadata_in_pages() {
+        let meta = |n: usize| {
+            json!({
+                "Name": format!("events_{n:02}"),
+                "Columns": [
+                    {"Name": "id", "Type": "bigint"},
+                    {"Name": "payload", "Type": "string", "Comment": "Rohdaten"}
+                ],
+                "PartitionKeys": [{"Name": "day", "Type": "date"}]
+            })
+        };
+        let server = crate::db::http_mock::start(move |req| {
+            let request = req.json();
+            let body = match req.header("x-amz-target").unwrap_or_default() {
+                "AmazonAthena.ListTableMetadata" => {
+                    json!({"TableMetadataList": (0..50).map(meta).collect::<Vec<_>>()})
+                }
+                "AmazonAthena.GetTableMetadata" => {
+                    let name = request["TableName"].as_str().unwrap_or_default();
+                    let n: usize = name.trim_start_matches("events_").parse().unwrap();
+                    json!({"TableMetadata": meta(n)})
+                }
+                _ => json!({}),
+            };
+            (200, body.to_string().into())
+        });
+        let url = format!(
+            "athena://AKID:secret@eu-central-1/AwsDataCatalog?endpoint={}",
+            server.base.replace(':', "%3A").replace('/', "%2F")
+        );
+        let adapter = AthenaAdapter::new(&url, None, String::new()).unwrap();
+        let er = adapter.get_er_schema(Some("lake")).await.unwrap();
+        let batched = server.requests().len();
+        let mut expected = Vec::new();
+        for table in adapter.list_tables(Some("lake")).await.unwrap() {
+            let columns = adapter
+                .list_table_columns_detailed(&table.schema, &table.name)
+                .await
+                .unwrap();
+            expected.push((
+                table.name,
+                columns
+                    .into_iter()
+                    .map(|c| (c.name, c.data_type, c.is_nullable))
+                    .collect::<Vec<_>>(),
+            ));
+        }
+        let per_table = server.requests().len() - batched;
+        let actual: Vec<_> = er
+            .tables
+            .into_iter()
+            .map(|t| {
+                (
+                    t.name,
+                    t.columns
+                        .into_iter()
+                        .map(|c| (c.name, c.data_type, c.is_nullable))
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .collect();
+        eprintln!("Athena ER-Schema 50 Tabellen: {batched} Anfragen, je Tabelle {per_table}");
+        assert_eq!((batched, per_table), (2, 51));
+        assert_eq!(actual.len(), 50);
+        assert_eq!(actual, expected);
     }
 
     #[tokio::test]

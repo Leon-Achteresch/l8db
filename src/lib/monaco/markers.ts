@@ -1,12 +1,8 @@
 import * as monaco from "monaco-editor/editor/editor.api";
 import { useConnectionsStore } from "@/lib/connections";
-import {
-  impactCallMarkers,
-  lintPlsql,
-  type SqlMarker,
-  sqlErrorMarkers,
-} from "@/lib/sql-diagnostics";
+import { impactCallMarkers, type SqlMarker, sqlErrorMarkers } from "@/lib/sql-diagnostics";
 import { activeConnectionKind } from "./format";
+import { lintPlsqlModel } from "./sql-analysis-runner";
 
 function setSqlMarkers(model: monaco.editor.ITextModel, owner: string, markers: SqlMarker[]) {
   const length = model.getValueLength();
@@ -64,11 +60,22 @@ export function showSqlError(
 export function attachPlsqlLint(editor: monaco.editor.IStandaloneCodeEditor): monaco.IDisposable {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let kind = activeConnectionKind();
+  let request = 0;
+  let disposed = false;
   const run = () => {
     const model = editor.getModel();
     if (!model) return;
+    const current = ++request;
     const enabled = kind === "oracle" && ["sql", "plsql"].includes(model.getLanguageId());
-    setSqlMarkers(model, "l8db-plsql-lint", enabled ? lintPlsql(model.getValue()) : []);
+    const markers = enabled ? lintPlsqlModel(model) : [];
+    if (!(markers instanceof Promise)) {
+      setSqlMarkers(model, "l8db-plsql-lint", markers);
+      return;
+    }
+    void markers.then((result) => {
+      if (result && !disposed && current === request && editor.getModel() === model)
+        setSqlMarkers(model, "l8db-plsql-lint", result);
+    });
   };
   run();
   const changeSub = editor.onDidChangeModelContent(() => {
@@ -83,6 +90,7 @@ export function attachPlsqlLint(editor: monaco.editor.IStandaloneCodeEditor): mo
   });
   return {
     dispose() {
+      disposed = true;
       clearTimeout(timer);
       changeSub.dispose();
       unsubscribe();

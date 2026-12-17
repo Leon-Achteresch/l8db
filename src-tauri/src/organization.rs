@@ -2,7 +2,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -98,6 +99,7 @@ pub struct Status {
     pub server_keys: Vec<String>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub server_source: String,
+    pub ignore_production: bool,
 }
 
 #[cfg(windows)]
@@ -403,6 +405,10 @@ fn accepted(key: &str, value: &Value, setting: bool) -> bool {
 
 pub(crate) fn overlay(mut status: Status, server: &Value, source: &str) -> Status {
     let mut keys = Vec::new();
+    let local = &status.policy.settings;
+    let production_locked = local.production_read_only.is_some()
+        || local.production_confirm_commit.is_some()
+        || local.production_auto_rollback.is_some();
     let explicit = [
         status.explicit.allow_ai,
         status.explicit.allow_extensions,
@@ -443,6 +449,10 @@ pub(crate) fn overlay(mut status: Status, server: &Value, source: &str) -> Statu
             keys.append(&mut added);
         }
     }
+    if server["ignoreProduction"] == true && !production_locked {
+        status.ignore_production = true;
+        keys.push("ignoreProduction".into());
+    }
     if keys.is_empty() {
         return status;
     }
@@ -460,17 +470,82 @@ pub(crate) fn overlay(mut status: Status, server: &Value, source: &str) -> Statu
 }
 
 type Cached = Option<(Instant, Result<Arc<Status>, String>)>;
+type Reader = fn() -> Result<Arc<Status>, String>;
 
-fn cached_status(
-    cache: &mut Cached,
+const POLICY_TTL: Duration = Duration::from_secs(60);
+
+struct Policies {
+    cache: Mutex<Cached>,
+    refreshing: AtomicBool,
+}
+
+impl Policies {
+    const fn new() -> Self {
+        Self {
+            cache: Mutex::new(None),
+            refreshing: AtomicBool::new(false),
+        }
+    }
+}
+
+static POLICIES: Policies = Policies::new();
+
+struct Refreshing(&'static AtomicBool);
+
+impl Drop for Refreshing {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+fn revalidate(policies: &'static Policies, seen: Instant, read: Reader) {
+    if policies
+        .refreshing
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+    let refreshing = Refreshing(&policies.refreshing);
+    let job = move || {
+        let _refreshing = refreshing;
+        let result = read();
+        let mut cache = policies
+            .cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if cache.as_ref().is_some_and(|(at, _)| *at == seen) {
+            *cache = Some((Instant::now(), result));
+        }
+    };
+    match tokio::runtime::Handle::try_current() {
+        Ok(runtime) => drop(runtime.spawn_blocking(job)),
+        Err(_) => {
+            if let Err(error) = std::thread::Builder::new()
+                .name("policy-refresh".into())
+                .spawn(job)
+            {
+                log::warn!("IT-Richtlinie nicht im Hintergrund aktualisiert: {error}");
+            }
+        }
+    }
+}
+
+fn shared_status(
+    policies: &'static Policies,
     refresh: bool,
-    read: impl FnOnce() -> Result<Arc<Status>, String>,
+    read: Reader,
 ) -> Result<Arc<Status>, String> {
+    let mut cache = policies
+        .cache
+        .lock()
+        .map_err(|_| "IT-Richtlinie nicht verfügbar")?;
     if !refresh {
         if let Some((at, status)) = cache.as_ref() {
-            if at.elapsed() < Duration::from_secs(60) {
-                return status.clone();
+            if at.elapsed() >= POLICY_TTL {
+                revalidate(policies, *at, read);
             }
+            return status.clone();
         }
     }
     let result = read();
@@ -478,24 +553,21 @@ fn cached_status(
     result
 }
 
+fn read_current() -> Result<Arc<Status>, String> {
+    let path = policy_path()?;
+    #[cfg(windows)]
+    let native = crate::group_policy::read().map(|document| document.map(group_policy));
+    #[cfg(target_os = "macos")]
+    let native = profile(Path::new(PROFILE), true);
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let native = Ok(None);
+    load(&path, read(&path, true), native)
+        .map(crate::team_server::policy::applied)
+        .map(Arc::new)
+}
+
 pub fn current(refresh: bool) -> Result<Arc<Status>, String> {
-    static CACHE: OnceLock<Mutex<Cached>> = OnceLock::new();
-    let mut cache = CACHE
-        .get_or_init(Default::default)
-        .lock()
-        .map_err(|_| "IT-Richtlinie nicht verfügbar")?;
-    cached_status(&mut cache, refresh, || {
-        let path = policy_path()?;
-        #[cfg(windows)]
-        let native = crate::group_policy::read().map(|document| document.map(group_policy));
-        #[cfg(target_os = "macos")]
-        let native = profile(Path::new(PROFILE), true);
-        #[cfg(not(any(windows, target_os = "macos")))]
-        let native = Ok(None);
-        load(&path, read(&path, true), native)
-            .map(crate::team_server::policy::applied)
-            .map(Arc::new)
-    })
+    shared_status(&POLICIES, refresh, read_current)
 }
 
 pub fn authorize(command: &str) -> Result<(), String> {
@@ -1041,12 +1113,13 @@ mod tests {
         samples.sort();
         assert!(samples[7] < Duration::from_millis(100));
         let cached = Arc::new(read(&path, false).unwrap());
-        let mut cache = Some((Instant::now(), Ok(cached.clone())));
+        let policies: &'static Policies = Box::leak(Box::new(Policies::new()));
+        *policies.cache.lock().unwrap() = Some((Instant::now(), Ok(cached.clone())));
         let start = Instant::now();
         for _ in 0..10000 {
             assert!(Arc::ptr_eq(
                 &cached,
-                &cached_status(&mut cache, false, || panic!(
+                &shared_status(policies, false, || panic!(
                     "cached access read the file again"
                 ))
                 .unwrap()
@@ -1055,5 +1128,147 @@ mod tests {
         let cached_time = start.elapsed();
         assert!(cached_time < Duration::from_millis(100));
         eprintln!("organization policy: 2000 profiles, {} bytes, median {:?}, p95 {:?}; 10000 cached accesses {:?}, shared Arc, no database requests or background tasks", source.len(), samples[7], samples[14], cached_time);
+    }
+
+    #[test]
+    fn organization_policy_expired_cache_is_served_while_one_background_refresh_runs() {
+        static READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        fn slow() -> Result<Arc<Status>, String> {
+            READS.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(50));
+            let mut status = Status::default();
+            status.policy.allow_ai = false;
+            Ok(Arc::new(status))
+        }
+        fn wait_idle(policies: &Policies) {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while policies.refreshing.load(Ordering::Acquire) && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(!policies.refreshing.load(Ordering::Acquire));
+        }
+        let policies: &'static Policies = Box::leak(Box::new(Policies::new()));
+        let stale = Arc::new(Status::default());
+        assert!(stale.policy.allow_ai);
+        *policies.cache.lock().unwrap() = Some((
+            Instant::now() - POLICY_TTL - Duration::from_secs(1),
+            Ok(stale.clone()),
+        ));
+        let samples: Vec<Duration> = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..8)
+                .map(|_| {
+                    scope.spawn(|| {
+                        (0..25)
+                            .map(|_| {
+                                let started = Instant::now();
+                                let status = shared_status(policies, false, slow).unwrap();
+                                let elapsed = started.elapsed();
+                                if status.policy.allow_ai {
+                                    assert!(Arc::ptr_eq(&status, &stale));
+                                }
+                                elapsed
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            workers
+                .into_iter()
+                .flat_map(|worker| worker.join().unwrap())
+                .collect()
+        });
+        wait_idle(policies);
+        assert_eq!(READS.load(Ordering::SeqCst), 1);
+        let refreshed = shared_status(policies, false, slow).unwrap();
+        assert!(!refreshed.policy.allow_ai);
+        assert_eq!(READS.load(Ordering::SeqCst), 1);
+        let mut samples = samples;
+        samples.sort();
+        let (median, p95) = (
+            samples[samples.len() / 2],
+            samples[samples.len() * 95 / 100],
+        );
+        eprintln!(
+            "organization policy SWR: 8 threads x 25 calls after TTL expiry, reader 50 ms, 1 background read, median {median:?} p95 {p95:?}"
+        );
+        assert!(
+            std::env::var_os("CI").is_some() || p95 < Duration::from_millis(2),
+            "{p95:?}"
+        );
+
+        assert!(!shared_status(policies, true, slow).unwrap().policy.allow_ai);
+        assert_eq!(READS.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn organization_policy_cold_load_and_panicking_refresh_stay_safe() {
+        static PANICS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        fn denied() -> Result<Arc<Status>, String> {
+            Err("Richtlinie ungültig".into())
+        }
+        fn broken() -> Result<Arc<Status>, String> {
+            PANICS.fetch_add(1, Ordering::SeqCst);
+            panic!("reader failed")
+        }
+        let policies: &'static Policies = Box::leak(Box::new(Policies::new()));
+        assert!(shared_status(policies, false, denied).is_err());
+        assert!(shared_status(policies, false, broken).is_err());
+        assert_eq!(PANICS.load(Ordering::SeqCst), 0);
+
+        policies.cache.lock().unwrap().as_mut().unwrap().0 =
+            Instant::now() - POLICY_TTL - Duration::from_secs(1);
+        assert!(shared_status(policies, false, broken).is_err());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while policies.refreshing.load(Ordering::Acquire) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!policies.refreshing.load(Ordering::Acquire));
+        assert!(shared_status(policies, false, broken).is_err());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while PANICS.load(Ordering::SeqCst) < 2 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(PANICS.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn organization_policy_background_refresh_keeps_a_newer_forced_read() {
+        fn late() -> Result<Arc<Status>, String> {
+            std::thread::sleep(Duration::from_millis(100));
+            Ok(Arc::new(Status::default()))
+        }
+        fn fresh() -> Result<Arc<Status>, String> {
+            let mut status = Status::default();
+            status.policy.allow_ai = false;
+            Ok(Arc::new(status))
+        }
+        let policies: &'static Policies = Box::leak(Box::new(Policies::new()));
+        *policies.cache.lock().unwrap() = Some((
+            Instant::now() - POLICY_TTL - Duration::from_secs(1),
+            Ok(Arc::new(Status::default())),
+        ));
+        assert!(
+            shared_status(policies, false, late)
+                .unwrap()
+                .policy
+                .allow_ai
+        );
+        assert!(
+            !shared_status(policies, true, fresh)
+                .unwrap()
+                .policy
+                .allow_ai
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while policies.refreshing.load(Ordering::Acquire) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!policies.refreshing.load(Ordering::Acquire));
+        assert!(
+            !shared_status(policies, false, late)
+                .unwrap()
+                .policy
+                .allow_ai
+        );
     }
 }

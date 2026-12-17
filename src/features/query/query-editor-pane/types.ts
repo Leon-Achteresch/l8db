@@ -41,7 +41,8 @@ export interface EditorHighlight {
 export interface QueryEditorPaneProps {
   value: string;
   language?: "sql" | "json" | "mongodb" | "redis";
-  onChange: (value: string) => void;
+  onChange?: (value: string) => void;
+  onLazyChange?: (read: () => string) => void;
   onRun: () => void;
   onSave?: () => void;
   onRunSelection?: () => void;
@@ -49,6 +50,7 @@ export interface QueryEditorPaneProps {
   onCheck?: () => void;
   onPreview?: () => void;
   onSelectionChange?: (selectedText: string) => void;
+  onLazySelectionChange?: (read: () => string) => void;
   onCursorChange?: (offset: number) => void;
   onPositionChange?: (position: EditorPosition) => void;
   highlight?: EditorHighlight | null;

@@ -13,6 +13,7 @@ pub mod store;
 pub mod vars;
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use chrono::{DateTime, Utc};
@@ -28,12 +29,18 @@ use runtime::{rfc3339, AutomationEvent, RunRequest, Services};
 use store::Store;
 
 pub static APP_SERVICES: OnceLock<Services> = OnceLock::new();
+static APP_FAILURE: OnceLock<String> = OnceLock::new();
+static APP_READY: tokio::sync::Notify = tokio::sync::Notify::const_new();
+static APP_STARTED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default)]
 pub struct AutomationState {
     pub services: OnceLock<Services>,
     pub failure: OnceLock<String>,
+    ready: tokio::sync::Notify,
 }
+
+const STARTUP_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -78,6 +85,11 @@ pub fn services_from_app(app: &AppHandle) -> Result<Services, String> {
     })
 }
 
+pub fn spawn_init(app: AppHandle) {
+    APP_STARTED.store(true, Ordering::Release);
+    tauri::async_runtime::spawn_blocking(move || init(&app));
+}
+
 pub fn init(app: &AppHandle) {
     let state = app.state::<AutomationState>();
     match services_from_app(app) {
@@ -89,20 +101,47 @@ pub fn init(app: &AppHandle) {
         }
         Err(error) => {
             log::error!("Automatisierung nicht verfügbar: {error}");
+            let _ = APP_FAILURE.set(error.clone());
             let _ = state.failure.set(error);
         }
     }
+    state.ready.notify_waiters();
+    APP_READY.notify_waiters();
 }
 
-fn services(state: &tauri::State<'_, AutomationState>) -> Result<Services, String> {
-    if let Some(services) = state.services.get() {
-        return Ok(services.clone());
+pub async fn app_services() -> Option<Result<Services, String>> {
+    if !APP_STARTED.load(Ordering::Acquire) {
+        return None;
     }
-    Err(state
-        .failure
-        .get()
-        .cloned()
-        .unwrap_or_else(|| "Automatisierung wird gestartet. Bitte gleich erneut versuchen.".into()))
+    Some(ready(&APP_SERVICES, &APP_FAILURE, &APP_READY).await)
+}
+
+async fn services(state: &AutomationState) -> Result<Services, String> {
+    ready(&state.services, &state.failure, &state.ready).await
+}
+
+async fn ready(
+    services: &OnceLock<Services>,
+    failure: &OnceLock<String>,
+    notify: &tokio::sync::Notify,
+) -> Result<Services, String> {
+    let ready = async {
+        loop {
+            let notified = notify.notified();
+            if let Some(services) = services.get() {
+                return Ok(services.clone());
+            }
+            if let Some(failure) = failure.get() {
+                return Err(failure.clone());
+            }
+            notified.await;
+        }
+    };
+    tokio::time::timeout(STARTUP_WAIT, ready)
+        .await
+        .unwrap_or_else(|_| {
+            Err("Automatisierung wird gestartet. Bitte gleich erneut versuchen.".into())
+        })
 }
 
 async fn summaries(services: &Services, ids: &[String]) -> Result<Vec<TaskSummary>, String> {
@@ -144,7 +183,7 @@ pub async fn automation_sync_connections(
     state: tauri::State<'_, AutomationState>,
     connections: Vec<AutomationConnection>,
 ) -> Result<(), String> {
-    let services = services(&state)?;
+    let services = services(&state).await?;
     let connections = connections
         .into_iter()
         .filter(|connection| !connection.id.trim().is_empty())
@@ -159,7 +198,7 @@ pub async fn automation_sync_connections(
 pub async fn automation_list_tasks(
     state: tauri::State<'_, AutomationState>,
 ) -> Result<Vec<TaskSummary>, String> {
-    services(&state)?.store.list_tasks().await
+    services(&state).await?.store.list_tasks().await
 }
 
 #[tauri::command]
@@ -167,7 +206,8 @@ pub async fn automation_get_task(
     state: tauri::State<'_, AutomationState>,
     id: String,
 ) -> Result<Task, String> {
-    services(&state)?
+    services(&state)
+        .await?
         .store
         .get_task(&id)
         .await?
@@ -180,7 +220,7 @@ pub async fn automation_save_task(
     mut task: Task,
     expected_revision: Option<u64>,
 ) -> Result<TaskSummary, String> {
-    let services = services(&state)?;
+    let services = services(&state).await?;
     task.needs_review = false;
     let saved = services.store.save_task(task, expected_revision).await?;
     scheduler::reschedule(&services, &saved.id).await;
@@ -193,7 +233,7 @@ pub async fn automation_delete_tasks(
     state: tauri::State<'_, AutomationState>,
     ids: Vec<String>,
 ) -> Result<(), String> {
-    let services = services(&state)?;
+    let services = services(&state).await?;
     services.store.delete_tasks(&ids).await?;
     changed(&services, ids);
     Ok(())
@@ -204,7 +244,7 @@ pub async fn automation_duplicate_task(
     state: tauri::State<'_, AutomationState>,
     id: String,
 ) -> Result<TaskSummary, String> {
-    let services = services(&state)?;
+    let services = services(&state).await?;
     let copy = services.store.duplicate_task(&id).await?;
     changed(&services, vec![copy.id.clone()]);
     summary(&services, &copy.id).await
@@ -216,7 +256,7 @@ pub async fn automation_set_enabled(
     ids: Vec<String>,
     enabled: bool,
 ) -> Result<Vec<TaskSummary>, String> {
-    let services = services(&state)?;
+    let services = services(&state).await?;
     if enabled {
         let all = services.store.all_tasks().await?;
         for task in all.iter().filter(|task| ids.contains(&task.id)) {
@@ -246,7 +286,7 @@ pub async fn automation_validate_task(
     state: tauri::State<'_, AutomationState>,
     task: Task,
 ) -> Result<Vec<ValidationIssue>, String> {
-    let services = services(&state)?;
+    let services = services(&state).await?;
     let all = services.store.all_tasks().await?;
     Ok(engine::validate(&task, &all))
 }
@@ -257,7 +297,7 @@ pub async fn automation_export_tasks(
     ids: Vec<String>,
     path: String,
 ) -> Result<u32, String> {
-    let services = services(&state)?;
+    let services = services(&state).await?;
     let tasks: Vec<Task> = services
         .store
         .all_tasks()
@@ -276,7 +316,7 @@ pub async fn automation_import_tasks(
     state: tauri::State<'_, AutomationState>,
     path: String,
 ) -> Result<ImportReport, String> {
-    let services = services(&state)?;
+    let services = services(&state).await?;
     let bytes = tokio::fs::read(&path)
         .await
         .map_err(|error| format!("Datei {path} konnte nicht gelesen werden: {error}"))?;
@@ -293,7 +333,7 @@ pub async fn automation_run_task(
     state: tauri::State<'_, AutomationState>,
     input: RunTaskInput,
 ) -> Result<String, String> {
-    let services = services(&state)?;
+    let services = services(&state).await?;
     let trigger = if input.rerun_of.is_some() {
         TriggerKind::Rerun
     } else {
@@ -326,7 +366,7 @@ pub async fn automation_list_runs(
     state: tauri::State<'_, AutomationState>,
     filter: RunFilter,
 ) -> Result<Vec<RunSummary>, String> {
-    services(&state)?.store.list_runs(&filter).await
+    services(&state).await?.store.list_runs(&filter).await
 }
 
 #[tauri::command]
@@ -334,7 +374,8 @@ pub async fn automation_get_run(
     state: tauri::State<'_, AutomationState>,
     run_id: String,
 ) -> Result<RunDetail, String> {
-    services(&state)?
+    services(&state)
+        .await?
         .store
         .get_run(&run_id)
         .await?
@@ -346,7 +387,7 @@ pub async fn automation_delete_runs(
     state: tauri::State<'_, AutomationState>,
     ids: Vec<String>,
 ) -> Result<u64, String> {
-    services(&state)?.store.delete_runs(&ids).await
+    services(&state).await?.store.delete_runs(&ids).await
 }
 
 fn csv_field(value: &str) -> String {
@@ -364,7 +405,7 @@ pub async fn automation_export_runs(
     format: String,
     path: String,
 ) -> Result<u32, String> {
-    let services = services(&state)?;
+    let services = services(&state).await?;
     let runs = services.store.list_runs(&filter).await?;
     let count = runs.len() as u32;
     let bytes = match format.as_str() {
@@ -427,7 +468,7 @@ pub async fn automation_next_runs(
     state: tauri::State<'_, AutomationState>,
     hours: u32,
 ) -> Result<Vec<PlannedRun>, String> {
-    let services = services(&state)?;
+    let services = services(&state).await?;
     let now = Utc::now();
     let end = now + chrono::Duration::hours(hours.clamp(1, 168) as i64);
     let mut planned: Vec<(DateTime<Utc>, String)> = Vec::new();
@@ -462,7 +503,7 @@ pub async fn automation_next_runs(
 pub async fn automation_get_settings(
     state: tauri::State<'_, AutomationState>,
 ) -> Result<AutomationSettings, String> {
-    services(&state)?.store.settings().await
+    services(&state).await?.store.settings().await
 }
 
 #[tauri::command]
@@ -470,7 +511,7 @@ pub async fn automation_save_settings(
     state: tauri::State<'_, AutomationState>,
     settings: AutomationSettings,
 ) -> Result<AutomationSettings, String> {
-    let services = services(&state)?;
+    let services = services(&state).await?;
     services.store.save_settings(&settings).await?;
     services.store.settings().await
 }
@@ -480,7 +521,7 @@ pub async fn automation_test_channel(
     state: tauri::State<'_, AutomationState>,
     channel: ChannelRef,
 ) -> Result<(), String> {
-    let services = services(&state)?;
+    let services = services(&state).await?;
     let message = notify::Message {
         title: "Testnachricht von l8db".into(),
         body: "Diese Nachricht wurde aus der l8db-Automatisierung gesendet.".into(),
@@ -499,7 +540,7 @@ pub async fn automation_test_connection(
     state: tauri::State<'_, AutomationState>,
     connection: String,
 ) -> Result<ConnectionCheck, String> {
-    let services = services(&state)?;
+    let services = services(&state).await?;
     let mut cache = connection::ConnectionCache::new();
     let resolved = match connection::resolve(&services, &mut cache, &connection, None).await {
         Ok(resolved) => resolved,
@@ -537,7 +578,7 @@ pub async fn automation_set_alert_mute(
     step_id: String,
     until: Option<String>,
 ) -> Result<AlertState, String> {
-    let services = services(&state)?;
+    let services = services(&state).await?;
     let mut alert = services
         .store
         .alert(&task_id, &step_id)
@@ -559,7 +600,7 @@ pub async fn automation_set_alert_mute(
 pub async fn automation_background_status(
     state: tauri::State<'_, AutomationState>,
 ) -> Result<BackgroundStatus, String> {
-    let services = services(&state)?;
+    let services = services(&state).await?;
     tokio::task::spawn_blocking(move || os_scheduler::status(&services.store))
         .await
         .map_err(|e| e.to_string())
@@ -584,7 +625,7 @@ pub async fn automation_ai_activity(
     state: tauri::State<'_, AutomationState>,
     after: u64,
 ) -> Result<Vec<AiActivity>, String> {
-    services(&state)?.store.activity(after).await
+    services(&state).await?.store.activity(after).await
 }
 
 #[tauri::command]
@@ -592,10 +633,44 @@ pub async fn automation_cli_command(
     state: tauri::State<'_, AutomationState>,
     task_id: String,
 ) -> Result<String, String> {
-    let task = services(&state)?
+    let task = services(&state)
+        .await?
         .store
         .get_task(&task_id)
         .await?
         .ok_or("Task nicht gefunden.")?;
     Ok(os_scheduler::command_line(&task))
+}
+
+#[cfg(test)]
+mod startup_tests {
+    use super::{services, AutomationState, Services, Store};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    #[tokio::test]
+    async fn commands_wait_for_the_background_init_instead_of_failing() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = Arc::new(AutomationState::default());
+        let waiting = {
+            let state = state.clone();
+            tokio::spawn(async move { services(&state).await.map(|_| ()) })
+        };
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert!(!waiting.is_finished());
+        let store = Store::open(&dir.path().join("automation.db")).unwrap();
+        assert!(state
+            .services
+            .set(Services::new(store, Arc::new(|_| {}), true))
+            .is_ok());
+        state.ready.notify_waiters();
+        let started = Instant::now();
+        waiting.await.unwrap().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(services(&state).await.is_ok());
+
+        let failed = AutomationState::default();
+        assert!(failed.failure.set("kaputt".into()).is_ok());
+        assert_eq!(services(&failed).await.err().as_deref(), Some("kaputt"));
+    }
 }

@@ -24,6 +24,7 @@ mod pump;
 pub mod redact;
 pub(crate) mod sandbox;
 mod script;
+pub(crate) mod secret_cache;
 pub mod server;
 mod transfer;
 #[cfg(test)]

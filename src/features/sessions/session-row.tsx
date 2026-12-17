@@ -1,4 +1,5 @@
 import { OctagonXIcon, StopCircleIcon } from "lucide-react";
+import { memo, type Ref } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -7,6 +8,8 @@ import type { BlockingInfo } from "@/lib/session-filters";
 import { cn } from "@/lib/utils";
 
 interface SessionRowProps {
+  rowRef?: Ref<HTMLTableRowElement>;
+  index?: number;
   session: SessionInfo;
   blocking: BlockingInfo | undefined;
   highlighted: boolean;
@@ -27,7 +30,9 @@ function formatTimestamp(value: string | null): string {
   });
 }
 
-export function SessionRow({
+export const SessionRow = memo(function SessionRow({
+  rowRef,
+  index,
   session,
   blocking,
   highlighted,
@@ -41,6 +46,8 @@ export function SessionRow({
 
   return (
     <tr
+      ref={rowRef}
+      data-index={index}
       id={`session-row-${session.pid}`}
       className={cn(
         "hover:bg-muted/40",
@@ -163,4 +170,4 @@ export function SessionRow({
       </td>
     </tr>
   );
-}
+});

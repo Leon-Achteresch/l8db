@@ -1,12 +1,19 @@
 import { useRef } from "react";
 import { useAiStore } from "@/lib/ai/store";
 
+const clampWidth = (value: number) =>
+  Math.min(760, Math.max(320, Math.min(Math.max(320, window.innerWidth - 320), value)));
+
 export function AiResizeHandle() {
   const width = useAiStore((state) => state.width);
   const setWidth = useAiStore((state) => state.setWidth);
-  const start = useRef<{ x: number; width: number } | null>(null);
-  const update = (value: number) =>
-    setWidth(Math.min(Math.max(320, window.innerWidth - 320), value));
+  const drag = useRef<{ x: number; width: number; next: number } | null>(null);
+  const update = (value: number) => setWidth(clampWidth(value));
+  const commit = () => {
+    const current = drag.current;
+    drag.current = null;
+    if (current && current.next !== useAiStore.getState().width) setWidth(current.next);
+  };
   return (
     <button
       type="button"
@@ -22,19 +29,20 @@ export function AiResizeHandle() {
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.preventDefault();
-        start.current = { x: event.clientX, width };
+        drag.current = { x: event.clientX, width, next: width };
         event.currentTarget.setPointerCapture(event.pointerId);
       }}
       onPointerMove={(event) => {
-        if (start.current) update(start.current.width + start.current.x - event.clientX);
+        const current = drag.current;
+        if (!current) return;
+        current.next = clampWidth(current.width + current.x - event.clientX);
+        document.getElementById("ai-workspace")?.style.setProperty("width", `${current.next}px`);
       }}
       onPointerUp={(event) => {
-        start.current = null;
+        commit();
         event.currentTarget.releasePointerCapture(event.pointerId);
       }}
-      onPointerCancel={() => {
-        start.current = null;
-      }}
+      onPointerCancel={commit}
       onDoubleClick={() => update(420)}
       onKeyDown={(event) => {
         const step = event.shiftKey ? 50 : 16;

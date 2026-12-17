@@ -4,6 +4,8 @@ import { extractUrlPassword, injectUrlPassword, loadSecret, storeSecret } from "
 import { loadQuerySecret, markQuerySecretResolved, useConnectionsStore } from "./store";
 import type { SavedConnection } from "./types";
 
+export const SECRET_LOOKUP_CONCURRENCY = 8;
+
 const resolvedSecretIds = new Set<string>();
 let secretsInitialized = false;
 
@@ -11,49 +13,52 @@ async function resolveConnectionSecrets(targets: SavedConnection[]): Promise<voi
   if (targets.length === 0) return;
   let changed = false;
   let plaintextParams = false;
-  const next = await Promise.all(
-    targets.map((connection) =>
-      (async () => {
-        if (isProfileConnection(connection.kind)) return connection;
-        const inlineParams = splitSecretParams(connection.connectionString).secrets;
-        if (inlineParams) plaintextParams = true;
-        const params = inlineParams ? null : await loadQuerySecret(connection);
-        if (params) changed = true;
-        const withDefaults: SavedConnection = {
-          ssh: null,
-          ...connection,
-          connectionString: withSecretParams(connection.connectionString, params),
-          sslMode: connection.sslMode ?? sslModeFromUrl(connection.connectionString),
-        };
-        if (withDefaults.sslMode !== connection.sslMode || withDefaults.ssh !== connection.ssh) {
-          changed = true;
-        }
-        const inline = extractUrlPassword(withDefaults.connectionString);
-        if (inline) {
-          changed = true;
-          try {
-            await storeSecret(withDefaults.id, inline);
-          } catch {
-            return withDefaults;
-          }
-          return withDefaults;
-        }
-        try {
-          const saved = await loadSecret(withDefaults.id);
-          if (saved) {
-            changed = true;
-            return {
-              ...withDefaults,
-              connectionString: injectUrlPassword(withDefaults.connectionString, saved),
-            };
-          }
-        } catch {
-          return withDefaults;
-        }
+  const resolveOne = async (connection: SavedConnection): Promise<SavedConnection> => {
+    if (isProfileConnection(connection.kind)) return connection;
+    const inlineParams = splitSecretParams(connection.connectionString).secrets;
+    if (inlineParams) plaintextParams = true;
+    const params = inlineParams ? null : await loadQuerySecret(connection);
+    if (params) changed = true;
+    const withDefaults: SavedConnection = {
+      ssh: null,
+      ...connection,
+      connectionString: withSecretParams(connection.connectionString, params),
+      sslMode: connection.sslMode ?? sslModeFromUrl(connection.connectionString),
+    };
+    if (withDefaults.sslMode !== connection.sslMode || withDefaults.ssh !== connection.ssh) {
+      changed = true;
+    }
+    const inline = extractUrlPassword(withDefaults.connectionString);
+    if (inline) {
+      changed = true;
+      try {
+        await storeSecret(withDefaults.id, inline);
+      } catch {
         return withDefaults;
-      })(),
-    ),
-  );
+      }
+      return withDefaults;
+    }
+    try {
+      const saved = await loadSecret(withDefaults.id);
+      if (saved) {
+        changed = true;
+        return {
+          ...withDefaults,
+          connectionString: injectUrlPassword(withDefaults.connectionString, saved),
+        };
+      }
+    } catch {
+      return withDefaults;
+    }
+    return withDefaults;
+  };
+  const next: SavedConnection[] = [];
+  for (let index = 0; index < targets.length; index += SECRET_LOOKUP_CONCURRENCY)
+    next.push(
+      ...(await Promise.all(
+        targets.slice(index, index + SECRET_LOOKUP_CONCURRENCY).map(resolveOne),
+      )),
+    );
   if (changed) {
     const originals = new Map(targets.map((connection) => [connection.id, connection]));
     const initialized = new Map(next.map((connection) => [connection.id, connection]));

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { buildEmptyPrefill } from "@/lib/row-duplicate";
 import { temporalKind } from "@/lib/temporal-helpers";
 import type { DataTableProps } from "../data-table-types";
+import { shiftCellSelection } from "./cell-selection";
 import { useAutoRefresh } from "./use-auto-refresh";
 import { useCellEditing } from "./use-cell-editing";
 import { useColumnActions } from "./use-column-actions";
@@ -161,7 +162,7 @@ export function useDataTable(props: DataTableProps) {
     if (delta !== 0) {
       setActiveCell((cell) => cell && shift(cell));
       setSelectionAnchor((cell) => cell && shift(cell));
-      setExtraCells((cells) => (cells.length ? cells.map(shift) : cells));
+      setExtraCells((cells) => shiftCellSelection(cells, delta));
       setEditingCell((cell) => cell && shift(cell));
     }
   }

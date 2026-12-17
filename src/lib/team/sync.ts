@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { useConnectionsStore } from "@/lib/connections";
 import { NETWORK_SECRET_SUFFIXES } from "@/lib/connections/store";
 import { teamConnections } from "@/lib/db/team";
@@ -5,6 +6,7 @@ import type { TeamServerStatus } from "@/lib/db/team-server";
 import { useOrganizationStore } from "@/lib/organization-state";
 import { deleteSecret } from "@/lib/secrets";
 import { useSettingsStore } from "@/lib/settings";
+import { findTeamDuplicates } from "./duplicates";
 import { mergeTeamConnections, type TeamMerge } from "./merge";
 import { signInTeamServer, signOutTeamServer, teamServerAddress } from "./server";
 import { useTeamStore } from "./store";
@@ -51,6 +53,7 @@ async function pull(cached: boolean): Promise<TeamMerge> {
         connections: merge.connections.filter((connection) => !legacy.includes(connection.id)),
       });
     for (const id of merge.removed) store.removeConnection(id);
+    if (merge.added) hintDuplicates(new Set(store.connections.map((connection) => connection.id)));
     for (const id of merge.retargeted)
       for (const suffix of ["", ...NETWORK_SECRET_SUFFIXES])
         void deleteSecret(`${id}${suffix}`).catch(() => undefined);
@@ -81,6 +84,15 @@ async function pull(cached: boolean): Promise<TeamMerge> {
     useTeamStore.setState({ lastError: teamErrorText(error), lastSyncAt: Date.now() });
     throw error;
   }
+}
+
+export const TEAM_DUPLICATES_HINT = "Doppelte Verbindungen: Verbindungen → „Durch Team ersetzen“";
+
+function hintDuplicates(known: Set<string>): void {
+  const fresh = findTeamDuplicates(useConnectionsStore.getState().connections).filter(
+    (pair) => !known.has(pair.team.id),
+  );
+  if (fresh.length) toast.info(TEAM_DUPLICATES_HINT, { id: "team-duplicates" });
 }
 
 export function syncTeam(cached = false): Promise<TeamMerge> {

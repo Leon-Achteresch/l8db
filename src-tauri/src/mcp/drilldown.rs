@@ -1,6 +1,6 @@
 use super::config::{McpConfig, McpConnection};
 use super::redact::{self, Redactor};
-use super::server::{adapter, arg_str, check_read_sql, run, Server};
+use super::server::{arg_str, check_read_sql, open_adapter, run, Server};
 use crate::db::{DatabaseKind, QueryResult};
 use serde_json::{json, Value};
 
@@ -417,7 +417,7 @@ impl Server {
         dimensions: &[String],
         filter: &[String],
     ) -> Result<((f64, f64), Vec<(String, Ranked, Vec<Segment>)>), String> {
-        let adapter = adapter(connection, &self.pool)?;
+        let adapter = open_adapter(connection, &self.pool).await?;
         let sql = totals_sql(
             request.from,
             request.value,

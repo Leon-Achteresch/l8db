@@ -51,6 +51,7 @@ pub async fn connect(proxy: &ProxyRequest, host: &str, port: u16) -> Result<TcpS
         let mut stream = TcpStream::connect((proxy.host.as_str(), proxy.port))
             .await
             .map_err(|e| format!("{label} ist nicht erreichbar: {e}"))?;
+        super::no_delay(&stream, "Proxy-Verbindung");
         handshake(&mut stream, proxy, host, port)
             .await
             .map_err(|e| format!("{label}: {e}"))?;

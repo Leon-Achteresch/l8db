@@ -1150,3 +1150,108 @@ fn key_of_another_type_is_never_learned_automatically() {
     .is_ok());
     let _ = std::fs::remove_file(path);
 }
+
+async fn terminal_socks5() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut client, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut greeting = [0u8; 3];
+                let mut request = [0u8; 10];
+                let mut mode = [0u8; 1];
+                if client.read_exact(&mut greeting).await.is_err()
+                    || client.write_all(&[5, 0]).await.is_err()
+                    || client.read_exact(&mut request).await.is_err()
+                    || client
+                        .write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0])
+                        .await
+                        .is_err()
+                    || client.set_nodelay(true).is_err()
+                    || client.read_exact(&mut mode).await.is_err()
+                {
+                    return;
+                }
+                if mode[0] == b'L' {
+                    let mut pair = [0u8; 2];
+                    while client.read_exact(&mut pair).await.is_ok() {
+                        if client.write_all(&[1]).await.is_err() {
+                            break;
+                        }
+                    }
+                    return;
+                }
+                let mut buffer = vec![0u8; 256 * 1024];
+                let mut total = 0u64;
+                loop {
+                    match client.read(&mut buffer).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => total += n as u64,
+                    }
+                }
+                let _ = client.write_all(&total.to_be_bytes()).await;
+            });
+        }
+    });
+    port
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn proxy_forwarder_keeps_small_writes_fast_and_bulk_copies_wide() {
+    let manager = manager();
+    let info = manager
+        .open_proxy(ProxyTunnelRequest {
+            id: "forwarder-perf".to_string(),
+            proxy: local_proxy(ProxyKind::Socks5, terminal_socks5().await),
+            remote_host: "127.0.0.1".to_string(),
+            remote_port: 5432,
+        })
+        .await
+        .expect("proxy tunnel");
+    let connect = || tokio::net::TcpStream::connect(("127.0.0.1", info.local_port));
+
+    let mut local = connect().await.unwrap();
+    local.set_nodelay(true).unwrap();
+    local.write_all(b"L").await.unwrap();
+    let mut samples = Vec::new();
+    for _ in 0..200 {
+        let started = std::time::Instant::now();
+        local.write_all(b"a").await.unwrap();
+        local.write_all(b"b").await.unwrap();
+        let mut reply = [0u8; 1];
+        local.read_exact(&mut reply).await.unwrap();
+        samples.push(started.elapsed());
+    }
+    drop(local);
+    samples.sort();
+    let median = samples[samples.len() / 2];
+    let p95 = samples[samples.len() * 95 / 100];
+
+    let mut local = connect().await.unwrap();
+    local.write_all(b"B").await.unwrap();
+    let chunk = vec![7u8; 64 * 1024];
+    let total = 256 * 1024 * 1024u64;
+    let started = std::time::Instant::now();
+    for _ in 0..total / chunk.len() as u64 {
+        local.write_all(&chunk).await.unwrap();
+    }
+    local.shutdown().await.unwrap();
+    let mut counted = [0u8; 8];
+    local.read_exact(&mut counted).await.unwrap();
+    let elapsed = started.elapsed();
+    let rate = total as f64 / 1_048_576.0 / elapsed.as_secs_f64();
+    eprintln!(
+        "Proxy-Weiterleitung: 2 kleine Schreibvorgänge + Antwort median {median:?}, p95 {p95:?}; {} MiB in {elapsed:?} = {rate:.0} MiB/s",
+        total / 1_048_576
+    );
+    assert_eq!(u64::from_be_bytes(counted), total);
+    assert!(
+        std::env::var_os("CI").is_some() || p95 < std::time::Duration::from_millis(10),
+        "{p95:?}"
+    );
+    assert!(
+        std::env::var_os("CI").is_some() || rate > 1024.0,
+        "{rate:.0} MiB/s"
+    );
+    manager.close("forwarder-perf").await.unwrap();
+}

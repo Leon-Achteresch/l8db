@@ -6,6 +6,12 @@ import { useConnectionsStore } from "@/lib/connections";
 import { versioningRepository } from "@/lib/db";
 import { useVersioningPanel } from "@/lib/versioning/panel";
 import {
+  pollRepositoryStatus,
+  statusFingerprint,
+  VERSIONING_POLL_CLOSED_MS,
+  VERSIONING_POLL_OPEN_MS,
+} from "@/lib/versioning/poll";
+import {
   loadReleases,
   loadRepository,
   readTargets,
@@ -41,20 +47,26 @@ export function useVersioning() {
   const [error, setError] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const refreshRevision = useRef(0);
+  const fingerprint = useRef<string | null>(null);
+  const stale = useRef(true);
+  const open = useVersioningPanel(
+    (state) => state.open || (state.mode === "tab" && state.tabHost !== null),
+  );
   const [message, setMessage] = useState("");
   const refresh = useCallback(
-    async (path = repo) => {
+    async (path = repo, known?: RepositoryStatus) => {
       if (dirtyRef.current)
         throw new Error("Ungespeicherten Entwurf zuerst speichern oder verwerfen.");
       const request = ++refreshRevision.current;
-      const loaded = await loadRepository(path);
+      const loaded = await loadRepository(path, known);
       const nextReleases = loaded.project
-        ? await loadReleases(loaded.status.repo, loaded.project)
+        ? await loadReleases(loaded.status.repo, loaded.project, undefined, loaded.status.files)
         : [];
       const nextTargets = loaded.project
         ? (await readTargets(loaded.status.repo, loaded.project.id)).store
         : null;
       if (request !== refreshRevision.current || dirtyRef.current) return;
+      fingerprint.current = statusFingerprint(loaded.status);
       setRepo(loaded.status.repo);
       safeSetItem(localStorage, "l8db.versioning.repo", loaded.status.repo);
       setStatus(loaded.status);
@@ -77,10 +89,14 @@ export function useVersioning() {
     [repo],
   );
   useEffect(() => {
-    if (!repo || busy || dirty) return;
+    if (!repo || busy || dirty) {
+      stale.current = true;
+      return;
+    }
     let active = true;
     let loading = false;
-    const check = async () => {
+    let ticks = 0;
+    const check = async (force: boolean) => {
       if (
         loading ||
         document.visibilityState === "hidden" ||
@@ -89,24 +105,36 @@ export function useVersioning() {
         return;
       loading = true;
       try {
-        await refresh();
-        if (active) setStatusError(null);
+        const full = force || fingerprint.current === null;
+        if (full) ticks = 0;
+        let reloaded = true;
+        if (full) await refresh();
+        else
+          reloaded = await pollRepositoryStatus(repo, fingerprint.current, (status) =>
+            refresh(repo, status),
+          );
+        if (full) stale.current = false;
+        if (reloaded && active) setStatusError(null);
       } catch (cause) {
+        fingerprint.current = null;
         if (active) setStatusError(String(cause));
       } finally {
         loading = false;
       }
     };
-    void check();
-    const interval = window.setInterval(() => void check(), 15000);
-    const focus = () => void check();
+    void check(stale.current);
+    const interval = window.setInterval(
+      () => void check(++ticks % 4 === 0),
+      open ? VERSIONING_POLL_OPEN_MS : VERSIONING_POLL_CLOSED_MS,
+    );
+    const focus = () => void check(true);
     window.addEventListener("focus", focus);
     return () => {
       active = false;
       window.clearInterval(interval);
       window.removeEventListener("focus", focus);
     };
-  }, [repo, busy, dirty, refresh]);
+  }, [repo, busy, dirty, open, refresh]);
   useEffect(() => {
     useVersioningPanel
       .getState()

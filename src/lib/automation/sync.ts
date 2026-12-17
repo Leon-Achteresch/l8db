@@ -14,6 +14,7 @@ import {
   syncAutomationConnections,
 } from "@/lib/db/automation";
 import { connectionEnvironment, isProductionLocked } from "@/lib/environments-core";
+import { useOrganizationStore } from "@/lib/organization-state";
 import { capabilitiesFor } from "@/lib/providers";
 import { useSettingsStore } from "@/lib/settings";
 import { proxyUserConnectionString, readOnlyConnectionString } from "@/lib/ssh/connection-string";
@@ -153,6 +154,12 @@ export function initAutomationSync(): void {
   useConnectionsStore.subscribe((state) => {
     if (state.connections === connections) return;
     connections = state.connections;
+    syncConnections();
+  });
+  let exempt = useOrganizationStore.getState().policy?.ignoreProduction;
+  useOrganizationStore.subscribe((state) => {
+    if (state.policy?.ignoreProduction === exempt) return;
+    exempt = state.policy?.ignoreProduction;
     syncConnections();
   });
   let trust = useSettingsStore.getState().sshTrustNewHosts;

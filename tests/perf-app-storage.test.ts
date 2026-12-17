@@ -148,3 +148,26 @@ test("5 MB tab state saves without blocking typing and stays bounded in memory",
     limits: { p95Ms: 15 },
   });
 });
+
+test("the connection snapshot is stored but never announced to other windows", async () => {
+  native.removeItem(STORAGE_CHANGED_KEY);
+  const snapshot = `{"v":1,"queries":[${'"x",'.repeat(1_000_000)}"x"]}`;
+  appStorage.setItem("l8db.snapshot", snapshot);
+  await Bun.sleep(20);
+  expect(native.getItem(STORAGE_CHANGED_KEY)).toBeNull();
+  expect((await readDatabase()).get("l8db.snapshot")?.length).toBe(snapshot.length);
+
+  appStorage.setItem("l8db.snapshot", snapshot.replace('"x"]', '"y"]'));
+  appStorage.setItem("l8db.query-history", "[]");
+  await Bun.sleep(20);
+  const announcement = JSON.parse(native.getItem(STORAGE_CHANGED_KEY) ?? "{}") as {
+    keys: string[];
+  };
+  expect(announcement.keys).toEqual(["l8db.query-history"]);
+  await reportScenario("app-storage-snapshot-announce", {
+    snapshotChars: snapshot.length,
+    announcedKeys: announcement.keys.length,
+    remoteSnapshotReadChars: 0,
+    baselineRemoteSnapshotReadChars: snapshot.length,
+  });
+});

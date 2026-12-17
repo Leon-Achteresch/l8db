@@ -4,6 +4,7 @@ import { type Dispatch, type RefObject, type SetStateAction, useEffect, useRef }
 import type { GridCellRef } from "@/lib/grid-selection";
 import { IS_MAC } from "@/lib/platform";
 import type { DataTableProps, EditingCell, TableRow } from "../data-table-types";
+import { type CellSelection, NO_EXTRA_CELLS } from "./cell-selection";
 import { INDEX_COLUMN } from "./constants";
 
 type Options = {
@@ -11,7 +12,7 @@ type Options = {
   activeCell: GridCellRef | null;
   setActiveCell: Dispatch<SetStateAction<GridCellRef | null>>;
   setSelectionAnchor: Dispatch<SetStateAction<GridCellRef | null>>;
-  setExtraCells: Dispatch<SetStateAction<GridCellRef[]>>;
+  setExtraCells: Dispatch<SetStateAction<CellSelection>>;
   visibleDataColumns: string[];
   rows: Row<TableRow>[];
   editingCell: EditingCell | null;
@@ -157,7 +158,7 @@ export function useGridKeyboard({
       if (mod) {
         if (e.key === "a" || e.key === "A") {
           e.preventDefault();
-          setExtraCells([]);
+          setExtraCells(NO_EXTRA_CELLS);
           setSelectionAnchor({ rowIndex: lastRow, columnId: visibleDataColumns[lastCol] });
           setActiveCell({ rowIndex: 0, columnId: visibleDataColumns[0] });
         } else if (e.key === "ArrowUp") move(0, colIndex);
@@ -171,7 +172,7 @@ export function useGridKeyboard({
 
       if (e.key === "Escape") {
         if (selectedCount > 1) {
-          setExtraCells([]);
+          setExtraCells(NO_EXTRA_CELLS);
           setSelectionAnchor(activeCell);
           return;
         }

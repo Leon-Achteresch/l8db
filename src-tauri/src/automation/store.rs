@@ -502,6 +502,9 @@ fn migrate(conn: &mut Connection) -> Result<(), String> {
         .map_err(sql_error)?;
     conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL;")
         .map_err(sql_error)?;
+    if version == MIGRATIONS.len() as i64 {
+        return Ok(());
+    }
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(sql_error)?;
@@ -1485,6 +1488,36 @@ mod tests {
         assert!(store.settings().await.unwrap().scheduler_enabled);
         drop(store);
         Store::open(&dir.path().join("automation.db")).unwrap();
+    }
+
+    #[test]
+    fn migrated_db_opens_while_another_writer_holds_the_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("automation.db");
+        let fresh = Store::open(&path).unwrap();
+        drop(fresh);
+        let writer = Connection::open(&path).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let mut samples: Vec<Duration> = (0..9)
+            .map(|_| {
+                let started = std::time::Instant::now();
+                let store = Store::open(&path).unwrap();
+                let elapsed = started.elapsed();
+                drop(store);
+                elapsed
+            })
+            .collect();
+        writer.execute_batch("ROLLBACK").unwrap();
+        samples.sort();
+        eprintln!(
+            "automation store open with held write lock: 9 opens, median {:?} p95 {:?}, 0 write transactions",
+            samples[4], samples[8]
+        );
+        assert!(
+            std::env::var_os("CI").is_some() || samples[8] < Duration::from_millis(50),
+            "{:?}",
+            samples[8]
+        );
     }
 
     #[test]

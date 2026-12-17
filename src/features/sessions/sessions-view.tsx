@@ -1,9 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight } from "lucide";
 import { ActivityIcon, CalendarClockIcon, LockIcon, ServerIcon } from "lucide-react";
-import { MorphIcon } from "morphicons/react";
 import { AnimatePresence, motion } from "motion/react";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { FeatureEmptyState } from "@/components/feature-empty-state/feature-empty-state";
 import { NewBadge } from "@/components/new-badge";
@@ -17,7 +15,6 @@ import { useActiveCapabilities, useActiveDatabase } from "@/lib/db-selection";
 import { appear } from "@/lib/motion-presets";
 import { useHasNewFeatures } from "@/lib/new-features";
 import { useLocksQuery, useSessionsQuery } from "@/lib/queries";
-import { scrollBehavior } from "@/lib/scroll-behavior";
 import { sessionActionMessage, sessionIdLabel } from "@/lib/session-actions";
 import {
   type BlockingInfo,
@@ -32,10 +29,10 @@ import { useSessionViewPrefs } from "@/lib/session-view-prefs";
 import { effectiveConnectionString } from "@/lib/ssh";
 import { tabStateKey, useTabState } from "@/lib/tab-state";
 import { SchedulerJobsPanel } from "./scheduler-jobs-panel";
-import { SessionRow } from "./session-row";
 import { SessionsFilterBar } from "./sessions-filter-bar";
 import { LocksTable } from "./sessions-view/locks-table";
 import { ServerInfoPanel } from "./sessions-view/server-info-panel";
+import { SessionsTableBody } from "./sessions-view/sessions-table-body";
 
 export function SessionsView() {
   const connection = useActiveConnection();
@@ -71,7 +68,13 @@ export function SessionsView() {
     [blocking],
   );
   const states = useMemo(() => sessionStates(allSessions), [allSessions]);
-  const filtered = useMemo(() => filterSessions(allSessions, filters), [allSessions, filters]);
+  const deferredFilters = useDeferredValue(filters);
+  const filtered = useMemo(
+    () => filterSessions(allSessions, deferredFilters),
+    [allSessions, deferredFilters],
+  );
+  const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null);
+  const scrollToPid = useRef<((pid: number) => void) | null>(null);
   const groups = useMemo(() => groupSessions(filtered, grouping), [filtered, grouping]);
 
   useEffect(() => {
@@ -95,11 +98,7 @@ export function SessionsView() {
       if (collapsedGroups.includes(key)) toggleGroup(key);
     }
     setHighlightedPid(pid);
-    window.requestAnimationFrame(() => {
-      document
-        .getElementById(`session-row-${pid}`)
-        ?.scrollIntoView({ block: "center", behavior: scrollBehavior() });
-    });
+    window.requestAnimationFrame(() => scrollToPid.current?.(pid));
   };
 
   const refresh = () => {
@@ -154,6 +153,12 @@ export function SessionsView() {
       setActingPid(null);
     }
   };
+
+  const actions = useRef({ jumpToSession, handleCancel, handleTerminate });
+  actions.current = { jumpToSession, handleCancel, handleTerminate };
+  const onJump = useCallback((pid: number) => actions.current.jumpToSession(pid), []);
+  const onCancel = useCallback((pid: number) => void actions.current.handleCancel(pid), []);
+  const onTerminate = useCallback((pid: number) => void actions.current.handleTerminate(pid), []);
 
   if (!connection) {
     return (
@@ -238,7 +243,7 @@ export function SessionsView() {
             onExpandAll={() => setCollapsedGroups([])}
             onCollapseAll={() => setCollapsedGroups(groups.map((g) => g.key))}
           />
-          <div className="min-h-0 flex-1 overflow-auto rounded-lg border">
+          <div ref={setScrollElement} className="min-h-0 flex-1 overflow-auto rounded-lg border">
             {isLoading ? (
               <div className="flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground">
                 <Spinner />
@@ -265,47 +270,20 @@ export function SessionsView() {
                     <th className="px-3 py-2 text-right font-medium">Aktionen</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border/50">
-                  {groups.map((group) => {
-                    const collapsed = grouping !== "none" && collapsedGroups.includes(group.key);
-                    return (
-                      <Fragment key={grouping === "none" ? "__all__" : `g-${group.key}`}>
-                        {grouping !== "none" && (
-                          <tr
-                            className="cursor-pointer bg-muted/30 hover:bg-muted/50"
-                            onClick={() => toggleGroup(group.key)}
-                          >
-                            <td colSpan={9} className="px-3 py-1.5 font-medium">
-                              <span className="inline-flex items-center gap-1.5">
-                                <MorphIcon
-                                  icon={collapsed ? ChevronRight : ChevronDown}
-                                  className="size-3.5"
-                                />
-                                {group.label}
-                                <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
-                                  {group.sessions.length}
-                                </Badge>
-                              </span>
-                            </td>
-                          </tr>
-                        )}
-                        {!collapsed &&
-                          group.sessions.map((session) => (
-                            <SessionRow
-                              key={session.pid}
-                              session={session}
-                              blocking={blocking.get(session.pid)}
-                              highlighted={highlightedPid === session.pid}
-                              acting={actingPid === session.pid}
-                              onJump={jumpToSession}
-                              onCancel={(pid) => void handleCancel(pid)}
-                              onTerminate={(pid) => void handleTerminate(pid)}
-                            />
-                          ))}
-                      </Fragment>
-                    );
-                  })}
-                </tbody>
+                <SessionsTableBody
+                  groups={groups}
+                  grouping={grouping}
+                  collapsedGroups={collapsedGroups}
+                  blocking={blocking}
+                  highlightedPid={highlightedPid}
+                  actingPid={actingPid}
+                  onToggleGroup={toggleGroup}
+                  onJump={onJump}
+                  onCancel={onCancel}
+                  onTerminate={onTerminate}
+                  scrollElement={scrollElement}
+                  scrollToPid={scrollToPid}
+                />
               </table>
             )}
             {!isLoading && !isError && filtered.length === 0 && (

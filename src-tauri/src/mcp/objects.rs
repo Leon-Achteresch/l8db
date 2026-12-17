@@ -5,7 +5,7 @@ use super::config::{McpConfig, McpConnection};
 use super::discovery::{mask_hidden, Notes, View};
 use super::insight::{bulk_query, edges_from, keys_from, keys_query, number, text_cell};
 use super::redact::Redactor;
-use super::server::{adapter, arg_str, cache_key, run, Server};
+use super::server::{arg_str, cache_key, open_adapter, run, Server};
 use crate::db::{DatabaseAdapter, DatabaseKind, QueryResult};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
@@ -1067,7 +1067,7 @@ impl Server {
             .map(|name| name.original.clone())
             .filter(|schema| allowed(schema, connection.allowed_schemas()))
             .collect();
-        let adapter = adapter(connection, &self.pool).ok()?;
+        let adapter = open_adapter(connection, &self.pool).await.ok()?;
         let loaded = run(config, connection.kind, async {
             Ok(load(
                 adapter.as_ref(),
@@ -1106,7 +1106,7 @@ impl Server {
         if let Some(keys) = catalog.keys().filter(|keys| fresh(keys.taken, keys.ms)) {
             return Some(keys);
         }
-        let adapter = adapter(connection, &self.pool).ok()?;
+        let adapter = open_adapter(connection, &self.pool).await.ok()?;
         let started = Instant::now();
         count();
         let result = run(config, connection.kind, async {
@@ -1134,7 +1134,7 @@ impl Server {
         if catalog.listed().is_some() {
             return;
         }
-        let listed = match adapter(connection, &self.pool) {
+        let listed = match open_adapter(connection, &self.pool).await {
             Ok(adapter) => {
                 count();
                 run(config, connection.kind, async {
@@ -1211,7 +1211,7 @@ impl Server {
         let mut hits: Vec<Hit> = Vec::new();
         let mut note = None;
         for term in &terms {
-            let remote = match (complete, adapter(connection, &self.pool)) {
+            let remote = match (complete, open_adapter(connection, &self.pool).await) {
                 (false, Ok(adapter)) => run(config, connection.kind, async {
                     Ok(search_source(
                         adapter.as_ref(),

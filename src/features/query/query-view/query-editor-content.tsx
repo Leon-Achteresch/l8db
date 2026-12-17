@@ -60,14 +60,14 @@ export function QueryEditorContent({
           }
           ref={editorApiRef}
           value={sql}
-          onChange={(v) => editorSync.schedule({ tabId, sql: v })}
+          onLazyChange={(read) => editorSync.schedule({ tabId, sql: read })}
           onRun={actions.handleRun}
           onSave={onSave}
           onRunSelection={actions.handleRunSelection}
           onRunStatement={actions.handleRunStatement}
           onCheck={() => void actions.handleCheck()}
           onPreview={() => void actions.handlePreview()}
-          onSelectionChange={(selectedSql) => editorSync.schedule({ tabId, selectedSql })}
+          onLazySelectionChange={(read) => editorSync.schedule({ tabId, selectedSql: read })}
           onCursorChange={(cursorOffset) => editorSync.schedule({ tabId, cursorOffset })}
           onPositionChange={cursor.setCursorPosition}
           highlight={exec.statementRange}

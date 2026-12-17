@@ -132,6 +132,7 @@ const SUITES = {
     "tests/perf-onboarding.test.ts",
     "tests/perf-seasonal-browser.test.ts",
     "tests/perf-mcp-browser.test.ts",
+    "tests/perf-compare-picker-browser.test.ts",
     "tests/query-qol-browser.test.ts",
     "tests/perf-ai-stream.test.ts",
     "tests/storage-browser.test.ts",

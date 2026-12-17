@@ -96,10 +96,10 @@ fn schema_allowed(connection: &McpConnection, schema: &str) -> Result<(), String
     }
 }
 
-fn endpoint(connection: &McpConnection) -> Result<Endpoint, String> {
+async fn endpoint(connection: &McpConnection) -> Result<Endpoint, String> {
     Ok(Endpoint {
         kind: connection.kind,
-        connection_string: server::connection_url(connection)?,
+        connection_string: server::resolve_url(connection).await?,
         database: connection.database.clone(),
     })
 }
@@ -391,9 +391,9 @@ async fn planned(
             tables: pair.tables,
         });
     }
-    let target_endpoint = endpoint(target)?;
+    let target_endpoint = endpoint(target).await?;
     let request = PlanRequest {
-        source: endpoint(source)?,
+        source: endpoint(source).await?,
         schemas,
         fold_names: true,
         replace: args["replace"] == true,

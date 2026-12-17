@@ -129,13 +129,16 @@ import { AiTranscript } from "./ai-transcript";
 import { AiUsage } from "./ai-usage";
 import { ChatApp } from "./beui/agents/chat-app";
 import { PromptInput } from "./beui/agents/prompt-input";
+import { createFrameCoalescer } from "./frame-coalescer";
+import { useAiViewState } from "./use-ai-view-state";
 
 let imagesPruned = false;
 
 export function AiView({ fullPage = false }: { fullPage?: boolean }) {
   const navigate = useNavigate();
   const router = useRouter();
-  const state = useAiStore();
+  const state = useAiViewState();
+  const actions = useAiStore.getState();
   const profile = state.profiles.find((entry) => entry.id === state.profileId) ?? state.profiles[0];
   const connections = useConnectionsStore((value) => value.connections);
   const activeId = useConnectionsStore((value) => value.activeId);
@@ -485,15 +488,18 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
   };
   const resolve = (id: string) =>
     setApprovals((entries) => entries.filter((entry) => String(entry.data.id) !== id));
-  const saveLive = () => {
-    if (liveSession.current) {
+  const [liveFrame] = useState(() =>
+    createFrameCoalescer(() => {
+      if (!liveSession.current) return;
       liveSession.current = {
         ...liveSession.current,
         updatedAt: Math.max(Date.now(), liveSession.current.updatedAt + 1),
       };
       useAiStore.getState().saveSession(liveSession.current);
-    }
-  };
+    }),
+  );
+  const saveLive = liveFrame.now;
+  useEffect(() => () => liveFrame.flush(), [liveFrame]);
   const thread = useMemo(() => aiThread(session), [session]);
   const figures = useMemo(() => aiFigures(thread), [thread]);
   const shelf = fullPage && wide && thread.length > 0;
@@ -521,7 +527,7 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
     const messages = [...liveSession.current.messages];
     messages[messages.length - 1] = change(messages[messages.length - 1]);
     liveSession.current = { ...liveSession.current, messages };
-    saveLive();
+    liveFrame.schedule();
   };
   const runTurn = async (history: AiMessage[], user?: AiMessage, onStart?: () => void) => {
     const turn = user ? [...history, user] : history;
@@ -588,8 +594,8 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
         updatedAt: Date.now(),
       };
       liveSession.current = next;
-      state.saveSession(next);
-      state.selectSession(next.id);
+      actions.saveSession(next);
+      actions.selectSession(next.id);
       if (!session)
         setProductionGrant((grant) =>
           grant && grant.sessionId === null ? { ...grant, sessionId: next.id } : grant,
@@ -610,7 +616,7 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
             if (!summary || !stored) return;
             if (liveSession.current?.id === sessionId)
               liveSession.current = { ...liveSession.current, summary };
-            state.saveSession({ ...stored, summary, updatedAt: Date.now() });
+            actions.saveSession({ ...stored, summary, updatedAt: Date.now() });
           })
           .catch(() => undefined);
       }
@@ -698,6 +704,7 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
               .then((answer) => aiRespond(id, requestId, answer))
               .catch(() => undefined);
           } else if (event.kind === "approval" || event.kind === "input") {
+            liveFrame.flush();
             approvalTitles.current.set(
               String(event.data.id),
               String(event.data.title ?? "Agent-Entscheidung"),
@@ -760,6 +767,7 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
               ...last,
               error: String(event.data.message ?? "Agent fehlgeschlagen."),
             }));
+            liveFrame.flush();
           }
         },
       );
@@ -1026,10 +1034,10 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
   };
   const switchBranch = (id: string | undefined) => {
     if (!session || run.current) return;
-    state.saveSession({ ...session, leafId: aiLatestLeaf(session, id), updatedAt: Date.now() });
+    actions.saveSession({ ...session, leafId: aiLatestLeaf(session, id), updatedAt: Date.now() });
   };
   const newChat = () => {
-    state.selectSession(null);
+    actions.selectSession(null);
     setEditorContext(true);
     setAllowWrites(false);
     setAllowDdl(false);
@@ -1064,6 +1072,7 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
   };
   const cancel = () => {
     if (!runId) return;
+    liveFrame.flush();
     stopping.current = true;
     appController.current?.abort();
     void aiCancel(runId).catch((error) => setError(String(error)));
@@ -1117,8 +1126,8 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
     const entry = state.sessions.find((session) => session.id === id);
     if (!entry) return;
     resetContext();
-    if (entry.profileId !== profile.id) state.selectProfile(entry.profileId);
-    state.selectSession(entry.id);
+    if (entry.profileId !== profile.id) actions.selectProfile(entry.profileId);
+    actions.selectSession(entry.id);
     setCwd(entry.cwd);
     setPanelTab("chat");
     setMentioned(
@@ -1164,7 +1173,7 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
     onRename: (id: string, title: string) => {
       const entry = state.sessions.find((session) => session.id === id);
       if (entry && !runId)
-        state.saveSession({ ...entry, title: title.slice(0, 70), updatedAt: Date.now() });
+        actions.saveSession({ ...entry, title: title.slice(0, 70), updatedAt: Date.now() });
     },
     menu: (item: { id: string; label: string }, rename: () => void) => (
       <>
@@ -1188,7 +1197,7 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
           onSelect={() => {
             const entry = state.sessions.find((session) => session.id === item.id);
             if (entry)
-              state.saveSession({
+              actions.saveSession({
                 ...entry,
                 deleted: true,
                 messages: [],
@@ -1209,7 +1218,7 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
     <AiOnboarding
       onDone={(id) => {
         resetContext();
-        state.selectProfile(id);
+        actions.selectProfile(id);
         setSetupNeeded(false);
         refresh();
       }}
@@ -1599,7 +1608,7 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
                 loading={loading}
                 onSelect={(id) => {
                   resetContext();
-                  state.selectProfile(id);
+                  actions.selectProfile(id);
                   setView("chat");
                 }}
               />
@@ -1686,10 +1695,10 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
               handoffNew={handoffFeature.isNew}
               handoffRef={handoffFeature.ref}
               onFullPage={() => void navigate({ to: "/ai" })}
-              onMinimize={() => state.setMinimized(true)}
-              onRestore={() => state.setMinimized(false)}
+              onMinimize={() => actions.setMinimized(true)}
+              onRestore={() => actions.setMinimized(false)}
               onClose={() => {
-                state.setOpen(false);
+                actions.setOpen(false);
                 document.getElementById("ai-workspace-trigger")?.focus();
               }}
             />

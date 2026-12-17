@@ -7,7 +7,7 @@ use super::catalog::{allowed, Kind};
 use super::config::{McpConfig, McpConnection};
 use super::redact::{self, Redactor};
 use super::server::{
-    adapter, arg_str, cache_key, cap, check_read_sql, check_write_sql, qualified, run, Server,
+    arg_str, cache_key, cap, check_read_sql, check_write_sql, open_adapter, qualified, run, Server,
 };
 use crate::db::{self, DatabaseKind, ForeignKeyInfo, QueryResult};
 
@@ -858,7 +858,7 @@ impl Server {
                 )
             })
             .collect();
-        let adapter = adapter(connection, &self.pool)?;
+        let adapter = open_adapter(connection, &self.pool).await?;
         let mut unread = 0;
         let keys = match bulk_query(connection.kind) {
             Some(_) => {
@@ -987,7 +987,7 @@ impl Server {
                 return Err("explain zeigt keine Pläne für DDL.".into());
             }
         }
-        let adapter = adapter(connection, &self.pool)?;
+        let adapter = open_adapter(connection, &self.pool).await?;
         let plan = run(config, connection.kind, async {
             adapter.explain_query(sql, analyze).await
         })
@@ -1095,7 +1095,7 @@ impl Server {
                         Ok(Found::Relation(_) | Found::Routine(_) | Found::Trigger(_))
                     )
                 })) {
-            Some(adapter(connection, &self.pool)?)
+            Some(open_adapter(connection, &self.pool).await?)
         } else {
             None
         };
@@ -1522,7 +1522,7 @@ impl Server {
                 failed: true,
             }));
         }
-        let url = super::server::connection_url(&connection).ok()?;
+        let url = super::server::resolve_url(&connection).await.ok()?;
         Some(DryRunStep::Ready(PendingDryRun {
             unfiltered: matches!(words.first().map(String::as_str), Some("update" | "delete"))
                 && !top_level_where(&sql),

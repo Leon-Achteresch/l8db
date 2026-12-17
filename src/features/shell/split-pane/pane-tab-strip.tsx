@@ -17,6 +17,7 @@ import { useConnectionsStore } from "@/lib/connections";
 import { connectionEnvironment } from "@/lib/environments-core";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { useTabOverflow } from "@/lib/hooks/use-tab-overflow";
+import { useOrganizationStore } from "@/lib/organization-state";
 import { MAX_SPLIT_PANES, paneConnectionId, usePaneTabList, useSplitView } from "@/lib/split-view";
 import { useDropPreview } from "@/lib/tab-drop";
 import { navigateToTab, preloadTab } from "@/lib/tab-navigation";
@@ -31,11 +32,17 @@ export function PaneTabStrip({ index, focused }: { index: number; focused: boole
   const connections = useConnectionsStore((state) => state.connections);
   const activeId = useConnectionsStore((state) => state.activeId);
   const hostGroupRules = useConnectionsStore((state) => state.hostGroupRules);
+  const exempt = useOrganizationStore((state) => state.policy?.ignoreProduction);
   const paneConnections = useSplitView((state) => state.paneConnections);
   const environments = useMemo(
     () =>
-      new Map(connections.map((entry) => [entry.id, connectionEnvironment(entry, hostGroupRules)])),
-    [connections, hostGroupRules],
+      new Map(
+        connections.map((entry) => [
+          entry.id,
+          connectionEnvironment(entry, hostGroupRules, exempt),
+        ]),
+      ),
+    [connections, hostGroupRules, exempt],
   );
   const routeTab = useActiveWorkspaceTab();
   const pendingTab = useActiveWorkspaceTab(true);

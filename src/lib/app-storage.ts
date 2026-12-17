@@ -8,6 +8,7 @@ export const STORAGE_FALLBACK_KEY = "l8db.storage.fallback";
 export const STORAGE_BACKUP_PREFIX = "l8db.storage.backup:";
 export const MIRRORED_KEYS = new Set(["l8db.connections", "l8db.settings", "l8db.boot"]);
 const INTERNAL_KEYS = new Set([STORAGE_CHANGED_KEY, STORAGE_MIGRATED_KEY]);
+const UNANNOUNCED_KEYS = new Set(["l8db.snapshot"]);
 
 export type StorageMode = "indexeddb" | "localstorage" | "failed";
 
@@ -167,7 +168,8 @@ function flush() {
     attempts = 0;
     closes = 0;
     for (const key of batch.keys()) held.delete(key);
-    announce([...batch.keys()]);
+    const announced = [...batch.keys()].filter((key) => !UNANNOUNCED_KEYS.has(key));
+    if (announced.length > 0) announce(announced);
   }, failed);
   writes = writes.then(() => committed);
   transaction.commit?.();
@@ -348,13 +350,17 @@ export function flushAppStorage(timeoutMs = 2000): Promise<void> {
   return Promise.race([finished, new Promise<void>((resolve) => setTimeout(resolve, timeoutMs))]);
 }
 
-export async function commitStorageAndReload(changes: Record<string, string | null>) {
+export async function commitStorageAndReload(
+  changes: Record<string, string | null>,
+  beforeReload?: () => Promise<void>,
+) {
   for (const [key, value] of Object.entries(changes)) {
     if (value === null) localStorage.removeItem(key);
     else localStorage.setItem(key, value);
   }
   frozen = true;
   await flushAppStorage();
+  await beforeReload?.().catch(() => undefined);
   announce(Object.keys(changes), true);
   window.location.reload();
 }

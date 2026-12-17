@@ -12,6 +12,7 @@ import { beginQueryCompletion } from "@/lib/query-completion";
 import { useQueryHistoryStore } from "@/lib/query-history";
 import { effectiveConnectionString } from "@/lib/ssh";
 import { cancelTask } from "@/lib/tasks";
+import { flushPendingEdits } from "./pending-edits";
 
 export function useNotebookRunner() {
   const queryClient = useQueryClient();
@@ -118,6 +119,7 @@ export function useNotebookRunner() {
 
   const runMany = useCallback(
     async (ids: string[]) => {
+      flushPendingEdits();
       cancelled.current = false;
       const finish = beginQueryCompletion();
       let ok = true;
@@ -140,6 +142,7 @@ export function useNotebookRunner() {
 
   return {
     runCell: (id: string) => {
+      flushPendingEdits();
       cancelled.current = false;
       return runCell(id);
     },

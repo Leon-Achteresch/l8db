@@ -14,6 +14,7 @@ export interface OrganizationPolicy {
   teamServer?: string;
   serverKeys?: string[];
   serverSource?: string;
+  ignoreProduction?: boolean;
   connections?: unknown[];
 }
 

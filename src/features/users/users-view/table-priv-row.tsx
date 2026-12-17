@@ -1,3 +1,4 @@
+import { memo, type Ref } from "react";
 import { Badge } from "@/components/ui/badge";
 import { TABLE_PRIVS } from "@/features/users/users-view/constants";
 import { PrivCheckbox } from "@/features/users/users-view/priv-checkbox";
@@ -5,19 +6,24 @@ import { allPrivsGranted, applicablePrivs, privKey } from "@/features/users/user
 import type { PrivilegeChange, TablePrivileges } from "@/lib/db";
 import { cn } from "@/lib/utils";
 
-export function TablePrivRow({
+export const TablePrivRow = memo(function TablePrivRow({
+  rowRef,
+  index,
   tp,
   roleName,
-  pendingChanges,
+  pendingPrivs,
   onToggle,
 }: {
+  rowRef?: Ref<HTMLTableRowElement>;
+  index?: number;
   tp: TablePrivileges;
   roleName: string;
-  pendingChanges: Set<string>;
+  pendingPrivs: string;
   onToggle: (change: PrivilegeChange) => void;
 }) {
   const allGranted = allPrivsGranted(tp);
   const applicable = applicablePrivs(tp.object_type);
+  const pending = pendingPrivs === "" ? [] : pendingPrivs.split(",");
 
   const handleToggleAll = () => {
     onToggle({
@@ -31,7 +37,7 @@ export function TablePrivRow({
   };
 
   return (
-    <tr className="border-t hover:bg-muted/20 transition-colors">
+    <tr ref={rowRef} data-index={index} className="border-t hover:bg-muted/20 transition-colors">
       <td
         className="px-3 py-1 font-mono text-xs truncate max-w-[220px]"
         title={tp.column_privileges ?? undefined}
@@ -62,8 +68,7 @@ export function TablePrivRow({
             </td>
           );
         const hasPriv = privKey(tp, priv);
-        const changeKey = `${tp.object_type}:${tp.schema}:${tp.table}:${priv}`;
-        const isPending = pendingChanges.has(changeKey);
+        const isPending = pending.includes(priv);
         return (
           <td key={priv} className="px-1 py-1 text-center">
             <PrivCheckbox
@@ -88,4 +93,4 @@ export function TablePrivRow({
       </td>
     </tr>
   );
-}
+});

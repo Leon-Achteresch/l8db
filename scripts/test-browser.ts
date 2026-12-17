@@ -53,6 +53,7 @@ const registered = [
   "extension-editor",
   "monitor-charts",
   "elk-layout",
+  "select-search",
 ];
 const requested = process.argv.slice(2);
 if (requested.some((name) => !registered.includes(name)))
@@ -90,6 +91,7 @@ const fixturePages: Record<string, string> = {
   "extension-editor": "tests/fixtures/extension-editor.html",
   "monitor-charts": "tests/fixtures/monitor-charts.html",
   "elk-layout": "tests/fixtures/elk-layout.html",
+  "select-search": "tests/fixtures/select-search.html",
 };
 const fixturePage = files.length === 1 ? fixturePages[files[0]] : undefined;
 const useIsolatedConfig = Boolean(isolated || fixturePage);
@@ -136,6 +138,7 @@ try {
           ...process.env,
           L8DB_TABLE_BROWSER_URL: url,
           L8DB_QUERY_BROWSER_URL: url,
+          L8DB_SELECT_BROWSER_URL: url,
           L8DB_QOL_BROWSER: "1",
           L8DB_WORKBENCH_BROWSER: "1",
           L8DB_COMPARE_BROWSER: "1",

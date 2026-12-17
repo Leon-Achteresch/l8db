@@ -4,6 +4,7 @@ import { useConnectionsStore, usesTunnel } from "@/lib/connections";
 import type { DatabaseKind } from "@/lib/db";
 import { connectionEnvironment } from "@/lib/environments-core";
 import type { MaskRule } from "@/lib/masking";
+import { useOrganizationStore } from "@/lib/organization-state";
 import { scrubUrlPassword } from "@/lib/secrets";
 
 export type RedactRule = MaskRule;
@@ -185,17 +186,32 @@ export async function syncMcpConfig(): Promise<McpConfig> {
   return next;
 }
 
+export const MCP_SYNC_DEBOUNCE_MS = 500;
+
 let syncing = false;
 
 export function initMcpSync(): void {
   if (syncing) return;
   syncing = true;
-  const run = () => void syncMcpConfig().catch(() => undefined);
-  run();
+  void syncMcpConfig().catch(() => undefined);
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const schedule = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      void syncMcpConfig().catch(() => undefined);
+    }, MCP_SYNC_DEBOUNCE_MS);
+  };
   let last = useConnectionsStore.getState().connections;
   useConnectionsStore.subscribe((state) => {
     if (state.connections === last) return;
     last = state.connections;
-    run();
+    schedule();
+  });
+  let exempt = useOrganizationStore.getState().policy?.ignoreProduction;
+  useOrganizationStore.subscribe((state) => {
+    if (state.policy?.ignoreProduction === exempt) return;
+    exempt = state.policy?.ignoreProduction;
+    schedule();
   });
 }

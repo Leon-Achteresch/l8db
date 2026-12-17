@@ -282,6 +282,19 @@ fn read_cursor(mut cursor: impl Cursor, max_rows: Option<usize>) -> Result<Curso
     Ok((columns, rows, truncated))
 }
 
+fn detailed_column(row: &odbc_api::ColumnsRow) -> DetailedColumnInfo {
+    DetailedColumnInfo {
+        name: var(&row.column_name),
+        data_type: var(&row.type_name),
+        is_nullable: row.nullable != 0,
+        column_default: Some(var(&row.column_default)).filter(|d| !d.is_empty()),
+        is_primary_key: false,
+        ordinal_position: row.ordinal_position,
+        character_maximum_length: row.column_size.into_opt(),
+        comment: None,
+    }
+}
+
 fn text(v: &serde_json::Value) -> String {
     match v {
         serde_json::Value::String(s) => s.clone(),
@@ -457,17 +470,26 @@ impl DatabaseAdapter for OdbcAdapter {
         self.run(move |conn| {
             let mut columns = Vec::new();
             for row in conn.columns("", &schema, &table, "%").map_err(map_err)? {
+                columns.push(detailed_column(&row.map_err(map_err)?));
+            }
+            Ok(columns)
+        })
+        .await
+    }
+
+    async fn list_schema_columns_detailed(
+        &self,
+        schema: &str,
+    ) -> Result<Vec<(String, DetailedColumnInfo)>, String> {
+        let schema = schema.to_string();
+        self.run(move |conn| {
+            let mut columns = Vec::new();
+            for row in conn.columns("", &schema, "%", "%").map_err(map_err)? {
                 let row = row.map_err(map_err)?;
-                columns.push(DetailedColumnInfo {
-                    name: var(&row.column_name),
-                    data_type: var(&row.type_name),
-                    is_nullable: row.nullable != 0,
-                    column_default: Some(var(&row.column_default)).filter(|d| !d.is_empty()),
-                    is_primary_key: false,
-                    ordinal_position: row.ordinal_position,
-                    character_maximum_length: row.column_size.into_opt(),
-                    comment: None,
-                });
+                if var(&row.schema) != schema {
+                    continue;
+                }
+                columns.push((var(&row.table), detailed_column(&row)));
             }
             Ok(columns)
         })

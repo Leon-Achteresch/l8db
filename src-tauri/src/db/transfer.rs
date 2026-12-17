@@ -12,6 +12,7 @@ use super::{DatabaseAdapter, DetailedColumnInfo, ImportColumnInfo, TxSession};
 const READ_PAGE: usize = 5000;
 const SINGLE_READ_LIMIT: usize = 100_000;
 const CURSOR: &str = "l8db_transfer";
+const ROW_ID: &str = "l8db_rid";
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2551,10 +2552,38 @@ fn page_clause(dialect: Dialect, offset: u64) -> String {
     }
 }
 
+fn first_rows(dialect: Dialect) -> String {
+    match dialect {
+        Dialect::Mssql => format!(" OFFSET 0 ROWS FETCH NEXT {READ_PAGE} ROWS ONLY"),
+        Dialect::Oracle => format!(" FETCH FIRST {READ_PAGE} ROWS ONLY"),
+        _ => format!(" LIMIT {READ_PAGE}"),
+    }
+}
+
+fn keyset_filter(terms: &[(String, String)]) -> String {
+    let mut rest = terms.iter().rev();
+    let Some((key, value)) = rest.next() else {
+        return String::new();
+    };
+    let mut filter = format!("{key} > {value}");
+    let mut nested = false;
+    for (key, value) in rest {
+        let inner = if nested {
+            format!("({filter})")
+        } else {
+            filter
+        };
+        filter = format!("{key} >= {value} AND ({key} > {value} OR {inner})");
+        nested = true;
+    }
+    filter
+}
+
 #[derive(Debug, Clone, PartialEq)]
 enum Page {
     Cursor,
-    Keyset(usize, Option<String>),
+    Keyset(Vec<usize>, Option<Vec<String>>, u64),
+    RowId(Option<i64>),
     Groups(usize, Option<(String, bool)>),
     Offset(String, u64),
     Single,
@@ -2725,18 +2754,29 @@ impl Reader {
                     && !column.source_type.contains("Nullable(")
             })
         };
-        let keyset = match table.key.as_slice() {
-            [key] if unique => seekable(key),
-            _ => None,
+        let keyset = if unique {
+            table
+                .key
+                .iter()
+                .map(seekable)
+                .collect::<Option<Vec<usize>>>()
+        } else {
+            None
         };
         let groups = table
             .key
             .first()
             .filter(|_| d == Dialect::Clickhouse)
             .and_then(seekable);
+        let by_row_id = match d {
+            Dialect::Duckdb => true,
+            Dialect::Sqlite => !unique,
+            _ => false,
+        };
         self.page = match (keyset, groups, row_id(d)) {
-            (Some(i), _, _) => Page::Keyset(i, None),
+            (Some(columns), _, _) => Page::Keyset(columns, None, 0),
             (None, Some(i), _) => Page::Groups(i, None),
+            (None, None, Some(_)) if by_row_id => Page::RowId(None),
             (None, None, _) if unique => Page::Offset(columns_sql(d, &table.key), 0),
             (None, None, Some(id)) => Page::Offset(id.into(), 0),
             (None, None, None) if table.columns.iter().all(|c| orderable(&c.source_type)) => {
@@ -2796,19 +2836,45 @@ impl Reader {
         );
         match &self.page {
             Page::Cursor => format!("FETCH FORWARD {READ_PAGE} FROM {CURSOR}"),
-            Page::Keyset(i, last) => {
-                let column = &table.columns[*i];
-                let key = d.quote(&column.source);
+            Page::Keyset(columns, last, _) => {
+                let keys: Vec<String> = columns
+                    .iter()
+                    .map(|i| d.quote(&table.columns[*i].source))
+                    .collect();
                 let filter = last
-                    .as_deref()
-                    .map(|value| {
-                        format!(
-                            " WHERE {key} > {}",
-                            import::literal(d, &column.source_type, Some(value))
-                        )
+                    .as_ref()
+                    .map(|values| {
+                        let terms: Vec<(String, String)> = columns
+                            .iter()
+                            .zip(&keys)
+                            .zip(values)
+                            .map(|((i, key), value)| {
+                                (
+                                    key.clone(),
+                                    import::literal(d, &table.columns[*i].source_type, Some(value)),
+                                )
+                            })
+                            .collect();
+                        format!(" WHERE {}", keyset_filter(&terms))
                     })
                     .unwrap_or_default();
-                format!("{base}{filter} ORDER BY {key}{}", page_clause(d, 0))
+                format!(
+                    "{base}{filter} ORDER BY {}{}",
+                    keys.join(", "),
+                    first_rows(d)
+                )
+            }
+            Page::RowId(last) => {
+                let filter = last
+                    .map(|id| format!(" WHERE rowid > {id}"))
+                    .unwrap_or_default();
+                format!(
+                    "SELECT {}, rowid AS {} FROM {}{filter} ORDER BY rowid{}",
+                    select_list(d, table),
+                    d.quote(ROW_ID),
+                    source_from(d, table),
+                    first_rows(d)
+                )
             }
             Page::Groups(i, last) => {
                 let column = &table.columns[*i];
@@ -2873,10 +2939,38 @@ impl Reader {
             }
             return Ok(rows);
         }
+        let mut resume = None;
         match &mut self.page {
-            Page::Keyset(i, last) => *last = rows.last().and_then(|row| row[*i].clone()),
+            Page::Keyset(columns, last, read) => {
+                *read += rows.len() as u64;
+                if let Some(row) = rows.last() {
+                    match columns
+                        .iter()
+                        .map(|i| row[*i].clone())
+                        .collect::<Option<Vec<String>>>()
+                    {
+                        Some(values) => *last = Some(values),
+                        None => resume = Some(*read),
+                    }
+                }
+            }
+            Page::RowId(last) => {
+                let mut id = None;
+                for row in &mut rows {
+                    id = row.pop().flatten();
+                }
+                if full {
+                    let Some(id) = id.and_then(|id| id.parse::<i64>().ok()) else {
+                        return Err("rowid der Quelle ist nicht lesbar.".into());
+                    };
+                    *last = Some(id);
+                }
+            }
             Page::Offset(_, offset) => *offset += rows.len() as u64,
             _ => {}
+        }
+        if let Some(read) = resume {
+            self.page = Page::Offset(columns_sql(self.dialect, &table.key), read);
         }
         if !full || self.page == Page::Single {
             self.done = true;
@@ -2892,23 +2986,38 @@ impl Reader {
         table: &TransferTable,
         sql: &str,
     ) -> Result<Vec<Vec<Option<String>>>, String> {
-        let result = self.session.execute(sql).await?;
+        let result = self.session.execute_text(sql).await?;
         if result.truncated {
             return Err(format!(
                 "Quelle {}.{} liefert mehr Zeilen als in einem Abruf erlaubt; Transfer abgebrochen.",
                 table.source_schema, table.source_name
             ));
         }
-        let aliases: Vec<String> = (0..table.columns.len())
+        let mut aliases: Vec<String> = (0..table.columns.len())
             .map(|i| format!("l8db_c{i}"))
             .collect();
+        if matches!(self.page, Page::RowId(_)) {
+            aliases.push(ROW_ID.into());
+        }
+        let positions: Vec<Option<usize>> = aliases
+            .iter()
+            .map(|alias| result.columns.iter().position(|column| column == alias))
+            .collect();
+        let aligned = result.columns.len() == aliases.len()
+            && positions
+                .iter()
+                .enumerate()
+                .all(|(index, position)| *position == Some(index));
+        if aligned {
+            return Ok(result.rows);
+        }
         Ok(result
             .rows
-            .iter()
-            .map(|row| {
-                aliases
+            .into_iter()
+            .map(|mut row| {
+                positions
                     .iter()
-                    .map(|alias| row.get(alias).and_then(super::export::value_text))
+                    .map(|position| position.and_then(|i| row.get_mut(i).and_then(Option::take)))
                     .collect()
             })
             .collect())
@@ -2945,6 +3054,23 @@ fn normalize(
         }
     }
     Some(value)
+}
+
+async fn push_page(
+    writer: &mut BatchWriter,
+    rows: Vec<Vec<Option<String>>>,
+    classes: &[(TypeClass, TypeClass)],
+    target: Dialect,
+) -> Result<(), import::Failure> {
+    for row in rows {
+        let values = row
+            .into_iter()
+            .zip(classes)
+            .map(|(value, (source, class))| normalize(target, *source, *class, value))
+            .collect();
+        writer.push(values).await?;
+    }
+    Ok(())
 }
 
 fn drop_sql(target: Dialect, statement: &Statement) -> Option<String> {
@@ -3127,13 +3253,21 @@ impl Runner<'_> {
                 table.source_schema, table.source_name
             ));
         }
+        let overlap = ![reader.dialect, d]
+            .iter()
+            .any(|dialect| matches!(dialect, Dialect::Sqlite | Dialect::Duckdb));
         let mut read = 0u64;
+        let mut prefetched = None;
         loop {
             if super::execution::cancellation_token().is_cancelled() {
                 let _ = writer.abort().await;
                 return Err("Transfer vom Benutzer abgebrochen.".into());
             }
-            let rows = match reader.next(table).await {
+            let next = match prefetched.take() {
+                Some(next) => next,
+                None => reader.next(table).await,
+            };
+            let rows = match next {
                 Ok(rows) => rows,
                 Err(error) => {
                     let _ = writer.abort().await;
@@ -3146,29 +3280,29 @@ impl Runner<'_> {
             if rows.is_empty() {
                 break;
             }
-            for row in rows {
-                let values = row
-                    .into_iter()
-                    .zip(&classes)
-                    .map(|(value, (source, target))| normalize(d, *source, *target, value))
-                    .collect();
-                if let Err(failure) = writer.push(values).await {
-                    let message = failure.message.clone();
-                    let result = import::finish_failure(writer, failure, &names).await;
-                    return Err(format!(
-                        "{}.{}: {}",
-                        table.target_schema,
-                        table.target_name,
-                        result.error.unwrap_or(message)
-                    ));
-                }
-                read += 1;
+            let count = rows.len() as u64;
+            let pushed = if overlap && !reader.done {
+                let (pushed, following) = tokio::join!(
+                    push_page(&mut writer, rows, &classes, d),
+                    reader.next(table)
+                );
+                prefetched = Some(following);
+                pushed
+            } else {
+                push_page(&mut writer, rows, &classes, d).await
+            };
+            if let Err(failure) = pushed {
+                let message = failure.message.clone();
+                let result = import::finish_failure(writer, failure, &names).await;
+                return Err(format!(
+                    "{}.{}: {}",
+                    table.target_schema,
+                    table.target_name,
+                    result.error.unwrap_or(message)
+                ));
             }
+            read += count;
             report(read);
-        }
-        if let Err(error) = reader.verify(table, read).await {
-            let _ = writer.abort().await;
-            return Err(error);
         }
         let (counts, mut session) = match writer.finish().await {
             Ok(done) => done,
@@ -3180,11 +3314,18 @@ impl Runner<'_> {
                 ));
             }
         };
-        let counted = count_rows(
-            session.as_mut(),
-            &d.target(&table.target_schema, &table.target_name),
-        )
-        .await;
+        let target = d.target(&table.target_schema, &table.target_name);
+        let source_check = reader.verify(table, read);
+        let target_check = count_rows(session.as_mut(), &target);
+        let (verified, counted) = if overlap {
+            tokio::join!(source_check, target_check)
+        } else {
+            (source_check.await, target_check.await)
+        };
+        if let Err(error) = verified {
+            let _ = session.rollback().await;
+            return Err(error);
+        }
         if counts.inserted != read || counted != Some(read) {
             let _ = session.rollback().await;
             return Err(format!(

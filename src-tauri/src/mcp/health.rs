@@ -24,7 +24,7 @@ pub async fn call(
     if !connection.kind.capabilities().health_advisor {
         return Err("Health-Checks werden nur für PostgreSQL unterstützt.".into());
     }
-    let adapter = server::adapter(connection, pool)?;
+    let adapter = server::open_adapter(connection, pool).await?;
     let mut report = postgres_health::run_health_checks(adapter.as_ref()).await;
     let category = server::arg_str(args, "category");
     if !category.is_empty() {

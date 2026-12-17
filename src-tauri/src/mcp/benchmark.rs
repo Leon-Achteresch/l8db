@@ -326,7 +326,7 @@ impl Server {
         );
         let redactor = Redactor::new(&config.redaction, &connection.sensitive_columns());
         let index = self.schema_index(config, connection, &redactor).await?;
-        let adapter = server::adapter(connection, &self.pool)?;
+        let adapter = server::open_adapter(connection, &self.pool).await?;
         let mut reports = Vec::new();
         let mut skipped = Vec::new();
         for statement in &statements {

@@ -102,8 +102,11 @@ pub fn tool_definition() -> Value {
 
 static HEADLESS: OnceLock<Services> = OnceLock::new();
 
-pub fn services() -> Result<Services, String> {
-    if let Some(services) = crate::automation::APP_SERVICES.get().or(HEADLESS.get()) {
+pub async fn services() -> Result<Services, String> {
+    if let Some(services) = crate::automation::app_services().await {
+        return services;
+    }
+    if let Some(services) = HEADLESS.get() {
         return Ok(services.clone());
     }
     let services = Services::new(Store::open_default()?, Arc::new(|_| {}), true);
@@ -186,7 +189,7 @@ impl Plan {
 }
 
 pub async fn call(args: &Value, source: &str) -> Result<String, String> {
-    let services = services()?;
+    let services = services().await?;
     let plan = plan(&services, args).await?;
     apply(&services, plan, source).await
 }

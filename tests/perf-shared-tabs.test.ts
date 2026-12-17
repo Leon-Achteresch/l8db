@@ -1,9 +1,18 @@
 import { expect, mock, test } from "bun:test";
 import { measureScenario, reportScenario } from "../scripts/performance-report";
 
+const nativeWindow = (globalThis as unknown as { window: { localStorage: Storage } }).window;
+let windowFocused = true;
+Object.defineProperty(globalThis, "window", {
+  configurable: true,
+  value: Object.assign(new EventTarget(), {
+    localStorage: nativeWindow.localStorage,
+    location: { search: "", href: "http://localhost/" },
+  }),
+});
 Object.defineProperty(globalThis, "localStorage", {
   configurable: true,
-  value: (globalThis as unknown as { window: { localStorage: Storage } }).window.localStorage,
+  value: nativeWindow.localStorage,
 });
 mock.module("@tauri-apps/api/core", () => ({ invoke: async () => [] }));
 
@@ -149,4 +158,139 @@ test("connection matching and saved tabs stay bounded", async () => {
   expect(resolve.p95Ms).toBeLessThan(15);
   expect(save.p95Ms / 50).toBeLessThan(5);
   expect(rehydrate.p95Ms).toBeLessThan(150);
+});
+
+test("remote tab writes compare per connection and coalesce while the window is in the background", async () => {
+  const { useConnectionsStore } = await import("../src/lib/connections");
+  const { flushTabs, mergeWindowTabs, REMOTE_TABS_COALESCE_MS, useTableTabs } = await import(
+    "../src/lib/table-tabs/store"
+  );
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    value: { hasFocus: () => windowFocused, visibilityState: "visible" },
+  });
+  const script = (seed: string) =>
+    Array.from({ length: 80 }, (_, line) => `SELECT ${seed}_${line} FROM scott.orders;`).join("\n");
+  const byConnection = Object.fromEntries(
+    Array.from({ length: 40 }, (_, connection) => [
+      `c${connection}`,
+      Array.from({ length: 12 }, (_, tab) => ({
+        kind: "query" as const,
+        id: `q${connection}-${tab}`,
+        title: `Abfrage ${tab}`,
+        sql: script(`c${connection}t${tab}`),
+      })),
+    ]),
+  );
+  const fresh = () => JSON.parse(JSON.stringify(byConnection)) as typeof byConnection;
+  useConnectionsStore.setState({ activeId: "c0" });
+  useTableTabs.setState({ tabsByConnection: fresh(), tabs: fresh().c0 });
+  flushTabs();
+  const ownC0 = useTableTabs.getState().tabsByConnection.c0;
+  const events = Array.from({ length: 20 }, (_, index) => {
+    const state = fresh();
+    const target = `c${1 + (index % 39)}`;
+    state[target] = state[target].map((tab, position) =>
+      position === 0 ? { ...tab, title: `Remote ${index}` } : tab,
+    );
+    return JSON.stringify({ state: { tabsByConnection: state, recentlyClosed: [] }, version: 4 });
+  });
+  const dispatch = (value: string) =>
+    window.dispatchEvent(
+      Object.assign(new Event("storage"), { key: "l8db.table-tabs", newValue: value }),
+    );
+
+  const baseline: number[] = [];
+  for (const value of events) {
+    const current = useTableTabs.getState().tabsByConnection;
+    const start = performance.now();
+    const stored = (JSON.parse(value) as { state: { tabsByConnection: typeof byConnection } }).state
+      .tabsByConnection;
+    const next = mergeWindowTabs(stored, current, "c0");
+    if (JSON.stringify(next) === JSON.stringify(current)) throw new Error("expected a change");
+    baseline.push(performance.now() - start);
+  }
+
+  let applies = 0;
+  const unsubscribe = useTableTabs.subscribe((state, previous) => {
+    if (state.tabsByConnection !== previous.tabsByConnection) applies++;
+  });
+  dispatch(events[0]);
+  const focused: number[] = [];
+  for (const value of events) {
+    const start = performance.now();
+    dispatch(value);
+    focused.push(performance.now() - start);
+  }
+  const focusedApplies = applies;
+  const afterFocused = useTableTabs.getState().tabsByConnection;
+  expect(afterFocused.c20[0].title).toBe("Remote 19");
+  expect(afterFocused.c0).toBe(ownC0);
+  const previousC5 = afterFocused.c5;
+  dispatch(events[19]);
+  expect(useTableTabs.getState().tabsByConnection).toBe(afterFocused);
+
+  windowFocused = false;
+  applies = 0;
+  const background: number[] = [];
+  for (const value of [...events].reverse()) {
+    const start = performance.now();
+    dispatch(value);
+    background.push(performance.now() - start);
+  }
+  expect(applies).toBe(0);
+  window.dispatchEvent(new Event("focus"));
+  const focusApplies = applies;
+  expect(useTableTabs.getState().tabsByConnection.c1[0].title).toBe("Remote 0");
+  expect(useTableTabs.getState().tabsByConnection.c5).toBe(previousC5);
+
+  applies = 0;
+  for (const value of events) dispatch(value);
+  await Bun.sleep(REMOTE_TABS_COALESCE_MS + 50);
+  const timerApplies = applies;
+  expect(useTableTabs.getState().tabsByConnection.c20[0].title).toBe("Remote 19");
+
+  for (const value of events.slice(0, 2)) dispatch(value);
+  useTableTabs.setState((state) => ({
+    tabs: [...state.tabs, { kind: "query", id: "local", title: "Lokal", sql: "SELECT 1" }],
+    tabsByConnection: {
+      ...state.tabsByConnection,
+      c0: [
+        ...state.tabsByConnection.c0,
+        { kind: "query", id: "local", title: "Lokal", sql: "SELECT 1" },
+      ],
+    },
+  }));
+  flushTabs();
+  const saved = JSON.parse(localStorage.getItem("l8db.table-tabs") ?? "{}") as {
+    state: { tabsByConnection: typeof byConnection };
+  };
+  expect(saved.state.tabsByConnection.c2[0].title).toBe("Remote 1");
+  expect(saved.state.tabsByConnection.c0.some((tab) => tab.id === "local")).toBe(true);
+  unsubscribe();
+  windowFocused = true;
+  Reflect.deleteProperty(globalThis, "document");
+
+  const percentile = (values: number[], share: number) =>
+    [...values].sort((left, right) => left - right)[Math.ceil(values.length * share) - 1];
+  await reportScenario("table-tabs-remote-sync", {
+    connections: 40,
+    tabsPerConnection: 12,
+    valueChars: events[0].length,
+    events: events.length,
+    baselineMedianMs: percentile(baseline, 0.5),
+    baselineP95Ms: percentile(baseline, 0.95),
+    focusedMedianMs: percentile(focused, 0.5),
+    focusedP95Ms: percentile(focused, 0.95),
+    backgroundMedianMs: percentile(background, 0.5),
+    backgroundP95Ms: percentile(background, 0.95),
+    focusedApplies,
+    focusApplies,
+    timerApplies,
+    limits: { backgroundApplies: 5 },
+  });
+  expect(focusApplies).toBeLessThanOrEqual(5);
+  expect(timerApplies).toBeLessThanOrEqual(5);
+  expect(percentile(background, 0.95)).toBeLessThan(percentile(baseline, 0.5) / 10);
+  expect(percentile(focused, 0.95)).toBeLessThan(percentile(baseline, 0.95));
 });

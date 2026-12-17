@@ -1,4 +1,5 @@
 import { toast } from "sonner";
+import { flushPendingEdits } from "@/features/notebook/pending-edits";
 import { copyWithToast } from "@/lib/clipboard";
 import { useConnectionsStore } from "@/lib/connections";
 import { notebookToHtml, notebookToMarkdown } from "./export";
@@ -17,6 +18,7 @@ function message(error: unknown): string {
 }
 
 function confirmDiscard(): boolean {
+  flushPendingEdits();
   return (
     !useNotebookStore.getState().dirty ||
     window.confirm("Das aktuelle Notebook hat ungespeicherte Änderungen. Verwerfen?")

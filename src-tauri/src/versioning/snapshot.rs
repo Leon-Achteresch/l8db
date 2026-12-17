@@ -1,7 +1,12 @@
 use super::control::{hash, literal, quote};
-use crate::db::{provider::DatabaseKind, DatabaseAdapter, DetailedColumnInfo};
+use crate::db::{
+    provider::DatabaseKind, DatabaseAdapter, DetailedColumnInfo, FunctionInfo, MatviewInfo,
+    SequenceInfo, TableInfo,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::future::Future;
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -224,10 +229,45 @@ fn section(lines: &mut Vec<String>, title: &str, mut entries: Vec<String>, expec
     lines.extend(entries);
 }
 
+#[derive(Default)]
+pub struct Listings {
+    tables: HashMap<String, Vec<TableInfo>>,
+    views: HashMap<String, Vec<TableInfo>>,
+    materialized_views: HashMap<String, Vec<MatviewInfo>>,
+    sequences: HashMap<String, Vec<SequenceInfo>>,
+    functions: HashMap<String, Vec<FunctionInfo>>,
+    procedures: HashMap<String, Vec<FunctionInfo>>,
+}
+
+async fn listed<'a, T, F>(
+    cache: &'a mut HashMap<String, Vec<T>>,
+    schema: &str,
+    load: impl FnOnce() -> F,
+) -> Result<&'a [T], String>
+where
+    F: Future<Output = Result<Vec<T>, String>>,
+{
+    if !cache.contains_key(schema) {
+        let items = load().await?;
+        cache.insert(schema.to_string(), items);
+    }
+    Ok(cache.get(schema).map(Vec::as_slice).unwrap_or_default())
+}
+
+#[cfg(test)]
 pub async fn definition(
     adapter: &dyn DatabaseAdapter,
     kind: DatabaseKind,
     object: &Snapshot,
+) -> Result<String, String> {
+    definition_with(adapter, kind, object, &mut Listings::default()).await
+}
+
+pub async fn definition_with(
+    adapter: &dyn DatabaseAdapter,
+    kind: DatabaseKind,
+    object: &Snapshot,
+    cache: &mut Listings,
 ) -> Result<String, String> {
     let schema = &object.schema;
     let name = &object.name;
@@ -454,7 +494,10 @@ pub async fn definition(
             )
         }
         "sequence" => {
-            let sequences = adapter.list_sequences(Some(schema)).await?;
+            let sequences = listed(&mut cache.sequences, schema, || {
+                adapter.list_sequences(Some(schema))
+            })
+            .await?;
             let seq = sequences
                 .iter()
                 .find(|s| s.name == *name)
@@ -472,13 +515,23 @@ pub async fn definition(
     Ok(normalize(&result))
 }
 
+#[cfg(test)]
 pub async fn verify(
     adapter: &dyn DatabaseAdapter,
     kind: DatabaseKind,
     objects: &[Snapshot],
 ) -> Result<(), String> {
+    verify_with(adapter, kind, objects, &mut Listings::default()).await
+}
+
+pub async fn verify_with(
+    adapter: &dyn DatabaseAdapter,
+    kind: DatabaseKind,
+    objects: &[Snapshot],
+    cache: &mut Listings,
+) -> Result<(), String> {
     for object in objects {
-        let actual = definition(adapter, kind, object).await?;
+        let actual = definition_with(adapter, kind, object, cache).await?;
         if actual != object.definition {
             return Err(format!(
                 "Zielstruktur weicht vom Release ab: {}.{}",
@@ -489,33 +542,53 @@ pub async fn verify(
     Ok(())
 }
 
+#[cfg(test)]
 pub async fn exists(adapter: &dyn DatabaseAdapter, old: &Snapshot) -> Result<bool, String> {
+    exists_with(adapter, old, &mut Listings::default()).await
+}
+
+pub async fn exists_with(
+    adapter: &dyn DatabaseAdapter,
+    old: &Snapshot,
+    cache: &mut Listings,
+) -> Result<bool, String> {
+    let schema = old.schema.as_str();
     Ok(match old.kind.as_str() {
-        "table" => adapter
-            .list_tables(Some(&old.schema))
-            .await?
-            .iter()
-            .any(|v| v.name == old.name),
-        "view" => adapter
-            .list_views(Some(&old.schema))
-            .await?
-            .iter()
-            .any(|v| v.name == old.name),
-        "materialized_view" => adapter
-            .list_materialized_views(Some(&old.schema))
-            .await?
-            .iter()
-            .any(|v| v.name == old.name),
-        "sequence" => adapter
-            .list_sequences(Some(&old.schema))
-            .await?
-            .iter()
-            .any(|v| v.name == old.name),
+        "table" => listed(&mut cache.tables, schema, || {
+            adapter.list_tables(Some(schema))
+        })
+        .await?
+        .iter()
+        .any(|v| v.name == old.name),
+        "view" => listed(&mut cache.views, schema, || {
+            adapter.list_views(Some(schema))
+        })
+        .await?
+        .iter()
+        .any(|v| v.name == old.name),
+        "materialized_view" => listed(&mut cache.materialized_views, schema, || {
+            adapter.list_materialized_views(Some(schema))
+        })
+        .await?
+        .iter()
+        .any(|v| v.name == old.name),
+        "sequence" => listed(&mut cache.sequences, schema, || {
+            adapter.list_sequences(Some(schema))
+        })
+        .await?
+        .iter()
+        .any(|v| v.name == old.name),
         "routine" | "procedure" | "package" => {
             let routines = if old.kind == "procedure" {
-                adapter.list_procedures(Some(&old.schema)).await?
+                listed(&mut cache.procedures, schema, || {
+                    adapter.list_procedures(Some(schema))
+                })
+                .await?
             } else {
-                adapter.list_functions(Some(&old.schema)).await?
+                listed(&mut cache.functions, schema, || {
+                    adapter.list_functions(Some(schema))
+                })
+                .await?
             };
             routines.iter().any(|r| {
                 if old.kind == "package" {
@@ -529,8 +602,12 @@ pub async fn exists(adapter: &dyn DatabaseAdapter, old: &Snapshot) -> Result<boo
     })
 }
 
-pub async fn verify_absent(adapter: &dyn DatabaseAdapter, object: &Snapshot) -> Result<(), String> {
-    if exists(adapter, object).await? {
+pub async fn verify_absent(
+    adapter: &dyn DatabaseAdapter,
+    object: &Snapshot,
+    cache: &mut Listings,
+) -> Result<(), String> {
+    if exists_with(adapter, object, cache).await? {
         return Err(format!(
             "Objekt existiert bereits, die Änderung erwartet es noch nicht: {}.{}",
             object.schema, object.name
@@ -543,13 +620,14 @@ pub async fn verify_removed(
     adapter: &dyn DatabaseAdapter,
     previous: &[Snapshot],
     next: &[Snapshot],
+    cache: &mut Listings,
 ) -> Result<(), String> {
     for old in previous.iter().filter(|old| {
         !next
             .iter()
             .any(|new| new.schema == old.schema && new.kind == old.kind && new.name == old.name)
     }) {
-        if exists(adapter, old).await? {
+        if exists_with(adapter, old, cache).await? {
             return Err(format!(
                 "Entferntes Objekt existiert weiterhin: {}.{}",
                 old.schema, old.name
@@ -557,4 +635,188 @@ pub async fn verify_removed(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::{ColumnInfo, QueryResult, TableData};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
+
+    const OBJECTS: usize = 200;
+
+    #[derive(Default)]
+    struct Counting {
+        tables: AtomicUsize,
+        sequences: AtomicUsize,
+    }
+
+    impl Counting {
+        fn calls(&self) -> (usize, usize) {
+            (
+                self.tables.load(Ordering::SeqCst),
+                self.sequences.load(Ordering::SeqCst),
+            )
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl DatabaseAdapter for Counting {
+        async fn test_connection(&self) -> Result<(), String> {
+            Ok(())
+        }
+        async fn list_databases(&self) -> Result<Vec<String>, String> {
+            Ok(Vec::new())
+        }
+        async fn list_schemas(&self) -> Result<Vec<String>, String> {
+            Ok(vec!["SCOTT".into()])
+        }
+        async fn list_tables(&self, schema: Option<&str>) -> Result<Vec<TableInfo>, String> {
+            self.tables.fetch_add(1, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            Ok((0..OBJECTS)
+                .map(|index| TableInfo {
+                    schema: schema.unwrap_or_default().into(),
+                    name: format!("ORDERS_{index}"),
+                })
+                .collect())
+        }
+        async fn list_columns(
+            &self,
+            _schema: Option<&str>,
+            _table: Option<&str>,
+            _table_type: Option<&str>,
+        ) -> Result<Vec<ColumnInfo>, String> {
+            Ok(Vec::new())
+        }
+        async fn fetch_rows(
+            &self,
+            _schema: &str,
+            _table: &str,
+            _filter: Option<&str>,
+            _limit: i64,
+            _offset: i64,
+            _order_by: Option<&str>,
+            _order_desc: bool,
+            _is_view: bool,
+            _allow_raw_filter: bool,
+        ) -> Result<TableData, String> {
+            Err("nicht benötigt".into())
+        }
+        async fn count_rows(
+            &self,
+            _schema: &str,
+            _table: &str,
+            _filter: Option<&str>,
+            _allow_raw_filter: bool,
+        ) -> Result<i64, String> {
+            Ok(0)
+        }
+        async fn execute_query(&self, _sql: &str) -> Result<QueryResult, String> {
+            Err("nicht benötigt".into())
+        }
+        async fn list_sequences(&self, schema: Option<&str>) -> Result<Vec<SequenceInfo>, String> {
+            self.sequences.fetch_add(1, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            Ok((0..OBJECTS)
+                .map(|index| SequenceInfo {
+                    schema: schema.unwrap_or_default().into(),
+                    name: format!("ORDERS_SEQ_{index}"),
+                    data_type: "bigint".into(),
+                    start_value: index.to_string(),
+                    min_value: "1".into(),
+                    max_value: "9223372036854775807".into(),
+                    increment_by: (index % 7 + 1).to_string(),
+                    cycle: index % 2 == 0,
+                    last_value: None,
+                })
+                .collect())
+        }
+    }
+
+    fn snapshot(kind: &str, name: String) -> Snapshot {
+        Snapshot {
+            schema: "SCOTT".into(),
+            source_schema: "SCOTT".into(),
+            name,
+            kind: kind.into(),
+            metadata_version: None,
+            definition: String::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn shared_listings_read_each_catalog_once_and_keep_definitions_identical() {
+        let sequences: Vec<Snapshot> = (0..OBJECTS)
+            .map(|index| snapshot("sequence", format!("ORDERS_SEQ_{index}")))
+            .collect();
+        let tables: Vec<Snapshot> = (0..OBJECTS)
+            .map(|index| snapshot("table", format!("ORDERS_{index}")))
+            .collect();
+        let kind = DatabaseKind::Postgres;
+
+        let uncached = Counting::default();
+        let started = Instant::now();
+        let mut expected = Vec::new();
+        for object in &sequences {
+            expected.push(definition(&uncached, kind, object).await.unwrap());
+        }
+        for object in &tables {
+            assert!(exists(&uncached, object).await.unwrap());
+        }
+        let before = started.elapsed();
+        assert_eq!(uncached.calls(), (OBJECTS, OBJECTS));
+
+        let cached = Counting::default();
+        let started = Instant::now();
+        let mut listings = Listings::default();
+        let mut actual = Vec::new();
+        for object in &sequences {
+            actual.push(
+                definition_with(&cached, kind, object, &mut listings)
+                    .await
+                    .unwrap(),
+            );
+            assert!(exists_with(&cached, object, &mut listings).await.unwrap());
+        }
+        for object in &tables {
+            assert!(exists_with(&cached, object, &mut listings).await.unwrap());
+        }
+        let after = started.elapsed();
+        assert_eq!(cached.calls(), (1, 1));
+        assert_eq!(actual, expected);
+        assert!(actual[3].contains("increment 4"), "{}", actual[3]);
+
+        let settled: Vec<Snapshot> = sequences
+            .iter()
+            .zip(&expected)
+            .map(|(object, definition)| Snapshot {
+                definition: definition.clone(),
+                ..object.clone()
+            })
+            .collect();
+        let gone: Vec<Snapshot> = (0..OBJECTS)
+            .map(|index| snapshot("table", format!("ORDERS_OLD_{index}")))
+            .collect();
+        let verifier = Counting::default();
+        let mut listings = Listings::default();
+        verify_with(&verifier, kind, &settled, &mut listings)
+            .await
+            .unwrap();
+        verify_removed(&verifier, &gone, &settled, &mut listings)
+            .await
+            .unwrap();
+        assert_eq!(verifier.calls(), (1, 1));
+        let error = verify_removed(&verifier, &tables[..1], &[], &mut listings)
+            .await
+            .unwrap_err();
+        assert!(error.contains("ORDERS_0"), "{error}");
+
+        eprintln!(
+            "versioning listings: {OBJECTS} sequence definitions + {OBJECTS} table exists (1 ms per catalog call), catalog calls {} -> 2, total {before:?} -> {after:?}",
+            OBJECTS * 2
+        );
+        assert!(after * 10 < before, "{after:?} vs {before:?}");
+    }
 }

@@ -2,9 +2,11 @@ import { useTheme } from "next-themes";
 import { useEffect, useRef } from "react";
 import { monaco, overflowWidgetsDomNode } from "@/lib/monaco";
 import { attachSqlIntellisense } from "@/lib/monaco-intellisense";
+import { trackPendingEdits } from "./pending-edits";
 
 const MIN_HEIGHT = 72;
 const MAX_HEIGHT = 480;
+const WRITE_DELAY_MS = 250;
 
 export function NotebookSqlEditor({
   value,
@@ -28,6 +30,8 @@ export function NotebookSqlEditor({
   const { resolvedTheme } = useTheme();
   const theme = resolvedTheme === "dark" ? "l8db-dark" : "l8db-light";
   const initial = useRef({ value, theme });
+  const sent = useRef(value);
+  const cancelRef = useRef<() => void>(() => undefined);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -66,7 +70,27 @@ export function NotebookSqlEditor({
     };
     resize();
     const size = editor.onDidContentSizeChange(resize);
-    const change = editor.onDidChangeModelContent(() => onChangeRef.current(editor.getValue()));
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const flush = () => {
+      if (timer === null) return;
+      clearTimeout(timer);
+      timer = null;
+      const next = editor.getValue();
+      if (next === sent.current) return;
+      sent.current = next;
+      onChangeRef.current(next);
+    };
+    cancelRef.current = () => {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+    };
+    const untrack = trackPendingEdits(flush);
+    const change = editor.onDidChangeModelContent(() => {
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(flush, WRITE_DELAY_MS);
+    });
+    const blur = editor.onDidBlurEditorText(flush);
+    window.addEventListener("pagehide", flush);
     editor.onKeyDown((event) => {
       const run = event.equals(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter)
         ? onRunRef
@@ -76,12 +100,17 @@ export function NotebookSqlEditor({
       if (!run) return;
       event.preventDefault();
       event.stopPropagation();
+      flush();
       run.current();
     });
     const intellisense = attachSqlIntellisense(editor);
     return () => {
+      flush();
+      window.removeEventListener("pagehide", flush);
+      untrack();
       size.dispose();
       change.dispose();
+      blur.dispose();
       intellisense.dispose();
       editor.dispose();
       editorRef.current = null;
@@ -90,7 +119,10 @@ export function NotebookSqlEditor({
 
   useEffect(() => {
     const editor = editorRef.current;
-    if (editor && editor.getValue() !== value) editor.setValue(value);
+    if (!editor || value === sent.current) return;
+    cancelRef.current();
+    sent.current = value;
+    if (editor.getValue() !== value) editor.setValue(value);
   }, [value]);
 
   useEffect(() => {

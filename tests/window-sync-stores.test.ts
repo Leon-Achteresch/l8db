@@ -114,6 +114,7 @@ describe("other user-data stores across windows", () => {
     };
     otherWindowWrites("l8db.object-drafts", { drafts: { "k-other": draft } });
     useObjectDrafts.getState().put({ ...draft, key: "k-mine" });
+    flushBuffered();
     expect(Object.keys(stored<{ drafts: object }>("l8db.object-drafts").drafts).sort()).toEqual([
       "k-mine",
       "k-other",

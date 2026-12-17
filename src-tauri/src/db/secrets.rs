@@ -108,9 +108,19 @@ mod backend {
     }
 }
 
-pub use backend::delete as remove_secret;
 pub use backend::get as read_secret;
-pub use backend::set as write_secret;
+
+pub fn write_secret(account: &str, secret: &str) -> Result<(), String> {
+    let result = backend::set(account, secret);
+    crate::mcp::secret_cache::invalidate(account);
+    result
+}
+
+pub fn remove_secret(account: &str) -> Result<(), String> {
+    let result = backend::delete(account);
+    crate::mcp::secret_cache::invalidate(account);
+    result
+}
 
 async fn blocking<T, F>(f: F) -> Result<T, String>
 where
@@ -169,7 +179,10 @@ pub(crate) async fn remove_backend_secret(account: String) -> Result<(), String>
 #[tauri::command]
 pub async fn store_secret(account: String, secret: String) -> Result<(), String> {
     frontend_account(&account)?;
-    blocking(move || locked(|| backend::set(&account, &secret))).await
+    let key = account.clone();
+    let result = blocking(move || locked(|| backend::set(&account, &secret))).await;
+    crate::mcp::secret_cache::invalidate(&key);
+    result
 }
 
 #[tauri::command]
@@ -181,7 +194,10 @@ pub async fn load_secret(account: String) -> Result<Option<String>, String> {
 #[tauri::command]
 pub async fn delete_secret(account: String) -> Result<(), String> {
     frontend_account(&account)?;
-    blocking(move || locked(|| backend::delete(&account))).await
+    let key = account.clone();
+    let result = blocking(move || locked(|| backend::delete(&account))).await;
+    crate::mcp::secret_cache::invalidate(&key);
+    result
 }
 
 #[cfg(test)]

@@ -2851,7 +2851,7 @@ impl Server {
         sql: &str,
     ) -> Result<QueryResult, String> {
         let started = Instant::now();
-        let adapter = server::adapter(connection, &self.pool)?;
+        let adapter = server::open_adapter(connection, &self.pool).await?;
         let result = server::run(config, connection.kind, async {
             adapter.execute_query(sql).await
         })

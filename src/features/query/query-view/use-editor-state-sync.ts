@@ -11,27 +11,46 @@ export interface EditorStateSnapshot {
   cursorOffset?: number;
 }
 
+type TextSource = string | (() => string);
+
+export interface EditorStatePatch {
+  tabId: string;
+  sql?: TextSource;
+  selectedSql?: TextSource;
+  cursorOffset?: number;
+}
+
 export interface EditorStateSync {
-  schedule: (patch: EditorStateSnapshot) => void;
+  schedule: (patch: EditorStatePatch) => void;
   flush: (sync?: boolean) => void;
 }
 
-function createEditorStateSync(apply: (snapshot: EditorStateSnapshot) => void): EditorStateSync {
-  let pending: EditorStateSnapshot | null = null;
+function resolveText(source: TextSource | undefined): string | undefined {
+  return typeof source === "function" ? source() : source;
+}
+
+export function createEditorStateSync(
+  apply: (snapshot: EditorStateSnapshot) => void,
+): EditorStateSync {
+  let pending: EditorStatePatch | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let since = 0;
 
   const flush = (sync = true) => {
     if (timer) clearTimeout(timer);
     timer = null;
-    const next = pending;
+    const patch = pending;
     pending = null;
-    if (!next) return;
+    if (!patch) return;
+    const next: EditorStateSnapshot = { tabId: patch.tabId };
+    if (patch.sql !== undefined) next.sql = resolveText(patch.sql);
+    if (patch.selectedSql !== undefined) next.selectedSql = resolveText(patch.selectedSql);
+    if (patch.cursorOffset !== undefined) next.cursorOffset = patch.cursorOffset;
     if (sync) flushSync(() => apply(next));
     else apply(next);
   };
 
-  const schedule = (patch: EditorStateSnapshot) => {
+  const schedule = (patch: EditorStatePatch) => {
     if (pending && pending.tabId !== patch.tabId) flush(false);
     if (!pending) since = performance.now();
     pending = { ...pending, ...patch };

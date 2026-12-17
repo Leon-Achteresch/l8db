@@ -5,6 +5,8 @@ import { measureScenario, reportScenario } from "./fixtures/usage-performance";
 const calls: { command: string; args: unknown }[] = [];
 let payload: unknown = { path: "/home/max/.l8db/connections.json", exists: true, connections: [] };
 let gate: Promise<void> | null = null;
+const keychain = new Map<string, string>();
+let automationTasks: unknown[] = [];
 
 mock.module("@tauri-apps/api/core", () => ({
   transformCallback: () => 1,
@@ -15,6 +17,11 @@ mock.module("@tauri-apps/api/core", () => ({
       if (payload instanceof Error) throw payload;
       return payload;
     }
+    const account = (args as { account?: string } | undefined)?.account ?? "";
+    if (command === "load_secret") return keychain.get(account) ?? null;
+    if (command === "store_secret") keychain.set(account, (args as { secret: string }).secret);
+    if (command === "delete_secret") keychain.delete(account);
+    if (command === "automation_list_tasks") return automationTasks.map((task) => ({ task }));
     return null;
   },
 }));
@@ -28,6 +35,8 @@ const { MISSING_GRACE_MS, TEAM_HUB, initTeam, syncTeam } = await import("@/lib/t
 const { needsPassword, needsUser } = await import("@/lib/password-prompt");
 const { replaceUrlUser } = await import("@/lib/secrets");
 const { collectLocal } = await import("@/lib/sync/local");
+const { findTeamDuplicates } = await import("@/lib/team/duplicates");
+const { remappedStorage, replaceWithTeam } = await import("@/lib/team/replace");
 
 const PATH = "/home/max/.l8db/connections.json";
 const file = (connections: unknown[], exists = true) => ({ path: PATH, exists, connections });
@@ -358,7 +367,9 @@ describe("team file sync", () => {
     payload = file([erp]);
     useConnectionsStore.setState({ connections: [local()] });
     await initTeam();
-    expect(calls.map((call) => call.command)).toEqual(["team_connections"]);
+    expect(
+      calls.map((call) => call.command).filter((command) => command !== "list_providers"),
+    ).toEqual(["team_connections"]);
     expect(useTeamStore.getState()).toMatchObject({ path: PATH, exists: true, lastError: null });
     const team = useConnectionsStore.getState().connections.find((entry) => entry.team);
     expect(team?.team?.hub).toBe(TEAM_HUB);
@@ -578,4 +589,294 @@ test("team sync of 2,000 file connections next to 2,000 private ones stays withi
   calls.length = 0;
   await syncTeam();
   expect(calls).toHaveLength(1);
+});
+
+const teamEntry = (id: string, connectionString: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  name: `Team ${id}`,
+  kind: "postgres",
+  connectionString,
+  ...extra,
+});
+
+describe("replacing own connections with team connections", () => {
+  const team = () =>
+    mergeTeamConnections([], TEAM_HUB, [
+      teamEntry("orders", "postgres://scott@DB.example.com/orders"),
+      teamEntry("tunnel", "postgres://scott@db.example.com:5432/orders", {
+        ssh: {
+          host: "bastion.example.com",
+          port: 22,
+          user: "ops",
+          auth: "agent",
+          keyFile: "",
+          remoteHost: "db",
+          remotePort: 5432,
+        },
+      }),
+      teamEntry("twin-a", "mysql://app@mysql.example.com/shop"),
+      teamEntry("twin-b", "mysql://app@mysql.example.com:3306/shop"),
+    ]).connections;
+
+  test("matches only the exact target, ignoring the name, host case and the default port", () => {
+    const teams = team();
+    const own = [
+      local({
+        id: "a",
+        name: "Mein Orders",
+        connectionString: "postgres://scott@db.example.com:5432/orders",
+      }),
+      local({
+        id: "b",
+        name: "Kopie",
+        connectionString: "postgresql://scott:geheim@db.example.com/orders",
+      }),
+      local({ id: "user", connectionString: "postgres://tiger@db.example.com/orders" }),
+      local({ id: "db", connectionString: "postgres://scott@db.example.com/sales" }),
+      local({ id: "port", connectionString: "postgres://scott@db.example.com:5433/orders" }),
+      local({ id: "host", connectionString: "postgres://scott@db2.example.com/orders" }),
+      local({
+        id: "proxy",
+        connectionString: "postgres://scott@db.example.com/orders",
+        proxy: { type: "socks5", host: "proxy.example.com", port: 1080 },
+      }),
+      local({
+        id: "temp",
+        temporary: true,
+        connectionString: "postgres://scott@db.example.com/orders",
+      }),
+      local({
+        id: "vault",
+        vault: true,
+        connectionString: "postgres://scott@db.example.com/orders",
+      }),
+      local({ id: "twin", kind: "mysql", connectionString: "mysql://app@mysql.example.com/shop" }),
+      local({
+        id: "proxyuser",
+        proxyUser: "APP",
+        connectionString: "postgres://scott@db.example.com/orders",
+      }),
+      local({
+        id: "readonly",
+        readOnly: true,
+        connectionString: "postgres://scott@db.example.com/orders",
+      }),
+      local({
+        id: "ssh",
+        connectionString: "postgres://scott@db.example.com/orders",
+        ssh: {
+          host: "Bastion.example.com",
+          port: 22,
+          user: "ops",
+          auth: "key",
+          keyFile: "~/.ssh/id_ed25519",
+          remoteHost: "db",
+          remotePort: 5432,
+        },
+      }),
+    ];
+    const pairs = findTeamDuplicates([...teams, ...own]);
+    expect(pairs.map((pair) => [pair.own.id, pair.team.team?.id])).toEqual([
+      ["a", "orders"],
+      ["b", "orders"],
+      ["ssh", "tunnel"],
+    ]);
+  });
+
+  test("storage references move to the team id and data under both ids is merged", () => {
+    const ownId = "6f1c2a9e-0000-4000-8000-000000000001";
+    const teamId = teamConnectionId(TEAM_HUB, "orders");
+    const pairs = [
+      {
+        own: local({ id: ownId, favorite: true, maskRules: [{ column: "email" } as never] }),
+        team: local({ id: teamId, team: { hub: TEAM_HUB, id: "orders", base: {} } }),
+      },
+    ];
+    const connections = JSON.stringify({
+      state: {
+        connections: [
+          { id: ownId, name: "Eigene", favorite: true, maskRules: [{ column: "email" }] },
+          { id: teamId, name: "Team" },
+          { id: "other", name: "Andere" },
+        ],
+        activeId: ownId,
+        recentIds: [teamId, ownId, "other"],
+        serverOrder: ["a", "a"],
+      },
+      version: 1,
+    });
+    const tabs = JSON.stringify({
+      state: {
+        tabsByConnection: { [ownId]: [{ id: "t1" }], [teamId]: [{ id: "t2" }], other: [] },
+        recentlyClosed: [{ closedConnectionId: ownId }],
+      },
+    });
+    const views = JSON.stringify({
+      [`["${ownId}","orders"]`]: { columns: 3 },
+      [`${ownId}:public`]: 1,
+    });
+    const untouched = JSON.stringify({ state: { sql: "select 1", connectionId: "other" } });
+    const changes = remappedStorage(
+      [
+        ["l8db.connections", connections],
+        ["l8db.table-tabs", tabs],
+        ["l8db.table-view-state", views],
+        ["l8db.query-history", untouched],
+        [`l8db.storage.backup:l8db.table-tabs`, tabs],
+      ],
+      pairs,
+    );
+    expect(Object.keys(changes).sort()).toEqual([
+      "l8db.connections",
+      "l8db.table-tabs",
+      "l8db.table-view-state",
+    ]);
+    const nextConnections = JSON.parse(changes["l8db.connections"]).state;
+    expect(nextConnections.connections).toEqual([
+      { id: teamId, name: "Team", favorite: true, maskRules: [{ column: "email" }] },
+      { id: "other", name: "Andere" },
+    ]);
+    expect(nextConnections.activeId).toBe(teamId);
+    expect(nextConnections.recentIds).toEqual([teamId, "other"]);
+    expect(nextConnections.serverOrder).toEqual(["a", "a"]);
+    const nextTabs = JSON.parse(changes["l8db.table-tabs"]).state;
+    expect(nextTabs.tabsByConnection[teamId]).toEqual([{ id: "t2" }, { id: "t1" }]);
+    expect(nextTabs.tabsByConnection[ownId]).toBeUndefined();
+    expect(nextTabs.recentlyClosed).toEqual([{ closedConnectionId: teamId }]);
+    expect(JSON.parse(changes["l8db.table-view-state"])).toEqual({
+      [`["${teamId}","orders"]`]: { columns: 3 },
+      [`${teamId}:public`]: 1,
+    });
+  });
+
+  test("passwords move only where the team connection has none, then the own entry is gone", async () => {
+    const ownId = "6f1c2a9e-0000-4000-8000-000000000002";
+    const teams = team();
+    const orders = teams.find((connection) => connection.team?.id === "orders") as SavedConnection;
+    const tunnel = teams.find((connection) => connection.team?.id === "tunnel") as SavedConnection;
+    keychain.clear();
+    keychain.set(ownId, "pw-own");
+    keychain.set(`${ownId}:proxy`, "proxy-own");
+    keychain.set(`${tunnel.id}`, "pw-team");
+    automationTasks = [
+      { id: "job", revision: 4, steps: [{ connection: "Eigene", sql: "select 1" }], extra: ownId },
+      { id: "idle", revision: 1, steps: [{ connection: "Andere" }] },
+      { id: "twin", revision: 2, steps: [{ connection: "Zweite" }] },
+    ];
+    Object.assign(globalThis, { localStorage: window.localStorage });
+    const reloaded: boolean[] = [];
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { reload: () => reloaded.push(true) },
+    });
+    calls.length = 0;
+    await replaceWithTeam(
+      [
+        { own: local({ id: ownId }), team: orders },
+        { own: local({ id: "own-2", name: "Zweite" }), team: tunnel },
+        { own: local({ id: "own-3", name: "Zweite" }), team: orders },
+      ],
+      ["Eigene", "Zweite", "Zweite", "Andere"],
+    );
+    expect(keychain.get(orders.id)).toBe("pw-own");
+    expect(keychain.get(`${orders.id}:proxy`)).toBe("proxy-own");
+    expect(keychain.get(tunnel.id)).toBe("pw-team");
+    expect(keychain.has(ownId)).toBe(false);
+    expect(keychain.has(`${ownId}:proxy`)).toBe(false);
+    const saved = calls.filter((call) => call.command === "automation_save_task");
+    expect(saved).toHaveLength(1);
+    expect(saved[0].args).toEqual({
+      task: {
+        id: "job",
+        revision: 4,
+        steps: [{ connection: orders.name, sql: "select 1" }],
+        extra: orders.id,
+      },
+      expectedRevision: 4,
+    });
+    expect(reloaded).toEqual([true]);
+    automationTasks = [];
+  });
+
+  test("a sync that adds a team copy of an own connection points to the button once", async () => {
+    useConnectionsStore.setState({
+      connections: [
+        local({ id: "mine", connectionString: "postgres://scott@db.example.com/orders" }),
+      ],
+    });
+    payload = file([teamEntry("orders", "postgres://scott@db.example.com:5432/orders")]);
+    const { toast } = await import("sonner");
+    const shown: unknown[] = [];
+    const original = toast.info;
+    toast.info = ((message: unknown) => {
+      shown.push(message);
+      return 1;
+    }) as typeof toast.info;
+    try {
+      await syncTeam();
+      await syncTeam();
+    } finally {
+      toast.info = original;
+    }
+    expect(shown).toHaveLength(1);
+  });
+});
+
+test("matching 2,000 own against 500 team connections stays within budget", async () => {
+  const teams = mergeTeamConnections(
+    [],
+    TEAM_HUB,
+    Array.from({ length: 500 }, (_, index) =>
+      teamEntry(`db${index}`, `postgres://scott@db${index}.example.com/app`),
+    ),
+  ).connections;
+  const own = Array.from({ length: 2000 }, (_, index) =>
+    local({
+      id: `own-${index}`,
+      name: `Eigene ${index}`,
+      connectionString: `postgres://scott@DB${index % 1000}.example.com:5432/app`,
+    }),
+  );
+  const all = [...teams, ...own];
+  let pairs = findTeamDuplicates(all);
+  const matching = await measureScenario(() => {
+    pairs = findTeamDuplicates(all);
+  }, 15);
+  expect(pairs).toHaveLength(1000);
+  reportScenario("team-duplicates-match", { own: 2000, team: 500, ...matching });
+  expect(matching.p95Ms).toBeLessThan(60);
+
+  const entries: [string, string][] = [
+    [
+      "l8db.connections",
+      JSON.stringify({
+        state: { connections: all.map(({ id, name }) => ({ id, name })), recentIds: [] },
+      }),
+    ],
+    [
+      "l8db.table-tabs",
+      JSON.stringify({
+        state: {
+          tabsByConnection: Object.fromEntries(
+            own.map((connection) => [
+              connection.id,
+              Array.from({ length: 5 }, (_, tab) => ({
+                id: `${connection.id}-${tab}`,
+                connectionId: connection.id,
+              })),
+            ]),
+          ),
+        },
+      }),
+    ],
+  ];
+  let changes: Record<string, string> = {};
+  const remapping = await measureScenario(() => {
+    changes = remappedStorage(entries, pairs);
+  }, 9);
+  expect(Object.keys(JSON.parse(changes["l8db.table-tabs"]).state.tabsByConnection)).toHaveLength(
+    1500,
+  );
+  reportScenario("team-duplicates-remap", { pairs: 1000, tabs: 10000, ...remapping });
+  expect(remapping.p95Ms).toBeLessThan(40);
 });
