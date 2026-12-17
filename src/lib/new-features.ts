@@ -3,7 +3,7 @@ import { aiEnabled, isAiFeatureId, useAiEnabled } from "@/lib/ai/access";
 import { useSettingsStore } from "@/lib/settings";
 import { version as appVersion } from "../../package.json";
 
-export const NEXT_FEATURE_VERSION = "0.23.0";
+export const NEXT_FEATURE_VERSION = "0.24.0";
 
 export const NEW_FEATURES = {
   "workspace.tab-popout": "0.22.0",
