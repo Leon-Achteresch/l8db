@@ -99,6 +99,7 @@ pub struct Status {
     pub server_keys: Vec<String>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub server_source: String,
+    pub ignore_production: bool,
 }
 
 #[cfg(windows)]
@@ -404,6 +405,10 @@ fn accepted(key: &str, value: &Value, setting: bool) -> bool {
 
 pub(crate) fn overlay(mut status: Status, server: &Value, source: &str) -> Status {
     let mut keys = Vec::new();
+    let local = &status.policy.settings;
+    let production_locked = local.production_read_only.is_some()
+        || local.production_confirm_commit.is_some()
+        || local.production_auto_rollback.is_some();
     let explicit = [
         status.explicit.allow_ai,
         status.explicit.allow_extensions,
@@ -443,6 +448,10 @@ pub(crate) fn overlay(mut status: Status, server: &Value, source: &str) -> Statu
             status.policy.settings = merged;
             keys.append(&mut added);
         }
+    }
+    if server["ignoreProduction"] == true && !production_locked {
+        status.ignore_production = true;
+        keys.push("ignoreProduction".into());
     }
     if keys.is_empty() {
         return status;

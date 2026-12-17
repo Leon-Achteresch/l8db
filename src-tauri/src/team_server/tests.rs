@@ -870,6 +870,34 @@ fn the_local_policy_wins_per_key_and_the_server_locks_what_it_leaves_open() {
     assert_eq!(unmanaged.server_source, "l8db.example.com");
     let untouched = crate::organization::overlay(Default::default(), &json!({}), "x");
     assert!(!untouched.managed && untouched.server_keys.is_empty());
+    let exempt = crate::organization::overlay(
+        Default::default(),
+        &json!({"ignoreProduction": true}),
+        "l8db.example.com",
+    );
+    assert!(exempt.managed && exempt.ignore_production);
+    assert_eq!(
+        serde_json::to_value(&exempt).unwrap()["ignoreProduction"],
+        true
+    );
+    let locked = crate::organization::overlay(
+        local_policy(
+            dir.path(),
+            r#"{"format":1,"settings":{"productionReadOnly":true}}"#,
+        ),
+        &json!({"ignoreProduction": true}),
+        "l8db.example.com",
+    );
+    assert!(!locked.ignore_production);
+    assert_eq!(locked.policy.settings.production_read_only, Some(true));
+    for value in [json!(false), json!("true"), json!(1)] {
+        let kept = crate::organization::overlay(
+            Default::default(),
+            &json!({"ignoreProduction": value}),
+            "x",
+        );
+        assert!(!kept.ignore_production && kept.server_keys.is_empty());
+    }
 }
 
 #[test]

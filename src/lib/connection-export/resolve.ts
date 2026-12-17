@@ -1,6 +1,6 @@
 import type { HostGroupRule } from "@/lib/connection-groups";
 import { createConnectionId, type SavedConnection, type SshConnection } from "@/lib/connections";
-import { connectionEnvironment } from "@/lib/environments";
+import { configuredEnvironment } from "@/lib/environments";
 import { type DuplicateStrategy, findDuplicate, type ImportCandidate } from "./parse";
 import { type ExportedConnection, TEXT_FIELDS } from "./types";
 
@@ -64,7 +64,7 @@ export function keepRuleProduction(
   rules?: HostGroupRule[],
 ): SavedConnection {
   if (!connection.environment || connection.environment === "production") return connection;
-  if (connectionEnvironment({ ...connection, environment: null }, rules) !== "production")
+  if (configuredEnvironment({ ...connection, environment: null }, rules) !== "production")
     return connection;
   const next = { ...connection };
   delete next.environment;

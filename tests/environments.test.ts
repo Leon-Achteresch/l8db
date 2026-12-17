@@ -12,7 +12,9 @@ mock.module("@tauri-apps/api/core", () => ({
 
 const { useConnectionsStore } = await import("../src/lib/connections/store");
 const { useSettingsStore } = await import("../src/lib/settings");
+const { useOrganizationStore } = await import("../src/lib/organization-state");
 const {
+  configuredEnvironment,
   connectionEnvironment,
   isProductionLocked,
   PRODUCTION_LOCK_MESSAGE,
@@ -37,6 +39,7 @@ afterEach(() => {
   useConnectionsStore.setState({ connections: [], hostGroupRules: [] });
   useSettingsStore.setState({ productionReadOnly: false });
   useWriteModeStore.setState({ unlockedUntil: {} });
+  useOrganizationStore.setState({ policy: null });
   invocations.length = 0;
 });
 
@@ -90,6 +93,28 @@ describe("Umgebungen", () => {
     const unlocked = effectiveConnectionString({ ...prod, environment: "production" });
     expect(unlocked).not.toContain("default_transaction_read_only");
     await invoke("update_row", { connectionString: unlocked, kind: "postgres" });
+    expect(invocations).toContain("update_row");
+  });
+
+  test("Ausnahme vom Team-Server: Produktion gilt nicht", async () => {
+    const rules = [
+      { id: "r", name: "Prod", pattern: "db-prod*", environment: "production" as const },
+    ];
+    const connection = { ...prod, environment: "production" as const };
+    useProvidersStore.setState({ providers: FALLBACK_PROVIDERS });
+    useConnectionsStore.setState({ connections: [connection] });
+    useSettingsStore.setState({ productionReadOnly: true });
+    useOrganizationStore.setState({
+      policy: { managed: true, ignoreProduction: true } as never,
+    });
+    expect(connectionEnvironment(connection)).toBeNull();
+    expect(connectionEnvironment(prod, rules)).toBeNull();
+    expect(connectionEnvironment({ ...prod, environment: "staging" })).toBe("staging");
+    expect(configuredEnvironment(prod, rules)).toBe("production");
+    expect(isProductionLocked(connection)).toBe(false);
+    const url = effectiveConnectionString(connection);
+    expect(url).not.toContain("default_transaction_read_only");
+    await invoke("update_row", { connectionString: url, kind: "postgres" });
     expect(invocations).toContain("update_row");
   });
 });
