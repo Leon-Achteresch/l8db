@@ -5,9 +5,25 @@ import { Select as SelectPrimitive } from "radix-ui";
 import * as React from "react";
 import { usePortalContainer } from "@/lib/portal-container";
 import { cn } from "@/lib/utils";
+import { SelectItem } from "./select-item";
 import { SelectScrollDownButton } from "./select-scroll-down-button";
 import { SelectScrollUpButton } from "./select-scroll-up-button";
-import { SEARCH_MIN_ITEMS, SelectClosedValueContext, SelectSearchContext } from "./shared";
+import { SelectWindowedItems } from "./select-windowed-items";
+import {
+  SEARCH_MIN_ITEMS,
+  SelectClosedValueContext,
+  type SelectItemElement,
+  SelectSearchContext,
+  WINDOW_MIN_ITEMS,
+} from "./shared";
+
+function windowableItems(children: React.ReactNode): SelectItemElement[] | null {
+  const items = React.Children.toArray(children);
+  if (items.length < WINDOW_MIN_ITEMS) return null;
+  return items.every((item) => React.isValidElement(item) && item.type === SelectItem)
+    ? (items as SelectItemElement[])
+    : null;
+}
 
 export function SelectContent({
   className,
@@ -35,11 +51,24 @@ export function SelectContent({
             child.props.value === undefined ||
             child.props.value === closedValue,
         );
-  const showSearch = searchable ?? autoSearchable;
+  const windowedItems = React.useMemo(
+    () => (closedValue === null && searchable !== false ? windowableItems(children) : null),
+    [children, closedValue, searchable],
+  );
+  const windowed = windowedItems !== null;
+  const showSearch = searchable ?? (windowed || autoSearchable);
   const contentPosition = showSearch ? "popper" : position;
 
   React.useLayoutEffect(() => {
+    if (windowed) initialFocusPendingRef.current = true;
+  }, [windowed]);
+
+  React.useLayoutEffect(() => {
     if (closedValue !== null) return;
+    if (windowed) {
+      setAutoSearchable(true);
+      return;
+    }
     const viewport = viewportRef.current;
     if (!viewport) return;
 
@@ -52,7 +81,7 @@ export function SelectContent({
     const observer = new MutationObserver(updateSearchVisibility);
     observer.observe(viewport, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, [children, closedValue]);
+  }, [children, closedValue, windowed]);
 
   React.useEffect(() => {
     if (!showSearch) return;
@@ -139,7 +168,7 @@ export function SelectContent({
         >
           <div className="[&:has([data-slot=select-item]:not([data-filtered]))_[data-slot=select-empty]]:hidden">
             <SelectSearchContext.Provider value={query.trim().toLowerCase()}>
-              {shownChildren}
+              {windowedItems ? <SelectWindowedItems items={windowedItems} /> : shownChildren}
             </SelectSearchContext.Provider>
             {showSearch && query.trim() ? (
               <p

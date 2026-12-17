@@ -2,7 +2,7 @@
 
 import { Select as SelectPrimitive } from "radix-ui";
 import * as React from "react";
-import { SelectClosedValueContext } from "./shared";
+import { SelectClosedValueContext, SelectCurrentValueContext } from "./shared";
 
 export function Select({
   open: openProp,
@@ -20,21 +20,23 @@ export function Select({
 
   return (
     <SelectClosedValueContext.Provider value={open ? null : value}>
-      <SelectPrimitive.Root
-        data-slot="select"
-        open={open}
-        onOpenChange={(next) => {
-          setOpenState(next);
-          onOpenChange?.(next);
-        }}
-        value={valueProp}
-        defaultValue={defaultValue}
-        onValueChange={(next) => {
-          setValueState(next);
-          onValueChange?.(next);
-        }}
-        {...props}
-      />
+      <SelectCurrentValueContext.Provider value={value}>
+        <SelectPrimitive.Root
+          data-slot="select"
+          open={open}
+          onOpenChange={(next) => {
+            setOpenState(next);
+            onOpenChange?.(next);
+          }}
+          value={valueProp}
+          defaultValue={defaultValue}
+          onValueChange={(next) => {
+            setValueState(next);
+            onValueChange?.(next);
+          }}
+          {...props}
+        />
+      </SelectCurrentValueContext.Provider>
     </SelectClosedValueContext.Provider>
   );
 }
