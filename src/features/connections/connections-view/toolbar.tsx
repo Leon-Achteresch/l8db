@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import type { HostGroupRule } from "@/lib/connection-groups";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { useHasNewFeatures } from "@/lib/new-features";
+import { TeamDuplicatesButton } from "./team-duplicates-button";
 
 export function ConnectionsToolbar({
   hasSavedProfiles,
@@ -70,6 +71,7 @@ export function ConnectionsToolbar({
           </PresenceButton>
         )}
       </AnimatePresence>
+      <TeamDuplicatesButton />
       <Button
         data-feature="connections.add"
         variant="default"

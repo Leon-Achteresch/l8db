@@ -350,13 +350,17 @@ export function flushAppStorage(timeoutMs = 2000): Promise<void> {
   return Promise.race([finished, new Promise<void>((resolve) => setTimeout(resolve, timeoutMs))]);
 }
 
-export async function commitStorageAndReload(changes: Record<string, string | null>) {
+export async function commitStorageAndReload(
+  changes: Record<string, string | null>,
+  beforeReload?: () => Promise<void>,
+) {
   for (const [key, value] of Object.entries(changes)) {
     if (value === null) localStorage.removeItem(key);
     else localStorage.setItem(key, value);
   }
   frozen = true;
   await flushAppStorage();
+  await beforeReload?.().catch(() => undefined);
   announce(Object.keys(changes), true);
   window.location.reload();
 }
