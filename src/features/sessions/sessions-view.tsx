@@ -73,7 +73,7 @@ export function SessionsView() {
     () => filterSessions(allSessions, deferredFilters),
     [allSessions, deferredFilters],
   );
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null);
   const scrollToPid = useRef<((pid: number) => void) | null>(null);
   const groups = useMemo(() => groupSessions(filtered, grouping), [filtered, grouping]);
 
@@ -243,7 +243,7 @@ export function SessionsView() {
             onExpandAll={() => setCollapsedGroups([])}
             onCollapseAll={() => setCollapsedGroups(groups.map((g) => g.key))}
           />
-          <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto rounded-lg border">
+          <div ref={setScrollElement} className="min-h-0 flex-1 overflow-auto rounded-lg border">
             {isLoading ? (
               <div className="flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground">
                 <Spinner />
@@ -281,7 +281,7 @@ export function SessionsView() {
                   onJump={onJump}
                   onCancel={onCancel}
                   onTerminate={onTerminate}
-                  scrollRef={scrollRef}
+                  scrollElement={scrollElement}
                   scrollToPid={scrollToPid}
                 />
               </table>

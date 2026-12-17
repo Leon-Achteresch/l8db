@@ -1,6 +1,6 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { motion } from "motion/react";
-import { type Ref, type RefObject, useCallback } from "react";
+import { type Ref, useCallback } from "react";
 import type { AlterColumnRequest, DatabaseKind, DetailedColumnInfo } from "@/lib/db";
 import { observeVirtualScrollRect } from "@/lib/observe-virtual-scroll-rect";
 import { measureVirtualItem } from "@/lib/virtual-item-measurement";
@@ -13,7 +13,7 @@ const ROW_HEIGHT = 36;
 
 export function ColumnRows({
   columns,
-  scrollRef,
+  scrollElement,
   updateFeature,
   updateFeatureColumn,
   textLimitFeature,
@@ -31,7 +31,7 @@ export function ColumnRows({
   onSaveEdit,
 }: {
   columns: DetailedColumnInfo[];
-  scrollRef: RefObject<HTMLDivElement | null>;
+  scrollElement: HTMLDivElement | null;
   updateFeature: ColumnUpdateFeature;
   updateFeatureColumn: string | undefined;
   textLimitFeature: { ref: Ref<HTMLSpanElement>; isNew: boolean };
@@ -53,7 +53,7 @@ export function ColumnRows({
   const windowed = columns.length > WINDOW_THRESHOLD;
   const virtualizer = useVirtualizer({
     count: windowed ? columns.length : 0,
-    getScrollElement: () => scrollRef.current,
+    getScrollElement: () => scrollElement,
     estimateSize: () => ROW_HEIGHT,
     measureElement: measureVirtualItem,
     observeElementRect: observeVirtualScrollRect,

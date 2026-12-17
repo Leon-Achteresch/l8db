@@ -120,6 +120,25 @@ const row = (page: Page, name: string) =>
     .getByText(name, { exact: true })
     .locator("xpath=ancestor::div[contains(@class, 'group grid')]");
 
+async function expectWindowed(page: Page, selector: string, total: number) {
+  const rendered = () => page.locator(selector).count();
+  const scrollTo = (position: "start" | "end") =>
+    page
+      .locator("[data-index]")
+      .first()
+      .evaluate((element, target) => {
+        const scroller = element.closest(".overflow-auto");
+        scroller?.scrollTo(0, target === "end" ? scroller.scrollHeight : 0);
+      }, position);
+  expect(await rendered()).toBeGreaterThan(10);
+  expect(await rendered()).toBeLessThan(80);
+  await scrollTo("end");
+  await page.locator(`[data-index="${total - 1}"] ${selector}`).waitFor();
+  expect(await rendered()).toBeLessThan(80);
+  await scrollTo("start");
+  await page.locator(`[data-index="0"] ${selector}`).waitFor();
+}
+
 run(
   "MySQL column details separate the default from the confirmed update rule",
   async () => {
@@ -195,7 +214,7 @@ run(
   async () => {
     const { context, page, errors } = await fixture(1220, false, true);
     try {
-      expect(await page.locator(rule).count()).toBe(250);
+      await expectWindowed(page, rule, 250);
       const widths = await page
         .locator(rule)
         .evaluateAll((items) => items.map((item) => item.querySelectorAll("*").length));

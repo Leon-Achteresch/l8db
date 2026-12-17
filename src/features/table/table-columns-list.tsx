@@ -62,7 +62,7 @@ export function TableColumnsList({ schema, table, editable = false }: TableColum
       [],
     [columns, deferredSearch, selectedFilter],
   );
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null);
   const handlers = useRef({ handleStartEdit, handleCancelEdit, handleSaveEdit });
   handlers.current = { handleStartEdit, handleCancelEdit, handleSaveEdit };
   const startEdit = useCallback(
@@ -158,7 +158,7 @@ export function TableColumnsList({ schema, table, editable = false }: TableColum
         </div>
       </div>
 
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto px-2 pb-4">
+      <div ref={setScrollElement} className="min-h-0 flex-1 overflow-auto px-2 pb-4">
         {filteredColumns.length === 0 ? (
           <FeatureEmptyState
             icon={Columns2Icon}
@@ -182,7 +182,7 @@ export function TableColumnsList({ schema, table, editable = false }: TableColum
             </div>
             <ColumnRows
               columns={filteredColumns}
-              scrollRef={scrollRef}
+              scrollElement={scrollElement}
               updateFeature={updateFeature}
               updateFeatureColumn={updateFeatureColumn}
               textLimitFeature={textLimitFeature}

@@ -65,7 +65,7 @@ function render(
         highlightedPid: null,
         actingPid: null,
         ...callbacks,
-        scrollRef: createRef<HTMLDivElement>(),
+        scrollElement: null,
         scrollToPid: createRef<(pid: number) => void>(),
       } as never),
     ),

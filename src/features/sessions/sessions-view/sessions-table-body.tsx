@@ -31,7 +31,7 @@ export function SessionsTableBody({
   onJump,
   onCancel,
   onTerminate,
-  scrollRef,
+  scrollElement,
   scrollToPid,
 }: {
   groups: SessionGroup[];
@@ -44,7 +44,7 @@ export function SessionsTableBody({
   onJump: (pid: number) => void;
   onCancel: (pid: number) => void;
   onTerminate: (pid: number) => void;
-  scrollRef: RefObject<HTMLDivElement | null>;
+  scrollElement: HTMLDivElement | null;
   scrollToPid: RefObject<((pid: number) => void) | null>;
 }) {
   const items = useMemo(() => {
@@ -59,7 +59,7 @@ export function SessionsTableBody({
   const windowed = items.length > WINDOW_THRESHOLD;
   const virtualizer = useVirtualizer({
     count: windowed ? items.length : 0,
-    getScrollElement: () => scrollRef.current,
+    getScrollElement: () => scrollElement,
     estimateSize: (index) => (items[index]?.kind === "group" ? 30 : 33),
     measureElement: measureVirtualItem,
     observeElementRect: observeVirtualScrollRect,

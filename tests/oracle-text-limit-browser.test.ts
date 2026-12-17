@@ -109,6 +109,25 @@ const row = (page: Page, name: string) =>
   page
     .getByText(name, { exact: true })
     .locator("xpath=ancestor::div[contains(@class, 'group grid')]");
+async function expectWindowed(page: Page, selector: string, total: number) {
+  const rendered = () => page.locator(selector).count();
+  const scrollTo = (position: "start" | "end") =>
+    page
+      .locator("[data-index]")
+      .first()
+      .evaluate((element, target) => {
+        const scroller = element.closest(".overflow-auto");
+        scroller?.scrollTo(0, target === "end" ? scroller.scrollHeight : 0);
+      }, position);
+  expect(await rendered()).toBeGreaterThan(10);
+  expect(await rendered()).toBeLessThan(80);
+  await scrollTo("end");
+  await page.locator(`[data-index="${total - 1}"] ${selector}`).waitFor();
+  expect(await rendered()).toBeLessThan(80);
+  await scrollTo("start");
+  await page.locator(`[data-index="0"] ${selector}`).waitFor();
+}
+
 const calls = (page: Page) => page.evaluate(() => (window as Host).oracleTextCalls);
 const detailCalls = async (page: Page) =>
   (await calls(page)).filter((call) => call.command === detail);
@@ -135,6 +154,7 @@ run(
       const filter = page.getByPlaceholder("Spalten filtern…");
       await filter.press("Tab");
       await filter.fill("MULTIBYTE_TEXT");
+      await row(page, "TEXT_VALUE").waitFor({ state: "detached" });
       expect(await page.locator(hint).count()).toBe(1);
       expect(await calls(page)).toEqual(before);
       expect(await detailCalls(page)).toHaveLength(1);
@@ -183,7 +203,7 @@ run(
   async () => {
     const { context, page, errors } = await fixture(1170, true);
     try {
-      expect(await page.locator(hint).count()).toBe(250);
+      await expectWindowed(page, hint, 250);
       const filter = page.getByPlaceholder("Spalten filtern…");
       const clear = button(page, "Suche leeren");
       const before = await calls(page);
@@ -197,14 +217,14 @@ run(
           '[title="Deklarierte Textgrenze: 2 Zeichen"]',
         );
         if (index > 1) samples.push(elapsed);
-        expect(await page.locator(hint).count()).toBe(250);
+        expect(await page.locator(hint).count()).toBeGreaterThan(10);
       }
       const timing = interactionPercentiles(samples);
       if (!process.env.CI) expect(timing.p95Ms).toBeLessThanOrEqual(250);
       await page.waitForTimeout(300);
       expect(await calls(page)).toEqual(before);
       expect(errors).toEqual([]);
-      console.log("A36 browser", { columns: 250, additionalLabels: 250, idleIpc: 0, ...timing });
+      console.log("A36 browser", { columns: 250, idleIpc: 0, ...timing });
     } finally {
       await context.close();
     }

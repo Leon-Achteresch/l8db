@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createElement, createRef } from "react";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ColumnRows } from "../src/features/table/table-columns-list/column-rows";
 import type { DetailedColumnInfo } from "../src/lib/db";
@@ -20,7 +20,7 @@ function render(list: DetailedColumnInfo[]) {
   return renderToStaticMarkup(
     createElement(ColumnRows, {
       columns: list,
-      scrollRef: createRef<HTMLDivElement>(),
+      scrollElement: null,
       updateFeature: { ref: () => undefined, isNew: false },
       updateFeatureColumn: undefined,
       textLimitFeature: { ref: () => undefined, isNew: false },
