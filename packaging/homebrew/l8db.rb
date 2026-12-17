@@ -23,8 +23,8 @@
 # solange die Release-Artefakte noch nicht stabil sind; danach echten Hash setzen.
 
 cask "l8db" do
-  version "0.23.0"
-  sha256 "ae8eb3874db7c74460075990517728feeca52b43c25a092c9c76e4680bab06eb"
+  version "0.24.0"
+  sha256 "e0f0ad06c7e2f9640921487e3131b73b9f7e00e8a3ebc37f985276328a2280e8"
 
   url "https://github.com/Leon-Achteresch/l8db/releases/download/v#{version}/l8db_#{version}_universal.dmg"
   name "l8db"
