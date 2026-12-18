@@ -100,8 +100,8 @@ modules:
       # PLATZHALTER: sha256 muss durch den Hash des echten Release-Artefakts
       # ersetzt werden (siehe packaging/README.md, Abschnitt "sha256 ermitteln").
       - type: file
-        url: https://github.com/Leon-Achteresch/l8db/releases/download/v0.23.0/l8db_0.23.0_amd64.deb
-        sha256: '143b9cd8cd78b5cd57ab3da2cf64fb43a0e5a1ad8410cc14527d41a2c784970d'
+        url: https://github.com/Leon-Achteresch/l8db/releases/download/v0.24.0/l8db_0.24.0_amd64.deb
+        sha256: 'b9157d2826820c02518f569ec7101811c3dbed3844bd560246ac62de38e1151d'
         dest-filename: l8db.deb
       # Sobald vorhanden, hier die AppStream-Datei aus dem Repo einbinden:
       # - type: file
