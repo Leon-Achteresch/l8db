@@ -1,0 +1,24 @@
+{
+  "id": "l8db.tnsnames",
+  "name": "TNS-Namen",
+  "version": "1.0.0",
+  "description": "Zeigt alle Einträge einer tnsnames.ora mit Host, Port und Service und legt per Klick eine Oracle-Verbindung an.",
+  "publisher": "l8db",
+  "engines": { "l8db": ">=0.7.0 <2.0.0", "api": "^1.1.0" },
+  "main": "dist/extension.js",
+  "activationEvents": ["onView:tns.aliases", "onCommand:tns.load", "onCommand:tns.connect"],
+  "permissions": ["filesystem", "filesystem:extension-storage", "connections:write"],
+  "contributes": {
+    "commands": [
+      { "id": "tns.load", "title": "TNS-Namen: tnsnames.ora laden", "icon": "folder-open" },
+      { "id": "tns.connect", "title": "TNS-Namen: Verbindung anlegen", "icon": "plug" }
+    ],
+    "views": [
+      { "id": "tns.aliases", "title": "TNS-Namen", "location": "sidebar", "icon": "database" }
+    ],
+    "menus": [
+      { "command": "tns.load", "location": "view/title", "view": "tns.aliases" },
+      { "command": "tns.connect", "location": "palette" }
+    ]
+  }
+}
