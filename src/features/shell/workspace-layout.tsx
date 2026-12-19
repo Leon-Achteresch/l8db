@@ -12,15 +12,12 @@ import { lazy, Suspense, useEffect, useRef, useSyncExternalStore } from "react";
 import { ChangeSurface } from "@/components/motion/change-surface";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { DeferredOutlet } from "@/features/shell/deferred-outlet";
-import { EnvironmentBanner } from "@/features/shell/environment-banner";
 import { MasterSelectionScope } from "@/features/shell/master-selection-scope";
 import { PoppedOutTabView } from "@/features/shell/popped-out-tab-view";
 import { NewPaneDropZone } from "@/features/shell/split-workspace/new-pane-drop-zone";
 import { TableTabs } from "@/features/shell/table-tabs";
 import { WorkspacePendingView } from "@/features/shell/workspace-pending-view";
-import { useActiveConnection } from "@/lib/connections";
 import { isEasyModeTabVisible } from "@/lib/easy-mode";
-import { useConnectionEnvironment } from "@/lib/environments-core";
 import { useFkDrawerStack } from "@/lib/fk-drawer-stack";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { useRouterSelect } from "@/lib/hooks/use-router-select";
@@ -121,7 +118,6 @@ export function WorkspaceLayout() {
   const { ref: motionRef } = useNewFeatureVisibility<HTMLDivElement>("workspace.motion");
   const pathname = useRouterSelect((state) => state.location.pathname);
   const easyMode = useSettingsStore((state) => state.easyMode);
-  const activeConnection = useActiveConnection();
   const tool = useRouterSelect((state) => toolIdForPath(state.location.pathname));
   const openToolTab = useTableTabs((state) => state.openToolTab);
 
@@ -139,9 +135,6 @@ export function WorkspaceLayout() {
   const shown = useSplitShown(routeKey || null);
   const splitActive = !easyMode && shown && popoutTabKey === null;
   const poppedOut = useTabPoppedOut(routeKey || null);
-  const workspaceConnection = splitActive ? null : activeConnection;
-  const environment = useConnectionEnvironment(workspaceConnection);
-  const productionColor = environment?.value === "production" ? environment.color : null;
   useWriteModeExpiry();
   const hasFkDrawer = useFkDrawerStack((state) => state.stack.length > 0);
   const fkDrawerUsed = useRef(false);
@@ -265,15 +258,7 @@ export function WorkspaceLayout() {
           <SqlIntellisenseSync />
         </Suspense>
       )}
-      <div
-        className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
-        style={productionColor ? { boxShadow: `inset 0 0 0 2px ${productionColor}` } : undefined}
-      >
-        {popoutTabKey !== null && (
-          <div className="flex shrink-0 justify-end p-1 empty:hidden">
-            <EnvironmentBanner connection={workspaceConnection} />
-          </div>
-        )}
+      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {popoutTabKey === null && (
           <header
             data-focus-region="tabs"
@@ -281,7 +266,6 @@ export function WorkspaceLayout() {
           >
             <SidebarTrigger className="size-7 rounded-full" />
             <TableTabs />
-            <EnvironmentBanner connection={workspaceConnection} />
           </header>
         )}
         <div

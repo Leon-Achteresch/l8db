@@ -7,7 +7,6 @@ import { lazy, Suspense, useMemo } from "react";
 import { toast } from "sonner";
 import { PanelErrorBoundary } from "@/components/error-boundary/panel-error-boundary";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
-import { EnvironmentBanner } from "@/features/shell/environment-banner";
 import { SplitDropPreview } from "@/features/shell/split-workspace/split-drop-preview";
 import { TabPaneContent } from "@/features/shell/tab-pane-content";
 import {
@@ -77,7 +76,6 @@ export function SplitPane({ index, focused }: { index: number; focused: boolean 
   const activeConnection = useActiveConnection();
   const paneConnection = override ?? activeConnection;
   const environment = useConnectionEnvironment(paneConnection);
-  const productionColor = environment?.value === "production" ? environment.color : null;
   const paneContext = useMemo(() => ({ index, focused }), [index, focused]);
   const { ref: dragRef } = useDraggable({
     id: `pane-drag:${index}`,
@@ -142,11 +140,9 @@ export function SplitPane({ index, focused }: { index: number; focused: boolean 
           focusPane(index);
         }}
         data-environment={environment?.value}
-        style={productionColor ? { boxShadow: `inset 0 0 0 2px ${productionColor}` } : undefined}
         className={cn(
           "relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background",
-          "after:pointer-events-none after:absolute after:z-30",
-          productionColor ? "after:inset-[2px]" : "after:inset-0",
+          "after:pointer-events-none after:absolute after:inset-0 after:z-30",
           focused
             ? "after:ring-2 after:ring-inset after:ring-primary"
             : "after:ring-1 after:ring-inset after:ring-border/80",
@@ -179,7 +175,6 @@ export function SplitPane({ index, focused }: { index: number; focused: boolean 
           </AnimatePresence>
           <PaneTabStrip index={index} focused={focused} />
           <MasterSelect index={index} />
-          <EnvironmentBanner connection={paneConnection} />
           <Select value={overrideId ?? ACTIVE_VALUE} onValueChange={selectConnection}>
             <SelectTrigger
               size="sm"
