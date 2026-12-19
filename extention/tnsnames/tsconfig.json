@@ -1,0 +1,7 @@
+{
+  "extends": "../../tsconfig.app.json",
+  "compilerOptions": {
+    "paths": { "@l8db/extension-api": ["../../packages/extension-api/src/index.ts"] }
+  },
+  "include": ["src"]
+}

@@ -115,7 +115,7 @@ export const NEW_FEATURES = {
   "settings.cloud.team-server-admin": "0.22.0",
   "settings.general.organization": "0.17.0",
   "connections.team.help": "0.17.0",
-  "connections.team.replace": NEXT_FEATURE_VERSION,
+  "connections.team.replace": "0.24.0",
   "onboarding.team-workflow": "0.17.0",
   "settings.cli.markdown": "0.20.0",
   "settings.cli.doctor": "0.17.0",

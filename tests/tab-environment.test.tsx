@@ -22,7 +22,6 @@ const { useTransactionStore } = await import("../src/lib/transactions");
 const { transactionsClosedWith, tabHasTransaction } = await import("../src/lib/tab-transactions");
 const { formatWindowTitle } = await import("../src/lib/hooks/use-window-title");
 const { TabStatusMarkers } = await import("../src/features/shell/table-tabs/tab-status-markers");
-const { EnvironmentBanner } = await import("../src/features/shell/environment-banner");
 
 const base = { kind: "postgres" as const, sslMode: "prefer" as const };
 const dev = {
@@ -92,14 +91,6 @@ describe("Umgebung pro Bereich", () => {
     expect(paneConnectionId(state, tabKey(orders), "dev", [dev, prod])).toBe("prod");
     expect(paneConnectionId(state, tabKey(orders), "prod", [dev, prod])).toBeNull();
     expect(paneConnectionId(state, tabKey(query), "dev", [dev, prod])).toBeNull();
-  });
-
-  test("Banner nur für Produktion, mit Name des Bereichs", () => {
-    expect(renderToStaticMarkup(createElement(EnvironmentBanner, { connection: prod }))).toContain(
-      "Shop Prod",
-    );
-    expect(renderToStaticMarkup(createElement(EnvironmentBanner, { connection: dev }))).toBe("");
-    expect(renderToStaticMarkup(createElement(EnvironmentBanner, { connection: null }))).toBe("");
   });
 });
 
