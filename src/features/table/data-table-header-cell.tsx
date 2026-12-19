@@ -78,7 +78,7 @@ export const DataTableHeaderCell = memo(function DataTableHeaderCell({
   onCopyColumn,
   onAutosize,
 }: DataTableHeaderCellProps) {
-  const { ref, handleRef } = useDraggable({ id: header.id, plugins: headerDragPlugins });
+  const { ref } = useDraggable({ id: header.id, plugins: headerDragPlugins });
   const columnId = header.id;
   const openFilterOnClose = useRef(false);
   const cellRef = useRef<HTMLTableCellElement | null>(null);
@@ -111,7 +111,7 @@ export const DataTableHeaderCell = memo(function DataTableHeaderCell({
           ref={setCellRef}
           data-column-id={header.id}
           className={cn(
-            "group/th relative sticky top-0 z-20 border-b border-r border-border bg-muted text-left",
+            "group/th relative sticky top-0 z-20 cursor-grab border-b border-r border-border bg-muted text-left",
             classic ? "px-3 py-2 align-middle" : "px-2 py-1.5",
             tableStyle === "profile" ? "align-top" : "align-middle",
             pinnedOffset !== null && "z-30 shadow-[1px_0_0_0_var(--border)]",
@@ -121,7 +121,7 @@ export const DataTableHeaderCell = memo(function DataTableHeaderCell({
           <div className="flex min-w-0 items-center gap-1">
             <button
               type="button"
-              ref={handleRef}
+              data-column-grip
               aria-label={`${header.id} verschieben`}
               className={cn(
                 "shrink-0 cursor-grab touch-none rounded p-0.5 text-muted-foreground/60 hover:text-muted-foreground active:cursor-grabbing",
@@ -140,6 +140,7 @@ export const DataTableHeaderCell = memo(function DataTableHeaderCell({
           </div>
           {header.column.getCanResize() && (
             <div
+              data-column-resize
               onDoubleClick={autosize}
               title="Doppelklick: An Inhalt anpassen"
               onMouseDown={(event) => {

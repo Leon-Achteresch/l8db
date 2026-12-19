@@ -63,11 +63,11 @@ export function useTableColumnLayout(
   );
 
   const setOrder = useCallback(
-    (order: string[]) => {
+    (order: string[], pinned: string[] = resolved.pinned) => {
       write({
         order,
         hidden: resolved.hidden,
-        pinned: order.filter((column) => resolved.pinned.includes(column)),
+        pinned: order.filter((column) => pinned.includes(column)),
       });
     },
     [write, resolved.hidden, resolved.pinned],

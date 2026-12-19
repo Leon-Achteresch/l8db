@@ -1425,6 +1425,70 @@ table[data-grid-layout] > * > tr > th[colspan] {
   grid-column: 1 / -1;
 }
 
+[data-column-backdrop],
+[data-column-slot] {
+  position: absolute;
+  top: 0;
+  bottom: 0.75rem;
+  left: 0;
+  pointer-events: none;
+}
+
+[data-column-backdrop] {
+  z-index: 5;
+  background-color: var(--background);
+}
+
+[data-column-slot] {
+  background-color: color-mix(in oklab, var(--primary) 9%, var(--background));
+}
+
+[data-column-slot][data-pinned] {
+  z-index: 6;
+}
+
+th[data-column-drop] {
+  z-index: 25;
+}
+
+th[data-column-drop]::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto -1px 0;
+  z-index: -1;
+  width: 100cqw;
+  pointer-events: none;
+  background:
+    linear-gradient(
+        color-mix(in oklab, var(--primary) 9%, var(--background)),
+        color-mix(in oklab, var(--primary) 9%, var(--background))
+      )
+      var(--column-drop-x) 0 / var(--column-drop-width) 100% no-repeat,
+    linear-gradient(var(--muted), var(--muted)) var(--column-index-width) 0 /
+      var(--column-pinned-width) 100% no-repeat;
+}
+
+th[data-column-lift],
+td[data-column-lift] {
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 0 18px rgb(0 0 0 / 0.16);
+  clip-path: inset(0 -24px);
+}
+
+th[data-column-lift] {
+  z-index: 35;
+}
+
+td[data-column-lift] {
+  z-index: 11;
+  background-color: var(--row-bg, var(--background));
+}
+
+td[data-column-lift]:not(.sticky) {
+  position: relative;
+}
+
 @utility discovery-grain {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }

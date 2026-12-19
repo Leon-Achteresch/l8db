@@ -23,6 +23,7 @@ export function DataTableHeaderName({ name, isFk = false }: { name: string; isFk
           if (el && el.scrollWidth > el.clientWidth) setOpen(true);
         }}
         onPointerLeave={() => setOpen(false)}
+        onPointerDown={() => setOpen(false)}
       >
         {name}
       </span>

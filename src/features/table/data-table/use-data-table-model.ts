@@ -1,9 +1,9 @@
 import { useReactTable } from "@tanstack/react-table";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useActiveConnection } from "@/lib/connections";
 import { useActiveCapabilities, useActiveDatabase } from "@/lib/db-selection";
 import { useRowMarkers } from "@/lib/hooks/use-row-markers";
-import { useTableColumnLayout } from "@/lib/table-column-prefs";
+import { arrangeVisibleColumns, useTableColumnLayout } from "@/lib/table-column-prefs";
 import { getVirtualRowModel } from "@/lib/virtual-row-model";
 import type { DataTableProps, FkPickerCell, InspectCell } from "../data-table-types";
 import type { MenuRow } from "./data-table-row-menu";
@@ -68,9 +68,17 @@ export function useDataTableModel({
     currentTable,
     columnNames,
     database,
-    layoutKey,
+    layoutKey ?? (currentSchema === undefined || !currentTable ? stateKey : undefined),
   );
   const { order, hidden, pinned, setOrder } = layout;
+  const moveVisibleColumn = useCallback(
+    (visible: string[], column: string, pin: boolean) =>
+      setOrder(
+        arrangeVisibleColumns(order, visible),
+        pin ? [...pinned, column] : pinned.filter((entry) => entry !== column),
+      ),
+    [setOrder, order, pinned],
+  );
   const markerKeys = useMemo(
     () =>
       (columnDetails ?? []).filter((column) => column.is_primary_key).map((column) => column.name),
@@ -207,7 +215,7 @@ export function useDataTableModel({
     activeSort,
     order,
     hidden,
-    setOrder,
+    moveVisibleColumn,
     markedRows,
     toggleRowMarker,
     hasEphemeralMarkers,

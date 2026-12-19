@@ -43,28 +43,12 @@ export function formatVisibleColumnNames(order: string[], hidden: string[]): str
   return order.filter((column) => !hiddenSet.has(column) && !/^__.*__$/.test(column)).join(", ");
 }
 
-export function reorderVisibleColumns(
-  order: string[],
-  hidden: string[],
-  fromIndex: number,
-  toIndex: number,
-): string[] {
-  const hiddenSet = new Set(hidden);
-  const visible = order.filter((column) => !hiddenSet.has(column));
-  if (
-    fromIndex === toIndex ||
-    fromIndex < 0 ||
-    toIndex < 0 ||
-    fromIndex >= visible.length ||
-    toIndex >= visible.length
-  ) {
-    return order;
-  }
-  const nextVisible = [...visible];
-  const [moved] = nextVisible.splice(fromIndex, 1);
-  nextVisible.splice(toIndex, 0, moved);
+export function arrangeVisibleColumns(order: string[], visible: string[]): string[] {
+  const known = new Set(order);
+  const next = visible.filter((column) => known.has(column));
+  const shown = new Set(next);
   let index = 0;
-  return order.map((column) => (hiddenSet.has(column) ? column : nextVisible[index++]));
+  return order.map((column) => (shown.has(column) ? next[index++] : column));
 }
 
 export function moveColumn(order: string[], fromIndex: number, toIndex: number): string[] {

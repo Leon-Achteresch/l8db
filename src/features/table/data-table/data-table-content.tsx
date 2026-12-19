@@ -6,12 +6,11 @@ import { useScrollingFlag } from "@/lib/hooks/use-scrolling-flag";
 import { useSpiderVisit } from "@/lib/hooks/use-spider-visit";
 import { appear } from "@/lib/motion-presets";
 import { markNewFeatureSeen } from "@/lib/new-features";
-import { reorderVisibleColumns } from "@/lib/table-column-prefs";
 import { cn } from "@/lib/utils";
 import { DataTableDraftRow } from "../data-table-draft-row";
 import type { DataTableProps, TableRow } from "../data-table-types";
 import { PageWave } from "../page-wave";
-import { headerSensors, INDEX_COLUMN } from "./constants";
+import { headerDragManagerPlugins, headerSensors, INDEX_COLUMN } from "./constants";
 import { DataTableBody } from "./data-table-body";
 import { DataTableCellDialogs } from "./data-table-cell-dialogs";
 import { DataTableDraftControls } from "./data-table-draft-controls";
@@ -88,7 +87,6 @@ export const DataTableContent = memo(function DataTableContent(props: DataTableP
     hasDraft,
     hasEphemeralMarkers,
     hasRowActions,
-    hidden,
     inspectCell,
     isInserting,
     isSaving,
@@ -96,12 +94,12 @@ export const DataTableContent = memo(function DataTableContent(props: DataTableP
     markedRows,
     matchesByRow,
     menuRow,
-    order,
     outgoingFkByColumn,
     paddingBottom,
     paddingTop,
     rootRef,
     measureRow,
+    moveVisibleColumn,
     rows,
     saveCellValue,
     scrollRef,
@@ -117,7 +115,6 @@ export const DataTableContent = memo(function DataTableContent(props: DataTableP
     setInsertError,
     setInspectCell,
     setMenuRow,
-    setOrder,
     setSelectionAnchor,
     table,
     tableHeader,
@@ -162,7 +159,8 @@ export const DataTableContent = memo(function DataTableContent(props: DataTableP
     scrollRef,
     visibleColumns,
     columnWidths,
-    onMove: (from, to) => setOrder(reorderVisibleColumns(order, hidden, from, to)),
+    keepColumn,
+    onMove: moveVisibleColumn,
   });
   const editTarget = useMemo(
     () =>
@@ -250,28 +248,22 @@ export const DataTableContent = memo(function DataTableContent(props: DataTableP
                   "cursor-col-resize select-none",
               )}
             >
-              <div className="w-max min-w-full bg-background pb-3">
+              <div className="relative w-max min-w-full bg-background pb-3">
+                <div ref={dragPreview.backdropRef} data-column-backdrop hidden />
+                <div ref={dragPreview.slotRef} data-column-slot hidden />
                 <DragDropProvider
                   sensors={headerSensors}
+                  plugins={headerDragManagerPlugins}
                   onDragStart={(event) => {
                     const id = event.operation.source?.id;
                     if (id === undefined) return;
-                    keepColumn(String(id));
-                    dragPreview.start(String(id));
+                    dragPreview.start(String(id), event.operation.position.initial.x);
                   }}
                   onDragMove={(event) =>
-                    dragPreview.update(
-                      event.to
-                        ? event.to.x - event.operation.position.initial.x
-                        : event.operation.transform.x,
-                    )
+                    dragPreview.move(event.to?.x ?? event.operation.position.current.x)
                   }
-                  onDragEnd={(event) => {
-                    dragPreview.end(event.canceled);
-                    keepColumn(null);
-                  }}
+                  onDragEnd={(event) => dragPreview.end(event.canceled)}
                 >
-                  <style ref={dragPreview.styleRef} />
                   <table
                     data-column-scope={columnScope}
                     data-grid-layout={columnWindow.enabled || undefined}

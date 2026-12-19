@@ -1,7 +1,7 @@
 export {
+  arrangeVisibleColumns,
   formatVisibleColumnNames,
   moveColumn,
-  reorderVisibleColumns,
   resolveColumnPrefs,
   tableColumnPrefKey,
   toggleHiddenColumn,

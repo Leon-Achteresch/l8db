@@ -14,10 +14,10 @@ Object.defineProperty(globalThis, "window", {
 
 const {
   applyLayoutProfile,
+  arrangeVisibleColumns,
   createLayoutProfile,
   formatVisibleColumnNames,
   moveColumn,
-  reorderVisibleColumns,
   resolveColumnPrefs,
   tableColumnPrefKey,
   normalizeLayoutProfileName,
@@ -56,13 +56,18 @@ describe("resolveColumnPrefs", () => {
   });
 });
 
-describe("reorderVisibleColumns", () => {
-  test("verschiebt nur sichtbare Spalten und lässt ausgeblendete stehen", () => {
-    expect(reorderVisibleColumns(["id", "secret", "name", "email"], ["secret"], 2, 0)).toEqual([
+describe("arrangeVisibleColumns", () => {
+  test("ordnet nur sichtbare Spalten neu und lässt ausgeblendete stehen", () => {
+    expect(
+      arrangeVisibleColumns(["id", "secret", "name", "email"], ["email", "id", "name"]),
+    ).toEqual(["email", "secret", "id", "name"]);
+  });
+
+  test("ignoriert unbekannte Spalten und behält nicht genannte an ihrem Platz", () => {
+    expect(arrangeVisibleColumns(["id", "name", "email"], ["email", "ghost", "id"])).toEqual([
       "email",
-      "secret",
-      "id",
       "name",
+      "id",
     ]);
   });
 });
