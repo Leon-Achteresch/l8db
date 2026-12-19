@@ -152,7 +152,6 @@ export function SplitPane({ index, focused }: { index: number; focused: boolean 
             : "after:ring-1 after:ring-inset after:ring-border/80",
         )}
       >
-        <EnvironmentBanner connection={paneConnection} />
         <div
           className={cn(
             "@container flex h-8 shrink-0 items-center gap-1 border-b border-border/70 bg-muted/40",
@@ -180,6 +179,7 @@ export function SplitPane({ index, focused }: { index: number; focused: boolean 
           </AnimatePresence>
           <PaneTabStrip index={index} focused={focused} />
           <MasterSelect index={index} />
+          <EnvironmentBanner connection={paneConnection} />
           <Select value={overrideId ?? ACTIVE_VALUE} onValueChange={selectConnection}>
             <SelectTrigger
               size="sm"

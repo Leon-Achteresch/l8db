@@ -1,5 +1,4 @@
 import { LockKeyhole, ShieldAlert, Unlock } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import type { SavedConnection } from "@/lib/connections";
 import {
   useConnectionEnvironment,
@@ -14,6 +13,9 @@ function formatRemaining(ms: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
+const actionClass =
+  "flex h-5 cursor-pointer items-center gap-1 rounded-full bg-white/20 px-1.5 transition-colors hover:bg-white/35 active:bg-white/45";
+
 export function EnvironmentBanner({ connection }: { connection: SavedConnection | null }) {
   const environment = useConnectionEnvironment(connection);
   const productionReadOnly = useSettingsStore((state) => state.productionReadOnly);
@@ -25,52 +27,36 @@ export function EnvironmentBanner({ connection }: { connection: SavedConnection 
     <div
       role="status"
       aria-label="Produktionsumgebung"
-      className="@container flex h-8 shrink-0 items-center gap-2 px-3 text-xs font-medium whitespace-nowrap text-white"
+      title={`Produktion · ${connection.name}`}
+      className="flex h-6 shrink-0 items-center gap-1 rounded-full py-0.5 pr-0.5 pl-2 text-[11px] font-semibold whitespace-nowrap text-white"
       style={{ backgroundColor: environment.color }}
     >
-      <ShieldAlert className="size-4 shrink-0" />
-      <span className="uppercase tracking-wide">Produktion</span>
-      <span className="min-w-0 truncate opacity-90">{connection.name}</span>
-      <span className="ml-auto flex shrink-0 items-center gap-2">
-        {productionReadOnly && remaining === null && (
-          <>
-            <span title="Schreibgeschützt" className="flex items-center gap-1 opacity-90">
-              <LockKeyhole className="size-3.5" />
-              <span className="hidden @xl:inline">Schreibgeschützt</span>
-            </span>
-            <Button
-              size="sm"
-              variant="secondary"
-              className="h-6 px-2 text-xs"
-              aria-label={`Schreibmodus für ${WRITE_MODE_MINUTES} min aktivieren`}
-              onClick={() => useWriteModeStore.getState().unlock(connection.id)}
-            >
-              <Unlock className="size-3.5" />
-              <span className="hidden @2xl:inline">
-                Schreibmodus für {WRITE_MODE_MINUTES} min aktivieren
-              </span>
-              <span className="@2xl:hidden">{WRITE_MODE_MINUTES} min</span>
-            </Button>
-          </>
-        )}
-        {productionReadOnly && remaining !== null && (
-          <>
-            <span className="tabular-nums">
-              <span className="hidden @lg:inline">Schreibmodus aktiv · </span>
-              {formatRemaining(remaining)}
-            </span>
-            <Button
-              size="sm"
-              variant="secondary"
-              className="h-6 px-2 text-xs"
-              onClick={() => useWriteModeStore.getState().unlock(connection.id, 0)}
-            >
-              <LockKeyhole className="size-3.5" />
-              Beenden
-            </Button>
-          </>
-        )}
-      </span>
+      <ShieldAlert className="size-3.5 shrink-0" />
+      <span className="tracking-wide">PROD</span>
+      {productionReadOnly && remaining === null && (
+        <button
+          type="button"
+          className={actionClass}
+          title={`Schreibmodus für ${WRITE_MODE_MINUTES} min aktivieren`}
+          aria-label={`Schreibmodus für ${WRITE_MODE_MINUTES} min aktivieren`}
+          onClick={() => useWriteModeStore.getState().unlock(connection.id)}
+        >
+          <LockKeyhole className="size-3" />
+        </button>
+      )}
+      {productionReadOnly && remaining !== null && (
+        <button
+          type="button"
+          className={actionClass}
+          title="Schreibmodus beenden"
+          aria-label="Schreibmodus beenden"
+          onClick={() => useWriteModeStore.getState().unlock(connection.id, 0)}
+        >
+          <Unlock className="size-3" />
+          <span className="tabular-nums">{formatRemaining(remaining)}</span>
+        </button>
+      )}
+      {!productionReadOnly && <span className="pr-1.5" />}
     </div>
   );
 }

@@ -269,7 +269,11 @@ export function WorkspaceLayout() {
         className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
         style={productionColor ? { boxShadow: `inset 0 0 0 2px ${productionColor}` } : undefined}
       >
-        <EnvironmentBanner connection={workspaceConnection} />
+        {popoutTabKey !== null && (
+          <div className="flex shrink-0 justify-end p-1 empty:hidden">
+            <EnvironmentBanner connection={workspaceConnection} />
+          </div>
+        )}
         {popoutTabKey === null && (
           <header
             data-focus-region="tabs"
@@ -277,6 +281,7 @@ export function WorkspaceLayout() {
           >
             <SidebarTrigger className="size-7 rounded-full" />
             <TableTabs />
+            <EnvironmentBanner connection={workspaceConnection} />
           </header>
         )}
         <div
