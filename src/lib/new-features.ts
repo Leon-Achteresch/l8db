@@ -3,9 +3,10 @@ import { aiEnabled, isAiFeatureId, useAiEnabled } from "@/lib/ai/access";
 import { useSettingsStore } from "@/lib/settings";
 import { version as appVersion } from "../../package.json";
 
-export const NEXT_FEATURE_VERSION = "0.24.0";
+export const NEXT_FEATURE_VERSION = "0.25.0";
 
 export const NEW_FEATURES = {
+  "sidebar.connection.studio": NEXT_FEATURE_VERSION,
   "workspace.tab-popout": "0.22.0",
   "baas.supabase.database-temp-role": "0.22.0",
   "ai.t3": "0.22.0",

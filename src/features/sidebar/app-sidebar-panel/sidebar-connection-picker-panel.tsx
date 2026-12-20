@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Check, Plus, Search, Settings, Unplug, X } from "lucide-react";
+import { Check, PanelsTopLeft, Plus, Search, Settings, Unplug, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import {
   type ReactNode,
@@ -13,9 +13,15 @@ import {
 } from "react";
 import { ConnectionStatusIndicator } from "@/components/connection-status-indicator";
 import { FeatureEmptyState } from "@/components/feature-empty-state/feature-empty-state";
+import { NewBadge } from "@/components/new-badge";
 import { ProviderLogo } from "@/components/provider-logo";
 import { Spinner } from "@/components/ui/spinner";
-import { BAAS_AS_DATABASE } from "@/features/baas/baas-providers";
+import {
+  baasDatabaseRows,
+  baasStudioOf,
+  convexDatabase,
+  selfHostedConvexDeployment,
+} from "@/features/baas/baas-database";
 import { type BaasConnection, useBaasConnections } from "@/features/baas/use-baas-connections";
 import { disconnectActiveConnection } from "@/features/connections/disconnect-button";
 import { groupByServer, sortServerGroups } from "@/lib/connection-groups";
@@ -25,6 +31,7 @@ import {
   sortConnectionsByName,
   useConnectionsStore,
 } from "@/lib/connections";
+import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { compileSearchPatterns, searchMatcher } from "@/lib/regex-search";
 import { useRegexEnabled } from "@/lib/regex-search-prefs";
 import { cn } from "@/lib/utils";
@@ -49,6 +56,7 @@ interface SidebarConnectionPickerPanelProps {
   current?: { id: string; name: string; providerId: string };
   actions?: { label: string; icon: ReactNode; onSelect: () => void }[];
   onSelect: (id: string) => void;
+  onConnectSupabase: (project: BaasConnection) => void;
   onClose: () => void;
   onCloseAndFocus: () => void;
   onPanelHeight: (height: number) => void;
@@ -62,6 +70,7 @@ export function SidebarConnectionPickerPanel({
   current,
   actions,
   onSelect,
+  onConnectSupabase,
   onClose,
   onCloseAndFocus,
   onPanelHeight,
@@ -81,6 +90,11 @@ export function SidebarConnectionPickerPanel({
   const panelRef = useRef<HTMLDivElement>(null);
   const listId = useId();
   const baasConnections = useBaasConnections(true);
+  const studioFeature = useNewFeatureVisibility<HTMLButtonElement>("sidebar.connection.studio");
+  const studio = useMemo(
+    () => (activeConnection && !current ? baasStudioOf(activeConnection, baasConnections) : null),
+    [activeConnection, baasConnections, current],
+  );
 
   const groups = useMemo(
     () =>
@@ -124,19 +138,17 @@ export function SidebarConnectionPickerPanel({
 
   const baasRows = useMemo<PickerRow[]>(
     () =>
-      baasConnections
-        .filter((item) => BAAS_AS_DATABASE.some((entry) => entry.id === item.provider))
-        .map((item) => ({
-          id: `baas:${item.provider}:${item.id}`,
-          name: item.name,
-          providerId: item.provider,
-          baas: item,
-          groupLabel: item.provider,
-          favorite: false,
-          detail: item.detail,
-          searchText: [item.provider, item.name, item.detail].join("\0"),
-        })),
-    [baasConnections],
+      baasDatabaseRows(connections, baasConnections).map((item) => ({
+        id: `baas:${item.provider}:${item.id}`,
+        name: item.name,
+        providerId: item.provider,
+        baas: item,
+        groupLabel: item.provider,
+        favorite: false,
+        detail: item.detail,
+        searchText: [item.provider, item.name, item.detail].join("\0"),
+      })),
+    [baasConnections, connections],
   );
 
   const visible = useMemo(() => {
@@ -181,12 +193,15 @@ export function SidebarConnectionPickerPanel({
     if (isSwitching) return;
     onCloseAndFocus();
     if (row.id === activeId) return;
-    if (row.baas) {
+    if (!row.baas) return onSelect(row.id);
+    const convex = selfHostedConvexDeployment(row.baas);
+    if (convex) onSelect(convexDatabase(convex).id);
+    else if (row.baas.provider === "supabase" && row.baas.id) onConnectSupabase(row.baas);
+    else
       void navigate({
         to: "/baas",
         search: { provider: row.baas.provider, id: row.baas.id || undefined },
       });
-    } else onSelect(row.id);
   }
 
   function onSearchKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
@@ -381,6 +396,21 @@ export function SidebarConnectionPickerPanel({
             {action.icon} {action.label}
           </button>
         ))}
+        {studio && (
+          <button
+            ref={studioFeature.ref}
+            type="button"
+            onClick={() => {
+              onClose();
+              void navigate({ to: "/baas", search: studio });
+            }}
+            className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-xs hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <PanelsTopLeft className="size-3.5 text-muted-foreground" />
+            {studio.provider === "supabase" ? "Supabase" : "Convex"} Studio
+            {studioFeature.isNew && <NewBadge />}
+          </button>
+        )}
         {activeConnection && !current && (
           <button
             type="button"

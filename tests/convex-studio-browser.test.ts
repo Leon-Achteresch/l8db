@@ -163,3 +163,33 @@ test.skipIf(!enabled)(
   },
   60_000,
 );
+
+test.skipIf(!enabled)(
+  "ein Cloud-Deployment öffnet sich aus der Projektliste als gespeicherte Datenbankverbindung",
+  async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await seedConvexStudio(page);
+    const project = page.locator("section").filter({ hasText: "acme-chat" }).first();
+    for (let run = 0; run < 2; run++) {
+      await page.goto(`${appUrl}/baas?provider=convex&id=team-1`);
+      await project.getByRole("button", { name: "Studio", exact: true }).first().waitFor();
+      await project.getByRole("button", { name: "Datenbank öffnen" }).first().click();
+      await page.waitForURL((url) => url.pathname === "/");
+      const connections = await page.evaluate(
+        () => JSON.parse(localStorage.getItem("l8db.connections") ?? "{}").state.connections,
+      );
+      expect(connections).toHaveLength(1);
+      expect(connections[0]).toMatchObject({
+        name: "acme-chat · prod",
+        kind: "convex",
+        connectionString: "convex://team-1/7/happy-otter-123",
+      });
+      expect(connections[0].temporary).toBeUndefined();
+    }
+    expect(errors).toEqual([]);
+    await page.close();
+  },
+  60_000,
+);

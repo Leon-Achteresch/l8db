@@ -22,6 +22,7 @@ import type { SavedConnection } from "@/lib/connections/types";
 import { SPRING_LAYOUT } from "@/lib/ease";
 import { presence } from "@/lib/motion-presets";
 import { activateConnectionWithToast } from "@/lib/ssh";
+import { convexDatabase, selfHostedConvexDeployment } from "./baas-database";
 import { BAAS_PROVIDERS } from "./baas-providers";
 import { type BaasSection, DATABASE_LABEL, PROVIDER_SECTIONS, SECTION_INFO } from "./baas-sections";
 import { disconnectBaas, disconnectDescription } from "./disconnect-baas";
@@ -43,6 +44,8 @@ export function BaasConnectionCard({
   const [confirm, setConfirm] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const supabase = connection.provider === "supabase" && Boolean(connection.id);
+  const convex = selfHostedConvexDeployment(connection);
+  const asDatabase = supabase || Boolean(convex);
   const providerName = BAAS_PROVIDERS.find((item) => item.id === connection.provider)?.name;
   const [primary, ...sections] = PROVIDER_SECTIONS[connection.provider];
   const PrimaryIcon = SECTION_INFO[primary].icon;
@@ -56,6 +59,12 @@ export function BaasConnectionCard({
 
   async function openSql(id: string) {
     if (await activateConnectionWithToast(id)) await navigate({ to: "/" });
+  }
+
+  function openDatabase() {
+    if (convex) void openSql(convexDatabase(convex).id);
+    else if (database) void openSql(database.id);
+    else setConnecting(true);
   }
 
   async function remove() {
@@ -74,7 +83,7 @@ export function BaasConnectionCard({
       initial={reduce ? false : { opacity: 0, scale: 0.98 }}
       animate={{ opacity: 1, scale: 1 }}
       transition={{ layout: SPRING_LAYOUT }}
-      onDoubleClick={() => open()}
+      onDoubleClick={() => (asDatabase ? openDatabase() : open())}
       className="group relative flex flex-col justify-between overflow-hidden rounded-xl border border-border/80 bg-card p-4 transition-all duration-200 hover:border-foreground/25 hover:shadow-md"
     >
       <div>
@@ -109,7 +118,7 @@ export function BaasConnectionCard({
             <IconMenuContent>
               <IconMenuItem
                 icon={<ArrowUpRight />}
-                label="Projekt öffnen"
+                label={asDatabase ? "Studio öffnen" : "Projekt öffnen"}
                 onSelect={() => open()}
               />
               {database && (
@@ -195,9 +204,14 @@ export function BaasConnectionCard({
       </div>
 
       <div className="mt-4 flex items-center justify-end border-t border-border/40 pt-3">
-        <Button variant="default" size="xs" onClick={() => open()} className="gap-1 shadow-2xs">
+        <Button
+          variant="default"
+          size="xs"
+          onClick={() => (asDatabase ? openDatabase() : open())}
+          className="gap-1 shadow-2xs"
+        >
           <Play className="size-3" />
-          Projekt öffnen
+          {asDatabase ? "Datenbank öffnen" : "Projekt öffnen"}
         </Button>
       </div>
 
@@ -208,6 +222,7 @@ export function BaasConnectionCard({
           apiUrl={connection.url}
           open={connecting}
           onOpenChange={setConnecting}
+          onConnected={(id) => void openSql(id)}
         />
       )}
       <AlertDialog open={confirm} onOpenChange={setConfirm}>

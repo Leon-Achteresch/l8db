@@ -33,7 +33,7 @@ fn ipc_response_to_value(response: tauri::ipc::Response) -> Result<Value, String
     }
 }
 
-async fn dispatch(
+pub(crate) async fn dispatch(
     command: &str,
     x: &Value,
     pool: &super::PoolState,

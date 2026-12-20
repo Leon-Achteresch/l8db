@@ -7,6 +7,7 @@ const appUrl = process.env.L8DB_BAAS_BROWSER_URL ?? "http://127.0.0.1:1432";
 const supabaseUrl = process.env.L8DB_E2E_SUPABASE_URL ?? "";
 const supabaseKey = process.env.L8DB_E2E_SUPABASE_KEY ?? "";
 const supabasePublicKey = process.env.L8DB_E2E_SUPABASE_PUBLIC_KEY ?? "";
+const supabasePassword = process.env.L8DB_E2E_SUPABASE_DB_PASSWORD ?? "";
 const convexUrl = process.env.L8DB_E2E_CONVEX_URL ?? "";
 const convexKey = process.env.L8DB_E2E_CONVEX_KEY ?? "";
 const artifacts = "test-artifacts/baas-ui";
@@ -201,6 +202,32 @@ async function startBaasConnection(page: Page, provider: string, mode: string) {
   await page.getByRole("button", { name: mode }).click();
 }
 
+async function openCardStudio(card: Locator) {
+  await card.getByRole("button", { name: /Aktionen$/ }).click();
+  await card.page().getByRole("menuitem", { name: "Studio öffnen" }).click();
+}
+
+async function connectedCard(page: Page, name: string, connect: () => Promise<void>) {
+  const card = page.locator("article").filter({ hasText: name }).first();
+  const present = await card.waitFor({ timeout: 5000 }).then(
+    () => true,
+    () => false,
+  );
+  if (!present) await connect();
+  await card.waitFor();
+  return card;
+}
+
+async function pickConnection(page: Page, name: string) {
+  await page.locator("[data-tour=sidebar-connection]").click();
+  const options = page
+    .getByRole("listbox", { name: "Gespeicherte Verbindungen" })
+    .getByRole("option")
+    .filter({ hasText: name });
+  await options.first().waitFor();
+  return options;
+}
+
 async function openStudio(page: Page, section: string, label: string) {
   await page.goto(`${appUrl}/baas?provider=supabase&id=${reference}&studio=${section}`);
   await page.getByRole("navigation", { name: "Supabase Studio" }).waitFor();
@@ -292,7 +319,7 @@ test.skipIf(!enabled)(
 
         const card = page.locator("article").filter({ hasText: "Supabase Lab" });
         await card.waitFor();
-        await card.getByRole("button", { name: "Projekt öffnen" }).last().click();
+        await openCardStudio(card);
         const nav = page.getByRole("navigation", { name: "Supabase Studio" });
         await nav.waitFor();
         reference = new URL(page.url()).searchParams.get("id") ?? "";
@@ -865,7 +892,7 @@ test.skipIf(!enabled || !supabasePublicKey)(
 
       const card = page.locator("article").filter({ hasText: "Supabase App" });
       await card.waitFor();
-      await card.getByRole("button", { name: "Projekt öffnen" }).last().click();
+      await openCardStudio(card);
       const nav = page.getByRole("navigation", { name: "Supabase Studio" });
       await nav.waitFor();
       const overview = page.locator("section[aria-label='Übersicht']");
@@ -992,7 +1019,7 @@ test.skipIf(!enabled || !convexUrl)(
       await page.getByRole("button", { name: "Verbindung speichern" }).click();
       const card = page.locator("article").filter({ hasText: "Convex (selbst gehostet)" });
       await card.waitFor();
-      await card.getByRole("button", { name: "Projekt öffnen" }).last().click();
+      await openCardStudio(card);
       const nav = page.getByRole("navigation", { name: "Convex Studio" });
       await nav.waitFor();
       convexId = new URL(page.url()).searchParams.get("id") ?? "";
@@ -1295,6 +1322,105 @@ test.skipIf(!enabled || !convexUrl)(
       await page.getByRole("heading", { name: "Convex verbinden" }).waitFor();
       await shot(page, "convex-18-disconnected");
     });
+  },
+  240_000,
+);
+
+const databaseTable = "l8db_ui_database";
+
+async function connectLabs(page: Page) {
+  const supabase = await connectedCard(page, "Supabase Lab", async () => {
+    await startBaasConnection(page, "Supabase", "Projekt-URL & Key");
+    await page.getByLabel("Projekt-URL (NEXT_PUBLIC_SUPABASE_URL)").fill(supabaseUrl);
+    await page.getByLabel("Publishable/anon Key oder Secret/service_role Key").fill(supabaseKey);
+    await page.getByLabel("Name (optional)").fill("Supabase Lab");
+    await page.getByRole("button", { name: "Verbindung speichern" }).click();
+  });
+  const convex = await connectedCard(page, "Convex (selbst gehostet)", async () => {
+    await startBaasConnection(page, "Convex", "Selbst gehostet");
+    await page.getByLabel("Backend-URL, z. B. http://127.0.0.1:3210").fill(convexUrl);
+    await page.getByLabel("Admin-Key").fill(convexKey);
+    await page.getByRole("button", { name: "Verbindung speichern" }).click();
+  });
+  return { supabase, convex };
+}
+
+async function connectSupabaseDatabase(page: Page) {
+  const dialog = page.getByRole("dialog").filter({ hasText: "Datenbank von" });
+  await dialog.getByLabel("Datenbankpasswort").fill(supabasePassword);
+  await dialog.getByRole("button", { name: "Verbinden" }).click();
+}
+
+test.skipIf(!enabled || !supabasePassword || !convexUrl)(
+  "Supabase und Convex als Datenbank: Karte, Auswahl, Tabellen und Studio",
+  async () => {
+    const cleanup = () =>
+      convexApi("api/delete_tables", { tableNames: [databaseTable], componentId: null }).catch(
+        () => {},
+      );
+    await cleanup();
+    await convexApi("api/mutation", {
+      path: "_system/frontend/addDocument",
+      args: {
+        table: databaseTable,
+        documents: [{ label: "erstes Dokument" }, { label: "zweites Dokument" }],
+      },
+      format: "json",
+    });
+    try {
+      await withPage("baas-database", async (page) => {
+        const sidebar = page.locator("[data-slot=sidebar]");
+        const options = page
+          .getByRole("listbox", { name: "Gespeicherte Verbindungen" })
+          .getByRole("option");
+        const { supabase } = await connectLabs(page);
+        await supabase.getByRole("button", { name: "Datenbank öffnen" }).click();
+        let started = performance.now();
+        await connectSupabaseDatabase(page);
+        await sidebar.getByText("l8db_ui", { exact: true }).click();
+        await page.getByText("erste Zeile").first().waitFor();
+        timings.supabaseDatabaseOpen = Math.round(performance.now() - started);
+        expect(new URL(page.url()).pathname).toBe("/tables/public/l8db_ui");
+        await shot(page, "27-database-supabase-table");
+
+        expect(await (await pickConnection(page, "Supabase Lab")).count()).toBe(1);
+        await shot(page, "28-database-picker");
+        started = performance.now();
+        await options.filter({ hasText: "Convex (selbst gehostet)" }).click();
+        await sidebar.getByText(databaseTable, { exact: true }).click();
+        await page.getByText("erstes Dokument").first().waitFor();
+        await page.getByText("zweites Dokument").first().waitFor();
+        timings.convexDatabaseOpen = Math.round(performance.now() - started);
+        expect(new URL(page.url()).pathname).toBe(`/tables/convex/${databaseTable}`);
+        await shot(page, "29-database-convex-table");
+
+        expect(await (await pickConnection(page, new URL(convexUrl).host)).count()).toBe(1);
+        expect(await options.filter({ hasText: "Convex (selbst gehostet)" }).count()).toBe(0);
+        await page.getByRole("button", { name: /^Convex Studio/ }).click();
+        await page.getByRole("navigation", { name: "Convex Studio" }).waitFor();
+        await shot(page, "30-database-convex-studio");
+
+        await (await pickConnection(page, "Supabase Lab")).click();
+        await sidebar.getByText("l8db_ui", { exact: true }).waitFor();
+        expect(new URL(page.url()).pathname).toBe("/");
+        await pickConnection(page, "Supabase Lab");
+        await page.getByRole("button", { name: /^Supabase Studio/ }).click();
+        await page.getByRole("navigation", { name: "Supabase Studio" }).waitFor();
+        expect(await calls(page, "supabase_database_endpoint")).toBeLessThanOrEqual(1);
+      });
+      await withPage("baas-database-picker", async (page) => {
+        const sidebar = page.locator("[data-slot=sidebar]");
+        const { convex } = await connectLabs(page);
+        await convex.getByRole("button", { name: "Datenbank öffnen" }).click();
+        await sidebar.getByText(databaseTable, { exact: true }).waitFor();
+        await (await pickConnection(page, "Supabase Lab")).click();
+        await connectSupabaseDatabase(page);
+        await sidebar.getByText("l8db_ui", { exact: true }).waitFor();
+        expect(await (await pickConnection(page, "Supabase Lab")).count()).toBe(1);
+      });
+    } finally {
+      await cleanup();
+    }
   },
   240_000,
 );

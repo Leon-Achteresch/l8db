@@ -1,6 +1,7 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ProviderLogo } from "@/components/provider-logo";
+import type { BaasConnection } from "@/features/baas/use-baas-connections";
 import type { SavedConnection } from "@/lib/connections";
 import { SidebarConnectionTriggerContent } from "./sidebar-connection-trigger";
 
@@ -8,6 +9,12 @@ const SidebarConnectionPickerPanel = lazy(() =>
   import("./sidebar-connection-picker-panel").then(({ SidebarConnectionPickerPanel }) => ({
     default: SidebarConnectionPickerPanel,
   })),
+);
+
+const SupabaseDatabaseConnectDialog = lazy(() =>
+  import("@/features/baas/supabase-database-connect-dialog").then(
+    ({ SupabaseDatabaseConnectDialog }) => ({ default: SupabaseDatabaseConnectDialog }),
+  ),
 );
 
 interface Props {
@@ -33,6 +40,7 @@ export function SidebarConnectionPicker({
   const reduceMotion = useReducedMotion();
   const [open, setOpen] = useState(false);
   const [panelHeight, setPanelHeight] = useState(40);
+  const [connecting, setConnecting] = useState<BaasConnection | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -106,6 +114,7 @@ export function SidebarConnectionPicker({
                 current={current}
                 actions={actions}
                 onSelect={onSelect}
+                onConnectSupabase={setConnecting}
                 onClose={close}
                 onCloseAndFocus={closeAndFocus}
                 onPanelHeight={setPanelHeight}
@@ -114,6 +123,20 @@ export function SidebarConnectionPicker({
           )}
         </AnimatePresence>
       </motion.div>
+      {connecting && (
+        <Suspense fallback={null}>
+          <SupabaseDatabaseConnectDialog
+            reference={connecting.id}
+            name={connecting.name}
+            apiUrl={connecting.url}
+            open
+            onOpenChange={(next) => {
+              if (!next) setConnecting(null);
+            }}
+            onConnected={onSelect}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

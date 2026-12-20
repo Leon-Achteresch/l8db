@@ -1,15 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ExternalLink, PanelsTopLeft, Server } from "lucide-react";
+import { ExternalLink, PanelsTopLeft, Play, Server } from "lucide-react";
+import { InlineError } from "@/components/motion/inline-error";
 import { Button } from "@/components/ui/button";
 import { type ConvexProject, convexDeployments } from "@/lib/db";
+import { useConvexWorkspace } from "./convex-studio/use-convex-workspace";
 
 const route = getRouteApi("/baas");
 
 export function ConvexProjectView({ id, project }: { id: string; project: ConvexProject }) {
   const search = route.useSearch();
   const navigate = useNavigate();
+  const workspace = useConvexWorkspace();
   const deployments = useQuery({
     queryKey: ["convex", id, "deployments", project.id],
     queryFn: () => convexDeployments(id, project.id),
@@ -64,30 +67,47 @@ export function ConvexProjectView({ id, project }: { id: string; project: Convex
                 </p>
               )}
               {deployment.kind === "cloud" && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="mt-3"
-                  onClick={() =>
-                    void navigate({
-                      to: "/baas",
-                      search: {
-                        ...search,
-                        id,
-                        project: project.id,
-                        deployment: deployment.name,
-                        studio: undefined,
-                      },
-                    })
-                  }
-                >
-                  <PanelsTopLeft className="size-3.5" /> Studio öffnen
-                </Button>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    onClick={() =>
+                      void workspace.open("home", {
+                        profileId: id,
+                        projectId: project.id,
+                        deploymentName: deployment.name,
+                        title: `${project.name} · ${deployment.deploymentType}`,
+                        url: null,
+                        selfHosted: false,
+                      })
+                    }
+                  >
+                    <Play className="size-3.5" /> Datenbank öffnen
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      void navigate({
+                        to: "/baas",
+                        search: {
+                          ...search,
+                          id,
+                          project: project.id,
+                          deployment: deployment.name,
+                          studio: undefined,
+                        },
+                      })
+                    }
+                  >
+                    <PanelsTopLeft className="size-3.5" /> Studio
+                  </Button>
+                </div>
               )}
             </div>
           ))}
         </div>
       )}
+      <InlineError className="mt-3 text-xs text-destructive">{workspace.error}</InlineError>
     </section>
   );
 }

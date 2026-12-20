@@ -103,6 +103,7 @@ export function useBaasConnections(enabled = true): BaasConnection[] {
             id: item.id,
             name: item.url ? "Convex (selbst gehostet)" : `Convex-Team ${item.team_id}`,
             detail: item.url ?? `Team ${item.team_id}`,
+            url: item.url ?? undefined,
           })),
           ...(firebase.data ?? []).map((item) => ({
             provider: "firebase" as const,

@@ -15,6 +15,16 @@ fn ok<T: serde::Serialize>(value: Result<T, String>) -> Result<Value, String> {
     value.map(|v| json!(v))
 }
 
+static DATABASE: std::sync::LazyLock<(
+    crate::db::pool::PoolState,
+    crate::db::transaction::TransactionState,
+)> = std::sync::LazyLock::new(|| {
+    (
+        create_pool_state(),
+        crate::db::transaction::create_transaction_state(),
+    )
+});
+
 fn channel_messages() -> &'static std::sync::Mutex<std::collections::HashMap<String, Vec<Value>>> {
     static MESSAGES: std::sync::OnceLock<
         std::sync::Mutex<std::collections::HashMap<String, Vec<Value>>>,
@@ -1163,7 +1173,7 @@ async fn dispatch(command: &str, x: &Value) -> Result<Value, String> {
             .await
             .map(Some))
         }
-        _ => Err(format!("Unsupported browser lab command: {command}")),
+        _ => crate::db::oracle_browser_tests::dispatch(command, x, &DATABASE.0, &DATABASE.1).await,
     }
 }
 
