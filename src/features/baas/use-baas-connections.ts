@@ -23,11 +23,16 @@ type ProfileResults = [
   UseQueryResult<FirebaseProfile[]>,
 ];
 
-export function useBaasConnections(enabled = true): BaasConnection[] {
+export function useBaasConnections(
+  enabled: boolean | BaasProvider = true,
+  staleTime = 0,
+): BaasConnection[] {
+  const on = (provider: BaasProvider) => enabled === true || enabled === provider;
   const supabase = useQuery({
     queryKey: ["supabase", "connected"],
     queryFn: supabaseIsConnected,
-    enabled,
+    enabled: on("supabase"),
+    staleTime,
   });
   const connected = supabase.data;
   return useQueries({
@@ -35,12 +40,33 @@ export function useBaasConnections(enabled = true): BaasConnection[] {
       {
         queryKey: ["supabase", "projects"],
         queryFn: supabaseProjects,
-        enabled: enabled && connected === true,
+        enabled: on("supabase") && connected === true,
+        staleTime,
       },
-      { queryKey: ["appwrite", "profiles"], queryFn: appwriteProfiles, enabled },
-      { queryKey: ["pocketbase", "profiles"], queryFn: pocketbaseProfiles, enabled },
-      { queryKey: ["convex", "profiles"], queryFn: convexProfiles, enabled },
-      { queryKey: ["firebase", "profiles"], queryFn: firebaseProfiles, enabled },
+      {
+        queryKey: ["appwrite", "profiles"],
+        queryFn: appwriteProfiles,
+        enabled: on("appwrite"),
+        staleTime,
+      },
+      {
+        queryKey: ["pocketbase", "profiles"],
+        queryFn: pocketbaseProfiles,
+        enabled: on("pocketbase"),
+        staleTime,
+      },
+      {
+        queryKey: ["convex", "profiles"],
+        queryFn: convexProfiles,
+        enabled: on("convex"),
+        staleTime,
+      },
+      {
+        queryKey: ["firebase", "profiles"],
+        queryFn: firebaseProfiles,
+        enabled: on("firebase"),
+        staleTime,
+      },
     ],
     combine: useCallback(
       ([projects, appwrite, pocketbase, convex, firebase]: ProfileResults): BaasConnection[] => {

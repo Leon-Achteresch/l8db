@@ -7,6 +7,7 @@ import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility"
 import { BaasStudioFrame } from "../baas-studio-frame";
 import { serviceLabel, statusLabel } from "./supabase-services";
 import { SUPABASE_STUDIO_SECTIONS } from "./supabase-studio-sections";
+import { supabaseStudioTabs } from "./supabase-studio-tabs";
 import { useSupabaseHealth } from "./use-supabase-health";
 import { useSupabaseWorkspace } from "./use-supabase-workspace";
 
@@ -45,6 +46,7 @@ export function SupabaseStudio({
   const capabilities = useQuery({
     queryKey: ["supabase", project.reference, "studio-capabilities"],
     queryFn: () => supabaseStudioCapabilities(project.reference),
+    staleTime: 60_000,
   });
   const active =
     SUPABASE_STUDIO_SECTIONS.find(
@@ -74,18 +76,7 @@ export function SupabaseStudio({
       header={header}
       footer={footer}
       details={`${project.self_hosted ? (project.api_url ?? "Selbst gehostet") : (project.region ?? "Cloud")} · ${!project.self_hosted ? "Zugangstoken" : project.secret_key ? "Secret Key" : "Publishable Key"}`}
-      tabs={SUPABASE_STUDIO_SECTIONS.map((section) => ({
-        value: section.id,
-        label: section.label,
-        status: status(section.id),
-        icon: section.icon,
-        featureScope: `baas.supabase.studio.${section.id}`,
-        disabledReason: capabilities.data
-          ? section.unavailable(capabilities.data)
-          : capabilities.isError
-            ? "Studio konnte nicht geladen werden."
-            : "Studio wird geladen…",
-      }))}
+      tabs={supabaseStudioTabs(capabilities, status)}
       value={active.id}
       fullBleed={active.fullBleed}
       sidebarLabel={active.id === "overview" ? "Tabellen" : undefined}

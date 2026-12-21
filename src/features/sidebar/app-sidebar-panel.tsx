@@ -31,6 +31,11 @@ import { useSidebarObjectQueries } from "./app-sidebar-panel/use-sidebar-object-
 import { useSidebarScope } from "./app-sidebar-panel/use-sidebar-scope";
 import { useSidebarTabs } from "./app-sidebar-panel/use-sidebar-tabs";
 
+const BaasWorkspaceTabs = lazy(() =>
+  import("@/features/baas/baas-workspace-tabs").then((module) => ({
+    default: module.BaasWorkspaceTabs,
+  })),
+);
 const CompileInvalidButton = lazy(() =>
   import("@/features/sidebar/compile-invalid-button").then((module) => ({
     default: module.CompileInvalidButton,
@@ -126,6 +131,14 @@ export function AppSidebarPanel() {
           />
         ) : null}
       </SidebarHeader>
+      {activeConnection?.kind === "postgres" || activeConnection?.kind === "convex" ? (
+        <Suspense fallback={null}>
+          <BaasWorkspaceTabs
+            connection={activeConnection}
+            className={objectNav === "tabs" ? "pt-2" : "border-b py-2"}
+          />
+        </Suspense>
+      ) : null}
       {activeConnection && objectNav === "tabs" ? (
         <div className="shrink-0 border-b px-2 py-2" data-tour="sidebar-tabs">
           <SidebarObjectTabs tabs={sidebarTabs} value={sidebarTab} onValueChange={changeTab} />

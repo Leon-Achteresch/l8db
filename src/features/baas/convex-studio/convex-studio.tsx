@@ -7,6 +7,7 @@ import { convexDataTables } from "@/lib/db/convex-studio-data";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { BaasStudioFrame } from "../baas-studio-frame";
 import { CONVEX_STUDIO_SECTIONS, type ConvexStudioDeployment } from "./convex-studio-sections";
+import { CONVEX_STUDIO_SIDEBAR_TABS } from "./convex-studio-tabs";
 import { dataKey, tableScope } from "./data/convex-data-utils";
 import { useConvexWorkspace } from "./use-convex-workspace";
 
@@ -71,12 +72,7 @@ export function ConvexStudio({
           )}
         </>
       }
-      tabs={CONVEX_STUDIO_SECTIONS.map((section) => ({
-        value: section.id,
-        label: section.label,
-        icon: section.icon,
-        featureScope: `baas.convex.studio.${section.id}`,
-      }))}
+      tabs={CONVEX_STUDIO_SIDEBAR_TABS}
       value={active.id}
       paletteKey={`convex:${tableScope(deployment)}`}
       paletteTables={{

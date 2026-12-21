@@ -1383,6 +1383,22 @@ test.skipIf(!enabled || !supabasePassword || !convexUrl)(
         expect(new URL(page.url()).pathname).toBe("/tables/public/l8db_ui");
         await shot(page, "27-database-supabase-table");
 
+        const studio = page.locator("[data-baas-studio]");
+        const supabaseTabs = sidebar.getByRole("navigation", { name: "Supabase Studio" });
+        await supabaseTabs.getByRole("tab", { name: "Auth", exact: true }).click();
+        await studio.getByRole("navigation", { name: "Supabase Studio" }).waitFor();
+        expect(new URL(page.url()).searchParams.get("studio")).toBe("auth");
+        await studio.getByRole("tab", { name: "Tabellen", exact: true }).click();
+        await sidebar.getByText("l8db_ui", { exact: true }).waitFor();
+        expect(await supabaseTabs.getByRole("tab").count()).toBe(11);
+        expect(
+          await supabaseTabs
+            .getByRole("tab", { name: "Tabellen", exact: true })
+            .getAttribute("aria-selected"),
+        ).toBe("true");
+        expect(await calls(page, "supabase_studio_capabilities")).toBe(1);
+        await shot(page, "31-database-supabase-studio-tabs");
+
         expect(await (await pickConnection(page, "Supabase Lab")).count()).toBe(1);
         await shot(page, "28-database-picker");
         started = performance.now();
@@ -1394,10 +1410,21 @@ test.skipIf(!enabled || !supabasePassword || !convexUrl)(
         expect(new URL(page.url()).pathname).toBe(`/tables/convex/${databaseTable}`);
         await shot(page, "29-database-convex-table");
 
+        const convexTabs = sidebar.getByRole("navigation", { name: "Convex Studio" });
+        await convexTabs.getByRole("tab").first().waitFor();
+        expect(await convexTabs.getByRole("tab").count()).toBe(7);
+        await convexTabs.getByRole("tab", { name: "Umgebung", exact: true }).click();
+        await studio.getByRole("navigation", { name: "Convex Studio" }).waitFor();
+        expect(new URL(page.url()).searchParams.get("studio")).toBe("environment");
+        await studio.getByRole("tab", { name: "Daten", exact: true }).click();
+        await sidebar.getByText(databaseTable, { exact: true }).waitFor();
+        await convexTabs.waitFor();
+        await shot(page, "32-database-convex-studio-tabs");
+
         expect(await (await pickConnection(page, new URL(convexUrl).host)).count()).toBe(1);
         expect(await options.filter({ hasText: "Convex (selbst gehostet)" }).count()).toBe(0);
         await page.getByRole("button", { name: /^Convex Studio/ }).click();
-        await page.getByRole("navigation", { name: "Convex Studio" }).waitFor();
+        await studio.getByRole("navigation", { name: "Convex Studio" }).waitFor();
         await shot(page, "30-database-convex-studio");
 
         await (await pickConnection(page, "Supabase Lab")).click();
@@ -1405,7 +1432,7 @@ test.skipIf(!enabled || !supabasePassword || !convexUrl)(
         expect(new URL(page.url()).pathname).toBe("/");
         await pickConnection(page, "Supabase Lab");
         await page.getByRole("button", { name: /^Supabase Studio/ }).click();
-        await page.getByRole("navigation", { name: "Supabase Studio" }).waitFor();
+        await studio.getByRole("navigation", { name: "Supabase Studio" }).waitFor();
         expect(await calls(page, "supabase_database_endpoint")).toBeLessThanOrEqual(1);
       });
       await withPage("baas-database-picker", async (page) => {

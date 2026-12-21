@@ -7,6 +7,7 @@ export const NEXT_FEATURE_VERSION = "0.25.0";
 
 export const NEW_FEATURES = {
   "sidebar.connection.studio": NEXT_FEATURE_VERSION,
+  "sidebar.studio": NEXT_FEATURE_VERSION,
   "workspace.tab-popout": "0.22.0",
   "baas.supabase.database-temp-role": "0.22.0",
   "ai.t3": "0.22.0",

@@ -2,6 +2,7 @@ import { beforeEach, expect, test } from "bun:test";
 import {
   baasDatabaseRows,
   baasStudioOf,
+  baasWorkspaceTabs,
   convexDatabase,
   selfHostedConvexDeployment,
 } from "@/features/baas/baas-database";
@@ -77,6 +78,47 @@ test("ein Convex-Deployment wird einmal als gespeicherte Verbindung angelegt", (
   expect(baasDatabaseRows([first], [hosted])).toEqual([]);
 });
 
+test("der Arbeitsplatz zeigt dieselben Studio-Reiter, Tabellen und SQL bleiben bedienbar", () => {
+  const loading = baasWorkspaceTabs("supabase", { isError: false });
+  expect(loading.map((tab) => tab.value)).toEqual([
+    "tables",
+    "sql",
+    "database",
+    "policies",
+    "auth",
+    "storage",
+    "functions",
+    "realtime",
+    "payments",
+    "logs",
+    "settings",
+  ]);
+  expect(loading.filter((tab) => !tab.disabledReason).map((tab) => tab.value)).toEqual([
+    "tables",
+    "sql",
+  ]);
+  const keyOnly = baasWorkspaceTabs("supabase", {
+    isError: false,
+    data: { self_hosted: true, sql: false, data_api: true, service_key: false, management: false },
+  });
+  expect(keyOnly.filter((tab) => tab.disabledReason).map((tab) => tab.value)).toEqual([
+    "database",
+    "policies",
+    "auth",
+    "payments",
+    "logs",
+  ]);
+  expect(baasWorkspaceTabs("convex", { isError: false }).map((tab) => tab.value)).toEqual([
+    "data",
+    "functions",
+    "logs",
+    "files",
+    "schedules",
+    "environment",
+    "settings",
+  ]);
+});
+
 test("2.048 Verbindungen und 256 Projekte bleiben beim Öffnen der Auswahl im Budget", () => {
   const projects: BaasConnection[] = Array.from({ length: 256 }, (_, i) => ({
     provider: "supabase",
@@ -100,9 +142,11 @@ test("2.048 Verbindungen und 256 Projekte bleiben beim Öffnen der Auswahl im Bu
     const start = performance.now();
     const rows = baasDatabaseRows(connections, [...projects, team, hosted]);
     const studio = baasStudioOf(connections[16], projects);
+    const tabs = baasWorkspaceTabs("supabase", { isError: false });
     if (run) samples.push(performance.now() - start);
     expect(rows).toHaveLength(256 - 128 + 2);
     expect(studio).toEqual({ provider: "supabase", id: projects[1].id });
+    expect(tabs.length).toBeLessThanOrEqual(11);
   }
   samples.sort((a, b) => a - b);
   console.log("BaaS-Auswahl", {

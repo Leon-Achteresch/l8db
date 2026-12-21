@@ -1,8 +1,12 @@
 import { matchSupabaseProjects } from "@/features/connections/connections-view/supabase-project-matches";
+import type { SidebarObjectTab } from "@/features/sidebar/sidebar-object-tabs";
 import { type SavedConnection, useConnectionsStore } from "@/lib/connections";
+import type { SupabaseStudioCapabilities } from "@/lib/db";
 import { BAAS_AS_DATABASE, type BaasProvider } from "./baas-providers";
 import type { ConvexStudioDeployment } from "./convex-studio/convex-studio-sections";
+import { CONVEX_STUDIO_SIDEBAR_TABS } from "./convex-studio/convex-studio-tabs";
 import { convexConnectionString } from "./convex-studio/data/convex-data-utils";
+import { supabaseStudioTabs } from "./supabase-studio/supabase-studio-tabs";
 import type { BaasConnection } from "./use-baas-connections";
 
 export interface BaasStudioTarget {
@@ -80,4 +84,17 @@ export function baasStudioOf(
   if (connection.kind !== "postgres") return null;
   const [project] = matchSupabaseProjects([connection], baas).databaseByProject.keys();
   return project ? { provider: "supabase", id: project.id } : null;
+}
+
+export function baasWorkspaceTabs(
+  provider: BaasProvider,
+  capabilities: { data?: SupabaseStudioCapabilities; isError: boolean },
+): SidebarObjectTab[] {
+  const tabs =
+    provider === "supabase"
+      ? supabaseStudioTabs(capabilities).map((tab) =>
+          tab.value === "tables" || tab.value === "sql" ? { ...tab, disabledReason: null } : tab,
+        )
+      : CONVEX_STUDIO_SIDEBAR_TABS;
+  return tabs.filter((tab) => tab.value !== "overview");
 }

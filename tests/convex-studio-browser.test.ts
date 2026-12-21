@@ -187,6 +187,19 @@ test.skipIf(!enabled)(
         connectionString: "convex://team-1/7/happy-otter-123",
       });
       expect(connections[0].temporary).toBeUndefined();
+      const tabs = page
+        .locator("[data-slot=sidebar]")
+        .getByRole("navigation", { name: "Convex Studio" });
+      await tabs.getByRole("tab").first().waitFor();
+      expect(await tabs.getByRole("tab").count()).toBe(7);
+      await tabs.getByRole("tab", { name: "Funktionen", exact: true }).click();
+      await page.locator("[data-baas-studio]").getByRole("navigation").waitFor();
+      const url = new URL(page.url());
+      expect(url.pathname).toBe("/baas");
+      expect(Object.fromEntries(url.searchParams)).toEqual({
+        ...Object.fromEntries(new URLSearchParams(CONVEX_STUDIO_QUERY)),
+        studio: "functions",
+      });
     }
     expect(errors).toEqual([]);
     await page.close();

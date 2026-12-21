@@ -1,15 +1,9 @@
-import {
-  CalendarClock,
-  Code2,
-  FolderOpen,
-  KeyRound,
-  LayoutDashboard,
-  type LucideIcon,
-  ScrollText,
-  Settings,
-  Table2,
-} from "lucide-react";
 import type { ComponentType } from "react";
+import {
+  CONVEX_STUDIO_TABS,
+  type ConvexStudioSectionId,
+  type ConvexStudioTab,
+} from "./convex-studio-tabs";
 import { ConvexEnvironmentSection } from "./environment/convex-environment-section";
 import { ConvexFilesSection } from "./files/convex-files-section";
 import { ConvexFunctionsSection } from "./functions/convex-functions-section";
@@ -17,6 +11,8 @@ import { ConvexLogsSection } from "./logs/convex-logs-section";
 import { ConvexOverviewSection } from "./overview/convex-overview-section";
 import { ConvexSchedulesSection } from "./schedules/convex-schedules-section";
 import { ConvexSettingsSection } from "./settings/convex-settings-section";
+
+export type { ConvexStudioSectionId } from "./convex-studio-tabs";
 
 export interface ConvexStudioDeployment {
   profileId: string;
@@ -31,69 +27,22 @@ export interface ConvexStudioSectionProps {
   deployment: ConvexStudioDeployment;
 }
 
-export type ConvexStudioSectionId =
-  | "overview"
-  | "data"
-  | "functions"
-  | "logs"
-  | "files"
-  | "schedules"
-  | "environment"
-  | "settings";
-
-export interface ConvexStudioSection {
-  id: ConvexStudioSectionId;
-  label: string;
-  icon: LucideIcon;
+export interface ConvexStudioSection extends ConvexStudioTab {
   component?: ComponentType<ConvexStudioSectionProps>;
 }
 
-export const CONVEX_STUDIO_SECTIONS: ConvexStudioSection[] = [
+const COMPONENTS: Partial<Record<ConvexStudioSectionId, ComponentType<ConvexStudioSectionProps>>> =
   {
-    id: "overview",
-    label: "Übersicht",
-    icon: LayoutDashboard,
-    component: ConvexOverviewSection,
-  },
-  {
-    id: "data",
-    label: "Daten",
-    icon: Table2,
-  },
-  {
-    id: "functions",
-    label: "Funktionen",
-    icon: Code2,
-    component: ConvexFunctionsSection,
-  },
-  {
-    id: "logs",
-    label: "Logs",
-    icon: ScrollText,
-    component: ConvexLogsSection,
-  },
-  {
-    id: "files",
-    label: "Dateien",
-    icon: FolderOpen,
-    component: ConvexFilesSection,
-  },
-  {
-    id: "schedules",
-    label: "Zeitpläne",
-    icon: CalendarClock,
-    component: ConvexSchedulesSection,
-  },
-  {
-    id: "environment",
-    label: "Umgebung",
-    icon: KeyRound,
-    component: ConvexEnvironmentSection,
-  },
-  {
-    id: "settings",
-    label: "Einstellungen",
-    icon: Settings,
-    component: ConvexSettingsSection,
-  },
-];
+    overview: ConvexOverviewSection,
+    functions: ConvexFunctionsSection,
+    logs: ConvexLogsSection,
+    files: ConvexFilesSection,
+    schedules: ConvexSchedulesSection,
+    environment: ConvexEnvironmentSection,
+    settings: ConvexSettingsSection,
+  };
+
+export const CONVEX_STUDIO_SECTIONS: ConvexStudioSection[] = CONVEX_STUDIO_TABS.map((tab) => ({
+  ...tab,
+  component: COMPONENTS[tab.id],
+}));
