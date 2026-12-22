@@ -10,8 +10,6 @@ export const NEW_FEATURES = {
   "sidebar.studio": NEXT_FEATURE_VERSION,
   "workspace.tab-popout": "0.22.0",
   "baas.supabase.database-temp-role": "0.22.0",
-  "ai.t3": "0.22.0",
-  "ai.t3.handoff": "0.22.0",
   "storage.objects.image-preview": "0.20.0",
   "storage.objects.retry-read": "0.20.0",
   "functions.editor.git-blame": "0.19.0",

@@ -11,7 +11,6 @@ export type AiProvider =
   | "gemini-cli"
   | "opencode"
   | "copilot"
-  | "t3"
   | "openai"
   | "anthropic"
   | "google"

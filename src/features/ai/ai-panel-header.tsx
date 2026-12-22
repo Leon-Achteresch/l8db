@@ -5,12 +5,11 @@ import {
   Maximize2,
   Minus,
   PanelRightOpen,
-  Send,
   Settings2,
   SquarePen,
   X,
 } from "lucide-react";
-import type { ReactNode, Ref } from "react";
+import type { Ref } from "react";
 import { IconButton } from "@/components/icon-button";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
@@ -42,10 +41,6 @@ export function AiPanelHeader({
   onNew,
   onHistory,
   onSettings,
-  t3,
-  onHandoff,
-  handoffNew,
-  handoffRef,
   onFullPage,
   onMinimize,
   onRestore,
@@ -55,7 +50,7 @@ export function AiPanelHeader({
   icon?: string;
   titleNew?: boolean;
   titleRef?: Ref<HTMLSpanElement>;
-  view: "chat" | "settings" | "history" | "t3";
+  view: "chat" | "settings" | "history";
   minimized: boolean;
   busy: boolean;
   minimizeNew: boolean;
@@ -64,10 +59,6 @@ export function AiPanelHeader({
   onNew: () => void;
   onHistory: () => void;
   onSettings: () => void;
-  t3?: ReactNode;
-  onHandoff?: () => void;
-  handoffNew?: boolean;
-  handoffRef?: Ref<HTMLDivElement>;
   onFullPage: () => void;
   onMinimize: () => void;
   onRestore: () => void;
@@ -106,17 +97,10 @@ export function AiPanelHeader({
           </span>
         )}
         <span className="truncate">
-          {view === "settings"
-            ? "Einstellungen"
-            : view === "history"
-              ? "Gespräche"
-              : view === "t3"
-                ? "T3 Code"
-                : title}
+          {view === "settings" ? "Einstellungen" : view === "history" ? "Gespräche" : title}
         </span>
         {view === "chat" && icon && titleNew && <NewBadge />}
       </h2>
-      {!minimized && (view === "chat" || view === "t3") && t3}
       {!minimized && view === "chat" && (
         <>
           <IconButton
@@ -171,14 +155,6 @@ export function AiPanelHeader({
                 {minimizeNew && <NewBadge className="ml-auto" />}
                 <div ref={minimizeRef} className="pointer-events-none absolute inset-0" />
               </DropdownMenuItem>
-              {onHandoff && (
-                <DropdownMenuItem onSelect={onHandoff}>
-                  <Send />
-                  An T3 Code übergeben
-                  {handoffNew && <NewBadge className="ml-auto" />}
-                  <div ref={handoffRef} className="pointer-events-none absolute inset-0" />
-                </DropdownMenuItem>
-              )}
               <DropdownMenuSeparator />
               <DropdownMenuItem disabled={busy} onSelect={onSettings}>
                 <Settings2 />

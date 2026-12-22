@@ -12,7 +12,6 @@ export const AI_PROVIDERS: { id: AiProvider; name: string; binary: string; cli: 
   { id: "gemini-cli", name: "Gemini CLI", binary: "gemini", cli: true },
   { id: "opencode", name: "OpenCode", binary: "opencode", cli: true },
   { id: "copilot", name: "GitHub Copilot", binary: "copilot", cli: true },
-  { id: "t3", name: "T3 Code", binary: "", cli: true },
   { id: "openai", name: "OpenAI · API", binary: "", cli: false },
   { id: "anthropic", name: "Anthropic · API", binary: "", cli: false },
   { id: "google", name: "Google · API", binary: "", cli: false },
@@ -82,10 +81,11 @@ interface AiState extends AiData {
 const KEY = "l8db.ai";
 const WIDTH_KEY = "l8db.ai.panel-width";
 const PROFILE_KEY = "l8db.ai.profile";
+const isKnownProvider = (id: unknown) => AI_PROVIDERS.some((provider) => provider.id === id);
 function readProfile(): string {
   try {
     const value = localStorage.getItem(PROFILE_KEY);
-    return value && AI_PROVIDERS.some((provider) => provider.id === value) ? value : "codex";
+    return value && isKnownProvider(value) ? value : "codex";
   } catch {
     return "codex";
   }
@@ -140,6 +140,7 @@ function sanitizeSession(input: AiSession & { connectionId?: unknown }): AiSessi
   }
   const result: AiSession = {
     ...session,
+    ...(isKnownProvider(session.profileId) ? {} : { profileId: readProfile(), nativeId: null }),
     connectionIds:
       typeof connectionId === "string" && !ids.includes(connectionId)
         ? [connectionId, ...ids]
@@ -193,7 +194,9 @@ function readData(value: string | null): AiData {
   try {
     const data = JSON.parse(value ?? "{}");
     return {
-      profiles: Array.isArray(data.profiles) ? data.profiles : [],
+      profiles: Array.isArray(data.profiles)
+        ? data.profiles.filter((profile: StoredProfile) => isKnownProvider(profile?.provider))
+        : [],
       sessions: Array.isArray(data.sessions)
         ? data.sessions.map((session: AiSession) => sanitizeSession(session))
         : [],

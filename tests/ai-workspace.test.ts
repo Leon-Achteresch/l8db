@@ -265,9 +265,64 @@ test("CLI provider identifiers exactly match the native backend contract", () =>
     "gemini-cli",
     "opencode",
     "copilot",
-    "t3",
   ]);
   expect(AI_PROVIDERS.find((provider) => provider.id === "gemini-cli")?.binary).toBe("gemini");
+});
+
+test("stored data of a removed provider falls back to a known one and keeps the chat", async () => {
+  const profile = { ...useAiStore.getState().profiles[0], updatedAt: 5 };
+  const stored = new Map([
+    ["l8db.ai.profile", "removed"],
+    [
+      "l8db.ai",
+      JSON.stringify({
+        profiles: [
+          { ...profile, id: "removed", provider: "removed" },
+          { ...profile, id: "claude", provider: "claude", model: "kept" },
+        ],
+        sessions: [
+          {
+            id: "old",
+            title: "Old",
+            profileId: "removed",
+            nativeId: "native-1",
+            cwd: "/tmp",
+            messages: [{ role: "user", text: "Hallo" }],
+            connectionIds: [],
+            updatedAt: 1,
+          },
+        ],
+      }),
+    ],
+  ]);
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => void stored.set(key, value),
+      removeItem: (key: string) => void stored.delete(key),
+    },
+  });
+  try {
+    const path = "../src/lib/ai/store.ts?removed-provider";
+    const fresh = (await import(path)) as typeof import("@/lib/ai/store");
+    await fresh.aiSessionsLoaded;
+    const state = fresh.useAiStore.getState();
+    expect(state.profileId).toBe("codex");
+    expect(state.profiles.map((entry) => entry.id).sort()).toEqual(
+      AI_PROVIDERS.map((entry) => entry.id).sort(),
+    );
+    expect(state.profiles.find((entry) => entry.id === "claude")?.model).toBe("kept");
+    expect(state.sessions.find((entry) => entry.id === "old")).toMatchObject({
+      profileId: "codex",
+      nativeId: null,
+      messages: [{ text: "Hallo" }],
+    });
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, "localStorage", descriptor);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  }
 });
 
 test("AI cross-window persistence uses canonical entity order to prevent storage echoes", () => {
