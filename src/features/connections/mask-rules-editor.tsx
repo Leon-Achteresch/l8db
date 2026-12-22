@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { MASK_MODES, type MaskMode, type MaskRule, ruleRegex } from "@/lib/masking";
+import { useMaskingLocked } from "@/lib/organization-state";
 
 interface Props {
   rules: MaskRule[];
@@ -17,14 +18,16 @@ interface Props {
 }
 
 export function MaskRulesEditor({ rules, onChange }: Props) {
+  const locked = useMaskingLocked();
   const update = (index: number, patch: Partial<MaskRule>) =>
     onChange(rules.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)));
   return (
-    <fieldset className="flex flex-col gap-2">
+    <fieldset disabled={locked} className="flex flex-col gap-2">
       <legend className="text-sm font-medium">Maskierungsregeln</legend>
       <p className="text-xs text-muted-foreground">
-        Spaltenmuster (regulärer Ausdruck) mit Maskierungsfunktion. Gilt für „Werte in der Ansicht
-        maskieren“, Exporte und den MCP-Server.
+        {locked
+          ? "Von IT verwaltet"
+          : "Spaltenmuster (regulärer Ausdruck) mit Maskierungsfunktion. Gilt für „Werte in der Ansicht maskieren“, Exporte und den MCP-Server."}
       </p>
       {rules.map((rule, index) => {
         const invalid = rule.pattern.trim() !== "" && ruleRegex(rule.pattern) === null;
@@ -42,6 +45,7 @@ export function MaskRulesEditor({ rules, onChange }: Props) {
             />
             <Select
               value={rule.mask ?? "partial"}
+              disabled={locked}
               onValueChange={(value) => update(index, { mask: value as MaskMode })}
             >
               <SelectTrigger size="sm" className="w-36" aria-label={`Funktion Regel ${index + 1}`}>
@@ -57,6 +61,7 @@ export function MaskRulesEditor({ rules, onChange }: Props) {
             </Select>
             <Switch
               checked={rule.enabled}
+              disabled={locked}
               onCheckedChange={(enabled) => update(index, { enabled })}
               aria-label={`Regel ${index + 1} aktiv`}
             />

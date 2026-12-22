@@ -16,6 +16,18 @@ export function lockedSetting(key: string): boolean {
   return policy?.managed === true && policy.settings[key] != null;
 }
 
+function maskingLocked({ policy }: OrganizationState): boolean {
+  return policy?.managed === true && policy.allowMaskingChanges === false;
+}
+
+export function isMaskingLocked(): boolean {
+  return maskingLocked(useOrganizationStore.getState());
+}
+
+export function useMaskingLocked(): boolean {
+  return useOrganizationStore(maskingLocked);
+}
+
 export function applyOrganizationSettings<T>(value: T): T {
   const settings = useOrganizationStore.getState().policy?.settings;
   if (!settings) return value;

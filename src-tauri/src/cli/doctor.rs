@@ -19,12 +19,17 @@ pub fn report(test_keychain: bool) -> Vec<Value> {
             "ok",
             if policy.managed {
                 format!(
-                    "Verwaltet: {}{}",
+                    "Verwaltet: {}{}{}",
                     policy.path.display(),
                     if !policy.policy.allow_mcp || policy.policy.allow_mcp_writes {
                         ""
                     } else {
                         "; MCP nur lesend"
+                    },
+                    if policy.policy.allow_masking_changes {
+                        ""
+                    } else {
+                        "; Maskierung gesperrt"
                     }
                 )
             } else {

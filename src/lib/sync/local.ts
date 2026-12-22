@@ -1,6 +1,7 @@
 import type { HostGroupRule } from "@/lib/connection-groups";
 import type { SavedConnection } from "@/lib/connections";
 import { persistedConnectionString, useConnectionsStore } from "@/lib/connections/store";
+import { isMaskingLocked } from "@/lib/organization-state";
 import {
   applyPortableWorkspace,
   exportPortableWorkspace,
@@ -172,6 +173,7 @@ export function mergeConnections(
       connectionString: sameString ? known.connectionString : data.connectionString,
       tunnelPort: sameString ? known.tunnelPort : null,
       ...(known.commandTunnel ? { commandTunnel: known.commandTunnel } : {}),
+      ...(isMaskingLocked() ? { maskRules: known.maskRules } : {}),
     };
   });
   const ids = new Set(next.map((connection) => connection.id));

@@ -43,6 +43,12 @@ Enabled or Not Configured: allowed.</string>
 Disabled: AI can only read; MCP clients cannot run scripts or control workflows, and users cannot turn MCP read-only off or allow DDL or production writes.
 
 Enabled or Not Configured: users decide per connection.</string>
+      <string id="AllowMaskingChanges">Allow masking changes</string>
+      <string id="AllowMaskingChanges_Help">Masking rules for MCP and AI, per connection and for database branches.
+
+Disabled: users cannot add, change, turn off or delete rules. All standard rules always apply to MCP and AI; additional rules users already created stay in effect.
+
+Enabled or Not Configured: users decide themselves.</string>
       <string id="RequireSignedReleases">Require signed releases</string>
       <string id="RequireSignedReleases_Help">Production migrations run only from Git commits with a valid signature by one of the listed signers. Enter one fingerprint per line, as "git show --format=%GF" prints it. At least one signer is required.
 

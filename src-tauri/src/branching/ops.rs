@@ -2091,6 +2091,16 @@ pub async fn schema(ctx: &Context, source: SchemaSource) -> Result<String, Strin
     }
 }
 
+const MASKING_LOCKED: &str =
+    "Maskierungsregeln sind durch die IT-Richtlinie gesperrt. Bitte die IT kontaktieren.";
+
+fn check_masking(locked: bool, stored: &[MaskRule], next: &[MaskRule]) -> Result<(), String> {
+    if locked && stored != next {
+        return Err(MASKING_LOCKED.into());
+    }
+    Ok(())
+}
+
 pub async fn update(ctx: &Context, request: Update) -> Result<(), String> {
     writable(&ctx.connection_string)?;
     let server = Server::connect(&ctx.connection_string).await?;
@@ -2155,6 +2165,11 @@ async fn apply_update(ctx: &Context, server: &Server, request: &Update) -> Resul
             mask::validate(rules, &columns)?;
             pg::check_fixed(&source, rules, &columns).await?;
             let mut marker = info.marker.clone().unwrap_or_default();
+            check_masking(
+                crate::organization::masking_locked(),
+                &marker.masking,
+                rules,
+            )?;
             let before = fingerprint(&marker.masking);
             marker.masking = rules.clone();
             pg::set_comment(client, &info.name, &marker, &info.comment_rest).await?;
@@ -2291,6 +2306,13 @@ pub async fn local(root: &Path, request: Local) -> Result<(), String> {
                     return Err("Aufbewahrungsdauer ist zu lang.".into());
                 }
                 let mut all = vault.load_policy()?;
+                check_masking(
+                    crate::organization::masking_locked(),
+                    all.databases
+                        .get(key)
+                        .map_or(&[], |stored| stored.masking.as_slice()),
+                    &policy.masking,
+                )?;
                 all.databases.insert(key.clone(), policy.clone());
                 vault.save_policy(&all)?;
                 (
@@ -2319,6 +2341,25 @@ pub async fn local(root: &Path, request: Local) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_masking_lock_rejects_changed_rules_only() {
+        let rule = |column: &str| MaskRule {
+            schema: "public".into(),
+            table: "orders".into(),
+            column: column.into(),
+            strategy: mask::Strategy::Email,
+            value: None,
+        };
+        let (stored, next) = ([rule("email")], [rule("email"), rule("contact")]);
+        assert!(check_masking(false, &stored, &next).is_ok());
+        assert!(check_masking(true, &stored, &stored).is_ok());
+        assert_eq!(
+            check_masking(true, &stored, &next).unwrap_err(),
+            MASKING_LOCKED
+        );
+        assert!(check_masking(true, &stored, &[]).is_err());
+    }
 
     #[test]
     fn schedule_skip_request_deserializes() {

@@ -12,12 +12,12 @@ import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility"
 import { useActiveMasks } from "@/lib/masking-display";
 
 export function ResultAskAiButton({ result, sql }: { result: QueryResult; sql?: string }) {
-  const { active } = useActiveMasks(result.columns);
+  const { ai } = useActiveMasks(result.columns);
   const feature = useNewFeatureVisibility<HTMLDivElement>("query.result.ask-ai");
   const enabled = useAiEnabled();
   const send = () => {
     const shareValues = useEditorAiSettings.getState().shareValues;
-    const masked = maskQueryResult(result, active) ?? result;
+    const masked = maskQueryResult(result, ai) ?? result;
     const summary = compactResult(
       { columns: masked.columns, rows: masked.rows, truncated: masked.truncated },
       { includeValues: shareValues },

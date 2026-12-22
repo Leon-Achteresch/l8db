@@ -4,6 +4,7 @@ import { splitSecretParams, withSecretParams } from "@/lib/connection-export/exp
 import { type HostGroupRule, matchingHostRule } from "@/lib/connection-groups";
 import { closeSshTunnel, loadSecret as readKeychainSecret } from "@/lib/db/admin";
 import { connectionInOtherWindow } from "@/lib/db/windows";
+import { isMaskingLocked } from "@/lib/organization-state";
 import {
   deleteSecret,
   extractUrlPassword,
@@ -280,13 +281,13 @@ export const useConnectionsStore = create<ConnectionsState>()(
         })),
       updateConnection: (id, input) =>
         set((state) => ({
-          connections: state.connections.map((connection) =>
-            connection.id !== id
-              ? connection
-              : connection.temporary
-                ? { temporary: true, ...input, id }
-                : enforceTeamConnection({ ...input, id, team: connection.team }),
-          ),
+          connections: state.connections.map((connection) => {
+            if (connection.id !== id) return connection;
+            const next = isMaskingLocked() ? { ...input, maskRules: connection.maskRules } : input;
+            return connection.temporary
+              ? { temporary: true, ...next, id }
+              : enforceTeamConnection({ ...next, id, team: connection.team });
+          }),
         })),
       removeConnection: (id) => {
         storedQuerySecrets.delete(id);

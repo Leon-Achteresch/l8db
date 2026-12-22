@@ -28,6 +28,7 @@ import {
   type MaskStrategy,
 } from "@/lib/db";
 import { appear, presence } from "@/lib/motion-presets";
+import { useMaskingLocked } from "@/lib/organization-state";
 import { cn } from "@/lib/utils";
 import { VersioningSelect } from "../versioning-select";
 import type { BranchingWorkspace } from "./use-branching";
@@ -35,6 +36,7 @@ import type { BranchingWorkspace } from "./use-branching";
 type Scope = "team" | "local";
 
 export function MaskingEditor({ workspace }: { workspace: BranchingWorkspace }) {
+  const locked = useMaskingLocked();
   const overview = workspace.overview;
   const root = overview?.databases.find((entry) => entry.name === overview.root);
   const strict = isMasked(root);
@@ -57,7 +59,7 @@ export function MaskingEditor({ workspace }: { workspace: BranchingWorkspace }) 
   const rules = draft[scope] ?? saved;
   const dirty = draft[scope] !== null;
   const editable =
-    scope === "team" ? owner && !overview.readOnly && !workspace.busy : !strict && !workspace.busy;
+    !locked && !workspace.busy && (scope === "team" ? owner && !overview.readOnly : !strict);
   const columns = ownColumns(query.data ?? []);
   const errors = query.data ? invalidRules(columns, rules) : [];
   const teamKeys = new Map(team.map((rule) => [columnKey(rule), rule]));
@@ -110,6 +112,7 @@ export function MaskingEditor({ workspace }: { workspace: BranchingWorkspace }) 
         </TabsList>
       </Tabs>
       <p className="text-[11px] leading-relaxed text-muted-foreground">
+        {locked && "Von IT verwaltet. "}
         {scope === "team"
           ? owner
             ? "Team-Regeln liegen in der Datenbank und gelten für alle. Sie haben Vorrang vor eigenen Regeln."

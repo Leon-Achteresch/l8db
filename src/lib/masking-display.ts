@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { useActiveConnection } from "@/lib/connections";
 import { DEFAULT_MASK_TEXT, type MaskRule, resolveMasks } from "@/lib/masking";
 import { loadMcpConfig, type McpConfig } from "@/lib/mcp";
+import { useMaskingLocked } from "@/lib/organization-state";
 
 interface MaskingDisplayState {
   enabled: Record<string, boolean>;
@@ -46,6 +47,7 @@ export function useActiveMasks(columns: string[]) {
   const enabled = useMaskingDisplay((state) =>
     connection ? Boolean(state.enabled[connection.id]) : false,
   );
+  const locked = useMaskingLocked();
   const { data: config } = useQuery({
     queryKey: ["mcp-config"],
     queryFn: loadMcpConfig,
@@ -57,5 +59,6 @@ export function useActiveMasks(columns: string[]) {
     const { rules, replacement } = connectionMaskRules(connection, config);
     return resolveMasks(key ? key.split("\u0001") : [], rules, replacement);
   }, [connection, config, key]);
-  return { enabled, masks, active: enabled ? masks : EMPTY_MASKS };
+  const active = enabled ? masks : EMPTY_MASKS;
+  return { enabled, masks, active, ai: locked ? masks : active };
 }

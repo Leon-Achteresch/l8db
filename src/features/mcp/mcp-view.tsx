@@ -78,6 +78,15 @@ export function McpView() {
       .catch((error) => setLoadError(String(error)));
   }, []);
 
+  useEffect(
+    () =>
+      useOrganizationStore.subscribe((state, previous) => {
+        if (state.policy?.allowMaskingChanges !== previous.policy?.allowMaskingChanges)
+          loadConfig();
+      }),
+    [loadConfig],
+  );
+
   useEffect(() => {
     loadConfig();
     void listMcpClients()

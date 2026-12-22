@@ -12,11 +12,11 @@ export function useLastResultSync(
   sql: string,
   result: QueryResult | null,
 ) {
-  const { active } = useActiveMasks(result?.columns ?? NO_COLUMNS);
+  const { ai } = useActiveMasks(result?.columns ?? NO_COLUMNS);
   useEffect(() => {
-    const masked = maskQueryResult(result, active);
+    const masked = maskQueryResult(result, ai);
     if (masked?.columns.length) setLastResult({ owner: tabId, connectionId, sql, result: masked });
     else clearLastResult(tabId);
-  }, [tabId, connectionId, sql, result, active]);
+  }, [tabId, connectionId, sql, result, ai]);
   useEffect(() => () => clearLastResult(tabId), [tabId]);
 }

@@ -388,11 +388,30 @@ fn invalid(path: &std::path::Path, bytes: &[u8]) -> Option<String> {
 }
 
 pub fn load() -> McpConfig {
-    scoped(
+    let config = scoped(
         PINNED.get(),
         READ_ONLY.load(std::sync::atomic::Ordering::Relaxed) || locked(),
         read,
-    )
+    );
+    with_fixed_masking(config, crate::organization::masking_locked())
+}
+
+fn with_fixed_masking(mut config: McpConfig, locked: bool) -> McpConfig {
+    if locked {
+        let own = std::mem::replace(&mut config.redaction, default_redaction());
+        add_stricter(&mut config.redaction.columns, own.columns);
+        add_stricter(&mut config.redaction.values, own.values);
+    }
+    config
+}
+
+fn add_stricter(rules: &mut Vec<RedactRule>, own: Vec<RedactRule>) {
+    let standard: std::collections::HashSet<String> =
+        rules.iter().map(|rule| rule.pattern.clone()).collect();
+    rules.extend(
+        own.into_iter()
+            .filter(|rule| rule.enabled && !standard.contains(&rule.pattern)),
+    );
 }
 
 pub fn locked() -> bool {
@@ -505,7 +524,22 @@ pub fn mcp_save_config(mut config: McpConfig) -> Result<(), String> {
     if locked() {
         keep_write_flags(&mut config, &read());
     }
+    if crate::organization::masking_locked() {
+        keep_masking(&mut config, &read());
+    }
     save(&config)
+}
+
+fn keep_masking(config: &mut McpConfig, stored: &McpConfig) {
+    config.redaction = stored.redaction.clone();
+    for connection in &mut config.connections {
+        connection.redact_columns = stored
+            .connections
+            .iter()
+            .find(|entry| entry.id == connection.id)
+            .map(|entry| entry.redact_columns.clone())
+            .unwrap_or_default();
+    }
 }
 
 fn keep_write_flags(config: &mut McpConfig, stored: &McpConfig) {
@@ -731,6 +765,62 @@ mod tests {
     }
 
     #[test]
+    fn organization_policy_locks_masking_to_the_standard_rules() {
+        use crate::organization::{masking_locked_by, Policy, Status};
+        let status = |allow_masking_changes| {
+            Ok(std::sync::Arc::new(Status {
+                managed: true,
+                policy: Policy {
+                    allow_masking_changes,
+                    ..Policy::default()
+                },
+                ..Default::default()
+            }))
+        };
+        assert!(!masking_locked_by(&status(true)));
+        assert!(masking_locked_by(&status(false)));
+        assert!(masking_locked_by(&Err("IT-Richtlinie nicht lesbar".into())));
+
+        let own = |pattern: &str, enabled| RedactRule {
+            name: pattern.into(),
+            pattern: pattern.into(),
+            enabled,
+            mask: None,
+        };
+        let mut stored = McpConfig {
+            connections: vec![connection(&["kunden_.*"], "umsatz")],
+            ..McpConfig::default()
+        };
+        stored.redaction.replacement = String::new();
+        stored.redaction.columns[0].enabled = false;
+        stored.redaction.columns.remove(1);
+        stored.redaction.columns.push(own("projekt", true));
+        stored.redaction.columns.push(own("notiz", false));
+        stored.redaction.values.clear();
+
+        assert_eq!(with_fixed_masking(stored.clone(), false), stored);
+        let fixed = with_fixed_masking(stored.clone(), true);
+        let mut expected = default_redaction();
+        expected.columns.push(own("projekt", true));
+        assert_eq!(fixed.redaction, expected);
+        assert_eq!(fixed.connections, stored.connections);
+
+        let mut saved = fixed;
+        saved.max_rows = 99;
+        saved.redaction.columns.clear();
+        saved.connections[0].redact_columns.clear();
+        saved.connections.push(McpConnection {
+            id: "new".into(),
+            ..connection(&["frei"], "umsatz")
+        });
+        keep_masking(&mut saved, &stored);
+        assert_eq!(saved.max_rows, 99);
+        assert_eq!(saved.redaction, stored.redaction);
+        assert_eq!(saved.connections[0].redact_columns, ["kunden_.*"]);
+        assert!(saved.connections[1].redact_columns.is_empty());
+    }
+
+    #[test]
     fn organization_policy_lock_also_covers_the_in_app_ai() {
         let mut config = McpConfig {
             workflows: true,
@@ -763,6 +853,38 @@ mod tests {
         let elapsed = start.elapsed();
         eprintln!("mcp policy lock: 10000 checks {elapsed:?}, cached policy, no file reads, database requests or background tasks");
         assert!(elapsed < std::time::Duration::from_millis(100));
+
+        let mut config = McpConfig {
+            connections: (0..200)
+                .map(|index| shared(&format!("orders-{index}"), true, true))
+                .collect(),
+            ..McpConfig::default()
+        };
+        config
+            .redaction
+            .columns
+            .extend((0..1000).map(|index| RedactRule {
+                name: format!("own {index}"),
+                pattern: format!("own_{index}"),
+                enabled: true,
+                mask: None,
+            }));
+        let mut samples: Vec<std::time::Duration> = (0..200)
+            .map(|_| {
+                let input = config.clone();
+                let started = std::time::Instant::now();
+                let fixed = std::hint::black_box(with_fixed_masking(input, true));
+                let spent = started.elapsed();
+                assert_eq!(fixed.redaction.columns.len(), COLUMN_RULES.len() + 1000);
+                spent
+            })
+            .collect();
+        samples.sort();
+        eprintln!(
+            "mcp masking lock: 200 connections, 1000 own rules, median {:?} p95 {:?}, no file reads, database requests or background tasks",
+            samples[100], samples[190]
+        );
+        assert!(samples[190] < std::time::Duration::from_millis(20));
     }
 
     #[test]

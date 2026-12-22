@@ -1,12 +1,14 @@
 import { expect, test } from "bun:test";
 import type { SavedConnection } from "../src/lib/connections";
 import { useConnectionsStore } from "../src/lib/connections/store";
+import { useOrganizationStore } from "../src/lib/organization-state";
 import { exportPortableWorkspace } from "../src/lib/portable-workspace";
 import { useSavedQueriesStore } from "../src/lib/saved-queries";
 import { useSettingsStore } from "../src/lib/settings";
 import {
   applyLocal,
   collectLocal,
+  mergeConnections,
   SYNC_PRESERVED_KEY,
   secretAccounts,
 } from "../src/lib/sync/local";
@@ -119,4 +121,25 @@ test("unreadable workspace sections ask for an update before any store changes",
     "Bitte l8db aktualisieren",
   );
   expect(useSavedQueriesStore.getState().queries).toHaveLength(1);
+});
+
+test("a masking lock keeps the mask rules of a known connection when another device removed them", () => {
+  const rules = [{ name: "email", pattern: "email", enabled: true }];
+  const known = { ...saved, maskRules: rules };
+  const incoming = [
+    { id: known.id, data: { ...known, name: "Renamed", maskRules: [] } },
+    { id: "new", data: { ...known, id: "new", maskRules: [] } },
+  ] as unknown as Parameters<typeof mergeConnections>[0];
+  try {
+    useOrganizationStore.setState({
+      policy: { managed: true, settings: {}, allowMaskingChanges: false } as never,
+    });
+    const [kept, added] = mergeConnections(incoming, [known]);
+    expect(kept).toMatchObject({ name: "Renamed", maskRules: rules });
+    expect(added.maskRules).toEqual([]);
+    useOrganizationStore.setState({ policy: null });
+    expect(mergeConnections(incoming, [known])[0].maskRules).toEqual([]);
+  } finally {
+    useOrganizationStore.setState({ policy: null });
+  }
 });

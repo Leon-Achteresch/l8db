@@ -46,6 +46,8 @@ pub struct Policy {
     pub allow_mcp: bool,
     #[serde(default = "yes")]
     pub allow_mcp_writes: bool,
+    #[serde(default = "yes")]
+    pub allow_masking_changes: bool,
     #[serde(default, skip_serializing)]
     pub connections: Vec<Value>,
     #[serde(default)]
@@ -68,6 +70,7 @@ impl Default for Policy {
             allow_personal_sync: true,
             allow_mcp: true,
             allow_mcp_writes: true,
+            allow_masking_changes: true,
             connections: Vec::new(),
             trusted_release_signers: Vec::new(),
             require_signed_releases: false,
@@ -84,6 +87,7 @@ pub struct Explicit {
     allow_personal_sync: Option<bool>,
     allow_mcp: Option<bool>,
     allow_mcp_writes: Option<bool>,
+    allow_masking_changes: Option<bool>,
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -382,12 +386,13 @@ fn load(
     })
 }
 
-const SERVER_FLAGS: [&str; 5] = [
+const SERVER_FLAGS: [&str; 6] = [
     "allowAi",
     "allowExtensions",
     "allowPersonalSync",
     "allowMcp",
     "allowMcpWrites",
+    "allowMaskingChanges",
 ];
 
 fn accepted(key: &str, value: &Value, setting: bool) -> bool {
@@ -415,6 +420,7 @@ pub(crate) fn overlay(mut status: Status, server: &Value, source: &str) -> Statu
         status.explicit.allow_personal_sync,
         status.explicit.allow_mcp,
         status.explicit.allow_mcp_writes,
+        status.explicit.allow_masking_changes,
     ];
     let slots = [
         &mut status.policy.allow_ai,
@@ -422,6 +428,7 @@ pub(crate) fn overlay(mut status: Status, server: &Value, source: &str) -> Statu
         &mut status.policy.allow_personal_sync,
         &mut status.policy.allow_mcp,
         &mut status.policy.allow_mcp_writes,
+        &mut status.policy.allow_masking_changes,
     ];
     for ((key, slot), explicit) in SERVER_FLAGS.into_iter().zip(slots).zip(explicit) {
         if let (None, Some(value)) = (explicit, server[key].as_bool()) {
@@ -568,6 +575,16 @@ fn read_current() -> Result<Arc<Status>, String> {
 
 pub fn current(refresh: bool) -> Result<Arc<Status>, String> {
     shared_status(&POLICIES, refresh, read_current)
+}
+
+pub fn masking_locked() -> bool {
+    masking_locked_by(&current(false))
+}
+
+pub(crate) fn masking_locked_by(policy: &Result<Arc<Status>, String>) -> bool {
+    policy
+        .as_ref()
+        .map_or(true, |status| !status.policy.allow_masking_changes)
 }
 
 pub fn authorize(command: &str) -> Result<(), String> {

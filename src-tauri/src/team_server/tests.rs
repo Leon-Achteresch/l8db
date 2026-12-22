@@ -836,12 +836,14 @@ fn the_local_policy_wins_per_key_and_the_server_locks_what_it_leaves_open() {
         "allowAi": false,
         "allowMcp": false,
         "allowMcpWrites": true,
+        "allowMaskingChanges": false,
         "settings": {"updateChannel": "canary", "crashReports": false, "sslDefaultMode": "verify-full"}
     });
     let merged = crate::organization::overlay(local, &server, "l8db.example.com");
     assert!(merged.policy.allow_ai);
     assert!(!merged.policy.allow_mcp);
     assert!(!merged.policy.allow_mcp_writes);
+    assert!(!merged.policy.allow_masking_changes);
     assert!(merged.policy.allow_extensions);
     assert_eq!(merged.policy.support, "it@example.com");
     assert_eq!(
@@ -855,9 +857,21 @@ fn the_local_policy_wins_per_key_and_the_server_locks_what_it_leaves_open() {
     );
     assert_eq!(
         merged.server_keys,
-        ["allowMcp", "support", "crashReports", "sslDefaultMode"]
+        [
+            "allowMcp",
+            "allowMaskingChanges",
+            "support",
+            "crashReports",
+            "sslDefaultMode"
+        ]
     );
     assert_eq!(merged.server_source, "Muster GmbH");
+    let fixed = crate::organization::overlay(
+        local_policy(dir.path(), r#"{"format":1,"allowMaskingChanges":false}"#),
+        &json!({"allowMaskingChanges": true}),
+        "l8db.example.com",
+    );
+    assert!(!fixed.policy.allow_masking_changes && fixed.server_keys.is_empty());
     let shown = serde_json::to_value(&merged).unwrap();
     assert_eq!(shown["serverSource"], "Muster GmbH");
     assert_eq!(shown["allowMcp"], false);

@@ -21,6 +21,7 @@ pub const VALUES: &[(&str, Kind, bool)] = &[
     ("AllowPersonalSync", Kind::Flag, false),
     ("AllowMcp", Kind::Flag, false),
     ("AllowMcpWrites", Kind::Flag, false),
+    ("AllowMaskingChanges", Kind::Flag, false),
     ("Connections", Kind::Json, false),
     ("TeamServer", Kind::Text, false),
     ("ProductionReadOnly", Kind::Flag, true),

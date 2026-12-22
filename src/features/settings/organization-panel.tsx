@@ -15,6 +15,7 @@ export function OrganizationPanel() {
         !policy.allowPersonalSync && "persönliche Synchronisation",
         !policy.allowMcp && "MCP",
         policy.allowMcp && !policy.allowMcpWrites && "MCP-Schreibzugriff",
+        policy.allowMaskingChanges === false && "Maskierung ändern",
       ].filter(Boolean)
     : [];
   return (

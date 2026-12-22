@@ -61,6 +61,12 @@
       <enabledValue><decimal value="1" /></enabledValue>
       <disabledValue><decimal value="0" /></disabledValue>
     </policy>
+    <policy name="AllowMaskingChanges" class="Machine" displayName="$(string.AllowMaskingChanges)" explainText="$(string.AllowMaskingChanges_Help)" key="SOFTWARE\Policies\l8db" valueName="AllowMaskingChanges">
+      <parentCategory ref="l8db" />
+      <supportedOn ref="SUPPORTED_l8db" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
     <policy name="RequireSignedReleases" class="Machine" displayName="$(string.RequireSignedReleases)" explainText="$(string.RequireSignedReleases_Help)" key="SOFTWARE\Policies\l8db" valueName="RequireSignedReleases" presentation="$(presentation.RequireSignedReleases)">
       <parentCategory ref="l8db" />
       <supportedOn ref="SUPPORTED_l8db" />

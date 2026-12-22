@@ -108,3 +108,44 @@ test("cloud providers, integrated authentication and team runbooks are supported
     ]).added,
   ).toBe(0);
 });
+
+test("a masking lock keeps the mask rules of a saved connection and nothing else", async () => {
+  const values = new Map<string, string>();
+  const localStorage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => void values.set(key, value),
+    removeItem: (key: string) => void values.delete(key),
+  };
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { localStorage, addEventListener: () => undefined, location: { search: "" } },
+  });
+  try {
+    const { useConnectionsStore } = await import("../src/lib/connections/store");
+    const rules = [{ name: "email", pattern: "email", enabled: true }];
+    const input = {
+      name: "Orders",
+      kind: "postgres" as const,
+      connectionString: "postgres://db.example.com/orders",
+      sslMode: "prefer" as const,
+      maskRules: rules,
+    };
+    const { id } = useConnectionsStore.getState().addConnection(input);
+    const save = (name: string) => {
+      useConnectionsStore.getState().updateConnection(id, { ...input, name, maskRules: [] });
+      return useConnectionsStore.getState().connections.find((entry) => entry.id === id);
+    };
+    const policy = (allowMaskingChanges: boolean) =>
+      useOrganizationStore.setState({
+        policy: { managed: true, settings: {}, allowMaskingChanges } as never,
+      });
+    policy(false);
+    expect(save("Renamed")).toMatchObject({ name: "Renamed", maskRules: rules });
+    policy(true);
+    expect(save("Open")).toMatchObject({ name: "Open", maskRules: [] });
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "window", previous);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});

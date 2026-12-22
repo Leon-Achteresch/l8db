@@ -151,7 +151,11 @@ test.skipIf(!process.env.L8DB_ENTERPRISE_BROWSER)(
           maxCellChars: 200,
           maxChars: 20000,
           queryTimeout: 30,
-          redaction: { columns: [], values: [], replacement: "[redacted]" },
+          redaction: {
+            columns: [{ name: "E-Mail", pattern: "e[_-]?mail", enabled: true }],
+            values: [],
+            replacement: "[redacted]",
+          },
           connections: [
             {
               id: "perf",
@@ -188,6 +192,7 @@ test.skipIf(!process.env.L8DB_ENTERPRISE_BROWSER)(
               allowPersonalSync: true,
               allowMcp: true,
               allowMcpWrites: false,
+              allowMaskingChanges: false,
               connections: [],
             });
           if (command === "mcp_config") return Promise.resolve(config);
@@ -199,7 +204,9 @@ test.skipIf(!process.env.L8DB_ENTERPRISE_BROWSER)(
         };
       });
       await page.goto(`http://localhost:${server.port}/settings?tab=general`);
-      await page.getByText("Durch die IT gesperrt: MCP-Schreibzugriff", { exact: true }).waitFor();
+      await page
+        .getByText("Durch die IT gesperrt: MCP-Schreibzugriff, Maskierung ändern", { exact: true })
+        .waitFor();
       await page.goto(`http://localhost:${server.port}/mcp?tab=connections`);
       const open = page.getByRole("button", { name: /MCP-Einstellungen$/ }).first();
       await open.waitFor();
@@ -213,7 +220,8 @@ test.skipIf(!process.env.L8DB_ENTERPRISE_BROWSER)(
         expect(await toggle.isChecked()).toBe(false);
         expect(await toggle.isDisabled()).toBe(true);
       }
-      expect(await page.getByText("Von IT verwaltet", { exact: true }).count()).toBe(1);
+      expect(await page.getByText("Von IT verwaltet", { exact: true }).count()).toBe(2);
+      expect(await page.getByLabel(/^Spaltenmaskierung/).isDisabled()).toBe(true);
       await readOnly.click({ force: true });
       expect(await readOnly.isChecked()).toBe(true);
       expect(
@@ -224,6 +232,21 @@ test.skipIf(!process.env.L8DB_ENTERPRISE_BROWSER)(
       await mkdir("test-artifacts/enterprise", { recursive: true });
       await page.screenshot({ path: "test-artifacts/enterprise/managed-mcp.png" });
       await page.keyboard.press("Escape");
+      await page.goto(`http://localhost:${server.port}/mcp?tab=security`);
+      const rule = page.getByRole("checkbox", { name: "E-Mail aktiv" });
+      await rule.waitFor();
+      for (const control of [
+        rule,
+        page.getByLabel("Ersatztext"),
+        page.getByLabel("Regex-Muster"),
+        page.getByRole("button", { name: "Standard", exact: true }),
+        page.getByRole("button", { name: "Regel", exact: true }).first(),
+        page.getByRole("button", { name: "E-Mail löschen" }),
+      ])
+        expect(await control.isDisabled()).toBe(true);
+      await rule.click({ force: true });
+      expect(await rule.isChecked()).toBe(true);
+      await page.screenshot({ path: "test-artifacts/enterprise/managed-masking.png" });
       await page.goto(`http://localhost:${server.port}/mcp?tab=advanced`);
       const workflows = page.getByRole("switch", { name: "KI-Clients dürfen Workflows steuern" });
       await workflows.waitFor();

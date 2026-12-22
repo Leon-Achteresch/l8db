@@ -43,6 +43,12 @@ Aktiviert oder Nicht konfiguriert: erlaubt.</string>
 Deaktiviert: KI kann nur lesen; MCP-Clients können weder Skripte ausführen noch Workflows steuern, und Benutzer können „Nur Lesen“ beim MCP nicht abschalten und weder DDL noch Schreiben auf Produktion freigeben.
 
 Aktiviert oder Nicht konfiguriert: Benutzer entscheiden pro Verbindung.</string>
+      <string id="AllowMaskingChanges">Änderungen an der Maskierung erlauben</string>
+      <string id="AllowMaskingChanges_Help">Maskierungsregeln für MCP und KI, pro Verbindung und für Datenbank-Branches.
+
+Deaktiviert: Benutzer können keine Regeln anlegen, ändern, abschalten oder löschen. Für MCP und KI gelten immer alle Standardregeln; zusätzliche eigene Regeln bleiben wirksam.
+
+Aktiviert oder Nicht konfiguriert: Benutzer entscheiden selbst.</string>
       <string id="RequireSignedReleases">Signierte Releases verlangen</string>
       <string id="RequireSignedReleases_Help">Produktionsmigrationen laufen nur aus Git-Commits mit gültiger Signatur eines der eingetragenen Signierer. Einen Fingerabdruck pro Zeile eintragen, so wie „git show --format=%GF“ ihn ausgibt. Mindestens ein Signierer ist Pflicht.
 

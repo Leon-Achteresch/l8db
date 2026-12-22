@@ -6,6 +6,7 @@ import { McpRedactionTester } from "@/features/mcp/mcp-redaction-tester";
 import { McpRuleList } from "@/features/mcp/mcp-rule-list";
 import { McpSectionHeader } from "@/features/mcp/mcp-section-header";
 import { defaultRedaction, type McpConfig, type RedactRule } from "@/lib/mcp";
+import { useMaskingLocked } from "@/lib/organization-state";
 
 interface McpRedactionSectionProps {
   config: McpConfig;
@@ -13,6 +14,8 @@ interface McpRedactionSectionProps {
 }
 
 export function McpRedactionSection({ config, onUpdateConfig }: McpRedactionSectionProps) {
+  const locked = useMaskingLocked();
+
   const resetToDefault = async () => {
     try {
       const standard = await defaultRedaction();
@@ -47,6 +50,7 @@ export function McpRedactionSection({ config, onUpdateConfig }: McpRedactionSect
   return (
     <section className="space-y-5">
       <McpSectionHeader title="Datenschutz">
+        {locked && <span className="text-xs text-muted-foreground">Von IT verwaltet</span>}
         <label htmlFor="mcp-replacement-val" className="text-xs text-muted-foreground">
           Ersatztext
         </label>
@@ -54,23 +58,30 @@ export function McpRedactionSection({ config, onUpdateConfig }: McpRedactionSect
           id="mcp-replacement-val"
           className="h-8 w-40 font-mono text-xs"
           value={config.redaction.replacement}
+          disabled={locked}
           onChange={(event) => updateReplacement(event.target.value)}
           placeholder="[GESCHWÄRZT]"
         />
-        <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={resetToDefault}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-8 text-xs"
+          disabled={locked}
+          onClick={resetToDefault}
+        >
           <RotateCcw className="size-3.5" />
           Standard
         </Button>
       </McpSectionHeader>
 
-      <div className="grid gap-4 xl:grid-cols-2">
+      <fieldset disabled={locked} className="grid gap-4 xl:grid-cols-2">
         <McpRuleList
           title="Spaltennamen"
           rules={config.redaction.columns}
           onChange={updateColumns}
         />
         <McpRuleList title="Zellwerte" rules={config.redaction.values} onChange={updateValues} />
-      </div>
+      </fieldset>
 
       <McpRedactionTester config={config} />
     </section>

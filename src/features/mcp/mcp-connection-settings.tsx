@@ -16,7 +16,7 @@ import { Switch } from "@/components/ui/switch";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import type { McpConnection } from "@/lib/mcp";
 import { presence } from "@/lib/motion-presets";
-import { useOrganizationStore } from "@/lib/organization-state";
+import { useMaskingLocked, useOrganizationStore } from "@/lib/organization-state";
 import { cn } from "@/lib/utils";
 
 export function McpConnectionSettings({
@@ -31,6 +31,7 @@ export function McpConnectionSettings({
   const locked = useOrganizationStore(
     (state) => state.policy?.managed === true && state.policy.allowMcpWrites === false,
   );
+  const maskingLocked = useMaskingLocked();
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -160,11 +161,15 @@ export function McpConnectionSettings({
             >
               <Lock className="size-3.5 text-muted-foreground" />
               Spaltenmaskierung
+              {maskingLocked && (
+                <span className="font-normal text-muted-foreground">Von IT verwaltet</span>
+              )}
             </label>
             <Input
               id={`mcp-redact-${connection.id}`}
               className="h-7 font-mono text-[11px] bg-background"
               defaultValue={connection.redactColumns.join(", ")}
+              disabled={maskingLocked}
               placeholder="z. B. passwort, iban, geheim.*"
               onBlur={(event) =>
                 onUpdate({
