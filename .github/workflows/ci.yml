@@ -30,6 +30,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24.14.0
+      - run: node scripts/private-data-check.mjs tree
       - run: node scripts/production-check.mjs
       - run: bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12 "$RUNNER_TEMP"
       - run: '"$RUNNER_TEMP/actionlint" -shellcheck= -pyflakes='
