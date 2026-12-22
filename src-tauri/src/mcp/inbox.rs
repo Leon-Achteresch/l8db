@@ -5,6 +5,7 @@ use tauri::{AppHandle, Emitter, Manager};
 pub const OPEN_EVENT: &str = "mcp-open-requests";
 pub const DASHBOARDS_EVENT: &str = "mcp-dashboards-changed";
 pub const ACTIVITY_EVENT: &str = "automation-ai-activity";
+pub const AUDIT_EVENT: &str = "mcp-audit-changed";
 const ACTIVE_TICK: Duration = Duration::from_millis(250);
 const IDLE_TICK: Duration = Duration::from_millis(750);
 const IDLE_STREAK_LIMIT: u8 = 16;
@@ -54,12 +55,14 @@ struct ProbeResult {
     open_pending: bool,
     dashboards: (Stamp, Vec<(PathBuf, Stamp)>),
     activity: Option<(Stamp, Stamp)>,
+    audit: Stamp,
 }
 
 pub fn spawn(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut dashboards = None;
         let mut activity = None;
+        let mut audit = None;
         let mut seq = None;
         let mut idle_streak: u8 = 0;
         loop {
@@ -70,6 +73,7 @@ pub fn spawn(app: AppHandle) {
                 open_pending: super::open::pending(),
                 dashboards: dashboards_stamp(),
                 activity: db_path.as_deref().map(activity_stamp),
+                audit: stamp(&super::config::audit_path()),
             })
             .await;
             let mut had_event = false;
@@ -82,6 +86,10 @@ pub fn spawn(app: AppHandle) {
                 }
                 if changed(&mut dashboards, probe.dashboards) {
                     let _ = app.emit(DASHBOARDS_EVENT, ());
+                    had_event = true;
+                }
+                if changed(&mut audit, probe.audit) {
+                    let _ = app.emit(AUDIT_EVENT, ());
                     had_event = true;
                 }
                 if let (Some(services), Some(next_activity)) =
