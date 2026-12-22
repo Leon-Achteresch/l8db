@@ -373,7 +373,7 @@ export function buildSettingsItems(
     group: "Einstellungen",
     context: setting.tabLabel,
     icon: Settings,
-    keywords: [setting.description, ...setting.keywords],
+    keywords: [setting.description, setting.info ?? "", ...setting.keywords],
     onSelect: () => {
       setOpen(false);
       void navigate({ to: "/settings", search: { tab: setting.tabId, setting: setting.id } });

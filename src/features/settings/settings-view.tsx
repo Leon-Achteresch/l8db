@@ -10,26 +10,25 @@ import { SettingsAppearanceTab } from "@/features/settings/settings-appearance-t
 import { SettingsCliTab } from "@/features/settings/settings-cli-tab";
 import { SettingsCloudTab } from "@/features/settings/settings-cloud-tab";
 import { SettingsDataTab } from "@/features/settings/settings-data-tab";
-import { SettingsDiscoveryTab } from "@/features/settings/settings-discovery-tab";
 import { SettingsEditorTab } from "@/features/settings/settings-editor-tab";
 import { SettingsExtensionsTab } from "@/features/settings/settings-extensions-tab";
 import { SettingsGeneralTab } from "@/features/settings/settings-general-tab";
 import { SettingsHotkeysTab } from "@/features/settings/settings-hotkeys-tab";
-import { SettingsReportsTab } from "@/features/settings/settings-reports-tab";
+import { SettingsPrivacyTab } from "@/features/settings/settings-privacy-tab";
 import { SettingsSearch } from "@/features/settings/settings-search";
 import { SettingsSearchResults } from "@/features/settings/settings-search-results";
 import { SettingsSecurityTab } from "@/features/settings/settings-security-tab";
 import { SETTINGS_TABS, SettingsSidebar } from "@/features/settings/settings-sidebar";
 import { SettingsStorageTab } from "@/features/settings/settings-storage-tab";
-import { SettingsUsageTab } from "@/features/settings/settings-usage-tab";
 import { useModifiedSettings } from "@/lib/hooks/use-modified-settings";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { useRouterSelect } from "@/lib/hooks/use-router-select";
 import { useResolvedHotkey } from "@/lib/hotkeys";
-import { useSettingsViewState } from "@/lib/settings-view-state";
+import { SETTINGS_BY_ID } from "@/lib/settings-catalog";
+import { resolveSettingsTab, useSettingsViewState } from "@/lib/settings-view-state";
 
 export function SettingsView() {
-  const routeCategory = useRouterSelect((state) =>
+  const routeTab = useRouterSelect((state) =>
     state.location.pathname === "/settings"
       ? (state.location.search as { tab?: string }).tab
       : undefined,
@@ -39,6 +38,9 @@ export function SettingsView() {
       ? (state.location.search as { setting?: string }).setting
       : undefined,
   );
+  const routeCategory =
+    (routeSetting && SETTINGS_BY_ID.get(routeSetting)?.tabId) ||
+    (routeTab && resolveSettingsTab(routeTab));
   const navigate = useNavigate();
   const { category, query, modifiedOnly, setCategory, setQuery, setModifiedOnly } =
     useSettingsViewState();
@@ -70,6 +72,12 @@ export function SettingsView() {
       const target = contentRef.current?.querySelector<HTMLElement>(
         `[data-setting-id="${CSS.escape(routeSetting)}"]`,
       );
+      for (
+        let details = target?.closest("details");
+        details;
+        details = details.parentElement?.closest("details")
+      )
+        details.open = true;
       target?.scrollIntoView({ block: "center" });
       target?.focus({ preventScroll: true });
     });
@@ -160,9 +168,7 @@ export function SettingsView() {
                   {category === "cli" ? <SettingsCliTab /> : null}
                   {category === "extensions" ? <SettingsExtensionsTab /> : null}
                   {category === "hotkeys" ? <SettingsHotkeysTab /> : null}
-                  {category === "discovery" ? <SettingsDiscoveryTab /> : null}
-                  {category === "statistics" ? <SettingsUsageTab /> : null}
-                  {category === "reports" ? <SettingsReportsTab /> : null}
+                  {category === "privacy" ? <SettingsPrivacyTab /> : null}
                   {category === "about" ? <SettingsAboutTab /> : null}
                 </>
               )}

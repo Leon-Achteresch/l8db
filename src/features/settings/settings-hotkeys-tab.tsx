@@ -10,6 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Switch } from "@/components/ui/switch";
+import { ModifierOverlaySetting } from "@/features/discovery/modifier-overlay/modifier-overlay-setting";
+import { SettingsGroup } from "@/features/settings/settings-group";
 import { FunctionKeyBar } from "@/features/settings/settings-hotkeys-tab/function-key-bar";
 import { HotkeyNewBadge } from "@/features/settings/settings-hotkeys-tab/hotkey-new-badge";
 import { SettingsRow } from "@/features/settings/settings-row";
@@ -85,26 +87,29 @@ export function SettingsHotkeysTab() {
     <div data-setting-id="hotkeys" tabIndex={-1} className="space-y-4">
       <h2 className="text-base font-semibold tracking-tight">Tastenkürzel</h2>
 
-      <SettingsRow settingId="hotkey-profile" featureId="settings.hotkeys.profile">
-        <SegmentedControl
-          label="Tastenprofil"
-          value={profile}
-          onChange={applyProfile}
-          options={HOTKEY_PROFILES.map(({ id, label }) => ({ value: id, label }))}
-        />
-      </SettingsRow>
+      <SettingsGroup title="Profil & Hilfe">
+        <SettingsRow settingId="hotkey-profile" featureId="settings.hotkeys.profile">
+          <SegmentedControl
+            label="Tastenprofil"
+            value={profile}
+            onChange={applyProfile}
+            options={HOTKEY_PROFILES.map(({ id, label }) => ({ value: id, label }))}
+          />
+        </SettingsRow>
+        <SettingsRow settingId="shortcut-hints" featureId="settings.hotkeys.shortcut-hints">
+          <Switch
+            aria-label="Tastenkürzel-Tipps"
+            checked={shortcutHints}
+            onCheckedChange={setShortcutHints}
+          />
+        </SettingsRow>
+        <ModifierOverlaySetting />
+      </SettingsGroup>
+
       <FunctionKeyBar
         overrides={overrides}
         onSelect={(id) => setTerm(commandById(id)?.label ?? "")}
       />
-
-      <SettingsRow settingId="shortcut-hints" featureId="settings.hotkeys.shortcut-hints">
-        <Switch
-          aria-label="Tastenkürzel-Tipps"
-          checked={shortcutHints}
-          onCheckedChange={setShortcutHints}
-        />
-      </SettingsRow>
 
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <div className="relative flex-1">

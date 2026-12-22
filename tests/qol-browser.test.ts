@@ -153,7 +153,7 @@ test.skipIf(!process.env.L8DB_QOL_BROWSER)(
       );
       expect(new TextDecoder().decode(Uint8Array.from(bytes))).toContain("third-unloaded-row");
       await page.keyboard.press("ControlOrMeta+Comma");
-      await page.getByRole("button", { name: /^Daten & Abfragen/ }).click();
+      await page.getByRole("button", { name: /^Tabellen & Abfragen/ }).click();
       await page
         .getByRole("button", { name: /^Öffnen/ })
         .first()

@@ -5,9 +5,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { SettingsGroup } from "@/features/settings/settings-group";
 import type { EditorKeymap } from "@/lib/settings";
 import { Row } from "./row";
-import { Section } from "./section";
+import { EditorStatementSection } from "./statement-section";
 import type { Store } from "./types";
 
 const KEYMAP_OPTIONS: { value: EditorKeymap; label: string }[] = [
@@ -17,16 +18,13 @@ const KEYMAP_OPTIONS: { value: EditorKeymap; label: string }[] = [
 
 export function EditorKeymapSection({ store, compact }: { store: Store; compact: boolean }) {
   return (
-    <Section
-      title="Tastenbelegung"
-      description="Vim-Modus mit Statuszeile (NORMAL/INSERT/VISUAL) und Befehlszeile: :w speichert, :q schließt den Tab, :wq beides."
-    >
+    <SettingsGroup title="Bedienung">
       <Row settingId="editor-keymap" compact={compact}>
         <Select
           value={store.editorKeymap}
           onValueChange={(value) => store.setEditorKeymap(value as EditorKeymap)}
         >
-          <SelectTrigger size="sm" className="h-8 w-40 text-xs" aria-label="Tastaturmodus">
+          <SelectTrigger size="sm" className="h-8 w-40 text-xs" aria-label="Vim-Modus">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -38,6 +36,7 @@ export function EditorKeymapSection({ store, compact }: { store: Store; compact:
           </SelectContent>
         </Select>
       </Row>
-    </Section>
+      <EditorStatementSection store={store} compact={compact} />
+    </SettingsGroup>
   );
 }

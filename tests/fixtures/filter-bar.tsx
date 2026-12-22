@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { SettingsFilterRows } from "../../src/features/settings/settings-filter-rows";
 import { SettingsTableAppearance } from "../../src/features/settings/settings-table-appearance";
 import { DataTable } from "../../src/features/table/data-table";
 import { TableFilterBar } from "../../src/features/table/table-filter-bar";
@@ -149,6 +150,7 @@ function App() {
       {params.has("settings") ? (
         <div className="@container p-4">
           <SettingsTableAppearance />
+          <SettingsFilterRows />
         </div>
       ) : null}
       <TableFilterBar

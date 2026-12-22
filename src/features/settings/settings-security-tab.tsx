@@ -1,6 +1,8 @@
 import { SegmentedControl } from "@/components/motion/segmented-control";
 import { Switch } from "@/components/ui/switch";
 import { SecretStorageNotice } from "@/features/connections/secret-storage-notice";
+import { SettingsDetails } from "@/features/settings/settings-details";
+import { SettingsGroup } from "@/features/settings/settings-group";
 import { SettingsNumberInput } from "@/features/settings/settings-number-input";
 import { SettingsRow } from "@/features/settings/settings-row";
 import { DML_PREVIEW_MODES, type DmlPreviewMode } from "@/lib/dml-preview/mode";
@@ -8,6 +10,8 @@ import { type SslDefaultMode, useSettingsStore } from "@/lib/settings";
 
 export function SettingsSecurityTab() {
   const {
+    confirmDestructiveQueries,
+    setConfirmDestructiveQueries,
     sshTrustNewHosts,
     connectionTimeout,
     sslDefaultMode,
@@ -33,43 +37,17 @@ export function SettingsSecurityTab() {
   } = useSettingsStore();
 
   return (
-    <div className="space-y-4">
+    <div className="@container space-y-6">
       <SecretStorageNotice />
-      <h2 className="text-base font-semibold tracking-tight">Sicherheit & SSH</h2>
-
-      <div className="space-y-3">
-        <SettingsRow settingId="ssh-tofu">
+      <h2 className="text-base font-semibold tracking-tight">Sicherheit</h2>
+      <SettingsGroup title="Abfragen">
+        <SettingsRow settingId="destructive-confirm">
           <Switch
-            checked={sshTrustNewHosts}
-            onCheckedChange={setSshTrustNewHosts}
-            aria-label="Neue SSH-Host-Keys akzeptieren"
+            checked={confirmDestructiveQueries}
+            onCheckedChange={setConfirmDestructiveQueries}
+            aria-label="Destruktive Abfragen absichern"
           />
         </SettingsRow>
-
-        <SettingsRow settingId="production-read-only">
-          <Switch
-            checked={productionReadOnly}
-            onCheckedChange={setProductionReadOnly}
-            aria-label="Produktion standardmäßig schreibgeschützt öffnen"
-          />
-        </SettingsRow>
-
-        <SettingsRow settingId="production-commit">
-          <Switch
-            checked={productionConfirmCommit}
-            onCheckedChange={setProductionConfirmCommit}
-            aria-label="Commits auf Produktion bestätigen"
-          />
-        </SettingsRow>
-
-        <SettingsRow settingId="production-auto-rollback">
-          <Switch
-            checked={productionAutoRollback}
-            onCheckedChange={setProductionAutoRollback}
-            aria-label="Offene Produktions-Transaktionen automatisch zurückrollen"
-          />
-        </SettingsRow>
-
         <SettingsRow settingId="dml-preview">
           <SegmentedControl
             value={dmlPreviewMode}
@@ -78,60 +56,85 @@ export function SettingsSecurityTab() {
             options={DML_PREVIEW_MODES}
           />
         </SettingsRow>
-
-        <SettingsRow settingId="dml-preview-limits">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <SettingsNumberInput
-                min={10}
-                max={1000}
-                step={1}
-                aria-label="Beispielzeilen der Vorschau"
-                value={dmlPreviewRowLimit}
-                onCommit={setDmlPreviewRowLimit}
-                className="w-16"
-              />
-              Zeilen
-            </span>
-            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <SettingsNumberInput
-                min={5}
-                max={60}
-                step={1}
-                aria-label="Zeitlimit der Vorschau"
-                value={dmlPreviewTimeout}
-                onCommit={setDmlPreviewTimeout}
-                className="w-16"
-              />
-              Sekunden
-            </span>
-            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <SettingsNumberInput
-                min={1}
-                max={30}
-                step={1}
-                aria-label="Zeitlimit bei offener Transaktion"
-                value={dmlPreviewLockTimeout}
-                onCommit={setDmlPreviewLockTimeout}
-                className="w-16"
-              />
-              Sekunden bei offener Transaktion
-            </span>
-            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <SettingsNumberInput
-                min={1}
-                max={10000000}
-                step={1}
-                aria-label="Warnschwelle betroffener Zeilen"
-                value={dmlPreviewWarnThreshold}
-                onCommit={setDmlPreviewWarnThreshold}
-                className="w-24"
-              />
-              Warnung ab
-            </span>
-          </div>
+        <SettingsDetails>
+          <SettingsRow settingId="dml-preview-limits">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <SettingsNumberInput
+                  min={10}
+                  max={1000}
+                  step={1}
+                  aria-label="Beispielzeilen der Vorschau"
+                  value={dmlPreviewRowLimit}
+                  onCommit={setDmlPreviewRowLimit}
+                  className="w-16"
+                />
+                Zeilen
+              </span>
+              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <SettingsNumberInput
+                  min={5}
+                  max={60}
+                  step={1}
+                  aria-label="Zeitlimit der Vorschau"
+                  value={dmlPreviewTimeout}
+                  onCommit={setDmlPreviewTimeout}
+                  className="w-16"
+                />
+                Sekunden
+              </span>
+              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <SettingsNumberInput
+                  min={1}
+                  max={30}
+                  step={1}
+                  aria-label="Zeitlimit bei offener Transaktion"
+                  value={dmlPreviewLockTimeout}
+                  onCommit={setDmlPreviewLockTimeout}
+                  className="w-16"
+                />
+                Sekunden bei offener Transaktion
+              </span>
+              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <SettingsNumberInput
+                  min={1}
+                  max={10000000}
+                  step={1}
+                  aria-label="Warnschwelle betroffener Zeilen"
+                  value={dmlPreviewWarnThreshold}
+                  onCommit={setDmlPreviewWarnThreshold}
+                  className="w-24"
+                />
+                Warnung ab
+              </span>
+            </div>
+          </SettingsRow>
+        </SettingsDetails>
+      </SettingsGroup>
+      <SettingsGroup title="Produktion">
+        <SettingsRow settingId="production-read-only">
+          <Switch
+            checked={productionReadOnly}
+            onCheckedChange={setProductionReadOnly}
+            aria-label="Produktion standardmäßig schreibgeschützt öffnen"
+          />
         </SettingsRow>
-
+        <SettingsRow settingId="production-commit">
+          <Switch
+            checked={productionConfirmCommit}
+            onCheckedChange={setProductionConfirmCommit}
+            aria-label="Commits auf Produktion bestätigen"
+          />
+        </SettingsRow>
+        <SettingsRow settingId="production-auto-rollback">
+          <Switch
+            checked={productionAutoRollback}
+            onCheckedChange={setProductionAutoRollback}
+            aria-label="Offene Produktions-Transaktionen automatisch zurückrollen"
+          />
+        </SettingsRow>
+      </SettingsGroup>
+      <SettingsGroup title="Verbindungen">
         <SettingsRow settingId="conn-timeout">
           <div className="flex items-center gap-2">
             <SettingsNumberInput
@@ -146,7 +149,6 @@ export function SettingsSecurityTab() {
             <span className="text-xs text-muted-foreground">Sekunden</span>
           </div>
         </SettingsRow>
-
         <SettingsRow settingId="ssl-mode">
           <SegmentedControl
             value={sslDefaultMode}
@@ -161,22 +163,20 @@ export function SettingsSecurityTab() {
             ]}
           />
         </SettingsRow>
-
-        <div
-          data-setting-id="keychain"
-          tabIndex={-1}
-          className="rounded-xl bg-muted/40 px-4 py-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-        >
-          <p className="flex items-center gap-2 text-sm font-medium">
+        <SettingsRow settingId="ssh-tofu">
+          <Switch
+            checked={sshTrustNewHosts}
+            onCheckedChange={setSshTrustNewHosts}
+            aria-label="Neue SSH-Host-Keys akzeptieren"
+          />
+        </SettingsRow>
+        <SettingsRow settingId="keychain">
+          <span className="flex items-center gap-2 text-xs text-muted-foreground">
             <span className="size-1.5 rounded-full bg-emerald-500" />
-            OS-Schlüsselbund aktiv
-          </p>
-          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-            Passwörter, private SSH-Schlüssel und Tokens liegen verschlüsselt im Schlüsselbund des
-            Betriebssystems, nie im Klartext.
-          </p>
-        </div>
-      </div>
+            Aktiv
+          </span>
+        </SettingsRow>
+      </SettingsGroup>
     </div>
   );
 }

@@ -201,7 +201,7 @@ try {
     if (item.id === "workspace-motion") {
       const categories = page.getByRole("navigation", { name: "Einstellungskategorien" });
       await caption(page, "Die Auswahl gleitet weiter. Inhalte folgen gestaffelt.", 28);
-      for (const name of ["Darstellung", "SQL-Editor", "Sicherheit & SSH", "Allgemein"]) {
+      for (const name of ["Darstellung", "SQL-Editor", "Sicherheit", "Allgemein"]) {
         await categories.getByRole("button", { name, exact: true }).click();
         await page.waitForTimeout(1500);
       }

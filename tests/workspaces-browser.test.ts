@@ -6,7 +6,7 @@ const enabled = Boolean(process.env.L8DB_WORKSPACES_BROWSER);
 const appUrl = process.env.L8DB_WORKSPACES_URL ?? "http://localhost:1420";
 
 async function openWorkspaces(page: Page) {
-  await page.goto(`${appUrl}/settings?tab=general`);
+  await page.goto(`${appUrl}/settings?tab=cloud`);
   await page
     .locator("[data-setting-id='team-workspaces']")
     .getByRole("button", { name: "Öffnen", exact: true })

@@ -26,7 +26,7 @@ import { installNativeGuards } from "@/lib/native-guards";
 import { initOrganization } from "@/lib/organization";
 import { loadProviders } from "@/lib/providers";
 import { createAppQueryClient } from "@/lib/query-client";
-import { useSettingsViewState } from "@/lib/settings-view-state";
+import { resolveSettingsTab, useSettingsViewState } from "@/lib/settings-view-state";
 import { activateConnectionWithToast, restoreSshTunnel } from "@/lib/ssh";
 import { initTeam } from "@/lib/team/sync";
 import {
@@ -67,7 +67,7 @@ const unsubscribeUsageRoute = router.subscribe("onResolved", () => {
   const tab = (router.state.location.search as { tab?: string }).tab;
   if (!route) return;
   const view = route.endsWith("/settings")
-    ? `/settings/${tab ?? useSettingsViewState.getState().category}`
+    ? `/settings/${tab ? resolveSettingsTab(tab) : useSettingsViewState.getState().category}`
     : route;
   trackRoute(route, view);
   usageTracking.view(view);

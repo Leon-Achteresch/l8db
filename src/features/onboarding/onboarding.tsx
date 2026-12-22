@@ -13,6 +13,9 @@ import { OnboardingExtensions } from "@/features/onboarding/onboarding-extension
 import { OnboardingIntro } from "@/features/onboarding/onboarding-intro";
 import { OnboardingThemePreview } from "@/features/onboarding/onboarding-theme-preview";
 import { SettingsAppearance } from "@/features/settings/settings-appearance";
+import { SettingsDynamicIsland } from "@/features/settings/settings-dynamic-island";
+import { SettingsFilterRows } from "@/features/settings/settings-filter-rows";
+import { SettingsNewBadges } from "@/features/settings/settings-new-badges";
 import { SettingsTableAppearance } from "@/features/settings/settings-table-appearance";
 import { TeamGettingStarted } from "@/features/settings/team-getting-started";
 import { TelemetryExample } from "@/features/usage-consent/telemetry-example";
@@ -107,6 +110,7 @@ export function Onboarding() {
       content: (
         <div className="@container mt-8 space-y-3">
           <SettingsTableAppearance />
+          <SettingsFilterRows />
         </div>
       ),
     },
@@ -114,11 +118,13 @@ export function Onboarding() {
       id: "layout",
       title: "Wie viel Platz soll die Oberfläche bekommen?",
       subtitle:
-        "Größe, Dichte und Navigation. Alles lässt sich später unter Einstellungen › Darstellung ändern.",
+        "Größe, Dichte und Navigation. Alles lässt sich später in den Einstellungen ändern.",
       skippable: true,
       content: (
         <div className="@container mt-8 space-y-3">
-          <SettingsAppearance onboarding />
+          <SettingsAppearance />
+          <SettingsDynamicIsland />
+          <SettingsNewBadges />
         </div>
       ),
     },
@@ -166,7 +172,7 @@ export function Onboarding() {
       subtitle: (
         <>
           Hilft, Fehler schneller zu beheben und l8db gezielt zu verbessern. Du kannst das jederzeit
-          in den Einstellungen unter Über & Updates ändern.{" "}
+          in den Einstellungen unter Datenschutz ändern.{" "}
           <a
             href={websiteUrl("/datenschutz")}
             target="_blank"

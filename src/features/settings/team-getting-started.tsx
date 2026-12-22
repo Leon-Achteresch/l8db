@@ -9,7 +9,7 @@ export function TeamGettingStarted() {
     >
       <li>
         Die IT verteilt die freigegebene App und Team-Verbindungen. Fehlt eine Verbindung, öffne
-        Einstellungen → Allgemein → Team-Verbindungen und kontaktiere die IT.
+        Einstellungen → Team & Sync → Team-Datei und kontaktiere die IT.
       </li>
       <li>
         Melde dich mit deinem persönlichen Datenbankkonto an. Leserechte, Änderungsrechte und

@@ -23,6 +23,7 @@ import {
 import { SidebarMenuButton, SidebarMenuItem, SidebarProvider } from "@/components/ui/sidebar";
 import { QueryResultTable } from "@/features/query/query-result-table";
 import { SettingsAppearance } from "@/features/settings/settings-appearance";
+import { SettingsResetAppearance } from "@/features/settings/settings-reset-appearance";
 import { SidebarWindow } from "@/features/sidebar/sidebar-window";
 import { DataTable } from "@/features/table/data-table";
 import { initAppearance } from "@/lib/appearance";
@@ -43,6 +44,7 @@ function App() {
         <div className="bg-background text-foreground p-4">
           <div className="@container space-y-3">
             <SettingsAppearance />
+            <SettingsResetAppearance />
           </div>
           <div className="my-3 flex items-center gap-2">
             <Button data-testid="sample-button">Aktion</Button>

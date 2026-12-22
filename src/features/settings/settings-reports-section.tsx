@@ -11,6 +11,8 @@ import { Switch } from "@/components/ui/switch";
 import { ReportsFlow } from "@/features/settings/reports/reports-flow";
 import { ReportsHistory } from "@/features/settings/reports/reports-history";
 import { ReportsModelSelect } from "@/features/settings/reports/reports-model-select";
+import { SettingsDetails } from "@/features/settings/settings-details";
+import { SettingsGroup } from "@/features/settings/settings-group";
 import { SettingsRow } from "@/features/settings/settings-row";
 import { aiConsentGiven, requestAiConsent, useAiAccess } from "@/lib/ai/access";
 import { editorAiSupported } from "@/lib/ai/editor/client";
@@ -33,7 +35,7 @@ const SIGNALS: { kind: ProblemKind; label: string }[] = [
 const providerName = (id: string) =>
   AI_PROVIDERS.find((provider) => provider.id === id)?.name ?? id;
 
-export function SettingsReportsTab() {
+export function SettingsReportsSection() {
   const settings = useProblemReports();
   const profiles = useAiStore((state) => state.profiles);
   useAiStore((state) => state.profileId);
@@ -91,9 +93,7 @@ export function SettingsReportsTab() {
   }
 
   return (
-    <div className="space-y-4">
-      <h2 className="text-base font-semibold tracking-tight">Fehlerberichte</h2>
-
+    <SettingsGroup title="Automatische Fehlerberichte" feature="settings.reports">
       <SettingsRow settingId="problem-reports" featureId="settings.reports.auto">
         <Switch
           checked={settings.enabled && master}
@@ -102,75 +102,79 @@ export function SettingsReportsTab() {
           aria-label="Probleme automatisch melden"
         />
       </SettingsRow>
-      <p className="text-xs leading-snug text-muted-foreground" aria-live="polite">
+      <p className="pb-1 text-xs leading-snug text-muted-foreground" aria-live="polite">
         {status}
       </p>
 
-      <ReportsFlow target={target} />
-
-      <SettingsRow settingId="problem-reports-provider">
-        <Select
-          value={settings.profileId || AUTO}
-          disabled={!master}
-          onValueChange={(value) => void selectProfile(value)}
-        >
-          <SelectTrigger
-            size="sm"
-            className="h-8 w-56 text-xs"
-            aria-label="Anbieter für Fehlerberichte"
+      <SettingsDetails label="Anbieter, Modell und Signale">
+        <SettingsRow settingId="problem-reports-provider">
+          <Select
+            value={settings.profileId || AUTO}
+            disabled={!master}
+            onValueChange={(value) => void selectProfile(value)}
           >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={AUTO} className="text-xs">
-              Automatisch{auto ? ` (${providerName(auto.provider)})` : ""}
-            </SelectItem>
-            {profiles
-              .filter((profile) => editorAiSupported(profile))
-              .map((profile) => (
-                <SelectItem key={profile.id} value={profile.id} className="text-xs">
-                  {providerName(profile.provider)}
-                </SelectItem>
-              ))}
-          </SelectContent>
-        </Select>
-      </SettingsRow>
-      <SettingsRow settingId="problem-reports-model">
-        <ReportsModelSelect
-          profile={supported ? effective : null}
-          value={chosenModel}
-          fallback={effective ? problemReportModelLabel(effective) : "Standardmodell"}
-          disabled={!master}
-          onChange={(value) =>
-            settings.update({ model: value, modelProfileId: value ? (effective?.id ?? "") : "" })
-          }
-        />
-      </SettingsRow>
-
-      <div className="space-y-1 rounded-xl bg-muted/40 p-2" data-feature="settings.reports.signals">
-        {SIGNALS.map(({ kind, label }) => (
-          <SettingsRow key={kind} settingId={`problem-reports-signal-${kind}`}>
-            <Switch
-              checked={settings.signals[kind]}
-              disabled={off}
-              onCheckedChange={(checked) =>
-                settings.update({ signals: { ...settings.signals, [kind]: checked } })
-              }
-              aria-label={label}
-            />
-          </SettingsRow>
-        ))}
-        <SettingsRow settingId="problem-reports-labels">
-          <Switch
-            checked={settings.labels}
-            disabled={off}
-            onCheckedChange={(labels) => settings.update({ labels })}
-            aria-label="Beschriftungen mitsenden"
+            <SelectTrigger
+              size="sm"
+              className="h-8 w-56 text-xs"
+              aria-label="Anbieter für Fehlerberichte"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={AUTO} className="text-xs">
+                Automatisch{auto ? ` (${providerName(auto.provider)})` : ""}
+              </SelectItem>
+              {profiles
+                .filter((profile) => editorAiSupported(profile))
+                .map((profile) => (
+                  <SelectItem key={profile.id} value={profile.id} className="text-xs">
+                    {providerName(profile.provider)}
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
+        </SettingsRow>
+        <SettingsRow settingId="problem-reports-model">
+          <ReportsModelSelect
+            profile={supported ? effective : null}
+            value={chosenModel}
+            fallback={effective ? problemReportModelLabel(effective) : "Standardmodell"}
+            disabled={!master}
+            onChange={(value) =>
+              settings.update({ model: value, modelProfileId: value ? (effective?.id ?? "") : "" })
+            }
           />
         </SettingsRow>
-      </div>
 
+        <div data-feature="settings.reports.signals">
+          {SIGNALS.map(({ kind, label }) => (
+            <SettingsRow key={kind} settingId={`problem-reports-signal-${kind}`}>
+              <Switch
+                checked={settings.signals[kind]}
+                disabled={off}
+                onCheckedChange={(checked) =>
+                  settings.update({ signals: { ...settings.signals, [kind]: checked } })
+                }
+                aria-label={label}
+              />
+            </SettingsRow>
+          ))}
+          <SettingsRow settingId="problem-reports-labels">
+            <Switch
+              checked={settings.labels}
+              disabled={off}
+              onCheckedChange={(labels) => settings.update({ labels })}
+              aria-label="Beschriftungen mitsenden"
+            />
+          </SettingsRow>
+        </div>
+      </SettingsDetails>
+      <SettingsDetails label="So funktioniert es">
+        <div className="pb-3">
+          <ReportsFlow target={target} />
+        </div>
+      </SettingsDetails>
       <ReportsHistory />
-    </div>
+    </SettingsGroup>
   );
 }

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { SEARCH_ITEMS } from "../src/features/settings/settings-search-results/search-items";
+import { SETTINGS_TABS } from "../src/features/settings/settings-sidebar";
+import { FEATURE_CATALOG } from "../src/lib/discovery/catalog";
 import { DEFAULT_SETTINGS, useSettingsStore } from "../src/lib/settings";
 import {
   isStoredSettingModified,
@@ -7,7 +9,7 @@ import {
   SETTINGS_BY_ID,
   SETTINGS_CATALOG,
 } from "../src/lib/settings-catalog";
-import { useSettingsViewState } from "../src/lib/settings-view-state";
+import { resolveSettingsTab, useSettingsViewState } from "../src/lib/settings-view-state";
 import { navigateToTab } from "../src/lib/tab-navigation";
 
 beforeEach(() => {
@@ -29,8 +31,8 @@ describe("settings definitions", () => {
       "security",
     );
     expect(SEARCH_ITEMS.find((setting) => setting.id === "local-usage-statistics")).toMatchObject({
-      tabId: "statistics",
-      tabLabel: "Nutzungsstatistik",
+      tabId: "privacy",
+      tabLabel: "Datenschutz",
       key: "localUsageStats",
     });
   });
@@ -97,6 +99,21 @@ describe("settings definitions", () => {
     expect(useSettingsStore.getState().productionConfirmCommit).toBe(true);
     expect(useSettingsStore.getState().sshTrustNewHosts).toBe(false);
   });
+});
+
+test("every setting, moved tab and discovery link points to an existing category", () => {
+  const tabs = new Set(SETTINGS_TABS.map((tab) => tab.id));
+  expect(SETTINGS_CATALOG.filter((setting) => !tabs.has(setting.tabId))).toEqual([]);
+  for (const old of ["discovery", "statistics", "reports"])
+    expect(tabs.has(resolveSettingsTab(old))).toBe(true);
+  expect(resolveSettingsTab("editor")).toBe("editor");
+  for (const entry of FEATURE_CATALOG) {
+    if (!entry.route?.startsWith("/settings?")) continue;
+    const search = new URL(entry.route, "http://l8db").searchParams;
+    expect(tabs.has(search.get("tab") ?? "")).toBe(true);
+    const setting = search.get("setting");
+    if (setting) expect(SETTINGS_BY_ID.get(setting)?.tabId).toBe(search.get("tab") ?? "");
+  }
 });
 
 test("settings navigation keeps category and search state until explicitly changed", () => {

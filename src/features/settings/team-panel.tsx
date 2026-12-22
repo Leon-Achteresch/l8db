@@ -4,6 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
+import { SettingsDetails } from "@/features/settings/settings-details";
 import { SettingsRow } from "@/features/settings/settings-row";
 import { copyText } from "@/lib/clipboard";
 import { useConnectionsStore } from "@/lib/connections";
@@ -36,26 +37,24 @@ export function TeamPanel() {
   return (
     <SettingsRow settingId="team" featureId="settings.general.team" stacked>
       <div className="space-y-2 text-xs">
-        <p>
-          l8db übernimmt automatisch alle Verbindungen aus{" "}
-          <code className="break-all rounded bg-muted px-1">
+        <p className="text-muted-foreground">
+          {exists
+            ? `${count} Team-Verbindungen, zuletzt gelesen ${lastSyncAt ? new Date(lastSyncAt).toLocaleString("de-DE") : "nie"}`
+            : "Auf diesem Rechner nicht vorhanden"}
+          {" · "}
+          <code className="break-all">
             {path ?? "%APPDATA%\\.l8db\\connections.json bzw. ~/.l8db/connections.json"}
           </code>
-          .{" "}
-          {exists
-            ? `${count} Team-Verbindungen, zuletzt gelesen ${lastSyncAt ? new Date(lastSyncAt).toLocaleString("de-DE") : "nie"}.`
-            : "Die Datei existiert auf diesem Rechner nicht."}
         </p>
-        <p className="text-muted-foreground">
-          Die Datei legt deine IT ab, Passwörter stehen nicht darin. Beim ersten Verbinden fragt
-          l8db nach Benutzer und Passwort.
-        </p>
-        <details>
-          <summary className="cursor-pointer">So arbeitest du sicher im Team</summary>
-          <div className="mt-3">
+        <SettingsDetails label="So arbeitest du sicher im Team">
+          <div className="space-y-3 pb-2">
+            <p className="text-muted-foreground">
+              Die Datei legt deine IT ab, Passwörter stehen nicht darin. Beim ersten Verbinden fragt
+              l8db nach Benutzer und Passwort.
+            </p>
             <TeamGettingStarted />
           </div>
-        </details>
+        </SettingsDetails>
         <AnimatePresence initial={false}>
           {lastError && (
             <motion.p
@@ -70,9 +69,8 @@ export function TeamPanel() {
           )}
         </AnimatePresence>
         {warnings.length > 0 && (
-          <details className="text-muted-foreground">
-            <summary className="cursor-pointer">Hinweise für die IT ({warnings.length})</summary>
-            <ul aria-label="Hinweise für die IT" className="mt-1 space-y-1">
+          <SettingsDetails label={`Hinweise für die IT (${warnings.length})`}>
+            <ul aria-label="Hinweise für die IT" className="space-y-1 pb-2 text-muted-foreground">
               {warnings.map((warning) => (
                 <li key={warning} className="flex gap-1.5">
                   <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
@@ -80,7 +78,7 @@ export function TeamPanel() {
                 </li>
               ))}
             </ul>
-          </details>
+          </SettingsDetails>
         )}
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" disabled={busy} onClick={() => void reload()}>

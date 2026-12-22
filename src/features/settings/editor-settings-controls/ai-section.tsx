@@ -8,12 +8,14 @@ import {
 } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import { SettingsDetails } from "@/features/settings/settings-details";
+import { SettingsGroup } from "@/features/settings/settings-group";
 import { useAiEnabled } from "@/lib/ai/access";
 import { editorAiSupported, inlineSupported } from "@/lib/ai/editor/client";
 import { useEditorAiSettings } from "@/lib/ai/editor/settings";
 import { AI_PROVIDERS, useAiStore } from "@/lib/ai/store";
+import { EditorAiMetricsSection } from "./ai-metrics-section";
 import { Row } from "./row";
-import { Section } from "./section";
 import { SliderValue } from "./slider-value";
 
 const CHAT = "__chat";
@@ -38,10 +40,7 @@ export function EditorAiSection({ compact }: { compact: boolean }) {
   const off = !settings.enabled || !master;
 
   return (
-    <Section
-      title="KI im Editor"
-      description="Wie in Cursor: Ghost-Text, Bearbeiten mit ⌘I und Diff, Aktionen im Kontextmenü. Der Kontext wird kompakt gehalten, um Tokens zu sparen."
-    >
+    <SettingsGroup title="KI im Editor">
       <Row
         settingId="editor-ai"
         featureId={compact ? undefined : "settings.editor.ai"}
@@ -54,7 +53,7 @@ export function EditorAiSection({ compact }: { compact: boolean }) {
           aria-label="KI im Editor"
         />
       </Row>
-      <p className="text-[11px] leading-snug text-muted-foreground" aria-live="polite">
+      <p className="pb-1 text-[11px] leading-snug text-muted-foreground" aria-live="polite">
         {status}
       </p>
       <Row settingId="editor-ai-inline" compact={compact}>
@@ -64,22 +63,6 @@ export function EditorAiSection({ compact }: { compact: boolean }) {
           onCheckedChange={(inline) => settings.update({ inline })}
           aria-label="Ghost-Text-Vorschläge"
         />
-      </Row>
-      <Row settingId="editor-ai-delay" compact={compact}>
-        <div className="flex w-40 items-center gap-2">
-          <Slider
-            min={100}
-            max={1500}
-            step={50}
-            disabled={off || !settings.inline}
-            value={[settings.inlineDelay]}
-            onValueChange={([value]) =>
-              value !== undefined && settings.update({ inlineDelay: value })
-            }
-            aria-label="Wartezeit für Ghost-Text"
-          />
-          <SliderValue value={String(settings.inlineDelay)} unit="ms" />
-        </div>
       </Row>
       <Row settingId="editor-ai-codelens" compact={compact}>
         <Switch
@@ -96,60 +79,79 @@ export function EditorAiSection({ compact }: { compact: boolean }) {
           aria-label="Umbenennung weiterführen"
         />
       </Row>
-      <Row settingId="editor-ai-profile" compact={compact}>
-        <Select
-          value={settings.profileId || CHAT}
-          disabled={off}
-          onValueChange={(value) => settings.update({ profileId: value === CHAT ? "" : value })}
-        >
-          <SelectTrigger
-            size="sm"
-            className="h-8 w-48 text-xs"
-            aria-label="Anbieter für den Editor"
+      <SettingsDetails>
+        <Row settingId="editor-ai-delay" compact={compact}>
+          <div className="flex w-40 items-center gap-2">
+            <Slider
+              min={100}
+              max={1500}
+              step={50}
+              disabled={off || !settings.inline}
+              value={[settings.inlineDelay]}
+              onValueChange={([value]) =>
+                value !== undefined && settings.update({ inlineDelay: value })
+              }
+              aria-label="Wartezeit für Ghost-Text"
+            />
+            <SliderValue value={String(settings.inlineDelay)} unit="ms" />
+          </div>
+        </Row>
+        <Row settingId="editor-ai-profile" compact={compact}>
+          <Select
+            value={settings.profileId || CHAT}
+            disabled={off}
+            onValueChange={(value) => settings.update({ profileId: value === CHAT ? "" : value })}
           >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={CHAT} className="text-xs">
-              Wie im Chat
-            </SelectItem>
-            {profiles
-              .filter((profile) => editorAiSupported(profile))
-              .map((profile) => (
-                <SelectItem key={profile.id} value={profile.id} className="text-xs">
-                  {name(profile.provider)}
-                </SelectItem>
-              ))}
-          </SelectContent>
-        </Select>
-      </Row>
-      <Row settingId="editor-ai-fast-model" compact={compact}>
-        <Input
-          value={settings.fastModel}
-          disabled={off}
-          onChange={(event) => settings.update({ fastModel: event.target.value })}
-          placeholder={effective?.model || "Standardmodell"}
-          spellCheck={false}
-          aria-label="Schnelles Modell"
-          className="h-8 w-48 font-mono text-xs"
-        />
-      </Row>
-      <Row settingId="editor-ai-validate" compact={compact}>
-        <Switch
-          checked={settings.validate}
-          disabled={off}
-          onCheckedChange={(validate) => settings.update({ validate })}
-          aria-label="KI-Vorschläge prüfen"
-        />
-      </Row>
-      <Row settingId="editor-ai-share-values" compact={compact}>
-        <Switch
-          checked={settings.shareValues}
-          disabled={off}
-          onCheckedChange={(shareValues) => settings.update({ shareValues })}
-          aria-label="Ergebniswerte an die KI senden"
-        />
-      </Row>
-    </Section>
+            <SelectTrigger
+              size="sm"
+              className="h-8 w-48 text-xs"
+              aria-label="Anbieter für den Editor"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={CHAT} className="text-xs">
+                Wie im Chat
+              </SelectItem>
+              {profiles
+                .filter((profile) => editorAiSupported(profile))
+                .map((profile) => (
+                  <SelectItem key={profile.id} value={profile.id} className="text-xs">
+                    {name(profile.provider)}
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
+        </Row>
+        <Row settingId="editor-ai-fast-model" compact={compact}>
+          <Input
+            value={settings.fastModel}
+            disabled={off}
+            onChange={(event) => settings.update({ fastModel: event.target.value })}
+            placeholder={effective?.model || "Standardmodell"}
+            spellCheck={false}
+            aria-label="Schnelles Modell"
+            className="h-8 w-48 font-mono text-xs"
+          />
+        </Row>
+        <Row settingId="editor-ai-validate" compact={compact}>
+          <Switch
+            checked={settings.validate}
+            disabled={off}
+            onCheckedChange={(validate) => settings.update({ validate })}
+            aria-label="KI-Vorschläge prüfen"
+          />
+        </Row>
+        <Row settingId="editor-ai-share-values" compact={compact}>
+          <Switch
+            checked={settings.shareValues}
+            disabled={off}
+            onCheckedChange={(shareValues) => settings.update({ shareValues })}
+            aria-label="Ergebniswerte an die KI senden"
+          />
+        </Row>
+        {!compact && <EditorAiMetricsSection />}
+      </SettingsDetails>
+    </SettingsGroup>
   );
 }

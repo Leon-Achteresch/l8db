@@ -60,7 +60,7 @@ test("die Einstellung ist standardmäßig aus, auffindbar und wird mit der Darst
   expect(useSettingsStore.getState().filterBarOrderBy).toBe(false);
   const entry = SETTINGS_CATALOG.find((item) => item.id === "filter-bar-order-by");
   expect(entry?.key).toBe("filterBarOrderBy");
-  expect(entry?.tabId).toBe("appearance");
+  expect(entry?.tabId).toBe("data");
   expect(entry?.keywords).toContain("order by");
   expect(NEW_FEATURES["settings.appearance.filter-order-by"]).toBeDefined();
 });

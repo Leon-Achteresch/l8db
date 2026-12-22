@@ -8,16 +8,16 @@ import {
 } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import { SettingsGroup } from "@/features/settings/settings-group";
 import { EDITOR_FONT_PRESETS } from "@/lib/editor-options";
 import type { EditorFontFamily } from "@/lib/settings";
 import { Row } from "./row";
-import { Section } from "./section";
 import { SliderValue } from "./slider-value";
 import type { Store } from "./types";
 
 export function EditorTypographySection({ store, compact }: { store: Store; compact: boolean }) {
   return (
-    <Section title="Schriftbild" description="Schriftart, Größe und Zeilenabstand des Editors.">
+    <SettingsGroup title="Schrift">
       <Row settingId="editor-font-family" compact={compact}>
         <Select
           value={store.editorFontFamily}
@@ -79,6 +79,6 @@ export function EditorTypographySection({ store, compact }: { store: Store; comp
           ]}
         />
       </Row>
-    </Section>
+    </SettingsGroup>
   );
 }

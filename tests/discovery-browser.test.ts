@@ -767,21 +767,6 @@ scenario("C5 Hotspot-Puls an neuem Feature", async () => {
   await shoot(session, "16-hotspot", dot, 70);
 });
 
-scenario("D1 Labs in den Einstellungen", async () => {
-  const session = await boot({ path: "/settings?tab=discovery" });
-  const { page } = session;
-  const heading = page.getByText("Labs", { exact: true }).first();
-  await heading.waitFor();
-  await heading.scrollIntoViewIfNeeded();
-  const section = page
-    .locator("section, div")
-    .filter({ has: heading })
-    .filter({ has: page.getByTitle("Feedback") })
-    .last();
-  await section.waitFor();
-  await shoot(session, "17-labs", section);
-});
-
 scenario("D2 Roadmap aus dem Feed", async () => {
   const session = await boot({ path: "/discover?tab=roadmap" });
   const { page } = session;

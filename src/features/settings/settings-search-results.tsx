@@ -1,6 +1,5 @@
-import { ArrowRight, SearchX } from "lucide-react";
+import { SearchX } from "lucide-react";
 import { NewBadge } from "@/components/new-badge";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { hasNewFeatures, useSeenNewFeatures } from "@/lib/new-features";
 import { SEARCH_ITEMS } from "./settings-search-results/search-items";
@@ -28,13 +27,14 @@ export function SettingsSearchResults({
       (!modifiedOnly || modified.has(item.id)) &&
       (item.title.toLowerCase().includes(normalized) ||
         item.description.toLowerCase().includes(normalized) ||
+        item.info?.toLowerCase().includes(normalized) ||
         item.keywords.some((k) => k.toLowerCase().includes(normalized)))
     );
   });
 
   if (results.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border/80 p-8 text-center">
+      <div className="flex flex-col items-center justify-center rounded-2xl bg-muted/30 p-8 text-center">
         <SearchX className="size-8 text-muted-foreground" />
         <p className="mt-3 text-sm font-medium">
           {modifiedOnly && !normalized
@@ -70,45 +70,35 @@ export function SettingsSearchResults({
         </Button>
       </div>
 
-      <div className="space-y-2">
+      <ul className="space-y-0.5 rounded-2xl bg-muted/30 p-1.5">
         {results.map((result) => (
-          <div
-            key={result.id}
-            className="flex items-center justify-between gap-4 rounded-xl border border-border/80 bg-card p-3 shadow-xs hover:border-primary/40 transition-colors"
-          >
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-semibold">{result.title}</span>
-                {modified.has(result.id) ? (
-                  <Badge variant="secondary" className="text-[10px]">
-                    Geändert
-                  </Badge>
-                ) : null}
-                {hasNewFeatures(`settings.${result.tabId}.${result.id}`, seenFeatures) ? (
-                  <NewBadge />
-                ) : null}
-                <span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                  {result.tabLabel}
-                </span>
-              </div>
-              <p className="mt-0.5 text-xs text-muted-foreground">{result.description}</p>
-            </div>
-            <Button
+          <li key={result.id}>
+            <button
               type="button"
-              variant="outline"
-              size="sm"
-              className="shrink-0 gap-1.5 text-xs"
+              className="flex w-full cursor-pointer items-center justify-between gap-6 rounded-xl px-3 py-2 text-left transition-colors outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/50"
               onClick={() => {
                 onSelectSetting(result.tabId, result.id);
                 onClearQuery();
               }}
             >
-              <span>Öffnen</span>
-              <ArrowRight className="size-3" />
-            </Button>
-          </div>
+              <span className="min-w-0">
+                <span className="flex items-center gap-2 text-sm font-medium">
+                  {result.title}
+                  {hasNewFeatures(`settings.${result.tabId}.${result.id}`, seenFeatures) ? (
+                    <NewBadge />
+                  ) : null}
+                </span>
+                {result.description ? (
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {result.description}
+                  </span>
+                ) : null}
+              </span>
+              <span className="shrink-0 text-xs text-muted-foreground">{result.tabLabel}</span>
+            </button>
+          </li>
         ))}
-      </div>
+      </ul>
     </div>
   );
 }

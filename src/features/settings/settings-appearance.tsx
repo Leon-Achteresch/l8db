@@ -1,32 +1,20 @@
-import { Minus, Plus, RotateCcw } from "lucide-react";
+import { Minus, Plus } from "lucide-react";
 import { SegmentedControl } from "@/components/motion/segmented-control";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { SettingsRow } from "@/features/settings/settings-row";
-import { SettingsSeasonal } from "@/features/settings/settings-seasonal";
-import { SettingsTableAppearance } from "@/features/settings/settings-table-appearance";
-import { islandName, previewIsland } from "@/lib/dynamic-island";
 import { UI_SCALE_MAX, UI_SCALE_MIN, UI_SCALE_STEP, useSettingsStore } from "@/lib/settings";
 
-export function SettingsAppearance({ onboarding = false }: { onboarding?: boolean }) {
+export function SettingsAppearance() {
   const {
     uiScale,
     uiDensity,
     sidebarExtraCompact,
     navInHeader,
-    dynamicIsland,
-    newFeatureBadges,
-    seasonalAccents,
-    fitColumnsToHeader,
-    monochromeCells,
-    tableStyle,
     setSidebarExtraCompact,
     setNavInHeader,
-    setDynamicIsland,
-    setNewFeatureBadges,
     setUiScale,
     setUiDensity,
-    resetAppearance,
   } = useSettingsStore();
   return (
     <>
@@ -92,60 +80,6 @@ export function SettingsAppearance({ onboarding = false }: { onboarding?: boolea
           onCheckedChange={setNavInHeader}
         />
       </SettingsRow>
-      <SettingsRow settingId="dynamic-island" featureId="settings.general.dynamic-island">
-        <div className="flex items-center gap-3">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!dynamicIsland}
-            onClick={() => void islandName().then(previewIsland)}
-          >
-            Vorschau
-          </Button>
-          <Switch
-            aria-label="Dynamic Island"
-            checked={dynamicIsland}
-            onCheckedChange={setDynamicIsland}
-          />
-        </div>
-      </SettingsRow>
-      <SettingsRow
-        settingId="new-feature-badges"
-        featureId="settings.appearance.new-feature-badges"
-      >
-        <Switch
-          aria-label="NEW-Hinweise"
-          checked={newFeatureBadges}
-          onCheckedChange={setNewFeatureBadges}
-        />
-      </SettingsRow>
-      {onboarding ? null : (
-        <>
-          <SettingsSeasonal />
-          <SettingsTableAppearance />
-          <SettingsRow settingId="reset-appearance">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={
-                uiScale === 100 &&
-                uiDensity === "normal" &&
-                !sidebarExtraCompact &&
-                !navInHeader &&
-                dynamicIsland &&
-                seasonalAccents &&
-                fitColumnsToHeader &&
-                monochromeCells &&
-                tableStyle === "classic"
-              }
-              onClick={resetAppearance}
-            >
-              <RotateCcw className="size-3.5" />
-              Zurücksetzen
-            </Button>
-          </SettingsRow>
-        </>
-      )}
     </>
   );
 }

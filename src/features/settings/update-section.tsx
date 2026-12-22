@@ -1,10 +1,10 @@
-import { Link } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { SegmentedControl } from "@/components/motion/segmented-control";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { SettingsGroup } from "@/features/settings/settings-group";
 import { SettingsRow } from "@/features/settings/settings-row";
 import { UpdateVersionPicker } from "@/features/settings/update-version-picker";
 import { SPRING_LAYOUT } from "@/lib/ease";
@@ -36,10 +36,6 @@ export function UpdateSection() {
   const skippedUpdateVersion = useSettingsStore((s) => s.skippedUpdateVersion);
   const setSkippedUpdateVersion = useSettingsStore((s) => s.setSkippedUpdateVersion);
   const updateChannel = useSettingsStore((s) => s.updateChannel);
-  const autoFeatureVideos = useSettingsStore((s) => s.autoFeatureVideos);
-  const setAutoFeatureVideos = useSettingsStore((s) => s.setAutoFeatureVideos);
-  const blogSuggestions = useSettingsStore((s) => s.blogSuggestions);
-  const setBlogSuggestions = useSettingsStore((s) => s.setBlogSuggestions);
   const isSkipped = Boolean(pending && skippedUpdateVersion === pending.version);
 
   useEffect(() => {
@@ -84,96 +80,84 @@ export function UpdateSection() {
   }
 
   return (
-    <motion.div layout transition={{ layout: SPRING_LAYOUT }} className="space-y-3">
-      <SettingsRow
-        title="Installierte Version"
-        description={version ? `l8db ${version}` : "Version wird ermittelt …"}
-      >
-        <Button
-          variant="outline"
-          onClick={() => void onCheck()}
-          disabled={status.kind === "checking"}
-        >
-          <RefreshCw className={status.kind === "checking" ? "size-4 animate-spin" : "size-4"} />
-          <span>{status.kind === "checking" ? "Prüfe …" : "Nach Updates suchen"}</span>
-        </Button>
-      </SettingsRow>
-      <SettingsRow settingId="update-channel" featureId="settings.about.update-channel">
-        <SegmentedControl
-          value={updateChannel}
-          onChange={onChannelChange}
-          label="Update-Kanal"
-          options={[
-            { value: "stable", label: "Stable" },
-            { value: "canary", label: "Canary" },
-          ]}
-        />
-      </SettingsRow>
-      <UpdateVersionPicker key={updateChannel} channel={updateChannel} currentVersion={version} />
-      <SettingsRow settingId="updates">
-        <Switch
-          checked={autoUpdateCheck}
-          onCheckedChange={setAutoUpdateCheck}
-          aria-label="Automatisch nach Updates suchen"
-        />
-      </SettingsRow>
-      <SettingsRow settingId="auto-update-install">
-        <Switch
-          checked={autoUpdateInstall}
-          disabled={!autoUpdateCheck}
-          onCheckedChange={setAutoUpdateInstall}
-          aria-label="Updates automatisch installieren"
-        />
-      </SettingsRow>
-      <SettingsRow settingId="feature-videos">
-        <Switch
-          checked={autoFeatureVideos}
-          onCheckedChange={setAutoFeatureVideos}
-          aria-label="Neue Features automatisch zeigen"
-        />
-      </SettingsRow>
-      <SettingsRow settingId="blog-suggestions" featureId="settings.about.blog-suggestions">
-        <Switch
-          checked={blogSuggestions}
-          onCheckedChange={setBlogSuggestions}
-          aria-label="Blog-Vorschläge zeigen"
-        />
-      </SettingsRow>
-      <SettingsRow settingId="release-notes">
-        <Button variant="outline" asChild>
-          <Link to="/release-notes">Anzeigen</Link>
-        </Button>
-      </SettingsRow>
-      {status.kind === "current" ? (
-        <SettingsRow settingId="update-status">
-          <span className="text-xs text-muted-foreground">Aktuell</span>
-        </SettingsRow>
-      ) : null}
-      {status.kind === "failed" ? (
-        <SettingsRow title="Updates" description={status.message}>
-          <Button variant="outline" onClick={() => void onCheck()}>
-            Erneut versuchen
-          </Button>
-        </SettingsRow>
-      ) : null}
-      {status.kind === "available" && pending && !isSkipped ? (
+    <SettingsGroup title="Updates">
+      <motion.div layout transition={{ layout: SPRING_LAYOUT }}>
         <SettingsRow
-          title="Update verfügbar"
-          description={`Version ${pending.version} steht bereit.`}
+          title="Installierte Version"
+          description={version ? `l8db ${version}` : "Version wird ermittelt …"}
         >
-          <Button onClick={() => presentUpdate(pending)}>Anzeigen</Button>
+          <div className="flex items-center gap-3">
+            <span role="status" className="text-xs text-muted-foreground">
+              {status.kind === "current" ? "Aktuell" : ""}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void onCheck()}
+              disabled={status.kind === "checking"}
+            >
+              <RefreshCw
+                className={status.kind === "checking" ? "size-3.5 animate-spin" : "size-3.5"}
+              />
+              <span>{status.kind === "checking" ? "Prüfe …" : "Nach Updates suchen"}</span>
+            </Button>
+          </div>
         </SettingsRow>
-      ) : null}
-      {status.kind === "skipped" && pending ? (
-        <SettingsRow
-          title="Update übersprungen"
-          description={`Version ${pending.version} wird nicht mehr vorgeschlagen.`}
-        >
-          <Button variant="outline" onClick={onShowSkipped}>
-            Trotzdem anzeigen
-          </Button>
+        {status.kind === "failed" ? (
+          <SettingsRow title="Updates" description={status.message}>
+            <Button variant="outline" size="sm" onClick={() => void onCheck()}>
+              Erneut versuchen
+            </Button>
+          </SettingsRow>
+        ) : null}
+        {status.kind === "available" && pending && !isSkipped ? (
+          <SettingsRow
+            title="Update verfügbar"
+            description={`Version ${pending.version} steht bereit.`}
+          >
+            <Button size="sm" onClick={() => presentUpdate(pending)}>
+              Anzeigen
+            </Button>
+          </SettingsRow>
+        ) : null}
+        {status.kind === "skipped" && pending ? (
+          <SettingsRow
+            title="Update übersprungen"
+            description={`Version ${pending.version} wird nicht mehr vorgeschlagen.`}
+          >
+            <Button variant="outline" size="sm" onClick={onShowSkipped}>
+              Trotzdem anzeigen
+            </Button>
+          </SettingsRow>
+        ) : null}
+        <SettingsRow settingId="update-channel" featureId="settings.about.update-channel">
+          <SegmentedControl
+            value={updateChannel}
+            onChange={onChannelChange}
+            label="Update-Kanal"
+            options={[
+              { value: "stable", label: "Stable" },
+              { value: "canary", label: "Canary" },
+            ]}
+          />
         </SettingsRow>
-      ) : null}
-    </motion.div>
+        <UpdateVersionPicker key={updateChannel} channel={updateChannel} currentVersion={version} />
+        <SettingsRow settingId="updates">
+          <Switch
+            checked={autoUpdateCheck}
+            onCheckedChange={setAutoUpdateCheck}
+            aria-label="Automatisch nach Updates suchen"
+          />
+        </SettingsRow>
+        <SettingsRow settingId="auto-update-install">
+          <Switch
+            checked={autoUpdateInstall}
+            disabled={!autoUpdateCheck}
+            onCheckedChange={setAutoUpdateInstall}
+            aria-label="Updates automatisch installieren"
+          />
+        </SettingsRow>
+      </motion.div>
+    </SettingsGroup>
   );
 }

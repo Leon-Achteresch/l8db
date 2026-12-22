@@ -1,21 +1,9 @@
+import { SETTINGS_TABS } from "@/features/settings/settings-sidebar";
 import { SETTINGS_CATALOG } from "@/lib/settings-catalog";
 
-const CATEGORY_LABELS: Record<string, string> = {
-  general: "Allgemein",
-  appearance: "Darstellung",
-  editor: "SQL-Editor",
-  data: "Daten & Abfragen",
-  security: "Sicherheit & SSH",
-  cli: "Kommandozeile",
-  extensions: "Erweiterungen",
-  hotkeys: "Tastenkürzel",
-  statistics: "Nutzungsstatistik",
-  about: "Über & Updates",
-  storage: "Speicher",
-  discovery: "Tipps & Hinweise",
-};
+const TAB_LABELS = new Map(SETTINGS_TABS.map((tab) => [tab.id, tab.label]));
 
 export const SEARCH_ITEMS = SETTINGS_CATALOG.map((setting) => ({
   ...setting,
-  tabLabel: CATEGORY_LABELS[setting.tabId] ?? setting.tabId,
+  tabLabel: TAB_LABELS.get(setting.tabId) ?? setting.tabId,
 }));

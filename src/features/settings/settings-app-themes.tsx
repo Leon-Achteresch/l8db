@@ -22,11 +22,10 @@ export function SettingsAppThemes() {
     <div className="w-full space-y-2">
       {dbThemes ? (
         <p className="text-xs text-muted-foreground">
-          Datenbank-Themes sind aktiv: Die Akzentfarbe folgt der Datenbank, das Theme bestimmt die
-          Flächentönung.
+          „Farbe nach Datenbank“ ist an: Das Farbthema bestimmt nur die Flächentönung.
         </p>
       ) : null}
-      <div className="grid w-full grid-cols-1 gap-3 @min-[30rem]:grid-cols-2 @min-[56rem]:grid-cols-3">
+      <div className="grid w-full grid-cols-2 gap-2 @min-[34rem]:grid-cols-4">
         {[...APP_THEMES, ...customThemes].map((theme) => {
           const active = theme.id === lightTheme || theme.id === darkTheme;
           return (

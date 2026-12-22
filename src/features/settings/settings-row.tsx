@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { SettingsRowInfo } from "@/features/settings/settings-row-info";
 import { SPRING_LAYOUT } from "@/lib/ease";
 import { useModifiedSettings } from "@/lib/hooks/use-modified-settings";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
@@ -53,15 +54,14 @@ export function SettingsRow({
       layout
       transition={{ layout: SPRING_LAYOUT }}
       className={cn(
-        "group relative grid scroll-mt-4 items-center gap-x-8 gap-y-3 pb-[calc(1rem+var(--ui-density-step))] outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+        "-mx-2 grid scroll-mt-4 items-center gap-x-8 gap-y-3 rounded-lg px-2 py-[calc(0.625rem+var(--ui-density-step)/2)] outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
         !stacked && "@min-[38rem]:grid-cols-[minmax(0,1fr)_fit-content(66%)]",
-        changed &&
-          "pl-3 before:absolute before:left-0 before:top-0 before:bottom-4 before:w-0.5 before:rounded-full before:bg-primary",
       )}
     >
       <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
-          <span>{title}</span>
+        <div className="flex flex-wrap items-center gap-x-1.5 text-sm font-medium">
+          <span title={setting?.key ? `settings.${setting.key}` : undefined}>{title}</span>
+          {setting?.info ? <SettingsRowInfo title={setting.title} info={setting.info} /> : null}
           {managed && (
             <Badge variant="secondary">
               {source ? `Von ${source} vorgegeben` : "Von IT verwaltet"}
@@ -69,29 +69,24 @@ export function SettingsRow({
           )}
           {isNew ? <NewBadge /> : null}
           {changed ? (
-            <>
-              <Badge variant="secondary" className="text-[10px]">
-                Geändert
-              </Badge>
-              <Button
-                type="button"
-                size="icon-xs"
-                variant="ghost"
-                disabled={resetDisabled || managed}
-                title={`${title} zurücksetzen`}
-                aria-label={`${title} zurücksetzen`}
-                onClick={() => settingId && reset(settingId)}
-              >
-                <RotateCcw className="size-3.5" />
-              </Button>
-            </>
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              className="-my-1 text-muted-foreground"
+              disabled={resetDisabled || managed}
+              title={`${title} zurücksetzen`}
+              aria-label={`${title} zurücksetzen`}
+              onClick={() => settingId && reset(settingId)}
+            >
+              <RotateCcw className="size-3.5" />
+            </Button>
           ) : null}
         </div>
-        <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{description}</p>
-        {settingId ? (
-          <code className="pointer-events-none absolute bottom-0 text-[10px] text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [[data-onboarding]_&]:hidden">
-            {setting?.key ? `settings.${setting.key}` : `settings.${settingId}`}
-          </code>
+        {description ? (
+          <p className="mt-0.5 text-xs leading-relaxed text-pretty text-muted-foreground">
+            {description}
+          </p>
         ) : null}
       </div>
       {children || aside ? (

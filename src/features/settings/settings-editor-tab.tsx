@@ -17,21 +17,15 @@ export function SettingsEditorTab() {
     : true;
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h2 className="text-base font-semibold tracking-tight">SQL-Editor</h2>
-        <p className="text-xs text-muted-foreground">
-          Schriftbild, Darstellung, Autovervollständigung und Formatierung des integrierten
-          Monaco-Editors. Gleiche Einstellungen sind auch direkt im Query-Tab änderbar.
-        </p>
-      </div>
+    <div className="@container space-y-6">
+      <h2 className="text-base font-semibold tracking-tight">SQL-Editor</h2>
 
       <AnimatePresence initial={false}>
         {!formattingAvailable && (
           <motion.p
             key="presence"
             {...appear("rise")}
-            className="rounded-2xl border border-border/80 bg-muted/40 px-4 py-3 text-xs text-muted-foreground"
+            className="rounded-2xl bg-muted/30 px-4 py-3 text-xs text-muted-foreground"
           >
             Der aktive Provider nutzt keine SQL-Syntax — die Formatierungsregeln greifen erst bei
             einer SQL-Verbindung.
@@ -41,9 +35,7 @@ export function SettingsEditorTab() {
 
       <EditorSettingsControls store={store} />
 
-      <div className="pt-2">
-        <SettingsSqlPreview dialect={dialect} />
-      </div>
+      <SettingsSqlPreview dialect={dialect} />
     </div>
   );
 }

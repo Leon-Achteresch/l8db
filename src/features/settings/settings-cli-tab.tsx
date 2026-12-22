@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Tooltip } from "@/components/motion/tooltip";
 import { Button } from "@/components/ui/button";
 import { CliCommandList } from "@/features/settings/cli-command-list";
+import { SettingsGroup } from "@/features/settings/settings-group";
 import { SettingsRow } from "@/features/settings/settings-row";
 import { CLI_CHEATSHEET, CLI_COMPLETIONS } from "@/lib/cli-cheatsheet";
 import { useCliPath } from "@/lib/cli-path";
@@ -60,32 +61,10 @@ export function SettingsCliTab() {
   };
 
   return (
-    <div className="@container space-y-4">
+    <div className="@container space-y-6">
       <h2 className="text-base font-semibold tracking-tight">Kommandozeile</h2>
 
-      <div className="space-y-3">
-        <SettingsRow
-          title="Arbeitsplatz prüfen"
-          description="IT-Richtlinie, Team-Datei und Schlüsselbund im Terminal prüfen. Es werden keine Zugangsdaten ausgegeben."
-          featureId="settings.cli.doctor"
-          stacked
-        >
-          <div className="w-full">
-            <CliCommandList
-              examples={[
-                {
-                  command: "l8db doctor -o json",
-                  description: "Konfiguration prüfen; Schlüsselbund bleibt ungeprüft",
-                },
-                {
-                  command: "l8db doctor --test-keychain --strict",
-                  description:
-                    "Schlüsselbund zusätzlich prüfen und bei offenen Schritten mit Fehlercode enden",
-                },
-              ]}
-            />
-          </div>
-        </SettingsRow>
+      <SettingsGroup title="Einrichten">
         <SettingsRow settingId="cli-install" featureId="settings.cli.install">
           <div className="flex items-center gap-2">
             {status ? (
@@ -135,7 +114,13 @@ export function SettingsCliTab() {
             Prüfung fehlgeschlagen: {error}
           </p>
         ) : null}
-
+        <SettingsRow settingId="cli-completions" stacked>
+          <div className="w-full">
+            <CliCommandList examples={CLI_COMPLETIONS} />
+          </div>
+        </SettingsRow>
+      </SettingsGroup>
+      <SettingsGroup title="Befehle">
         <SettingsRow settingId="cli-cheatsheet" featureId="settings.cli.tui" stacked>
           <div className="w-full space-y-3">
             {CLI_CHEATSHEET.map((group) => (
@@ -143,13 +128,29 @@ export function SettingsCliTab() {
             ))}
           </div>
         </SettingsRow>
-
-        <SettingsRow settingId="cli-completions" stacked>
+        <SettingsRow
+          title="Arbeitsplatz prüfen"
+          description="IT-Richtlinie, Team-Datei und Schlüsselbund prüfen, ohne Zugangsdaten auszugeben."
+          featureId="settings.cli.doctor"
+          stacked
+        >
           <div className="w-full">
-            <CliCommandList examples={CLI_COMPLETIONS} />
+            <CliCommandList
+              examples={[
+                {
+                  command: "l8db doctor -o json",
+                  description: "Konfiguration prüfen; Schlüsselbund bleibt ungeprüft",
+                },
+                {
+                  command: "l8db doctor --test-keychain --strict",
+                  description:
+                    "Schlüsselbund zusätzlich prüfen und bei offenen Schritten mit Fehlercode enden",
+                },
+              ]}
+            />
           </div>
         </SettingsRow>
-      </div>
+      </SettingsGroup>
     </div>
   );
 }

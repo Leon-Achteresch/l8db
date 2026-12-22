@@ -6,6 +6,7 @@ export interface SettingDefinition {
   tabId: string;
   title: string;
   description: string;
+  info?: string;
   keywords: readonly string[];
   key?: SettingKey;
 }
@@ -15,8 +16,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "easy-mode",
     tabId: "general",
     title: "Easy Mode",
-    description:
-      "Weniger Ablenkung: Blendet MCP, Versionierung, Monitor, geteilte Ansichten und weitere Verwaltungswerkzeuge aus. Deine Arbeitsstände bleiben erhalten.",
+    description: "Blendet Verwaltungswerkzeuge wie MCP, Versionierung und Monitor aus.",
     keywords: ["einfach", "anfänger", "mcp", "versionierung", "monitor", "split"],
     key: "easyMode",
   },
@@ -31,7 +31,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "theme",
     tabId: "appearance",
     title: "Erscheinungsbild",
-    description: "Farbschema: hell, dunkel oder dem System folgen.",
+    description: "",
     keywords: [
       "theme",
       "dark",
@@ -47,10 +47,10 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   {
     id: "app-theme",
     tabId: "appearance",
-    title: "Themes",
-    description:
-      "Je ein Theme für den hellen und den dunklen Modus wählen: linker Kreis hell, rechter Kreis dunkel.",
+    title: "Farbthema",
+    description: "Linker Kreis für hell, rechter für dunkel.",
     keywords: [
+      "themes",
       "theme",
       "farbe",
       "akzent",
@@ -69,10 +69,9 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   {
     id: "db-themes",
     tabId: "appearance",
-    title: "Datenbank-Themes",
-    description:
-      "Färbt die Oberfläche passend zur aktiven Datenbank ein. Ausgeschaltet gilt nur das gewählte Theme.",
-    keywords: ["datenbank", "farbe", "akzent", "postgres", "mysql", "theme"],
+    title: "Farbe nach Datenbank",
+    description: "Die Akzentfarbe folgt der aktiven Datenbank.",
+    keywords: ["datenbank-themes", "datenbank", "farbe", "akzent", "postgres", "mysql", "theme"],
     key: "dbThemes",
   },
   {
@@ -85,10 +84,9 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   },
   {
     id: "filter-operators",
-    tabId: "general",
+    tabId: "data",
     title: "Filteroperatoren übersetzen",
-    description:
-      "Bezeichnungen wie „ist gleich“ anzeigen. Ausgeschaltet erscheinen =, <>, IN, IS NULL und LIKE-Muster bzw. die nativen Operatoren der Datenbank.",
+    description: "„ist gleich“ statt =, <>, IN oder LIKE anzeigen.",
     keywords: [
       "filter",
       "operatoren",
@@ -104,19 +102,17 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   },
   {
     id: "hide-own-schema",
-    tabId: "general",
+    tabId: "appearance",
     title: "Eigenes Schema ohne Auswahl",
-    description:
-      "Blendet die Schema-Auswahl in der Seitenleiste aus, wenn das aktive Schema dem Benutzernamen der Verbindung entspricht.",
+    description: "Schema-Auswahl ausblenden, wenn das Schema deinem Benutzernamen entspricht.",
     keywords: ["schema", "benutzer", "user", "auswahl", "sidebar", "oracle"],
     key: "hideOwnSchemaSelect",
   },
   {
     id: "sidebar-object-nav",
-    tabId: "general",
+    tabId: "appearance",
     title: "Objekttypen in der Seitenleiste",
-    description:
-      "Tabellen, Views, Funktionen und weitere Objekttypen als Icon-Leiste oder als beschriftete Auswahl über der Liste wechseln.",
+    description: "Tabellen, Views und Funktionen per Icon-Leiste oder Auswahl wechseln.",
     keywords: ["sidebar", "seitenleiste", "tabbar", "tabs", "auswahl", "select", "objekttyp"],
     key: "sidebarObjectNav",
   },
@@ -124,22 +120,21 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "onboarding",
     tabId: "general",
     title: "Onboarding",
-    description: "Intro, Theme- und Moduswahl vom ersten Start erneut anzeigen.",
+    description: "Intro, Theme- und Moduswahl vom ersten Start.",
     keywords: [],
   },
   {
     id: "reset",
     tabId: "general",
     title: "Werkseinstellungen",
-    description: "Alle Optionen auf die ursprünglichen Standardwerte zurücksetzen.",
+    description: "Einstellungen auf die Standardwerte zurücksetzen.",
     keywords: ["reset", "werkseinstellungen", "standard", "löschen", "zurücksetzen"],
   },
   {
     id: "cli-install",
     tabId: "cli",
     title: "Befehl „l8db“ im Terminal",
-    description:
-      "Trägt „l8db“ in den PATH ein und prüft, ob der Befehl erreichbar ist. Die CLI nutzt deine gespeicherten Verbindungen samt SSH-Tunnel und Schlüsselbund.",
+    description: "Trägt „l8db“ in den PATH ein. Nutzt deine gespeicherten Verbindungen.",
     keywords: [
       "cli",
       "terminal",
@@ -181,8 +176,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "ui-scale",
     tabId: "appearance",
     title: "Oberflächengröße",
-    description:
-      "Schrift, Symbole und Bedienelemente in der gesamten App verkleinern oder vergrößern (80–150 %). Die Code-Schrift bleibt separat im SQL-Editor einstellbar.",
+    description: "Ganze App, 80 bis 150 %. Die Code-Schrift stellst du im SQL-Editor ein.",
     keywords: [
       "größe",
       "grösse",
@@ -200,8 +194,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "density",
     tabId: "appearance",
     title: "UI-Dichte",
-    description:
-      "Zeilenhöhen und Abstände in Seitenleiste, Tabellen, Menüs und Steuerelementen. Die Schriftgröße bleibt gleich.",
+    description: "Zeilenhöhen und Abstände. Die Schriftgröße bleibt gleich.",
     keywords: [
       "dichte",
       "abstand",
@@ -218,8 +211,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "sidebar-extra-compact",
     tabId: "appearance",
     title: "Seitenleiste extra kompakt",
-    description:
-      "Objektlisten ohne Zwischenräume und mit 20 px Zeilenhöhe bei 100 %. Die Schriftgröße bleibt erhalten. Gilt unabhängig von der UI-Dichte.",
+    description: "Objektlisten mit 20 px Zeilenhöhe, unabhängig von der UI-Dichte.",
     keywords: ["sidebar", "seitenleiste", "dichter", "kompakt", "abstände", "zeilenhöhe"],
     key: "sidebarExtraCompact",
   },
@@ -227,13 +219,13 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "nav-in-header",
     tabId: "appearance",
     title: "Navigation im Header",
-    description: "Bereiche wie früher oben im Header statt in der Leiste am linken Rand anzeigen.",
+    description: "Bereiche oben statt am linken Rand.",
     keywords: ["navigation", "header", "leiste", "rail", "bereiche", "layout"],
     key: "navInHeader",
   },
   {
     id: "new-feature-badges",
-    tabId: "appearance",
+    tabId: "general",
     title: "NEW-Hinweise",
     description: "Markiert neue Funktionen mit einem NEW-Badge.",
     keywords: ["new", "neu", "badge", "hinweis", "neuerungen", "punkt"],
@@ -243,8 +235,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "dynamic-island",
     tabId: "appearance",
     title: "Dynamic Island",
-    description:
-      "Die Suche im Header zeigt Ladezustände, Update-Installationen, Begrüßungen und kleine Überraschungen. Ein Klick öffnet weiterhin die Suche.",
+    description: "Die Suche im Header zeigt auch Ladezustände, Updates und Begrüßungen.",
     keywords: [
       "dynamic island",
       "insel",
@@ -261,8 +252,8 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "seasonal-accents",
     tabId: "appearance",
     title: "Saisonale Akzente",
-    description:
-      "Kleine Logo-Accessoires und 19 süße Feiertagsgäste begleiten dich durchs Jahr: von Hops dem Osterhasen bis Tanni dem Weihnachtsbaum. Höchstens ein kurzer Besuch am Tag, nie bei Produktionsverbindungen. Alle Feiertage lassen sich einzeln vorführen.",
+    description: "Kleine Feiertagsgäste und Logo-Accessoires, höchstens ein Besuch am Tag.",
+    info: "Nie bei Produktionsverbindungen. Alle Feiertage lassen sich einzeln vorführen.",
     keywords: [
       "halloween",
       "feiertage",
@@ -285,28 +276,25 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   },
   {
     id: "fit-columns-to-header",
-    tabId: "appearance",
+    tabId: "data",
     title: "An Spaltentitel anpassen",
-    description:
-      "Tabellenspalten im klassischen Tabellenstil automatisch so breit darstellen, dass der Spaltentitel vollständig sichtbar ist.",
+    description: "Spalten im klassischen Stil mindestens so breit wie ihr Titel.",
     keywords: [],
     key: "fitColumnsToHeader",
   },
   {
     id: "monochrome-cells",
-    tabId: "appearance",
+    tabId: "data",
     title: "Einfarbige Tabellenwerte",
-    description:
-      "Zellwerte schwarz bzw. im Darkmode weiß anzeigen statt nach Datentyp einzufärben.",
+    description: "Werte ohne Farbe nach Datentyp anzeigen.",
     keywords: [],
     key: "monochromeCells",
   },
   {
     id: "table-style",
-    tabId: "appearance",
+    tabId: "data",
     title: "Tabellenstil",
-    description:
-      "Wie Tabellen dargestellt werden: klassisch, kompakt mit Spaltenbreite nach Inhalt, semantisch nach Datentyp oder mit Spaltenprofil im Kopf.",
+    description: "",
     keywords: [
       "tabelle",
       "grid",
@@ -323,10 +311,9 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   },
   {
     id: "filter-bar-style",
-    tabId: "appearance",
+    tabId: "data",
     title: "Filterleiste",
-    description:
-      "Wie Tabellenfilter und Farbregeln bedient werden: klassisches Panel ohne KI, Omnibar mit einer Eingabezeile oder Pill-Leiste. Omnibar und Pill-Leiste setzen Filter auf Wunsch per KI.",
+    description: "Omnibar und Pill-Leiste setzen Filter auf Wunsch per KI.",
     keywords: [
       "filter",
       "filterleiste",
@@ -344,37 +331,34 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   },
   {
     id: "filter-bar-sorting",
-    tabId: "appearance",
+    tabId: "data",
     title: "Sortierung in der Filterleiste",
-    description:
-      "Die Sortierung zusätzlich in der Filterleiste setzen und ändern. Gespeicherte Ansichten merken sich die Sortierung zusammen mit dem Filter.",
+    description: "Gespeicherte Ansichten merken sich die Sortierung mit dem Filter.",
     keywords: ["sortierung", "sortieren", "sort", "order by", "filter", "filterleiste", "ansicht"],
     key: "filterBarSorting",
   },
   {
     id: "filter-bar-order-by",
-    tabId: "appearance",
+    tabId: "data",
     title: "ORDER BY neben dem Filter",
-    description:
-      "Ein ORDER BY-Feld direkt neben dem Filter, erreichbar mit Tab. Es setzt dieselbe Sortierung wie ein Klick auf den Spaltenkopf; ein ORDER BY im SQL-Filter wandert beim Anwenden dorthin.",
+    description: "Eigenes Feld, erreichbar mit Tab.",
+    info: "Setzt dieselbe Sortierung wie ein Klick auf den Spaltenkopf. Ein ORDER BY im SQL-Filter wandert beim Anwenden dorthin.",
     keywords: ["order by", "sortierung", "sortieren", "sort", "tab", "filter", "datagrip"],
     key: "filterBarOrderBy",
   },
   {
     id: "table-filter-mode",
-    tabId: "appearance",
+    tabId: "data",
     title: "Standardmodus für Tabellenfilter",
-    description:
-      "Ob neue Tabellenfilter im Modus Einfach oder SQL starten. Ein für eine Tabelle gewählter Modus bleibt erhalten.",
+    description: "Startmodus neuer Filter. Je Tabelle bleibt deine letzte Wahl.",
     keywords: ["filter", "sql", "einfach", "simple", "where", "modus", "standard"],
     key: "tableFilterMode",
   },
   {
     id: "reset-appearance",
-    tabId: "appearance",
+    tabId: "general",
     title: "Darstellung zurücksetzen",
-    description:
-      "Oberflächengröße, UI-Dichte, Spaltenbreiten und Seitenleistenabstände auf Standard zurücksetzen. Änderungen werden sofort angewendet und gespeichert.",
+    description: "Farbthema, Größe, Navigation, Tabellen und Filter auf Standard setzen.",
     keywords: [],
   },
   {
@@ -392,18 +376,24 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     keywords: ["drafts", "wiederherstellen", "recovery", "ungespeichert"],
   },
   {
+    id: "transfer",
+    tabId: "data",
+    title: "Transfer",
+    description: "Schemas mit Struktur und Daten in eine andere Verbindung kopieren.",
+    keywords: ["transfer", "kopieren", "migration", "migrieren", "datenbank", "übertragen"],
+  },
+  {
     id: "history-limit",
     tabId: "data",
     title: "Query-Verlauf je Verbindung",
-    description:
-      "50 bis 5000 Einträge. Ältere Einträge werden entfernt; dauerhaft gespeicherte Queries bleiben erhalten.",
+    description: "50 bis 5000 Einträge. Gespeicherte Queries bleiben immer erhalten.",
     keywords: [],
   },
   {
     id: "row-limit",
     tabId: "data",
     title: "Standard-Zeilenlimit",
-    description: "Maximale Anzahl abgerufener Datensätze pro Tabelle (10 bis 5000).",
+    description: "Abgerufene Zeilen pro Tabelle (10 bis 5000).",
     keywords: ["limit", "zeilen", "records", "datensätze", "rows", "tabelle"],
     key: "rowLimit",
   },
@@ -411,8 +401,8 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "timeout",
     tabId: "data",
     title: "Query-Timeout",
-    description:
-      "Zeitgrenze für SQL-Ausführungen (5 bis 300 Sekunden). Abfragen im SQL-Editor laufen ohne Grenze, wenn die Datenbank das Abbrechen unterstützt. PostgreSQL und SQLite können den Abbruch bestätigen; bei anderen Treibern muss nach einem Timeout der Serverzustand geprüft werden.",
+    description: "Zeitgrenze je Abfrage (5 bis 300 Sekunden).",
+    info: "Abfragen im SQL-Editor laufen ohne Grenze, wenn die Datenbank das Abbrechen unterstützt. PostgreSQL und SQLite können den Abbruch bestätigen; bei anderen Treibern muss nach einem Timeout der Serverzustand geprüft werden.",
     keywords: ["timeout", "zeit", "abfrage", "dauer", "abbruch", "sekunden"],
     key: "queryTimeout",
   },
@@ -420,15 +410,15 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "transactions",
     tabId: "data",
     title: "Änderungen als Transaktion (Safe Mode)",
-    description: "Zeilenänderungen und DML sammeln und erst nach manuellem Commit persistieren.",
+    description: "Änderungen sammeln und erst mit Commit speichern.",
     keywords: [],
     key: "transactionsEnabled",
   },
   {
     id: "destructive-confirm",
-    tabId: "data",
+    tabId: "security",
     title: "Destruktive Abfragen absichern",
-    description: "Bestätigungsdialog vor DROP TABLE, TRUNCATE oder DELETE ohne WHERE-Klausel.",
+    description: "Vor DROP TABLE, TRUNCATE und DELETE ohne WHERE nachfragen.",
     keywords: ["drop", "truncate", "delete", "warnung", "sicherheit", "bestätigung"],
     key: "confirmDestructiveQueries",
   },
@@ -436,8 +426,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "multi-target",
     tabId: "data",
     title: "Abfrage auf mehreren Zielen",
-    description:
-      "Wie viele Ziele gleichzeitig abgefragt werden (1 bis 16), wie viele Zeilen je Ziel geladen werden und wann ein Ziel abbricht.",
+    description: "Grenzen, wenn eine Abfrage auf mehreren Datenbanken läuft.",
     keywords: ["mehrere", "ziele", "datenbanken", "tenant", "parallel", "gleichzeitig", "fan-out"],
     key: "multiTargetConcurrency",
   },
@@ -445,17 +434,9 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "null-values",
     tabId: "data",
     title: "NULL-Werte hervorheben",
-    description: "NULL-Werte im Tabellengitter optisch klar von leeren Zeichenketten trennen.",
+    description: "NULL klar von leeren Zeichenketten trennen.",
     keywords: ["null", "hervorheben", "darstellung", "gitter", "tabelle", "leer"],
     key: "highlightNullValues",
-  },
-  {
-    id: "transfer",
-    tabId: "data",
-    title: "Transfer",
-    description:
-      "Komplette Schemas mit Struktur und Daten in eine andere Verbindung kopieren, auch zwischen Datenbankfamilien.",
-    keywords: ["transfer", "kopieren", "migration", "migrieren", "datenbank", "übertragen"],
   },
   {
     id: "ssh-tofu",
@@ -470,8 +451,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "production-read-only",
     tabId: "security",
     title: "Produktion standardmäßig schreibgeschützt öffnen",
-    description:
-      "Verbindungen mit Umgebung Produktion sind schreibgeschützt, bis im Banner der Schreibmodus für 15 Minuten aktiviert wird.",
+    description: "Schreiben geht erst nach Freigabe im Banner, für 15 Minuten.",
     keywords: ["produktion", "umgebung", "schreibschutz", "prod", "guardrail", "schreibmodus"],
     key: "productionReadOnly",
   },
@@ -479,8 +459,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "production-commit",
     tabId: "security",
     title: "Commits auf Produktion bestätigen",
-    description:
-      "Jeder Commit auf Produktion braucht eine Bestätigung. Löschungen und destruktive Anweisungen verlangen immer die Eingabe des Verbindungsnamens.",
+    description: "Löschungen und destruktive Anweisungen verlangen immer den Verbindungsnamen.",
     keywords: ["produktion", "commit", "bestätigen", "transaktion", "rollback"],
     key: "productionConfirmCommit",
   },
@@ -488,8 +467,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "production-auto-rollback",
     tabId: "security",
     title: "Offene Produktions-Transaktionen automatisch zurückrollen",
-    description:
-      "Beim Ablauf oder Beenden des Schreibmodus werden offene Transaktionen der Verbindung zurückgerollt.",
+    description: "Sobald der Schreibmodus abläuft oder endet.",
     keywords: [],
     key: "productionAutoRollback",
   },
@@ -497,8 +475,8 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "dml-preview",
     tabId: "security",
     title: "Vorschau vor UPDATE und DELETE",
-    description:
-      "Zeigt vor dem Ausführen, welche und wie viele Zeilen ein UPDATE, DELETE, MERGE oder INSERT … SELECT betrifft. Die Vorschau liest nur und sperrt keine Zeilen.",
+    description: "Zeigt vorher, welche Zeilen betroffen sind. Liest nur und sperrt nichts.",
+    info: "Gilt auch für MERGE und INSERT … SELECT.",
     keywords: [
       "vorschau",
       "preview",
@@ -514,15 +492,14 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "dml-preview-limits",
     tabId: "security",
     title: "Grenzen der DML-Vorschau",
-    description:
-      "Maximale Beispielzeilen, Zeitlimit der Vorschau-Abfragen, kurzes Zeitlimit bei offener Transaktion (Sperren) und ab wie vielen betroffenen Zeilen deutlich gewarnt wird.",
+    description: "Beispielzeilen, Zeitlimits und Warnschwelle.",
     keywords: ["vorschau", "zeilen", "timeout", "warnung", "schwelle", "limit"],
   },
   {
     id: "conn-timeout",
     tabId: "security",
     title: "Verbindungs-Timeout",
-    description: "Maximale Wartezeit beim Verbindungsaufbau zur Datenbank (3 bis 60 Sekunden).",
+    description: "Wartezeit beim Verbindungsaufbau (3 bis 60 Sekunden).",
     keywords: ["verbindung", "timeout", "netzwerk", "connect"],
     key: "connectionTimeout",
   },
@@ -530,7 +507,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "ssl-mode",
     tabId: "security",
     title: "Standard-SSL-Modus",
-    description: "Standardmäßige TLS/SSL-Anforderung für neue Datenbankverbindungen.",
+    description: "Gilt für neue Verbindungen.",
     keywords: ["ssl", "tls", "zertifikat", "verschlüsselung", "prefer", "require"],
     key: "sslDefaultMode",
   },
@@ -565,10 +542,11 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   },
   {
     id: "crash-reports",
-    tabId: "about",
+    tabId: "privacy",
     title: "Absturzberichte senden",
     description:
-      "Abstürze mit Fehlermeldung, Stacktrace, Version und Betriebssystem sowie Warn- und Fehlerprotokolle und die letzten Befehlsnamen an Sentry (EU) senden. Verbindungsdaten werden entfernt, SQL und Ergebnisdaten nie gesendet.",
+      "An Sentry (EU). Verbindungsdaten werden entfernt, SQL und Ergebnisse nie gesendet.",
+    info: "Gesendet werden Fehlermeldung, Stacktrace, Version, Betriebssystem, Warn- und Fehlerprotokolle und die letzten Befehlsnamen.",
     keywords: [
       "absturz",
       "crash",
@@ -583,10 +561,10 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   },
   {
     id: "usage-metrics",
-    tabId: "about",
-    title: "Nutzungs- und Leistungsdaten an Sentry senden",
-    description:
-      "Startphasen, geöffnete Bereiche mit Ladezeit, Bedienwege, aktive Zeit, Sitzungen, Dauer und Ergebnis von Datenbankbefehlen je DB-Typ (auch als Traces), Ruckler und Reaktionszeit der Oberfläche sowie regelmäßig RAM und CPU von l8db mit Betriebssystem und grober Geräteklasse an Sentry (EU) senden. Nie SQL, Tabellennamen, Verbindungsdaten oder Ergebnisse.",
+    tabId: "privacy",
+    title: "Nutzungs- und Leistungsdaten senden",
+    description: "An Sentry (EU). Nie mit SQL, Tabellennamen, Verbindungsdaten oder Ergebnissen.",
+    info: "Gesendet werden Startphasen, geöffnete Bereiche mit Ladezeit, Bedienwege, aktive Zeit, Sitzungen, Dauer und Ergebnis von Datenbankbefehlen je DB-Typ (auch als Traces), Ruckler und Reaktionszeit der Oberfläche sowie regelmäßig RAM und CPU von l8db mit Betriebssystem und grober Geräteklasse.",
     keywords: [
       "metriken",
       "beispiel",
@@ -624,10 +602,10 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   },
   {
     id: "local-usage-statistics",
-    tabId: "statistics",
+    tabId: "privacy",
     title: "Lokale Nutzungsstatistik erfassen",
-    description:
-      "Bereiche, Bedienwege, aktive Vordergrundzeit und Datenbankvorgänge dieser Installation für die letzten 32 Fenstersitzungen lokal erfassen. Ausschalten pausiert die Erfassung und behält bisherige Werte.",
+    description: "Bleibt auf diesem Gerät. Zählt die letzten 32 Fenstersitzungen.",
+    info: "Erfasst Bereiche, Bedienwege, aktive Zeit und Datenbankvorgänge. SQL, Ergebnisse, Namen, Verbindungsdaten und Fehlermeldungen werden nicht erfasst. Ausschalten pausiert und behält bisherige Werte.",
     keywords: ["statistik", "nutzung", "lokal", "sitzungen", "aktivität", "bedienwege", "leistung"],
     key: "localUsageStats",
   },
@@ -666,42 +644,50 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   },
   {
     id: "feature-videos",
-    tabId: "about",
+    tabId: "general",
     title: "Neue Features als Video",
-    description: "Wichtige Neuerungen unten rechts automatisch stumm zeigen. Jederzeit schließbar.",
+    description: "Unten rechts, stumm und jederzeit schließbar.",
     keywords: ["video", "features", "neu", "autoplay", "vorstellung"],
     key: "autoFeatureVideos",
   },
   {
     id: "blog-suggestions",
-    tabId: "about",
+    tabId: "general",
     title: "Blog-Vorschläge",
-    description:
-      "Ab und zu unten rechts einen Artikel aus dem l8db-Blog vorschlagen, wenn gerade nichts los ist.",
+    description: "Ab und zu einen Artikel aus dem l8db-Blog vorschlagen.",
     keywords: ["blog", "artikel", "tipps", "vorschläge", "lesen"],
     key: "blogSuggestions",
   },
   {
     id: "discovery",
-    tabId: "discovery",
-    title: "Funktionen entdecken",
-    description: "Passende Funktionen von l8db vorschlagen, wenn gerade nichts los ist.",
-    keywords: ["entdecken", "tipps", "hinweise", "lernen", "funktionen", "discovery", "vorschläge"],
+    tabId: "general",
+    title: "Tipps zu Funktionen",
+    description: "Passende Funktionen vorschlagen, wenn gerade nichts los ist.",
+    keywords: [
+      "funktionen entdecken",
+      "entdecken",
+      "tipps",
+      "hinweise",
+      "lernen",
+      "funktionen",
+      "discovery",
+      "vorschläge",
+    ],
     key: "discovery",
   },
   {
     id: "discovery-reset",
-    tabId: "discovery",
-    title: "Fortschritt zurücksetzen",
+    tabId: "general",
+    title: "Tipps zurücksetzen",
     description: "Genutzte Funktionen und gezeigte Hinweise vergessen.",
-    keywords: ["entdecken", "zurücksetzen", "fortschritt", "reset"],
+    keywords: ["fortschritt", "entdecken", "zurücksetzen", "fortschritt", "reset"],
   },
   {
     id: "problem-reports",
-    tabId: "reports",
+    tabId: "privacy",
     title: "Probleme automatisch melden",
     description:
-      "Erkennt Programmfehler und Bedienelemente, die nicht reagieren. Eine KI schreibt im Hintergrund den Bericht und legt ihn ohne Rückfrage als öffentliches GitHub-Issue an.",
+      "Eine KI schreibt den Bericht auf deine Kosten und legt ihn ohne Rückfrage als öffentliches GitHub-Issue an.",
     keywords: [
       "fehler",
       "bug",
@@ -716,48 +702,45 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   },
   {
     id: "problem-reports-provider",
-    tabId: "reports",
+    tabId: "privacy",
     title: "Anbieter",
     description:
-      "Erhält die technischen Signale und schreibt den Bericht. Automatisch: der zuletzt im KI-Chat genutzte Anbieter, sonst ein anderer freigegebener.",
+      "Automatisch: der zuletzt im KI-Chat genutzte Anbieter, sonst ein anderer freigegebener.",
     keywords: ["anbieter", "provider", "ki", "fehlerbericht"],
   },
   {
     id: "problem-reports-model",
-    tabId: "reports",
+    tabId: "privacy",
     title: "Modell",
-    description:
-      "Automatisch: das zuletzt im KI-Chat gewählte Modell dieses Anbieters. Ein kleines, günstiges Modell reicht.",
+    description: "Automatisch: das zuletzt im KI-Chat gewählte Modell. Ein kleines reicht.",
     keywords: ["modell", "model", "ki", "fehlerbericht", "kosten", "tokens"],
   },
   {
     id: "problem-reports-signal-error",
-    tabId: "reports",
+    tabId: "privacy",
     title: "Programmfehler",
     description: "Nicht abgefangene Fehler und abgestürzte Ansichten.",
     keywords: ["fehler", "absturz", "exception", "signal"],
   },
   {
     id: "problem-reports-signal-dead-click",
-    tabId: "reports",
+    tabId: "privacy",
     title: "Klicks ohne Reaktion",
-    description:
-      "3 Klicks auf dasselbe Bedienelement in 6 Sekunden, ohne sichtbare Änderung und ohne Hintergrundaufruf.",
+    description: "3 Klicks in 6 Sekunden ohne sichtbare Änderung.",
     keywords: ["klick", "reagiert", "nichts", "passiert", "signal"],
   },
   {
     id: "problem-reports-signal-rage-click",
-    tabId: "reports",
+    tabId: "privacy",
     title: "Hektisches Mehrfachklicken",
     description: "8 Klicks auf dasselbe Bedienelement in 3 Sekunden.",
     keywords: ["klick", "spam", "rage", "mehrfach", "signal"],
   },
   {
     id: "problem-reports-labels",
-    tabId: "reports",
+    tabId: "privacy",
     title: "Beschriftungen mitsenden",
-    description:
-      "Sichtbarer Text angeklickter Bedienelemente, höchstens 40 Zeichen. Macht Berichte genauer, kann aber Namen von Verbindungen oder Tabellen enthalten.",
+    description: "Text angeklickter Elemente. Kann Namen von Verbindungen oder Tabellen enthalten.",
     keywords: ["beschriftung", "label", "text", "datenschutz", "fehlerbericht"],
   },
   {
@@ -768,18 +751,10 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     keywords: ["release", "notes", "changelog", "änderungen", "versionen"],
   },
   {
-    id: "update-status",
-    tabId: "about",
-    title: "Updates",
-    description: "Du nutzt die aktuelle Version.",
-    keywords: [],
-  },
-  {
     id: "tour",
     tabId: "general",
     title: "Produkttour",
-    description:
-      "Kapitelweise Führung durch Verbindungen, Explorer, SQL und Einstellungen. Startet immer bei Kapitel 1.",
+    description: "Kapitelweise Führung durch die App, immer ab Kapitel 1.",
     keywords: ["tour", "anleitung", "hilfe", "einführung", "walkthrough", "tutorial"],
   },
   {
@@ -817,17 +792,16 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   {
     id: "editor-tab-completion",
     tabId: "editor",
-    title: "Tab-Vervollständigung",
-    description: "Vorschläge zusätzlich per Tab-Taste einfügen.",
-    keywords: [],
+    title: "Tab übernimmt Vorschlag",
+    description: "Vorschläge zusätzlich per Tab einfügen.",
+    keywords: ["tab-vervollständigung"],
     key: "editorTabCompletion",
   },
   {
     id: "editor-parameter-hints",
     tabId: "editor",
     title: "Parameter-Hinweise",
-    description:
-      "Beim Aufruf von Funktionen, Prozeduren und Package-Routinen die Parameter einblenden und den aktuellen hervorheben.",
+    description: "Parameter beim Aufruf von Funktionen und Prozeduren einblenden.",
     keywords: ["signatur", "parameter", "prozedur", "package"],
     key: "editorParameterHints",
   },
@@ -835,8 +809,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "editor-plsql-warnings",
     tabId: "editor",
     title: "PL/SQL-Warnungen (Oracle)",
-    description:
-      "Beim Kompilieren und bei CREATE OR REPLACE im Editor PL/SQL-Warnungen (PLW) melden. Wird über DBMS_WARNING für die Sitzung gesetzt.",
+    description: "PLW-Warnungen beim Kompilieren und bei CREATE OR REPLACE melden.",
     keywords: ["oracle", "plsql", "warnung", "plw", "kompilieren", "dbms_warning"],
     key: "oraclePlsqlWarnings",
   },
@@ -876,8 +849,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "editor-ai",
     tabId: "editor",
     title: "KI im Editor",
-    description:
-      "Ghost-Text, Bearbeiten mit ⌘I, KI-Aktionen im Kontextmenü und über Anweisungen. Nutzt den KI-Anbieter aus dem Chat.",
+    description: "Ghost-Text, Bearbeiten mit ⌘I und KI-Aktionen.",
     keywords: ["ki", "ai", "cursor", "copilot", "assistent", "inline", "llm"],
   },
   {
@@ -906,8 +878,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "editor-ai-next-edit",
     tabId: "editor",
     title: "Umbenennung weiterführen",
-    description:
-      "Nach dem Umbenennen eines Alias oder Namens die übrigen Vorkommen der Anweisung per Tab anpassen. Läuft lokal ohne KI.",
+    description: "Übrige Vorkommen der Anweisung per Tab anpassen. Lokal, ohne KI.",
     keywords: ["umbenennen", "alias", "rename", "next edit", "tab"],
   },
   {
@@ -921,8 +892,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "editor-ai-fast-model",
     tabId: "editor",
     title: "Schnelles Modell",
-    description:
-      "Kleines Modell für Ghost-Text, Kommentare und Testdaten. Leer lassen für das Standardmodell. Größere Umbauten nutzen immer das Hauptmodell.",
+    description: "Für Ghost-Text, Kommentare und Testdaten. Leer: Standardmodell.",
     keywords: ["ki", "modell", "routing", "günstig", "schnell", "tokens"],
   },
   {
@@ -938,7 +908,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "editor",
     title: "Ergebniswerte an die KI senden",
     description:
-      "Aus: Die KI sieht nur Spalten, Typen und Statistiken. An: zusätzlich einige Beispielzeilen (maskierte Spalten bleiben maskiert).",
+      "Aus: nur Spalten, Typen und Statistiken. An: auch Beispielzeilen, maskierte Spalten bleiben maskiert.",
     keywords: ["ki", "datenschutz", "privacy", "werte", "ergebnis"],
   },
   {
@@ -1071,9 +1041,10 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   {
     id: "editor-keymap",
     tabId: "editor",
-    title: "Tastaturmodus",
-    description: "Vim wird erst beim Aktivieren nachgeladen und gilt für alle SQL-Editoren.",
-    keywords: [],
+    title: "Vim-Modus",
+    description: "Gilt für alle SQL-Editoren.",
+    info: "Mit Statuszeile (NORMAL, INSERT, VISUAL) und Befehlszeile: :w speichert, :q schließt den Tab, :wq beides.",
+    keywords: ["tastaturmodus"],
     key: "editorKeymap",
   },
   {
@@ -1128,8 +1099,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "editor-blank-line-terminator",
     tabId: "editor",
     title: "Leerzeile beendet Statement",
-    description:
-      "Ausführen am Cursor und die Statement-Übersicht trennen Statements auch an Leerzeilen, nie innerhalb von PL/SQL-Blöcken.",
+    description: "Statements auch an Leerzeilen trennen, nie innerhalb von PL/SQL-Blöcken.",
     keywords: ["leerzeile", "statement", "cursor", "ausführen", "sql*plus", "toad"],
     key: "editorBlankLineTerminator",
   },
@@ -1145,31 +1115,31 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "collect-cell-edits",
     tabId: "data",
     title: "Zelländerungen sammeln",
-    description: "Änderungen im Raster erst lokal vormerken und gesammelt übernehmen.",
+    description: "Änderungen im Raster vormerken und gesammelt übernehmen.",
     keywords: ["staging", "vormerken", "übernehmen", "commit", "produktion", "tableplus"],
     key: "collectCellEdits",
   },
   {
     id: "table-tabs",
-    tabId: "general",
-    title: "Tabbar für Tabellen & Views",
+    tabId: "data",
+    title: "Tabs für Tabellen & Views",
     description: "Sichtbare Tabs für Tabellen und Views festlegen.",
-    keywords: ["tabs", "tabbar", "sichtbar"],
+    keywords: ["tabbar", "tabs", "tabbar", "sichtbar"],
     key: "hiddenTableDetailTabs",
   },
   {
     id: "portable-workspace",
-    tabId: "general",
-    title: "Portable Arbeitsumgebung",
-    description: "Einstellungen, Tastenkürzel und Layouts als JSON übertragen.",
-    keywords: ["export", "import", "übertragen", "backup"],
+    tabId: "cloud",
+    title: "Export & Import",
+    description: "Einstellungen, Tastenkürzel und Layouts als JSON-Datei.",
+    keywords: ["portable arbeitsumgebung", "export", "import", "übertragen", "backup"],
   },
   {
     id: "sync",
-    tabId: "general",
+    tabId: "cloud",
     title: "Synchronisation",
     description:
-      "Verbindungen, Abfragen, Snippets und Einstellungen per WebDAV oder GitHub Gist zwischen Rechnern abgleichen.",
+      "Verbindungen, Abfragen, Snippets und Einstellungen zwischen deinen Rechnern abgleichen.",
     keywords: [
       "sync",
       "cloud",
@@ -1183,18 +1153,28 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   },
   {
     id: "team",
-    tabId: "general",
-    title: "Team-Verbindungen",
-    description:
-      "Verbindungen, die die IT als connections.json im Ordner .l8db hinterlegt, automatisch übernehmen.",
-    keywords: ["team", "firma", "unternehmen", "verbindungen", "admin", "datei", "json", "appdata"],
+    tabId: "cloud",
+    title: "Team-Datei",
+    description: "Verbindungen aus der connections.json deiner IT.",
+    keywords: [
+      "team-verbindungen",
+      "team",
+      "firma",
+      "unternehmen",
+      "verbindungen",
+      "admin",
+      "datei",
+      "json",
+      "appdata",
+    ],
   },
   {
     id: "team-server",
     tabId: "cloud",
     title: "Team-Server",
-    description: "Verbindungen und Dashboards vom eigenen l8db-Server der Firma beziehen.",
+    description: "Verbindungen und Dashboards vom l8db-Server deiner Firma.",
     keywords: [
+      "l8db cloud",
       "team",
       "server",
       "cloud",
@@ -1211,10 +1191,9 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   },
   {
     id: "team-workspaces",
-    tabId: "general",
+    tabId: "cloud",
     title: "Team-Workspaces",
-    description:
-      "Eigener Server für gemeinsame Verbindungen, Rechte, SQL-Abfragen, Freigaben und Audit.",
+    description: "Gemeinsame Abfragen, Rechte und Freigaben auf einem eigenen Server.",
     keywords: [
       "workspace",
       "team",
@@ -1228,7 +1207,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   },
   {
     id: "sync-secrets",
-    tabId: "general",
+    tabId: "cloud",
     title: "Passwörter synchronisieren",
     description:
       "Verbindungspasswörter nur Ende-zu-Ende-verschlüsselt mit einer eigenen Sync-Passphrase übertragen.",
@@ -1236,7 +1215,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   },
   {
     id: "sync-auto",
-    tabId: "general",
+    tabId: "cloud",
     title: "Automatisch synchronisieren",
     description: "Optional in festen Abständen und beim Start synchronisieren.",
     keywords: ["auto", "intervall", "sync", "start"],
@@ -1293,8 +1272,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "shortcut-hints",
     tabId: "hotkeys",
     title: "Tastenkürzel-Tipps",
-    description:
-      "Klickst du öfter auf eine Aktion, die auch ein Tastenkürzel hat, zeigt l8db ab und zu einen kurzen Hinweis. Höchstens alle zehn Minuten und nie für Kürzel, die du schon nutzt.",
+    description: "Kurzer Hinweis, wenn eine oft geklickte Aktion ein Kürzel hat.",
     keywords: ["tipp", "hinweis", "shortcut missed", "key promoter", "lernen", "tastatur"],
     key: "shortcutHints",
   },

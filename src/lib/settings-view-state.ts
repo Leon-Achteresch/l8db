@@ -9,6 +9,14 @@ interface SettingsViewState {
   setModifiedOnly: (modifiedOnly: boolean) => void;
 }
 
+const MOVED_TABS = new Map([
+  ["discovery", "general"],
+  ["reports", "privacy"],
+  ["statistics", "privacy"],
+]);
+
+export const resolveSettingsTab = (tab: string) => MOVED_TABS.get(tab) ?? tab;
+
 export const useSettingsViewState = create<SettingsViewState>((set) => ({
   category: "general",
   query: "",

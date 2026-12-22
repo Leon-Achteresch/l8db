@@ -73,7 +73,7 @@ test("die Einstellung ist optional, standardmäßig aus und im Katalog auffindba
   expect(useSettingsStore.getState().filterBarSorting).toBe(false);
   const entry = SETTINGS_CATALOG.find((item) => item.id === "filter-bar-sorting");
   expect(entry?.key).toBe("filterBarSorting");
-  expect(entry?.tabId).toBe("appearance");
+  expect(entry?.tabId).toBe("data");
   expect(NEW_FEATURES["settings.appearance.filter-sorting"]).toBeDefined();
 });
 
