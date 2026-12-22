@@ -212,7 +212,7 @@ type OracleConn = Arc<std::sync::Mutex<oracle::Connection>>;
 
 enum TransactionEntry {
     Pg(Arc<super::execution::PgSession>, super::connection::PgTls),
-    Oracle(OracleConn),
+    Oracle(OracleConn, Option<Arc<oracle::EditorSession>>),
     Generic(Generic),
     Dynamo(Box<super::dynamodb::DynamoTx>),
     Convex(Box<super::convex::ConvexTx>),
@@ -768,10 +768,28 @@ impl TransactionManager {
         database: Option<&str>,
         pool_state: &PoolState,
     ) -> Result<String, String> {
+        self.begin_session(kind, connection_string, database, pool_state, false)
+            .await
+    }
+
+    pub async fn begin_session(
+        &self,
+        kind: DatabaseKind,
+        connection_string: &str,
+        database: Option<&str>,
+        pool_state: &PoolState,
+        editor_session: bool,
+    ) -> Result<String, String> {
         let output = Messages::default();
         let entry = server_output::capture(
             output.clone(),
-            Self::open(kind, connection_string, database, pool_state),
+            Self::open(
+                kind,
+                connection_string,
+                database,
+                pool_state,
+                editor_session,
+            ),
         )
         .await?;
         Ok(self.insert_entry(entry, output).await)
@@ -782,6 +800,7 @@ impl TransactionManager {
         connection_string: &str,
         database: Option<&str>,
         pool_state: &PoolState,
+        editor_session: bool,
     ) -> Result<TransactionEntry, String> {
         match kind {
             DatabaseKind::Postgres => {}
@@ -789,12 +808,8 @@ impl TransactionManager {
                 let key = super::connection::connection_key(connection_string, database);
                 let adapter =
                     oracle::OracleAdapter::new(connection_string, pool_state.clone(), key)?;
-                let mut conn = adapter.open_connection().await?;
-                oracle::tx_begin(
-                    conn.get_mut()
-                        .map_err(|_| "Oracle-Verbindung ist blockiert")?,
-                );
-                return Ok(TransactionEntry::Oracle(Arc::new(conn)));
+                let (conn, session) = adapter.open_transaction(editor_session).await?;
+                return Ok(TransactionEntry::Oracle(Arc::new(conn), session));
             }
             DatabaseKind::Dynamodb => {
                 let key = super::connection::connection_key(connection_string, database);
@@ -888,7 +903,7 @@ impl TransactionManager {
             return Err("Ungültiges Oracle-Zeitlimit".into());
         }
         match &*self.entry(tx_id).await? {
-            TransactionEntry::Oracle(c) => {
+            TransactionEntry::Oracle(c, _) => {
                 ora(c.clone(), move |c| {
                     c.set_call_timeout(Some(std::time::Duration::from_millis(milliseconds)))
                         .map_err(|e| e.to_string())
@@ -905,22 +920,29 @@ impl TransactionManager {
         sql: &str,
         binds: &[super::BindVariable],
     ) -> Result<super::BoundResult, String> {
-        let TransactionEntry::Oracle(c) = &*self.entry(tx_id).await? else {
+        let TransactionEntry::Oracle(c, session) = &*self.entry(tx_id).await? else {
             return Err(super::unsupported("SQL*Plus-Bindvariablen"));
         };
+        let session = session.clone();
         let sql = sql.to_string();
         let binds = binds.to_vec();
         let limit = super::execution::row_limit();
         let call = oracle::CallGuard::current("transaction");
         ora(c.clone(), move |c| {
-            call.run(c, |c| oracle::execute_binds(c, &sql, &binds, limit))
+            call.run(c, |c| {
+                let run = || oracle::execute_binds(c, &sql, &binds, limit);
+                match session {
+                    Some(session) => session.follow(c, &sql, run),
+                    None => run(),
+                }
+            })
         })
         .await
     }
 
     pub async fn oracle_changes(&self, tx_id: &str) -> Result<Vec<oracle::TxTableChanges>, String> {
         match &*self.entry(tx_id).await? {
-            TransactionEntry::Oracle(c) => ora(c.clone(), |c| oracle::tx_table_changes(c)).await,
+            TransactionEntry::Oracle(c, _) => ora(c.clone(), |c| oracle::tx_table_changes(c)).await,
             _ => Err("Datenbank-Diff gibt es nur für Oracle-Transaktionen".into()),
         }
     }
@@ -928,7 +950,7 @@ impl TransactionManager {
     pub async fn server_output(&self, tx_id: &str) -> Result<Vec<ServerMessage>, String> {
         let (entry, output) = self.tx(tx_id).await?;
         let mut messages = output.take();
-        if let TransactionEntry::Oracle(c) = &*entry {
+        if let TransactionEntry::Oracle(c, _) = &*entry {
             let lines = ora(c.clone(), |c| oracle::read_output(c)).await?;
             messages.extend(oracle::output_messages(lines));
         }
@@ -943,11 +965,15 @@ impl TransactionManager {
     async fn run(&self, entry: Arc<TransactionEntry>, sql: &str) -> Result<QueryResult, String> {
         let (session, ssl) = match &*entry {
             TransactionEntry::Pg(c, ssl) => (c, ssl.clone()),
-            TransactionEntry::Oracle(c) => {
+            TransactionEntry::Oracle(c, session) => {
                 let sql = sql.to_string();
+                let session = session.clone();
                 let call = oracle::CallGuard::current("transaction");
                 return ora(c.clone(), move |c| {
-                    call.run(c, |c| oracle::tx_execute(c, &sql))
+                    call.run(c, |c| match session {
+                        Some(session) => session.follow(c, &sql, || oracle::tx_execute(c, &sql)),
+                        None => oracle::tx_execute(c, &sql),
+                    })
                 })
                 .await;
             }
@@ -977,7 +1003,7 @@ impl TransactionManager {
         let entry = self.entry(tx_id).await?;
         let conn = match &*entry {
             TransactionEntry::Pg(c, _) => c,
-            TransactionEntry::Oracle(c) => {
+            TransactionEntry::Oracle(c, _) => {
                 let (schema, table, ctid, updates) = (
                     schema.to_string(),
                     table.to_string(),
@@ -1033,7 +1059,7 @@ impl TransactionManager {
         let entry = self.entry(tx_id).await?;
         let conn = match &*entry {
             TransactionEntry::Pg(c, _) => c,
-            TransactionEntry::Oracle(c) => {
+            TransactionEntry::Oracle(c, _) => {
                 let (schema, table, values) =
                     (schema.to_string(), table.to_string(), values.clone());
                 return ora(c.clone(), move |c| {
@@ -1091,7 +1117,7 @@ impl TransactionManager {
         let entry = self.entry(tx_id).await?;
         let conn = match &*entry {
             TransactionEntry::Pg(c, _) => c,
-            TransactionEntry::Oracle(c) => {
+            TransactionEntry::Oracle(c, _) => {
                 let (schema, table, ctid) =
                     (schema.to_string(), table.to_string(), ctid.to_string());
                 return ora(c.clone(), move |c| {
@@ -1186,7 +1212,7 @@ impl TransactionManager {
         let entry = self.entry(tx_id).await?;
         let conn = match &*entry {
             TransactionEntry::Pg(c, _) => c,
-            TransactionEntry::Oracle(c) => {
+            TransactionEntry::Oracle(c, _) => {
                 let (schema, table, ctid) =
                     (schema.to_string(), table.to_string(), ctid.to_string());
                 return ora(c.clone(), move |c| {
@@ -1281,7 +1307,7 @@ impl TransactionManager {
                 }
                 .map(|sql| sql.map(|sql| (sql, Vec::new())))
             }
-            TransactionEntry::Oracle(c) => {
+            TransactionEntry::Oracle(c, _) => {
                 let (schema, table, change) =
                     (schema.to_string(), table.to_string(), change.clone());
                 ora(c.clone(), move |c| {
@@ -1354,7 +1380,7 @@ impl TransactionManager {
                 conn.simple_query("COMMIT").await.map_err(map_pg_err)?;
                 Ok(())
             }
-            TransactionEntry::Oracle(c) => ora(c.clone(), |c| oracle::tx_finish(c, true)).await,
+            TransactionEntry::Oracle(c, _) => ora(c.clone(), |c| oracle::tx_finish(c, true)).await,
             TransactionEntry::Generic(g) => g.session.lock().await.commit().await,
             TransactionEntry::Dynamo(d) => d.commit().await,
             TransactionEntry::Convex(c) => c.commit().await,
@@ -1374,7 +1400,7 @@ impl TransactionManager {
                     _ => Ok(()),
                 }
             }
-            TransactionEntry::Oracle(c) => ora(c.clone(), |c| oracle::tx_finish(c, false)).await,
+            TransactionEntry::Oracle(c, _) => ora(c.clone(), |c| oracle::tx_finish(c, false)).await,
             TransactionEntry::Generic(g) => g.session.lock().await.rollback().await,
             TransactionEntry::Dynamo(d) => d.rollback().await,
             TransactionEntry::Convex(c) => c.rollback().await,
@@ -2387,6 +2413,184 @@ mod tests {
         assert_eq!(output[4499].message, "Zeile 4500");
         assert!(tx.server_output(&id).await.unwrap().is_empty());
         tx.rollback(&id).await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn oracle_transactions_follow_the_editor_schema() {
+        let (Ok(url), Ok(admin_url)) = (
+            std::env::var("L8DB_SMOKE_ORACLE_URL"),
+            std::env::var("L8DB_SMOKE_ORACLE_ADMIN_URL"),
+        ) else {
+            panic!("Lab fehlt: L8DB_SMOKE_ORACLE_URL und L8DB_SMOKE_ORACLE_ADMIN_URL");
+        };
+        let kind = DatabaseKind::Oracle;
+        let pool = super::super::pool::create_pool_state();
+        let open = |url: &str| {
+            super::super::create_adapter_from_string(kind, url, None, pool.clone()).unwrap()
+        };
+        let admin = open(&admin_url);
+        let (own, other) = ("L8DB_SESSION_A", "L8DB_SESSION_B");
+        for user in [own, other] {
+            let _ = admin
+                .execute_query(&format!("DROP USER {user} CASCADE"))
+                .await;
+            for sql in [
+                format!("CREATE USER {user} IDENTIFIED BY l8dbtest QUOTA UNLIMITED ON USERS"),
+                format!("GRANT CREATE SESSION TO {user}"),
+                format!("CREATE TABLE {user}.ORDERS (ID NUMBER, V VARCHAR2(20))"),
+                format!("INSERT INTO {user}.ORDERS VALUES (1, 'alt')"),
+            ] {
+                admin.execute_query(&sql).await.unwrap();
+            }
+        }
+        admin
+            .execute_query(&format!("GRANT SELECT, UPDATE ON {other}.ORDERS TO {own}"))
+            .await
+            .unwrap();
+        let (_, host) = url.rsplit_once('@').unwrap();
+        let url = format!("oracle://{own}:l8dbtest@{host}");
+        let editor = open(&url);
+        let tx = create_transaction_state();
+        let value = |schema: &'static str| {
+            let admin = &admin;
+            async move {
+                admin
+                    .execute_query(&format!("SELECT V FROM {schema}.ORDERS"))
+                    .await
+                    .unwrap()
+                    .rows[0]["V"]
+                    .as_str()
+                    .unwrap()
+                    .to_string()
+            }
+        };
+        let update = |editor_session: bool, text: &'static str| {
+            let (tx, url, pool) = (&tx, &url, &pool);
+            async move {
+                let id = tx
+                    .begin_session(kind, url, None, pool, editor_session)
+                    .await?;
+                tx.execute(&id, &format!("UPDATE ORDERS SET V = '{text}'"))
+                    .await?;
+                tx.commit(&id).await
+            }
+        };
+
+        editor
+            .execute_query(&format!(
+                "/* Schema */ ALTER SESSION SET CURRENT_SCHEMA = {other}"
+            ))
+            .await
+            .unwrap();
+        editor
+            .execute_query("ALTER SESSION SET NLS_NUMERIC_CHARACTERS = ',.'")
+            .await
+            .unwrap();
+        update(false, "ohne").await.unwrap();
+        assert_eq!(
+            (value(own).await, value(other).await),
+            ("ohne".to_string(), "alt".to_string())
+        );
+        update(true, "mit").await.unwrap();
+        assert_eq!(
+            (value(own).await, value(other).await),
+            ("ohne".to_string(), "mit".to_string())
+        );
+
+        let id = tx
+            .begin_session(kind, &url, None, &pool, true)
+            .await
+            .unwrap();
+        let number = tx
+            .execute(&id, "SELECT TO_CHAR(1.5) AS N FROM dual")
+            .await
+            .unwrap();
+        assert_eq!(number.rows[0]["N"], "1.5");
+        tx.execute(&id, &format!("ALTER SESSION SET CURRENT_SCHEMA = {own}"))
+            .await
+            .unwrap();
+        tx.rollback(&id).await.unwrap();
+        let seen = editor.execute_query("SELECT V FROM ORDERS").await.unwrap();
+        assert_eq!(seen.rows[0]["V"], "ohne");
+        update(true, "danach").await.unwrap();
+        assert_eq!(
+            (value(own).await, value(other).await),
+            ("danach".to_string(), "mit".to_string())
+        );
+
+        let current = "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') AS S FROM dual";
+        let switch = |schema: &str| {
+            format!("BEGIN EXECUTE IMMEDIATE 'ALTER SESSION SET CURRENT_SCHEMA = {schema}'; END;")
+        };
+        let id = tx
+            .begin_session(kind, &url, None, &pool, true)
+            .await
+            .unwrap();
+        tx.execute(&id, &switch(other)).await.unwrap();
+        tx.commit(&id).await.unwrap();
+        let seen = editor.execute_query(current).await.unwrap();
+        assert_eq!(seen.rows[0]["S"], other);
+        update(true, "block").await.unwrap();
+        assert_eq!(value(other).await, "block");
+        editor.execute_query(&switch(own)).await.unwrap();
+        update(true, "zurück").await.unwrap();
+        assert_eq!(
+            (value(own).await, value(other).await),
+            ("zurück".to_string(), "block".to_string())
+        );
+
+        for sql in [
+            format!("ALTER SESSION SET NLS_SORT = BINARY CURRENT_SCHEMA = {other}"),
+            "ALTER SESSION SET NLS_SORT = GERMAN".to_string(),
+        ] {
+            editor.execute_query(&sql).await.unwrap();
+        }
+        update(true, "mehrere").await.unwrap();
+        assert_eq!(value(other).await, "mehrere");
+
+        let sid = editor
+            .execute_query("SELECT SYS_CONTEXT('USERENV', 'SID') AS S FROM dual")
+            .await
+            .unwrap()
+            .rows[0]["S"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        admin
+            .execute_query(&format!("DROP USER {other} CASCADE"))
+            .await
+            .unwrap();
+        let error = update(true, "falsch").await.unwrap_err();
+        assert!(error.contains("CURRENT_SCHEMA"), "{error}");
+        assert_eq!(value(own).await, "zurück");
+        admin
+            .execute_query(&format!(
+                "BEGIN FOR s IN (SELECT sid, serial# FROM v$session WHERE sid = {sid}) LOOP EXECUTE IMMEDIATE 'ALTER SYSTEM KILL SESSION ''' || s.sid || ',' || s.serial# || ''' IMMEDIATE'; END LOOP; END;"
+            ))
+            .await
+            .unwrap();
+        editor.execute_query(current).await.unwrap_err();
+        let error = editor
+            .execute_query("UPDATE ORDERS SET V = 'falsch'")
+            .await
+            .unwrap_err();
+        assert!(error.contains("CURRENT_SCHEMA"), "{error}");
+        editor
+            .execute_query(&format!("ALTER SESSION SET CURRENT_SCHEMA = {own}"))
+            .await
+            .unwrap();
+        let seen = editor.execute_query(current).await.unwrap();
+        assert_eq!(seen.rows[0]["S"], own);
+        update(true, "repariert").await.unwrap();
+        assert_eq!(value(own).await, "repariert");
+        pool.remove_connection(&super::super::connection::connection_key(&url, None))
+            .await;
+        drop(editor);
+        admin
+            .execute_query(&format!("DROP USER {own} CASCADE"))
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

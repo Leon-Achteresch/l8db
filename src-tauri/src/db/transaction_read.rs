@@ -50,7 +50,7 @@ impl TransactionManager {
             _ => where_clause(request.filter.as_deref(), request.allow_raw)?,
         };
         match &*entry {
-            TransactionEntry::Oracle(c) => {
+            TransactionEntry::Oracle(c, _) => {
                 ora(c.clone(), move |c| oracle::tx_fetch_rows(c, &request)).await
             }
             TransactionEntry::Convex(c) => {
@@ -157,7 +157,7 @@ impl TransactionManager {
             _ => where_clause(filter, allow_raw)?,
         };
         match &*entry {
-            TransactionEntry::Oracle(c) => {
+            TransactionEntry::Oracle(c, _) => {
                 let sql = format!(
                     "SELECT COUNT(*) AS N FROM {}.{}{}",
                     oracle::quote(schema),
@@ -216,9 +216,11 @@ impl TransactionManager {
         sql: String,
     ) -> Result<Vec<serde_json::Value>, String> {
         match entry {
-            TransactionEntry::Oracle(c) => Ok(ora(c.clone(), move |c| oracle::tx_execute(c, &sql))
-                .await?
-                .rows),
+            TransactionEntry::Oracle(c, _) => {
+                Ok(ora(c.clone(), move |c| oracle::tx_execute(c, &sql))
+                    .await?
+                    .rows)
+            }
             TransactionEntry::Generic(g) => Ok(g.execute(&sql).await?.rows),
             _ => Err("Zeilenanzahl konnte nicht gelesen werden".to_string()),
         }
@@ -260,7 +262,7 @@ impl TransactionManager {
             }
         }
         let capped = match &*entry {
-            TransactionEntry::Oracle(_) => Some((
+            TransactionEntry::Oracle(..) => Some((
                 DatabaseKind::Oracle,
                 format!("{}.{}", oracle::quote(schema), oracle::quote(table)),
             )),

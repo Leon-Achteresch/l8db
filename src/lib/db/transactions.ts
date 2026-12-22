@@ -7,8 +7,9 @@ export async function beginTransaction(
   kind: DatabaseKind,
   connectionString: string,
   database?: string,
+  editorSession?: boolean,
 ): Promise<string> {
-  return invoke("begin_transaction", { kind, connectionString, database });
+  return invoke("begin_transaction", { kind, connectionString, database, editorSession });
 }
 
 export async function executeInTransaction(

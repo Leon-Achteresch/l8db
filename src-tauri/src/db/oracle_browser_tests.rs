@@ -107,6 +107,7 @@ pub(crate) async fn dispatch(
             a(x, "kind")?,
             a(x, "connectionString")?,
             a(x, "database")?,
+            a(x, "editorSession")?,
             st(&pool),
             st(&tx),
             a(x, "options")?,

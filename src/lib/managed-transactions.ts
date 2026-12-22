@@ -52,6 +52,7 @@ export function ensureManagedTransaction(
       connection.kind,
       effectiveConnectionString(connection),
       database ?? undefined,
+      scope.type !== "table",
     )
       .then((txId) => {
         const tx: ActiveTransaction = {

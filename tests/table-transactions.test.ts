@@ -126,6 +126,15 @@ describe("table transactions", () => {
     expect(calls.filter((call) => call.command === "begin_transaction")).toHaveLength(2);
   });
 
+  test("only SQL transactions take over the editor session", async () => {
+    const editorSession = () =>
+      calls.findLast((call) => call.command === "begin_transaction")?.args;
+    await edit("A");
+    expect(editorSession()?.editorSession).toBe(false);
+    await ensureManagedTransaction(connection(), null, { type: "query" });
+    expect(editorSession()?.editorSession).toBe(true);
+  });
+
   test("database and schema are part of the transaction identity", async () => {
     const first = await edit("A", "one");
     const second = await edit("A", "two");

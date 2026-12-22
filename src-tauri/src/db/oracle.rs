@@ -2027,6 +2027,33 @@ impl OracleAdapter {
         .map_err(|e| format!("Oracle-Task fehlgeschlagen: {e}"))?
     }
 
+    pub(crate) async fn open_transaction(
+        &self,
+        editor_session: bool,
+    ) -> Result<(Mutex<Connection>, Option<Arc<EditorSession>>), String> {
+        let session = match editor_session {
+            true => Some(self.session_init().await?),
+            false => None,
+        };
+        let mut conn = self.open_raw().await?;
+        tokio::task::spawn_blocking(move || {
+            if let Some(init) = session.as_ref().filter(|init| !init.is_empty()) {
+                init.apply(&conn)?;
+                conn.execute(NLS_SESSION, &[]).map_err(map_err)?;
+            }
+            tx_begin(&mut conn);
+            let session = session.map(|init| {
+                Arc::new(EditorSession {
+                    init,
+                    schema: Mutex::new(None),
+                })
+            });
+            Ok((Mutex::new(conn), session))
+        })
+        .await
+        .map_err(|e| format!("Oracle-Task fehlgeschlagen: {e}"))?
+    }
+
     async fn conn(&self) -> Result<Arc<Mutex<(Connection, Instant)>>, String> {
         self.pool_state
             .shared(&self.key, || async {
@@ -2112,6 +2139,26 @@ impl OracleAdapter {
         T: Send + 'static,
         F: FnOnce(&Connection) -> Result<T, String> + Send + 'static,
     {
+        self.run_session(true, f).await
+    }
+
+    async fn run_statement<T, F>(&self, statement: String, f: F) -> Result<T, String>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Connection) -> Result<T, String> + Send + 'static,
+    {
+        let init = self.session_init().await?;
+        self.run_session(session_setting_key(&statement).is_none(), move |c| {
+            init.follow(c, &init.schema, &statement, || f(c)).0
+        })
+        .await
+    }
+
+    async fn run_session<T, F>(&self, sync: bool, f: F) -> Result<T, String>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Connection) -> Result<T, String> + Send + 'static,
+    {
         let conn = self.conn().await?;
         let init = self.session_init().await?;
         let login = self.login();
@@ -2124,6 +2171,9 @@ impl OracleAdapter {
             if guard.1.elapsed() > IDLE_CHECK_AFTER && !alive(&guard.0) {
                 guard.0 = init.reopen(&login)?;
                 init.notice(RECONNECTED);
+            }
+            if sync {
+                init.sync(&guard.0)?;
             }
             let wanted = super::oracle_warnings::current();
             if let Ok(mut applied) = init.warnings.lock() {
@@ -2418,7 +2468,7 @@ impl OracleAdapter {
         let warnings =
             super::oracle_warnings::current().enabled() || init.has("SET PLSQL_WARNINGS");
         let (count, warning) = self
-            .run(move |c| {
+            .run_statement(sql.clone(), move |c| {
                 let count = super::sql_log::logged(
                     "execute",
                     &sql,
@@ -2837,7 +2887,7 @@ async fn execute_one(adapter: &OracleAdapter, sql: &str) -> Result<QueryResult, 
         let limit = super::execution::row_limit();
         let block = statement.clone();
         let implicit = adapter
-            .run(move |c| {
+            .run_statement(statement, move |c| {
                 super::sql_log::logged(
                     "execute",
                     &block,
@@ -2868,11 +2918,7 @@ async fn execute_one(adapter: &OracleAdapter, sql: &str) -> Result<QueryResult, 
             truncated: false,
         });
     }
-    let setting = session_setting_key(&statement).map(|_| statement.clone());
     let affected = adapter.exec(statement).await?;
-    if let Some(setting) = setting {
-        adapter.session_init().await?.remember_statement(&setting);
-    }
     Ok(QueryResult {
         columns: vec![],
         rows: vec![],
@@ -3229,7 +3275,7 @@ impl DatabaseAdapter for OracleAdapter {
         let (statement, indexes) = sql::bind_statement(sql, params.len())?;
         let values = params.to_vec();
         let limit = super::execution::row_limit();
-        self.run(move |conn| {
+        self.run_statement(statement.clone(), move |conn| {
             let names: Vec<String> = indexes
                 .iter()
                 .map(|index| format!("l8db_{index}"))
@@ -3293,7 +3339,7 @@ impl DatabaseAdapter for OracleAdapter {
         let sql = sql.to_string();
         let binds = binds.to_vec();
         let limit = super::execution::row_limit();
-        self.run(move |c| execute_binds(c, &sql, &binds, limit))
+        self.run_statement(sql.clone(), move |c| execute_binds(c, &sql, &binds, limit))
             .await
     }
 
@@ -4538,8 +4584,11 @@ impl DatabaseAdapter for OracleAdapter {
                 .await;
         }
         let mut conn = self.open_raw().await?;
+        let init = self.session_init().await?;
         tokio::task::spawn_blocking(move || {
-            let result = plan::analyze(&mut conn, &statement);
+            let result = init
+                .apply(&conn)
+                .and_then(|()| plan::analyze(&mut conn, &statement));
             let _ = conn.close();
             result
         })
@@ -4957,6 +5006,7 @@ fn compile_rank(object_type: &str) -> u8 {
 const RECONNECTED: &str = "Die Oracle-Sitzung wurde neu aufgebaut. Paketvariablen, temporäre Tabellen und offene Cursor der alten Sitzung sind verloren; Sitzungseinstellungen wurden wiederhergestellt.";
 
 const MAX_SESSION_SETTINGS: usize = 64;
+const MAX_SESSION_STATEMENT: usize = 16_384;
 
 const PROBE_TTL: Duration = Duration::from_secs(300);
 
@@ -4966,9 +5016,125 @@ pub(crate) struct SessionInit {
     notices: Mutex<Vec<String>>,
     warnings: Mutex<Option<super::oracle_warnings::PlsqlWarnings>>,
     touched: std::sync::atomic::AtomicBool,
+    stale: std::sync::atomic::AtomicBool,
+    schema: Mutex<Option<String>>,
+}
+
+pub(crate) struct EditorSession {
+    init: Arc<SessionInit>,
+    schema: Mutex<Option<String>>,
+}
+
+impl EditorSession {
+    pub(crate) fn follow<T>(
+        &self,
+        c: &Connection,
+        statement: &str,
+        f: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        let (result, changed) = self
+            .init
+            .follow(c, &self.schema, &single_statement(statement), f);
+        if changed {
+            self.init
+                .stale
+                .store(true, std::sync::atomic::Ordering::Release);
+        }
+        result
+    }
+}
+
+fn current_schema(c: &Connection) -> Result<String, String> {
+    c.query_row_as(
+        "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM dual",
+        &[],
+    )
+    .map_err(map_err)
+}
+
+fn store_schema(known: &Mutex<Option<String>>, schema: Option<String>) {
+    if let Ok(mut known) = known.lock() {
+        *known = schema;
+    }
 }
 
 impl SessionInit {
+    fn is_empty(&self) -> bool {
+        self.settings
+            .lock()
+            .is_ok_and(|settings| settings.is_empty())
+    }
+
+    fn apply(&self, conn: &Connection) -> Result<(), String> {
+        let settings = self
+            .settings
+            .lock()
+            .map_err(|_| "Oracle-Sitzungseinstellungen sind blockiert".to_string())?
+            .clone();
+        for (_, sql) in settings {
+            conn.execute(&sql, &[]).map_err(|e| {
+                format!(
+                    "Abgebrochen, weil diese Sitzungseinstellung nicht übernommen werden konnte: {sql}\n{}\nSetze sie mit ALTER SESSION neu.",
+                    map_err(e)
+                )
+            })?;
+        }
+        Ok(())
+    }
+
+    fn sync(&self, conn: &Connection) -> Result<(), String> {
+        use std::sync::atomic::Ordering::{AcqRel, Release};
+        if !self.stale.swap(false, AcqRel) {
+            return Ok(());
+        }
+        store_schema(&self.schema, None);
+        self.apply(conn)
+            .inspect_err(|_| self.stale.store(true, Release))
+    }
+
+    fn follow<T>(
+        &self,
+        c: &Connection,
+        known: &Mutex<Option<String>>,
+        statement: &str,
+        f: impl FnOnce() -> Result<T, String>,
+    ) -> (Result<T, String>, bool) {
+        let setting = session_setting_key(statement).is_some();
+        if !setting
+            && !matches!(
+                sql::first_word(statement).as_str(),
+                "BEGIN" | "DECLARE" | "CALL"
+            )
+        {
+            return (f(), false);
+        }
+        let before = match known.lock().ok().and_then(|known| known.clone()) {
+            Some(schema) => schema,
+            None => match current_schema(c) {
+                Ok(schema) => schema,
+                Err(error) => return (Err(error), false),
+            },
+        };
+        let result = f();
+        let mut changed = setting && result.is_ok();
+        if changed {
+            self.remember_statement(statement);
+        }
+        let after = current_schema(c).ok();
+        if let Some(schema) = after.as_ref().filter(|schema| **schema != before) {
+            self.remember(
+                "SET CURRENT_SCHEMA",
+                Some(format!(
+                    "ALTER SESSION SET CURRENT_SCHEMA = {}",
+                    quote(schema)
+                )),
+            );
+            changed = true;
+        }
+        store_schema(known, after);
+        (result, changed)
+    }
+
     fn remember(&self, key: &str, sql: Option<String>) {
         let Ok(mut settings) = self.settings.lock() else {
             return;
@@ -4997,19 +5163,18 @@ impl SessionInit {
     }
 
     fn plain(&self) -> bool {
-        !self.touched.load(std::sync::atomic::Ordering::Relaxed)
-            && self
-                .settings
-                .lock()
-                .is_ok_and(|settings| settings.is_empty())
+        !self.touched.load(std::sync::atomic::Ordering::Relaxed) && self.is_empty()
     }
 
     fn reopen(&self, login: &Login) -> Result<Connection, String> {
         let conn = connect_sync(&login.user, &login.password, &login.connect_string)?;
         let settings = self.settings.lock().map(|s| s.clone()).unwrap_or_default();
         for (_, sql) in settings {
-            let _ = conn.execute(&sql, &[]);
+            if conn.execute(&sql, &[]).is_err() {
+                self.stale.store(true, std::sync::atomic::Ordering::Release);
+            }
         }
+        store_schema(&self.schema, None);
         if let Ok(mut applied) = self.warnings.lock() {
             *applied = None;
         }
@@ -5039,11 +5204,13 @@ impl SessionInit {
 }
 
 fn session_setting_key(statement: &str) -> Option<String> {
-    let words: Vec<String> = statement
-        .split(|c: char| c.is_whitespace() || c == '=')
-        .filter(|w| !w.is_empty())
+    if statement.len() > MAX_SESSION_STATEMENT {
+        return None;
+    }
+    let words: Vec<String> = sql::tokens(statement)
+        .into_iter()
         .take(4)
-        .map(str::to_uppercase)
+        .map(|token| statement[token].to_uppercase())
         .collect();
     match words.as_slice() {
         [a, s, set, param, ..] if a == "ALTER" && s == "SESSION" && set == "SET" => {

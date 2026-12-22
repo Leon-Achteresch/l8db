@@ -900,6 +900,7 @@ pub async fn begin_transaction(
     kind: DatabaseKind,
     connection_string: String,
     database: Option<String>,
+    editor_session: Option<bool>,
     pool_state: tauri::State<'_, PoolState>,
     tx_state: tauri::State<'_, TransactionState>,
     options: Option<super::execution::ExecutionOptions>,
@@ -916,11 +917,12 @@ pub async fn begin_transaction(
         );
                 }
                 tx_state
-                    .begin(
+                    .begin_session(
                         kind,
                         &connection_string,
                         database.as_deref(),
                         pool_state.inner(),
+                        editor_session.unwrap_or(false),
                     )
                     .await
             })
@@ -3255,6 +3257,7 @@ mod metadata_performance_tests {
     future_size_for!(A, B, C, D);
     future_size_for!(A, B, C, D, E);
     future_size_for!(A, B, C, D, E, G);
+    future_size_for!(A, B, C, D, E, G, H);
     future_size_for!(A, B, C, D, E, G, H, I, J, K);
 
     #[test]
