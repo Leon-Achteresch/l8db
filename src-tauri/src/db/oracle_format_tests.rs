@@ -157,3 +157,26 @@ async fn live_german_format_costs_two_roundtrips_at_most() {
     }
     assert!(medians[1] - medians[0] < 15.0, "{medians:?}");
 }
+
+#[tokio::test]
+#[ignore]
+async fn live_measured_plans_read_german_dates_and_stop_at_the_timeout() {
+    let db = adapter("live-german-measured-plan");
+    let measure = |german_format, sql: &'static str, seconds| {
+        let options = ExecutionOptions {
+            query_timeout: Some(seconds),
+            german_format,
+            ..Default::default()
+        };
+        execution::run_query(Some(options), true, db.explain_query(sql, true))
+    };
+    let sql = "SELECT COUNT(*) FROM all_objects WHERE created < '24.12.2026'";
+    let plan = measure(true, sql, 50).await.unwrap();
+    assert!(plan[0]["Execution Time"].is_number(), "{plan}");
+    assert!(measure(false, sql, 50).await.is_err());
+    let started = std::time::Instant::now();
+    let slow =
+        "SELECT COUNT(*) FROM all_objects a CROSS JOIN all_objects b CROSS JOIN all_objects c";
+    assert!(measure(false, slow, 3).await.is_err());
+    assert!(started.elapsed() < std::time::Duration::from_secs(40));
+}

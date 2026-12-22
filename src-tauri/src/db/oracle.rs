@@ -4624,10 +4624,12 @@ impl DatabaseAdapter for OracleAdapter {
         }
         let mut conn = self.open_raw().await?;
         let init = self.session_init().await?;
+        let guard = CallGuard::current("analyze").killing(self.login());
         tokio::task::spawn_blocking(move || {
+            conn.set_autocommit(false);
             let result = init
                 .apply(&conn)
-                .and_then(|()| plan::analyze(&mut conn, &statement));
+                .and_then(|()| guard.run(&conn, |c| plan::analyze(c, &statement)));
             let _ = conn.close();
             result
         })
