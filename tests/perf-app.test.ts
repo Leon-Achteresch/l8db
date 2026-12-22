@@ -642,6 +642,11 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
       await setActivity(false, true);
       const focusedLights = await lights();
       const visible = await window10s();
+      await page.waitForFunction(
+        () => document.getAnimations().every((animation) => animation.playState !== "running"),
+        null,
+        { timeout: 15000 },
+      );
       const latencies: number[] = [];
       for (let round = 0; round < 5; round++) {
         await page.evaluate(() => {
@@ -914,6 +919,12 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
     });
     try {
       expect(await largeScrollersWithOwnBackground(app.page)).toEqual([]);
+      const stickyHeaderCells = await app.page
+        .locator("table[data-grid-layout] > thead th")
+        .evaluateAll(
+          (cells) => cells.filter((cell) => getComputedStyle(cell).position === "sticky").length,
+        );
+      expect(stickyHeaderCells).toBe(1);
       const sample = await measure("workspace-table-scroll", app.page, async () => {
         await app.page.evaluate(async () => {
           let scroller = document.querySelector("tbody")?.parentElement ?? null;
@@ -1715,6 +1726,93 @@ test.skipIf(!process.env.L8DB_PERF_APP || process.env.L8DB_PERF_ENGINE === "webk
       expect(drifting).toBe(true);
       expect(result.styles).toBeLessThan(90);
       expect(result.taskMs).toBeLessThan(200);
+      expect(app.errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  },
+  60000,
+);
+
+test.skipIf(!process.env.L8DB_PERF_APP)(
+  "Verbindungsseite mit 400 Verbindungen baut nur sichtbare Karten auf und lädt beim Scrollen nach",
+  async () => {
+    const CONNECTIONS = 400;
+    const app = await open("/connections", 'article:has-text("Verbindung 0")', undefined, 8, {
+      setup: (page) =>
+        page.addInitScript((count) => {
+          const saved = JSON.parse(localStorage.getItem("l8db.connections") ?? "{}");
+          const base = saved.state.connections[0];
+          saved.state.connections = [
+            base,
+            ...Array.from({ length: count }, (_, index) => ({
+              ...base,
+              id: `conn-${index}`,
+              name: `Verbindung ${index}`,
+              connectionString: `postgresql://demo@db${index % 20}.example.com:5432/app_${index}`,
+            })),
+          ];
+          localStorage.setItem("l8db.connections", JSON.stringify(saved));
+        }, CONNECTIONS),
+    });
+    try {
+      const page = app.page;
+      const nodes = () => page.evaluate(() => document.querySelectorAll("*").length);
+      const initialNodes = await nodes();
+      const last = page.getByText(`Verbindung ${CONNECTIONS - 1}`, { exact: true });
+      const lastMountedInitially = await last.count();
+      const sample = await measure("connections-scroll", page, async () => {
+        await page.mouse.move(1000, 600);
+        for (let step = 0; step < 60; step++) {
+          await page.mouse.wheel(0, 1200);
+          await page.waitForTimeout(16);
+        }
+      });
+      await last.waitFor();
+      const result = { connections: CONNECTIONS, initialNodes, scrolledNodes: await nodes() };
+      console.log(`perf connections-dom ${JSON.stringify(result)}`);
+      await reportScenario(`connections-dom-${process.env.L8DB_PERF_ENGINE ?? "chromium"}`, result);
+      expect(lastMountedInitially).toBe(0);
+      expect(result.initialNodes).toBeLessThan(5000);
+      expectFrame(sample.p95).toBeLessThan(MAX_P95_DASHBOARD_MS);
+      expect(app.errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  },
+  60000,
+);
+
+test.skipIf(!process.env.L8DB_PERF_APP || process.env.L8DB_PERF_ENGINE === "webkit")(
+  "Ruhender SQL-Editor zeichnet den unsichtbaren Browser-Textcursor nicht dauernd neu",
+  async () => {
+    const app = await open("/query", ".monaco-editor .view-line");
+    try {
+      const page = app.page;
+      await page.locator(".monaco-editor .view-lines").first().click();
+      await page.keyboard.type("select 1");
+      await page.evaluate(() => document.documentElement.setAttribute("data-user-idle", ""));
+      await page.waitForTimeout(11_000);
+      const caret = await page.evaluate(() =>
+        document.activeElement
+          ? getComputedStyle(document.activeElement).getPropertyValue("caret-animation")
+          : "",
+      );
+      const session = await page.context().browser()?.newBrowserCDPSession();
+      if (!session) throw new Error("Kein Browser");
+      const cpuSeconds = async () => {
+        const { processInfo } = await session.send("SystemInfo.getProcessInfo");
+        return processInfo.reduce((sum, process) => sum + process.cpuTime, 0);
+      };
+      const WINDOW_MS = 10_000;
+      const before = await cpuSeconds();
+      await page.waitForTimeout(WINDOW_MS);
+      const cpuPercent = ((await cpuSeconds()) - before) / (WINDOW_MS / 100_000);
+      const result = { caret, cpuPercent, windowMs: WINDOW_MS, limitPercent: 1 };
+      console.log(`perf idle-sql-editor ${JSON.stringify(result)}`);
+      await reportScenario("idle-sql-editor-chromium", result);
+      expect(caret).toBe("manual");
+      expect(cpuPercent).toBeLessThan(result.limitPercent);
       expect(app.errors).toEqual([]);
     } finally {
       await app.close();
