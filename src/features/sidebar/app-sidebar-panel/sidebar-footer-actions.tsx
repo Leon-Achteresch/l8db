@@ -71,12 +71,12 @@ export function SidebarFooterActions({ caps }: SidebarFooterActionsProps) {
   const [first, ...more] = actions;
 
   return (
-    <div className="flex shrink-0 items-center gap-1 border-t p-2">
+    <div className="flex shrink-0 items-center gap-1 border-t px-2 py-1.5">
       <Button
         asChild
         variant="ghost"
         size="sm"
-        className="h-8 min-w-0 flex-1 justify-start gap-2 px-2 font-normal"
+        className="min-w-0 flex-1 justify-start gap-2 px-2 font-normal"
       >
         <Link to={first.to}>
           <first.icon className="size-4 text-muted-foreground" />
@@ -86,7 +86,7 @@ export function SidebarFooterActions({ caps }: SidebarFooterActionsProps) {
       {more.length ? (
         <IconMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="sm" className="h-8 shrink-0 gap-1.5 px-2 font-normal">
+            <Button variant="ghost" size="sm" className="shrink-0 gap-1.5 px-2 font-normal">
               <EllipsisIcon className="size-4 text-muted-foreground" />
               Mehr
             </Button>
