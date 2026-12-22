@@ -155,7 +155,45 @@ fn footprint(pid: u32) -> Option<u64> {
     Some(unsafe { info.assume_init() }.ri_phys_footprint)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+fn footprint(pid: u32) -> Option<u64> {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::ProcessStatus::{
+        GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX2,
+    };
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    let mut counters = PROCESS_MEMORY_COUNTERS_EX2::default();
+    let size = size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32;
+    // SAFETY: counters is a writable buffer of exactly `size` bytes and the opened handle is closed once after its only use
+    let result = unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let result = GetProcessMemoryInfo(
+            process,
+            std::ptr::from_mut(&mut counters).cast::<PROCESS_MEMORY_COUNTERS>(),
+            size,
+        );
+        if let Err(error) = CloseHandle(process) {
+            log::debug!("process handle not closed: {error}");
+        }
+        result
+    };
+    result.ok()?;
+    Some(counters.PrivateWorkingSetSize as u64)
+}
+
+#[cfg(target_os = "linux")]
+fn footprint(pid: u32) -> Option<u64> {
+    proportional_bytes(&std::fs::read_to_string(format!("/proc/{pid}/smaps_rollup")).ok()?)
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn proportional_bytes(rollup: &str) -> Option<u64> {
+    let line = rollup.lines().find_map(|line| line.strip_prefix("Pss:"))?;
+    let kib: u64 = line.trim().strip_suffix("kB")?.trim().parse().ok()?;
+    Some(kib * 1024)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 fn footprint(_pid: u32) -> Option<u64> {
     None
 }
@@ -174,15 +212,11 @@ mod tests {
     fn samples_own_process_tree_quickly() {
         let first = sample().unwrap();
         assert!(first.memory_bytes > 0);
-        #[cfg(target_os = "macos")]
         assert!(first
             .footprint_bytes
             .is_some_and(|bytes| bytes > 0 && bytes <= first.total_memory_bytes));
-        #[cfg(not(target_os = "macos"))]
-        assert!(first.footprint_bytes.is_none());
         assert!(first.processes >= 1);
         assert!(first.host_memory_bytes > 0 && first.host_memory_bytes <= first.memory_bytes);
-        #[cfg(target_os = "macos")]
         assert!(first
             .host_footprint_bytes
             .zip(first.footprint_bytes)
@@ -211,6 +245,14 @@ mod tests {
         assert!(p95 < 400.0, "p95 {p95} ms");
         #[cfg(unix)]
         counts_child_tree_and_drops_exited_children();
+    }
+
+    #[test]
+    fn reads_the_proportional_share_from_smaps_rollup() {
+        let rollup = "55d0c0000000-7ffd000 ---p 00000000 00:00 0 [rollup]\nRss:      812344 kB\nPss:      401220 kB\nPss_Dirty: 1 kB\n";
+        assert_eq!(proportional_bytes(rollup), Some(401_220 * 1024));
+        assert_eq!(proportional_bytes("Rss: 1 kB\n"), None);
+        assert_eq!(proportional_bytes("Pss: x kB\n"), None);
     }
 
     #[cfg(unix)]

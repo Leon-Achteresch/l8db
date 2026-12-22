@@ -31,9 +31,9 @@ import {
   type McpClient,
   type McpConfig,
   type McpConnection,
-  mcpAuditModified,
   mcpAuditTail,
   mcpServerCommand,
+  onMcpAuditChanged,
   registerMcpClient,
   saveMcpConfig,
   syncMcpConfig,
@@ -104,33 +104,34 @@ export function McpView() {
   const enabled = config?.enabled ?? false;
   useEffect(() => {
     if (!enabled) return;
-    let last: number | null = null;
+    let since = Date.now();
+    let next: ReturnType<typeof setTimeout> | undefined;
     let quiet: ReturnType<typeof setTimeout> | undefined;
-    const check = () => {
-      if (document.hidden) return;
-      void mcpAuditModified()
-        .then((modified) => {
-          const since = last;
-          last = modified;
-          if (since === null || modified <= since) return;
-          return mcpAuditTail(50).then((entries) => {
-            setAudit(entries);
-            const names = new Set(
-              entries
-                .filter((entry) => Date.parse(entry.ts) >= since - 1000)
-                .map((entry) => entry.connection),
-            );
-            setBusy({ names, at: modified });
-            clearTimeout(quiet);
-            quiet = setTimeout(() => setBusy({ names: new Set(), at: 0 }), 4000);
-          });
+    const refresh = () => {
+      next = undefined;
+      const from = since;
+      since = Date.now();
+      void mcpAuditTail(50)
+        .then((entries) => {
+          setAudit(entries);
+          const names = new Set(
+            entries
+              .filter((entry) => Date.parse(entry.ts) >= from - 1000)
+              .map((entry) => entry.connection),
+          );
+          if (names.size === 0) return;
+          setBusy({ names, at: Date.now() });
+          clearTimeout(quiet);
+          quiet = setTimeout(() => setBusy({ names: new Set(), at: 0 }), 4000);
         })
-        .catch(() => {});
+        .catch(() => undefined);
     };
-    check();
-    const poll = setInterval(check, 2000);
+    const stop = onMcpAuditChanged(() => {
+      next ??= setTimeout(refresh, 250);
+    });
     return () => {
-      clearInterval(poll);
+      stop();
+      clearTimeout(next);
       clearTimeout(quiet);
       setBusy({ names: new Set(), at: 0 });
     };

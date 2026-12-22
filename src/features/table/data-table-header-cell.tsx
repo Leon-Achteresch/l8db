@@ -111,7 +111,8 @@ export const DataTableHeaderCell = memo(function DataTableHeaderCell({
           ref={setCellRef}
           data-column-id={header.id}
           className={cn(
-            "group/th relative sticky top-0 z-20 cursor-grab border-b border-r border-border bg-muted text-left",
+            "group/th top-0 z-20 cursor-grab border-b border-r border-border bg-muted text-left",
+            gridColumn !== undefined && pinnedOffset === null ? "relative" : "sticky",
             classic ? "px-3 py-2 align-middle" : "px-2 py-1.5",
             tableStyle === "profile" ? "align-top" : "align-middle",
             pinnedOffset !== null && "z-30 shadow-[1px_0_0_0_var(--border)]",

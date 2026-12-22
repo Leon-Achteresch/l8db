@@ -80,6 +80,27 @@ fn set_memory_target(window: &tauri::Window, low: bool) {
     });
 }
 
+#[cfg(target_os = "windows")]
+fn set_webview_visible(window: &tauri::Window, visible: bool) {
+    use tauri::Manager;
+    let Some(webview) = window.get_webview_window(window.label()) else {
+        return;
+    };
+    // SAFETY: with_webview runs the closure on the WebView2 UI thread, where the controller's COM pointers are valid for its duration
+    let dispatched = webview.with_webview(move |platform| unsafe {
+        let controller = platform.controller();
+        let mut current = windows_core::BOOL::default();
+        if controller.IsVisible(&mut current).is_ok() && current.as_bool() != visible {
+            if let Err(error) = controller.SetIsVisible(visible) {
+                log::warn!("webview visibility not changed: {error}");
+            }
+        }
+    });
+    if let Err(error) = dispatched {
+        log::warn!("webview visibility not dispatched: {error}");
+    }
+}
+
 fn application_context() -> tauri::Context<tauri::Wry> {
     tauri::generate_context!()
 }
@@ -230,8 +251,12 @@ pub fn run() {
                 sync::forget_window(window);
             }
             #[cfg(target_os = "windows")]
-            if let tauri::WindowEvent::Focused(focused) = event {
-                set_memory_target(window, !focused);
+            match event {
+                tauri::WindowEvent::Focused(focused) => set_memory_target(window, !focused),
+                tauri::WindowEvent::Resized(size) => {
+                    set_webview_visible(window, size.width > 0 && size.height > 0);
+                }
+                _ => {}
             }
         })
         .manage(community_extensions::ExtensionStoreLock::default())
@@ -615,7 +640,6 @@ pub fn run() {
             mcp::config::mcp_save_config,
             mcp::config::mcp_default_redaction,
             mcp::config::mcp_audit_tail,
-            mcp::config::mcp_audit_modified,
             mcp::config::mcp_redact_preview,
             mcp::config::mcp_clear_audit,
             mcp::dashboard::mcp_dashboards,

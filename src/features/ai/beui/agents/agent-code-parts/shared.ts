@@ -1,14 +1,6 @@
 import { useEffect, useState } from "react";
-import { createHighlighterCore, type HighlighterCore } from "shiki/core";
-import bash from "shiki/dist/langs/bash.mjs";
-import diff from "shiki/dist/langs/diff.mjs";
-import json from "shiki/dist/langs/json.mjs";
-import sql from "shiki/dist/langs/sql.mjs";
-import tsx from "shiki/dist/langs/tsx.mjs";
-import typescript from "shiki/dist/langs/typescript.mjs";
-import dark from "shiki/dist/themes/github-dark-high-contrast.mjs";
-import light from "shiki/dist/themes/github-light-high-contrast.mjs";
-import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
+import type { HighlighterCore } from "shiki/core";
+
 export type AgentCodeLanguage = "bash" | "diff" | "json" | "text" | "tsx" | "typescript" | "sql";
 export interface AgentCodeToken {
   content: string;
@@ -32,13 +24,9 @@ export const DARK_THEME = "github-dark-high-contrast";
 export let agentCodeHighlighter: Promise<HighlighterCore> | null = null;
 export const tokenCache = new Map<string, AgentCodeTokenLines>();
 export function getAgentCodeHighlighter() {
-  if (!agentCodeHighlighter) {
-    agentCodeHighlighter = createHighlighterCore({
-      engine: createJavaScriptRegexEngine(),
-      themes: [light, dark],
-      langs: [bash, diff, json, tsx, typescript, sql],
-    });
-  }
+  agentCodeHighlighter ??= import("./highlighter").then((module) =>
+    module.createAgentCodeHighlighter(),
+  );
   return agentCodeHighlighter;
 }
 export function tokenCacheKey(code: string, language: AgentCodeLanguage) {
