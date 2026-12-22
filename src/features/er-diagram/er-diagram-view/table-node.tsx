@@ -1,17 +1,23 @@
-import { Handle, type NodeProps, Position, type ReactFlowState, useStore } from "@xyflow/react";
+import {
+  Handle,
+  type NodeProps,
+  Position,
+  useViewportStore,
+  type ViewportStore,
+} from "@xyflow/react";
 import { KeyRound } from "lucide-react";
 import { useContext } from "react";
 import { COMPACT_ZOOM, ROW_HEIGHT } from "@/features/er-diagram/er-diagram-view/constants";
 import { ErFullDetailContext } from "@/features/er-diagram/er-diagram-view/er-detail-context";
 import type { TableNodeType } from "@/features/er-diagram/er-diagram-view/types";
 
-const zoomedOut = (state: ReactFlowState) => state.transform[2] < COMPACT_ZOOM;
+const zoomedOut = (state: ViewportStore) => state.transform[2] < COMPACT_ZOOM;
 const ROW_PITCH = ROW_HEIGHT + 1;
 const HANDLE_CLASS = "!w-2 !h-2 !bg-primary !border-primary-foreground";
 
 export function TableNode({ data, selected }: NodeProps<TableNodeType>) {
   const fullDetail = useContext(ErFullDetailContext);
-  const compact = useStore(zoomedOut) && !fullDetail;
+  const compact = useViewportStore(zoomedOut) && !fullDetail;
   return (
     <div
       className={`min-w-[220px] rounded-lg border border-border bg-card shadow-md overflow-hidden ${selected ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : ""}`}

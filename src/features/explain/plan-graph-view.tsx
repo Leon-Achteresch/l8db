@@ -89,8 +89,9 @@ export function PlanGraphView({ analysis, selectedId, onSelect }: PlanGraphViewP
       nodesDraggable={false}
       nodesConnectable={false}
       elementsSelectable={false}
+      forceColorMode="light"
       fitView
-      fitViewOptions={{ padding: 0.15 }}
+      fitViewOptions={{ padding: "6.5%" }}
       minZoom={0.05}
       maxZoom={2}
       proOptions={{ hideAttribution: true }}

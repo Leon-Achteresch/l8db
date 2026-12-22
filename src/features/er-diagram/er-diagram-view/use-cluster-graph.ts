@@ -1,4 +1,4 @@
-import { applyNodeChanges, type NodeChange, Position } from "@xyflow/react";
+import { type NodeChangeset, Position } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { buildNodes } from "@/features/er-diagram/er-diagram-view/build-graph";
 import {
@@ -241,12 +241,12 @@ export function useClusterGraph(schema: ERSchema | undefined, exporting: boolean
   );
 
   const onNodesChange = useCallback(
-    (changes: NodeChange<ErNodeType>[]) => {
+    (changes: NodeChangeset<ErNodeType>) => {
       for (const change of changes) {
         if (change.type === "position" && change.position)
           savedPositions.set(change.id, change.position);
       }
-      setNodes((current) => applyNodeChanges(changes, current));
+      setNodes((current) => changes.applyTo(current));
     },
     [savedPositions],
   );

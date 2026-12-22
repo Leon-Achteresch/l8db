@@ -4,7 +4,7 @@ import {
   type Connection,
   MarkerType,
   MiniMap,
-  type NodeChange,
+  type NodeChangeset,
   Panel,
   ReactFlow,
   useReactFlow,
@@ -592,7 +592,7 @@ export function StepGraphCanvas({
     [flow, graph.edges, absolute, parents],
   );
 
-  const onNodesChange = useCallback((changes: NodeChange<StepFlowNode>[]) => {
+  const onNodesChange = useCallback((changes: NodeChangeset<StepFlowNode>) => {
     for (const change of changes) {
       if (change.type === "position" && change.position && change.dragging)
         setDrag({ id: change.id, x: change.position.x, y: change.position.y });
@@ -669,6 +669,8 @@ export function StepGraphCanvas({
           selectionKeyCode={null}
           multiSelectionKeyCode={null}
           nodeDragThreshold={4}
+          elevateEdgesOnSelect={false}
+          forceColorMode="light"
           minZoom={0.2}
           maxZoom={1.5}
           panOnScroll

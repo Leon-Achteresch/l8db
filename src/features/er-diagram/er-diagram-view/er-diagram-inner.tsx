@@ -107,7 +107,7 @@ export function ERDiagramInner() {
   const showOverview = useCallback(() => {
     void fitView({
       nodes: clusters.map((cluster) => ({ id: cluster.id })),
-      padding: 0.2,
+      padding: "8.3%",
       minZoom: 0.02,
       maxZoom: CLUSTER_DETAIL_ZOOM - 0.05,
       includeHiddenNodes: true,
@@ -260,6 +260,8 @@ export function ERDiagramInner() {
               panOnScroll
               proOptions={{ hideAttribution: true }}
               nodesConnectable={false}
+              elevateEdgesOnSelect={false}
+              forceColorMode="light"
               nodesDraggable={false}
               multiSelectionKeyCode={null}
               deleteKeyCode={null}
@@ -267,7 +269,7 @@ export function ERDiagramInner() {
                 if (node.type === "clusterNode")
                   void fitView({
                     nodes: [{ id: node.id }],
-                    padding: 0.1,
+                    padding: "4.5%",
                     minZoom: CLUSTER_DETAIL_ZOOM + 0.05,
                     maxZoom: 1,
                     includeHiddenNodes: true,
@@ -277,7 +279,7 @@ export function ERDiagramInner() {
                 if (node.type === "clusterNode" && !node.data.expanded)
                   void fitView({
                     nodes: [{ id: node.id }],
-                    padding: 0.1,
+                    padding: "4.5%",
                     minZoom: CLUSTER_DETAIL_ZOOM + 0.05,
                     maxZoom: 1,
                     includeHiddenNodes: true,

@@ -2,18 +2,18 @@ import {
   Handle,
   type NodeProps,
   Position,
-  type ReactFlowState,
   useReactFlow,
-  useStore,
+  useViewportStore,
+  type ViewportStore,
 } from "@xyflow/react";
 import { Expand, Layers3, Loader2, Network } from "lucide-react";
 import { CLUSTER_DETAIL_ZOOM } from "@/features/er-diagram/er-diagram-view/constants";
 import type { ClusterNodeType } from "@/features/er-diagram/er-diagram-view/types";
 
-const selectZoom = (state: ReactFlowState) => state.transform[2];
+const selectZoom = (state: ViewportStore) => state.transform[2];
 
 export function ClusterNode({ id, data, width = 480, height = 360 }: NodeProps<ClusterNodeType>) {
-  const zoom = useStore(selectZoom);
+  const zoom = useViewportStore(selectZoom);
   const { fitView } = useReactFlow();
   const miniature = width * zoom < 180 || height * zoom < 140;
   const summaryScale = Math.min(
@@ -24,7 +24,7 @@ export function ClusterNode({ id, data, width = 480, height = 360 }: NodeProps<C
   const openCluster = () =>
     void fitView({
       nodes: [{ id }],
-      padding: 0.1,
+      padding: "4.5%",
       minZoom: CLUSTER_DETAIL_ZOOM + 0.05,
       maxZoom: 1,
       includeHiddenNodes: true,
