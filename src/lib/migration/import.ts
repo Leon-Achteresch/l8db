@@ -23,6 +23,15 @@ export interface MigrationExport {
   errors: string[];
 }
 
+function databaseOf(connectionString: string, database: string): string {
+  if (database) return database;
+  try {
+    return new URL(connectionString).searchParams.get("sid") ?? "";
+  } catch {
+    return "";
+  }
+}
+
 export function migrationEntry(profile: ExportedConnection): MigrationEntry {
   const summary = connectionSummary(profile.connectionString, profile.kind);
   const alias = profile.kind === "oracle" ? aliasOf(profile.connectionString) : null;
@@ -34,7 +43,7 @@ export function migrationEntry(profile: ExportedConnection): MigrationEntry {
     alias,
     address: alias
       ? null
-      : `${summary.host}${summary.port ? `:${summary.port}` : ""}/${summary.database}`,
+      : `${summary.host}${summary.port ? `:${summary.port}` : ""}/${databaseOf(profile.connectionString, summary.database)}`,
     profile,
   };
 }
@@ -43,7 +52,8 @@ function sameTarget({ profile, user, alias, address }: MigrationEntry, stored: s
   if (alias && profile.name === `${user}@${alias}`) return true;
   const known = connectionSummary(stored, "oracle");
   if (known.user.toLowerCase() !== user.toLowerCase()) return false;
-  if (!alias) return `${known.host}:${known.port}/${known.database}` === address;
+  if (!alias)
+    return `${known.host}:${known.port}/${databaseOf(stored, known.database)}` === address;
   try {
     return new URL(stored).hostname.toLowerCase() === alias.toLowerCase();
   } catch {
@@ -92,6 +102,14 @@ export function suggestProduction(entries: MigrationEntry[], addresses: AddressS
       )
       .map((entry) => entry.id),
   );
+}
+
+export function addNewSuggestions(
+  production: Set<string>,
+  before: Set<string>,
+  after: Set<string>,
+): Set<string> {
+  return new Set([...production, ...[...after].filter((id) => !before.has(id))]);
 }
 
 export function saveMigration(
