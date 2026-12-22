@@ -2320,7 +2320,7 @@ impl DatabaseAdapter for MysqlAdapter {
         schema: Option<&str>,
         term: &str,
         limit: i64,
-    ) -> Result<Vec<super::SourceMatch>, String> {
+    ) -> Result<super::SourceSearch, String> {
         let pattern = lit(&super::postgres::like_pattern(term));
         let only =
             |column: &str| schema.map_or(String::new(), |s| format!(" AND {column} = {}", lit(s)));
@@ -2330,31 +2330,32 @@ impl DatabaseAdapter for MysqlAdapter {
             only("table_schema"),
             limit.max(0)
         );
-        Ok(self
-            .rows(&sql)
-            .await?
+        let rows = self.rows(&sql).await?;
+        let matches = rows
             .iter()
             .filter_map(|r| {
                 let (schema, name, kind) = (cell(r, 0), cell(r, 1), cell(r, 2));
-                let (line, snippet, occurrences) =
-                    super::postgres::source_snippet(&cell(r, 3), term)?;
                 let view = kind == "VIEW";
-                Some(super::SourceMatch {
-                    oid: if view {
-                        format!("{schema}.{name}")
-                    } else {
-                        Self::function_oid(&schema, &name, &kind)
-                    },
-                    identity: String::new(),
-                    object_type: if view { "view" } else { "routine" }.into(),
+                let oid = if view {
+                    format!("{schema}.{name}")
+                } else {
+                    Self::function_oid(&schema, &name, &kind)
+                };
+                super::SourceMatch::from_text(
                     schema,
                     name,
-                    line,
-                    snippet,
-                    occurrences,
-                })
+                    oid,
+                    String::new(),
+                    if view { "view" } else { "routine" }.into(),
+                    &cell(r, 3),
+                    term,
+                )
             })
-            .collect())
+            .collect();
+        Ok(super::SourceSearch::new(
+            matches,
+            rows.len() as i64 >= limit,
+        ))
     }
 
     async fn list_scheduler_jobs(&self) -> Result<Vec<super::SchedulerJobInfo>, String> {
@@ -3095,7 +3096,8 @@ mod tests {
             let source = adapter
                 .search_source(Some(&schema), "l8db_fix_marker", 5)
                 .await
-                .unwrap();
+                .unwrap()
+                .matches;
             assert_eq!(source.len(), 1, "{url}: {source:?}");
             assert_eq!(source[0].object_type, "routine");
             assert_eq!(

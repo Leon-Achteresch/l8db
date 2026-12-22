@@ -20,7 +20,7 @@ use super::{
     DatabaseKind, DependencyInfo, ERSchema, ExtensionInfo, ForeignKeyInfo, FunctionInfo,
     InvalidCompileOutcome, InvalidObjectInfo, ObjectGrantInfo, PackageMemberInfo, PrivilegeChange,
     ProxyUserInfo, QueryResult, RoleInfo, RolePrivileges, SchedulerJobInfo, ScriptStatementResult,
-    SequenceInfo, SourceMatch, SynonymInfo, TableData, TableInfo, TriggerInfo,
+    SequenceInfo, SourceSearch, SynonymInfo, TableData, TableInfo, TriggerInfo,
 };
 use super::{ObjectAuditInfo, ObjectDdlRequest, ObjectTimes};
 
@@ -526,18 +526,22 @@ pub async fn search_columns(
     term: String,
     limit: Option<i64>,
     pool_state: tauri::State<'_, PoolState>,
+    options: Option<super::execution::ExecutionOptions>,
 ) -> Result<Vec<ColumnMatch>, String> {
-    create_adapter_from_string(
-        kind,
-        &connection_string,
-        database.as_deref(),
-        pool_state.inner().clone(),
-    )?
-    .search_columns(
-        schema.as_deref(),
-        &term,
-        limit.unwrap_or(500).clamp(1, 2000),
-    )
+    super::execution::run(options, kind.capabilities().query_cancel, async {
+        create_adapter_from_string(
+            kind,
+            &connection_string,
+            database.as_deref(),
+            pool_state.inner().clone(),
+        )?
+        .search_columns(
+            schema.as_deref(),
+            &term,
+            limit.unwrap_or(500).clamp(1, 2000),
+        )
+        .await
+    })
     .await
 }
 
@@ -550,18 +554,22 @@ pub async fn search_source(
     term: String,
     limit: Option<i64>,
     pool_state: tauri::State<'_, PoolState>,
-) -> Result<Vec<SourceMatch>, String> {
-    create_adapter_from_string(
-        kind,
-        &connection_string,
-        database.as_deref(),
-        pool_state.inner().clone(),
-    )?
-    .search_source(
-        schema.as_deref(),
-        &term,
-        limit.unwrap_or(200).clamp(1, 1000),
-    )
+    options: Option<super::execution::ExecutionOptions>,
+) -> Result<SourceSearch, String> {
+    super::execution::run(options, kind.capabilities().query_cancel, async {
+        create_adapter_from_string(
+            kind,
+            &connection_string,
+            database.as_deref(),
+            pool_state.inner().clone(),
+        )?
+        .search_source(
+            schema.as_deref(),
+            &term,
+            limit.unwrap_or(200).clamp(1, 1000),
+        )
+        .await
+    })
     .await
 }
 

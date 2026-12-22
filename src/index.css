@@ -653,6 +653,15 @@ body[data-onboarding-active]
   background-color: color-mix(in oklab, var(--primary) 18%, transparent);
 }
 
+.sql-hit-line {
+  background-color: color-mix(in oklab, var(--primary) 10%, transparent);
+}
+
+.sql-hit-mark {
+  border-radius: 2px;
+  background-color: color-mix(in oklab, var(--primary) 25%, transparent);
+}
+
 .git-blame-annotation {
   margin-left: 3em;
   color: color-mix(in oklab, var(--muted-foreground) 75%, transparent);

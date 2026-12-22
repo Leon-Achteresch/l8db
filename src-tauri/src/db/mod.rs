@@ -331,9 +331,66 @@ pub struct SourceMatch {
     pub oid: String,
     pub identity: String,
     pub object_type: String,
+    pub table_schema: Option<String>,
+    pub table: Option<String>,
     pub line: i32,
     pub snippet: String,
     pub occurrences: i32,
+    pub lines: Vec<SourceLine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SourceLine {
+    pub line: i32,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct SourceSearch {
+    pub matches: Vec<SourceMatch>,
+    pub limited: bool,
+    pub unreadable: usize,
+}
+
+impl SourceMatch {
+    fn from_text(
+        schema: String,
+        name: String,
+        oid: String,
+        identity: String,
+        object_type: String,
+        source: &str,
+        term: &str,
+    ) -> Option<Self> {
+        let (lines, occurrences) = postgres::source_hits(source, term)?;
+        let first = lines.first()?;
+        Some(Self {
+            schema,
+            name,
+            oid,
+            identity,
+            object_type,
+            table_schema: None,
+            table: None,
+            line: first.line,
+            snippet: first.text.clone(),
+            occurrences,
+            lines,
+        })
+    }
+}
+
+impl SourceSearch {
+    fn new(matches: Vec<SourceMatch>, full: bool) -> Self {
+        Self {
+            limited: full
+                || matches
+                    .iter()
+                    .any(|found| found.lines.len() >= postgres::MAX_LINES_PER_OBJECT),
+            matches,
+            unreadable: 0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -970,7 +1027,7 @@ pub trait DatabaseAdapter: Send + Sync {
         schema: Option<&str>,
         term: &str,
         limit: i64,
-    ) -> Result<Vec<SourceMatch>, String> {
+    ) -> Result<SourceSearch, String> {
         let _ = (schema, term, limit);
         Err(unsupported("Quelltextsuche"))
     }

@@ -42,9 +42,10 @@ export interface TriggerViewProps {
   schema: string;
   table: string;
   trigger: string;
+  line?: number;
 }
 
-export function TriggerView({ schema, table, trigger: triggerName }: TriggerViewProps) {
+export function TriggerView({ schema, table, trigger: triggerName, line }: TriggerViewProps) {
   const connection = useActiveConnection();
   const database = useActiveDatabase();
   const queryClient = useQueryClient();
@@ -300,6 +301,7 @@ export function TriggerView({ schema, table, trigger: triggerName }: TriggerView
       <TriggerEditorPane
         value={currentValue}
         onChange={handleChange}
+        revealLine={line}
         stateKey={objectDraftKey(connection.id, database, objectKey)}
         error={feedbackState.status === "error" ? feedbackState.message : null}
         errorPrefix={

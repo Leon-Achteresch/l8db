@@ -1,16 +1,9 @@
-import { useNavigate } from "@tanstack/react-router";
-import {
-  BracesIcon,
-  ColumnsIcon,
-  EyeIcon,
-  MessageSquareTextIcon,
-  SearchIcon,
-  TableIcon,
-} from "lucide-react";
-import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { BracesIcon, ColumnsIcon, MessageSquareTextIcon, SearchIcon } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { RegexSearchHelper } from "@/components/regex-search-helper";
-import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -19,7 +12,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Select,
   SelectContent,
@@ -27,10 +19,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useActiveConnection } from "@/lib/connections";
-import { useActiveDatabase } from "@/lib/db-selection";
+import { useActiveDatabase, useActiveSchema } from "@/lib/db-selection";
+import { useDebounced } from "@/lib/hooks/use-debounced";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { LOADED_COMMENT_TERM_LIMIT } from "@/lib/loaded-object-comments";
 import { supports } from "@/lib/providers";
@@ -42,9 +34,17 @@ import {
   regexLiteralPrefilter,
 } from "@/lib/regex-search";
 import { useRegexEnabled, useRegexSearchPrefs } from "@/lib/regex-search-prefs";
+import { oracleLoginSchema } from "@/lib/schema-selection";
+import { sourcePattern } from "@/lib/source-search";
+import { cn } from "@/lib/utils";
 import { ObjectCommentResults } from "./object-comment-results";
+import { ColumnResults } from "./object-search/column-results";
+import { SearchEmpty } from "./object-search/search-empty";
+import { SearchRunning } from "./object-search/search-running";
+import { SourceResults } from "./object-search/source-results";
 
 const ALL_SCHEMAS = "__all__";
+const TYPING_DELAY_MS = 250;
 type SearchTab = "columns" | "source" | "comments";
 
 interface ObjectSearchDialogProps {
@@ -53,12 +53,17 @@ interface ObjectSearchDialogProps {
 }
 
 export function ObjectSearchDialog({ open, onOpenChange }: ObjectSearchDialogProps) {
-  const navigate = useNavigate();
+  const client = useQueryClient();
+  const inputRef = useRef<HTMLInputElement>(null);
   const connection = useActiveConnection();
   const database = useActiveDatabase();
   const canSearchColumns = supports(connection, "column_search");
   const canSearchSource = supports(connection, "source_search");
   const canSearchComments = connection?.kind === "postgres";
+  const oracle = connection?.kind === "oracle";
+  const oracleFeature = useNewFeatureVisibility<HTMLButtonElement>(
+    oracle ? "search.objects.oracle" : undefined,
+  );
   const commentFeature = useNewFeatureVisibility<HTMLButtonElement>(
     canSearchComments ? "search.objects.comments" : undefined,
   );
@@ -67,10 +72,13 @@ export function ObjectSearchDialog({ open, onOpenChange }: ObjectSearchDialogPro
   const tab = selectedTab === "comments" && !canSearchComments ? defaultTab : selectedTab;
   const [term, setTerm] = useState("");
   const scope = JSON.stringify([connection?.id, database]);
-  const [schemaSelection, setSchemaSelection] = useState({ scope, value: ALL_SCHEMAS });
-  const schema = schemaSelection.scope === scope ? schemaSelection.value : ALL_SCHEMAS;
+  const activeSchema = useActiveSchema();
+  const [schemaSelection, setSchemaSelection] = useState<{ scope: string; value: string }>();
+  const schema =
+    schemaSelection?.scope === scope ? schemaSelection.value : oracle ? activeSchema : ALL_SCHEMAS;
   const schemaFilter = schema === ALL_SCHEMAS ? undefined : schema;
   const { data: schemas } = useSchemasQuery(open && tab !== "comments");
+  const login = oracle ? oracleLoginSchema(connection.connectionString, schemas) : null;
 
   const sourceRegex = useRegexEnabled("source");
   const setRegexEnabled = useRegexSearchPrefs((state) => state.setRegexEnabled);
@@ -87,17 +95,25 @@ export function ObjectSearchDialog({ open, onOpenChange }: ObjectSearchDialogPro
   );
   const sourceTerm = regexActive ? (regexError ? "" : prefilter) : term;
 
-  const columnSearch = useColumnSearchQuery(open && tab === "columns" ? term : "", schemaFilter);
+  const wanted = (tab === "source" ? sourceTerm : term).trim();
+  const searchTerm = useDebounced(wanted, TYPING_DELAY_MS);
+  const ready = searchTerm.length >= 2 && wanted.length >= 2;
+  const columnSearch = useColumnSearchQuery(
+    open && tab === "columns" && ready ? searchTerm : "",
+    schemaFilter,
+  );
   const sourceSearch = useSourceSearchQuery(
-    open && tab === "source" ? sourceTerm : "",
+    open && tab === "source" && ready ? searchTerm : "",
     schemaFilter,
   );
   const active = tab === "columns" ? columnSearch : tab === "source" ? sourceSearch : null;
+  const regex = regexActive && compiled?.ok ? compiled.regex : undefined;
+  const pattern = useMemo(() => sourcePattern(searchTerm, regex), [searchTerm, regex]);
   const sourceMatches = useMemo(() => {
-    const rows = sourceSearch.data ?? [];
-    if (!regexActive || !compiled?.ok) return rows;
-    return rows.filter((match) => compiled.regex.test(match.snippet));
-  }, [sourceSearch.data, regexActive, compiled]);
+    const rows = sourceSearch.data?.matches ?? [];
+    if (!regex) return rows;
+    return rows.filter((match) => match.lines.some((line) => line.text.search(regex) >= 0));
+  }, [sourceSearch.data, regex]);
   const tooShort =
     tab === "source"
       ? sourceTerm.trim().length > 0 && sourceTerm.trim().length < 2
@@ -109,24 +125,45 @@ export function ObjectSearchDialog({ open, onOpenChange }: ObjectSearchDialogPro
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl">
+      <DialogContent
+        className={cn(
+          "flex flex-col gap-4",
+          tab === "source"
+            ? "h-[min(42rem,85vh)] sm:max-w-5xl"
+            : "h-[min(32rem,85vh)] sm:max-w-2xl",
+        )}
+      >
         <DialogHeader>
           <DialogTitle>Objektsuche</DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="sr-only">
             {tab === "comments"
               ? "Geladene Tabellen- und Spaltenkommentare der aktiven Datenbank."
               : "Spaltennamen und Quelltext von Routinen und Views der aktiven Datenbank durchsuchen."}
           </DialogDescription>
         </DialogHeader>
-        <Tabs value={tab} onValueChange={(value) => setTab(value as SearchTab)}>
+        <Tabs
+          value={tab}
+          onValueChange={(value) => setTab(value as SearchTab)}
+          className="flex min-h-0 flex-1 flex-col gap-0"
+        >
           <TabsList className="w-full">
             <TabsTrigger value="columns" className="flex-1" disabled={!canSearchColumns}>
               <ColumnsIcon className="size-4" />
               Spalten
             </TabsTrigger>
-            <TabsTrigger value="source" className="flex-1" disabled={!canSearchSource}>
+            <TabsTrigger
+              value="source"
+              className="flex-1"
+              disabled={!canSearchSource}
+              ref={oracleFeature.ref}
+            >
               <BracesIcon className="size-4" />
               Quelltext
+              {oracleFeature.isNew ? (
+                <span aria-hidden="true">
+                  <NewBadge />
+                </span>
+              ) : null}
             </TabsTrigger>
             {canSearchComments ? (
               <TabsTrigger value="comments" className="flex-1" ref={commentFeature.ref}>
@@ -145,6 +182,7 @@ export function ObjectSearchDialog({ open, onOpenChange }: ObjectSearchDialogPro
               <SearchIcon className="pointer-events-none absolute left-2 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 id="object-search-term"
+                ref={inputRef}
                 aria-label="Suchtext"
                 autoFocus
                 value={term}
@@ -220,113 +258,54 @@ export function ObjectSearchDialog({ open, onOpenChange }: ObjectSearchDialogPro
           {active?.isError ? (
             <p className="mt-2 text-sm text-destructive">
               Suche fehlgeschlagen:{" "}
-              {(active.error as Error | null)?.message ?? "Unbekannter Fehler"}
+              {(active.error as Error | null)?.message ||
+                String(active.error ?? "Unbekannter Fehler")}
             </p>
           ) : null}
-          {active?.isFetching ? (
-            <p className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
-              <Spinner className="size-4" />
-              Suche läuft…
-            </p>
-          ) : null}
-          <TabsContent value="columns">
-            <ScrollArea className="mt-2 h-80">
-              {!columnSearch.isError && columnSearch.data?.length === 0 ? (
-                <p className="p-2 text-sm text-muted-foreground">Keine Treffer.</p>
-              ) : null}
-              <ul className="flex flex-col gap-1">
-                {(columnSearch.data ?? []).map((match) => (
-                  <li key={`${match.schema}.${match.table}.${match.column}`}>
-                    <button
-                      type="button"
-                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
-                      onClick={() => {
-                        close();
-                        void navigate({
-                          to: "/tables/$schema/$table",
-                          params: { schema: match.schema, table: match.table },
-                          search: {
-                            type: match.object_type === "VIEW" ? "view" : undefined,
-                            column: match.column,
-                          },
-                        });
-                      }}
-                    >
-                      {match.object_type === "VIEW" ? (
-                        <EyeIcon className="size-4 shrink-0 text-muted-foreground" />
-                      ) : (
-                        <TableIcon className="size-4 shrink-0 text-muted-foreground" />
-                      )}
-                      <span className="truncate font-medium">{match.column}</span>
-                      <span className="truncate text-muted-foreground">
-                        {match.schema}.{match.table}
-                      </span>
-                      <Badge variant="outline" className="ml-auto shrink-0">
-                        {match.data_type}
-                      </Badge>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </ScrollArea>
-          </TabsContent>
-          <TabsContent value="source">
-            <ScrollArea className="mt-2 h-80">
-              {!sourceSearch.isError && sourceSearch.data && sourceMatches.length === 0 ? (
-                <p className="p-2 text-sm text-muted-foreground">Keine Treffer.</p>
-              ) : null}
-              <ul className="flex flex-col gap-1">
-                {sourceMatches.map((match) => (
-                  <li key={`${match.object_type}:${match.oid}`}>
-                    <button
-                      type="button"
-                      className="flex w-full flex-col gap-1 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
-                      onClick={() => {
-                        close();
-                        if (match.object_type === "procedure") {
-                          void navigate({
-                            to: "/procedures/$schema/$name",
-                            params: { schema: match.schema, name: match.name },
-                            search: { oid: match.oid, line: match.line },
-                          });
-                          return;
-                        }
-                        if (match.object_type === "routine") {
-                          void navigate({
-                            to: "/functions/$schema/$name",
-                            params: { schema: match.schema, name: match.name },
-                            search: { oid: match.oid, line: match.line },
-                          });
-                          return;
-                        }
-                        void navigate({
-                          to: "/view-editor/$schema/$view",
-                          params: { schema: match.schema, view: match.name },
-                        });
-                      }}
-                    >
-                      <span className="flex items-center gap-2">
-                        {match.object_type === "routine" || match.object_type === "procedure" ? (
-                          <BracesIcon className="size-4 shrink-0 text-muted-foreground" />
-                        ) : (
-                          <EyeIcon className="size-4 shrink-0 text-muted-foreground" />
-                        )}
-                        <span className="truncate font-medium">
-                          {match.schema}.{match.name}
-                          {match.identity ? `(${match.identity})` : ""}
-                        </span>
-                        <Badge variant="outline" className="ml-auto shrink-0">
-                          Zeile {match.line} · {match.occurrences}×
-                        </Badge>
-                      </span>
-                      <code className="truncate rounded bg-muted px-1 py-0.5 font-mono text-xs text-muted-foreground">
-                        {match.snippet}
-                      </code>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </ScrollArea>
+          <TabsContent
+            value={tab === "comments" ? "columns" : tab}
+            className="mt-3 flex min-h-0 flex-1 flex-col"
+          >
+            {!active || active.isError || !ready ? null : active.isFetching ? (
+              <SearchRunning
+                key={searchTerm + schema}
+                onCancel={() =>
+                  void client.cancelQueries({
+                    queryKey: [tab === "columns" ? "column-search" : "source-search"],
+                  })
+                }
+              />
+            ) : active.data === undefined ? (
+              <div className="flex flex-1 flex-col items-center justify-center gap-3 py-10 text-sm">
+                Suche abgebrochen
+                <Button variant="secondary" size="sm" onClick={() => void active.refetch()}>
+                  Neu suchen
+                </Button>
+              </div>
+            ) : tab === "columns" && columnSearch.data?.length ? (
+              <ColumnResults matches={columnSearch.data} pattern={pattern} onClose={close} />
+            ) : tab === "source" && sourceMatches.length && sourceSearch.data ? (
+              <SourceResults
+                key={`${searchTerm}:${schema}`}
+                matches={sourceMatches}
+                limited={sourceSearch.data.limited}
+                outdated={wanted !== searchTerm}
+                unreadable={sourceSearch.data.unreadable}
+                pattern={pattern}
+                regex={regex}
+                inputRef={inputRef}
+                onClose={close}
+              />
+            ) : (
+              <SearchEmpty
+                term={term.trim()}
+                schema={schemaFilter}
+                user={login ?? undefined}
+                unreadable={tab === "source" ? sourceSearch.data?.unreadable : undefined}
+                limited={tab === "source" && sourceSearch.data?.limited}
+                onAllSchemas={() => setSchemaSelection({ scope, value: ALL_SCHEMAS })}
+              />
+            )}
           </TabsContent>
           <TabsContent value="comments">
             {open && canSearchComments && connection ? (

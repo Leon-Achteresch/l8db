@@ -8,6 +8,7 @@ import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility"
 import { addSqlFormatAction, attachPlsqlLint, monaco, showSqlError } from "@/lib/monaco";
 import { attachGitBlame } from "@/lib/monaco/git-blame";
 import { useEditorKeymap } from "@/lib/monaco/use-editor-keymap";
+import { useRevealLine } from "@/lib/monaco/use-reveal-line";
 import { attachSqlIntellisense } from "@/lib/monaco-intellisense";
 import { type BlameTarget, type FileBlame, loadBlame } from "@/lib/versioning/blame";
 import { themeFor } from "./theme-for";
@@ -162,26 +163,7 @@ export function SqlEditorPane({
     if (editor) showSqlError(editor, error ? { message: error } : null);
   }, [error, externalValueVersion]);
 
-  useEffect(() => {
-    const editor = editorRef.current;
-    if (!editor || !revealLine) return;
-    editor.revealLineInCenter(revealLine);
-    editor.setPosition({ lineNumber: revealLine, column: 1 });
-    const decorations = editor.createDecorationsCollection();
-    const range = new monaco.Range(revealLine, 1, revealLine, 1);
-    const timers = [0, 1, 2].flatMap((i) => [
-      setTimeout(
-        () =>
-          decorations.set([{ range, options: { isWholeLine: true, className: "sql-flash-line" } }]),
-        i * 400,
-      ),
-      setTimeout(() => decorations.clear(), i * 400 + 200),
-    ]);
-    return () => {
-      timers.forEach(clearTimeout);
-      decorations.clear();
-    };
-  }, [revealLine, externalValueVersion]);
+  useRevealLine(editorRef, revealLine, externalValueVersion);
 
   return (
     <div ref={blameFeature.ref} className="flex size-full min-h-0 flex-1 flex-col">

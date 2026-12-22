@@ -64,6 +64,7 @@ export interface QueryEditorPaneProps {
   onBookmarkSlotChange?: (slot: number, line: number | null) => void;
   onSearchTabs?: () => void;
   stateKey?: string;
+  revealLine?: number;
   autoFocus?: boolean;
   registry: SchemaRegistry;
   extensionEditor?: ExtensionEditorTarget;

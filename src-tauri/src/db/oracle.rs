@@ -1116,6 +1116,8 @@ mod copy;
 pub(crate) mod info;
 #[path = "oracle_plan.rs"]
 mod plan;
+#[path = "oracle_search.rs"]
+mod search;
 #[path = "oracle_security.rs"]
 mod security;
 #[path = "oracle_sql.rs"]
@@ -2552,6 +2554,13 @@ impl OracleAdapter {
         )
     }
 
+    fn search_owner(schema: Option<&str>) -> String {
+        match schema {
+            Some(_) => Self::owner_filter(schema, "owner"),
+            None => Self::catalog_owner_filter(&[], "owner"),
+        }
+    }
+
     async fn columns_where(
         &self,
         owners: &str,
@@ -3039,6 +3048,31 @@ impl DatabaseAdapter for OracleAdapter {
         table_type: Option<&str>,
     ) -> Result<Vec<ColumnInfo>, String> {
         self.columns_where(&Self::owner_filter(schema, "c.owner"), table, table_type)
+            .await
+    }
+
+    async fn search_columns(
+        &self,
+        schema: Option<&str>,
+        term: &str,
+        limit: i64,
+    ) -> Result<Vec<super::ColumnMatch>, String> {
+        let owner = Self::search_owner(schema);
+        let term = term.to_string();
+        self.run_read(move |c| search::columns(c, &owner, &term, limit))
+            .await
+    }
+
+    async fn search_source(
+        &self,
+        schema: Option<&str>,
+        term: &str,
+        limit: i64,
+    ) -> Result<super::SourceSearch, String> {
+        let owner = Self::search_owner(schema);
+        let term = term.to_string();
+        let cancel = super::execution::active_cancellation();
+        self.run_read(move |c| search::source(c, &owner, &term, limit, cancel.as_ref()))
             .await
     }
 

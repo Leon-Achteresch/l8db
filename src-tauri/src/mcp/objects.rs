@@ -687,6 +687,7 @@ pub(super) async fn search_source(
                 .await
                 .map(|found| {
                     found
+                        .matches
                         .into_iter()
                         .map(|hit| Hit {
                             kind: source_kind(&hit.object_type),

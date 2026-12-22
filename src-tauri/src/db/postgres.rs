@@ -17,8 +17,8 @@ use super::{
     DatabaseAdapter, DependencyInfo, DetailedColumnInfo, ERColumn, ERSchema, ERTable,
     ExtensionInfo, ForeignKeyInfo, FunctionInfo, IndexInfo, InvalidCompileOutcome,
     InvalidObjectInfo, PrivilegeChange, ProxyUserInfo, QueryResult, RoleInfo, RolePrivileges,
-    RowCount, SchedulerJobInfo, SchemaPrivileges, SequenceInfo, SourceMatch, TableData, TableInfo,
-    TablePrivileges, TriggerInfo,
+    RowCount, SchedulerJobInfo, SchemaPrivileges, SequenceInfo, SourceLine, SourceMatch,
+    SourceSearch, TableData, TableInfo, TablePrivileges, TriggerInfo,
 };
 
 const SEARCH_SNIPPET_LEN: usize = 240;
@@ -129,12 +129,31 @@ pub fn line_of_position(source: &str, position: i32) -> i32 {
     source.chars().take(take).filter(|c| *c == '\n').count() as i32 + 1
 }
 
-pub fn source_snippet(source: &str, term: &str) -> Option<(i32, String, i32)> {
+pub(crate) const MAX_LINES_PER_OBJECT: usize = 100;
+
+const SNIPPET_LEAD: usize = 60;
+
+pub(crate) fn source_line_text(line: &str, term: &str) -> String {
+    let text = line.trim();
+    let start = text
+        .to_lowercase()
+        .find(&term.to_lowercase())
+        .and_then(|at| text.get(..at))
+        .map_or(0, |before| before.chars().count());
+    let skip = if start + term.chars().count() > SEARCH_SNIPPET_LEN {
+        start.saturating_sub(SNIPPET_LEAD)
+    } else {
+        0
+    };
+    text.chars().skip(skip).take(SEARCH_SNIPPET_LEN).collect()
+}
+
+pub(crate) fn source_hits(source: &str, term: &str) -> Option<(Vec<SourceLine>, i32)> {
     let needle = term.to_lowercase();
     if needle.is_empty() {
         return None;
     }
-    let mut first: Option<(i32, String)> = None;
+    let mut lines = Vec::new();
     let mut occurrences = 0;
     for (index, line) in source.lines().enumerate() {
         let hits = line.to_lowercase().matches(&needle).count() as i32;
@@ -142,12 +161,14 @@ pub fn source_snippet(source: &str, term: &str) -> Option<(i32, String, i32)> {
             continue;
         }
         occurrences += hits;
-        if first.is_none() {
-            let text: String = line.trim().chars().take(SEARCH_SNIPPET_LEN).collect();
-            first = Some(((index + 1) as i32, text));
+        if lines.len() < MAX_LINES_PER_OBJECT {
+            lines.push(SourceLine {
+                line: (index + 1) as i32,
+                text: source_line_text(line, term),
+            });
         }
     }
-    first.map(|(line, snippet)| (line, snippet, occurrences))
+    (!lines.is_empty()).then_some((lines, occurrences))
 }
 
 enum AdapterConnection {
@@ -2090,7 +2111,7 @@ impl DatabaseAdapter for PostgresAdapter {
         schema: Option<&str>,
         term: &str,
         limit: i64,
-    ) -> Result<Vec<SourceMatch>, String> {
+    ) -> Result<SourceSearch, String> {
         let conn = self.get_meta().await?;
         let pattern = like_pattern(term);
         let rows = self
@@ -2124,22 +2145,23 @@ impl DatabaseAdapter for PostgresAdapter {
                 .map_err(map_pg_err)
             })
             .await?;
-        Ok(rows
+        let full = rows.len() as i64 >= limit;
+        let matches: Vec<SourceMatch> = rows
             .into_iter()
             .filter_map(|row| {
                 let source: String = row.get(5);
-                source_snippet(&source, term).map(|(line, snippet, occurrences)| SourceMatch {
-                    schema: row.get(0),
-                    name: row.get(1),
-                    oid: row.get(2),
-                    identity: row.get(3),
-                    object_type: row.get(4),
-                    line,
-                    snippet,
-                    occurrences,
-                })
+                SourceMatch::from_text(
+                    row.get(0),
+                    row.get(1),
+                    row.get(2),
+                    row.get(3),
+                    row.get(4),
+                    &source,
+                    term,
+                )
             })
-            .collect())
+            .collect();
+        Ok(SourceSearch::new(matches, full))
     }
 
     async fn list_used_by(&self, schema: &str, name: &str) -> Result<Vec<DependencyInfo>, String> {
@@ -2278,7 +2300,8 @@ impl DatabaseAdapter for PostgresAdapter {
         let matches = self
             .search_source(None, name, 200)
             .await
-            .unwrap_or_default();
+            .unwrap_or_default()
+            .matches;
         for m in matches {
             if m.schema == schema && m.name == name {
                 continue;
@@ -6950,7 +6973,7 @@ mod tests {
         check_pg_identifier, create_role_statements, ends_transaction, escape_string_literal,
         hashed_role_password, infer_view_foreign_keys, like_pattern, read_only_batch_guard,
         requalify_outside_literals, routine_ddl_in_pg_temp, session_guards, single_read_statement,
-        source_snippet, view_options_clause, PostgresAdapter, SimpleResult,
+        source_hits, source_line_text, view_options_clause, PostgresAdapter, SimpleResult,
     };
     use crate::db::{AlterColumnRequest, AlterRoleOptions, CreateRoleOptions};
 
@@ -7418,14 +7441,16 @@ mod tests {
     }
 
     #[test]
-    fn source_snippet_reports_line_and_occurrences() {
+    fn source_hits_report_every_line_and_occurrences() {
         let src =
             "BEGIN\n  SELECT kunde_id FROM kunde WHERE kunde_id = 1;\n  RETURN kunde_id;\nEND";
-        let (line, snippet, occurrences) = source_snippet(src, "KUNDE_ID").expect("match");
-        assert_eq!(line, 2);
+        let (lines, occurrences) = source_hits(src, "KUNDE_ID").expect("match");
+        assert_eq!(lines.iter().map(|hit| hit.line).collect::<Vec<_>>(), [2, 3]);
         assert_eq!(occurrences, 3);
-        assert!(snippet.starts_with("SELECT kunde_id"));
-        assert!(source_snippet(src, "fehlt").is_none());
+        assert!(lines[0].text.starts_with("SELECT kunde_id"));
+        assert!(source_hits(src, "fehlt").is_none());
+        let long = format!("{}kunde_id", "x ".repeat(400));
+        assert!(source_line_text(&long, "KUNDE_ID").ends_with("kunde_id"));
     }
 
     #[test]

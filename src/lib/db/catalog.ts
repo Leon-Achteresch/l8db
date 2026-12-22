@@ -75,9 +75,23 @@ export interface SourceMatch {
   oid: string;
   identity: string;
   object_type: string;
+  table_schema: string | null;
+  table: string | null;
   line: number;
   snippet: string;
   occurrences: number;
+  lines: SourceLine[];
+}
+
+export interface SourceLine {
+  line: number;
+  text: string;
+}
+
+export interface SourceSearch {
+  matches: SourceMatch[];
+  limited: boolean;
+  unreadable: number;
 }
 
 export async function searchColumns(
@@ -87,8 +101,17 @@ export async function searchColumns(
   database?: string,
   schema?: string,
   limit?: number,
+  options?: QueryExecutionOptions,
 ): Promise<ColumnMatch[]> {
-  return invoke("search_columns", { kind, connectionString, database, schema, term, limit });
+  return invoke("search_columns", {
+    kind,
+    connectionString,
+    database,
+    schema,
+    term,
+    limit,
+    options,
+  });
 }
 
 export async function searchSource(
@@ -98,8 +121,17 @@ export async function searchSource(
   database?: string,
   schema?: string,
   limit?: number,
-): Promise<SourceMatch[]> {
-  return invoke("search_source", { kind, connectionString, database, schema, term, limit });
+  options?: QueryExecutionOptions,
+): Promise<SourceSearch> {
+  return invoke("search_source", {
+    kind,
+    connectionString,
+    database,
+    schema,
+    term,
+    limit,
+    options,
+  });
 }
 
 export interface ObjectGrantInfo {

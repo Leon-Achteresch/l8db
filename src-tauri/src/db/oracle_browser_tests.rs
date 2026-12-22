@@ -524,6 +524,30 @@ pub(crate) async fn dispatch(
         )
         .await
         .map(|v| json!(v)),
+        "search_columns" => crate::db::commands::search_columns(
+            a(x, "kind")?,
+            a(x, "connectionString")?,
+            a(x, "database")?,
+            a(x, "schema")?,
+            a(x, "term")?,
+            a(x, "limit")?,
+            st(&pool),
+            a(x, "options")?,
+        )
+        .await
+        .map(|v| json!(v)),
+        "search_source" => crate::db::commands::search_source(
+            a(x, "kind")?,
+            a(x, "connectionString")?,
+            a(x, "database")?,
+            a(x, "schema")?,
+            a(x, "term")?,
+            a(x, "limit")?,
+            st(&pool),
+            a(x, "options")?,
+        )
+        .await
+        .map(|v| json!(v)),
         "list_package_members" => crate::db::commands::list_package_members(
             a(x, "kind")?,
             a(x, "connectionString")?,

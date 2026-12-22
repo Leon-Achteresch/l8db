@@ -1,5 +1,5 @@
 import { type QueryClient, type QueryKey, useQueries, useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { type SavedConnection, useActiveConnection, useConnectionsStore } from "@/lib/connections";
 import {
   calcRef,
@@ -30,14 +30,7 @@ import { useSqlDialect } from "./use-sql-dialect";
 
 const MEMORY_LIMIT = /MEMORY_LIMIT_EXCEEDED/;
 
-export function useDebounced<T>(value: T, delay = 600): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(timer);
-  }, [value, delay]);
-  return debounced;
-}
+export { useDebounced } from "@/lib/hooks/use-debounced";
 
 export function useDatasetSql(dataset: Dataset | null, period: Period): string {
   const kind = useSqlDialect();

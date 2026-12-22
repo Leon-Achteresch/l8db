@@ -14,6 +14,7 @@ import {
   showSqlError,
 } from "@/lib/monaco";
 import { useEditorKeymap } from "@/lib/monaco/use-editor-keymap";
+import { useRevealLine } from "@/lib/monaco/use-reveal-line";
 import { attachSqlIntellisense } from "@/lib/monaco-intellisense";
 import { takeEditorFocus } from "@/lib/pending-editor-focus";
 import { takeQuerySnippet } from "@/lib/pending-query-snippets";
@@ -74,6 +75,7 @@ export function QueryEditorPane({
   onBookmarkSlotChange,
   onSearchTabs,
   stateKey,
+  revealLine,
   autoFocus,
   registry,
   extensionEditor,
@@ -375,6 +377,7 @@ export function QueryEditorPane({
   }, [value]);
 
   useViewStatePersistence(editorRef, stateKey);
+  useRevealLine(editorRef, revealLine, stateKey);
   useExtensionEditor(editorRef, extensionEditor);
 
   useEffect(() => {

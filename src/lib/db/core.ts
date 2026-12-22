@@ -44,6 +44,8 @@ const CONFIGURED_COMMANDS = new Set([
   "list_views",
   "list_functions",
   "list_procedures",
+  "search_columns",
+  "search_source",
   "fetch_table_rows",
   "count_table_rows",
   "count_table_rows_capped",

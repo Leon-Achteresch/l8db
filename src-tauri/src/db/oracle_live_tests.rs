@@ -1912,3 +1912,116 @@ async fn live_edits_refuse_rows_replaced_since_loading() {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+#[ignore]
+async fn live_object_search_reads_source_views_and_columns() {
+    let Some(db) = adapter("live-search") else {
+        return;
+    };
+    let schema = db
+        .execute_query("SELECT USER AS u FROM dual")
+        .await
+        .unwrap();
+    let schema = text(&schema, "U");
+    let long_view = format!(
+        "CREATE OR REPLACE VIEW FIXS_WIDE AS SELECT {} dummy /* fixs_marke */ FROM dual",
+        (1..400).fold(String::new(), |sql, n| sql + &format!("dummy AS c_{n},\n"))
+    );
+    for sql in [
+        "CREATE TABLE FIXS_ORDERS (order_id NUMBER(10), fixs_status VARCHAR2(20))",
+        "CREATE OR REPLACE PACKAGE FIXS_API IS\n  PROCEDURE a;\nEND;",
+        "CREATE OR REPLACE PACKAGE BODY FIXS_API IS\n  PROCEDURE a IS\n    n NUMBER;\n  BEGIN\n    SELECT COUNT(*) INTO n FROM fixs_orders; -- FIXS_MARKE\n    DELETE FROM fixs_orders; -- fixs_marke\n  END;\nEND;",
+        "CREATE OR REPLACE TRIGGER FIXS_TRG BEFORE INSERT ON FIXS_ORDERS FOR EACH ROW\nBEGIN\n  :NEW.fixs_status := 'fixs_marke';\nEND;",
+        "CREATE OR REPLACE VIEW FIXS_SHORT AS SELECT order_id\n  /* fixs_marke */ FROM FIXS_ORDERS",
+        long_view.as_str(),
+        "BEGIN DBMS_DDL.CREATE_WRAPPED('CREATE OR REPLACE PROCEDURE FIXS_SECRET IS BEGIN NULL; END;'); END;",
+    ] {
+        db.execute_query(sql).await.unwrap();
+    }
+    let found = db
+        .search_source(Some(&schema), "fixs_marke", 500)
+        .await
+        .unwrap();
+    let stopped = db
+        .search_source(Some(&schema), "fixs_marke", 1)
+        .await
+        .unwrap();
+    let wildcard = db
+        .search_source(Some(&schema), "fixs%marke", 500)
+        .await
+        .unwrap();
+    let columns = db
+        .search_columns(Some(&schema), "Fixs_Status", 500)
+        .await
+        .unwrap();
+    let mut samples = Vec::new();
+    for _ in 0..10 {
+        let started = Instant::now();
+        db.search_source(None, "fixs_marke", 500).await.unwrap();
+        samples.push(started.elapsed().as_secs_f64() * 1000.0);
+    }
+    let job = "live-search-job";
+    let canceller = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        execution::cancel(job)
+    });
+    let started = Instant::now();
+    let cancelled = execution::run(
+        options(Some(job), 5),
+        true,
+        db.search_source(None, "e", 1_000_000),
+    )
+    .await;
+    let cancel_after = started.elapsed();
+    let accepted = canceller.await.unwrap();
+    for sql in [
+        "DROP PROCEDURE FIXS_SECRET",
+        "DROP VIEW FIXS_WIDE",
+        "DROP VIEW FIXS_SHORT",
+        "DROP PACKAGE FIXS_API",
+        "DROP TABLE FIXS_ORDERS PURGE",
+    ] {
+        db.execute_query(sql).await.unwrap();
+    }
+    let hits: Vec<(&str, &str, Vec<i32>)> = found
+        .matches
+        .iter()
+        .map(|entry| {
+            (
+                entry.name.as_str(),
+                entry.object_type.as_str(),
+                entry.lines.iter().map(|hit| hit.line).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        hits,
+        [
+            ("FIXS_API", "package_body", vec![5, 6]),
+            ("FIXS_SHORT", "view", vec![2]),
+            ("FIXS_TRG", "trigger", vec![3]),
+            ("FIXS_WIDE", "view", vec![400]),
+        ]
+    );
+    assert_eq!(found.matches[2].table.as_deref(), Some("FIXS_ORDERS"));
+    assert!(found.unreadable >= 1);
+    assert!(!found.limited);
+    assert!(stopped.limited);
+    assert!(wildcard.matches.is_empty());
+    assert_eq!(columns.len(), 1, "{columns:?}");
+    assert_eq!(columns[0].data_type, "VARCHAR2(20)");
+    assert_eq!(columns[0].object_type, "BASE TABLE");
+    assert_eq!(accepted, Ok(true));
+    assert_eq!(
+        cancelled.map(|_| ()).unwrap_err(),
+        "Abfrage vom Benutzer abgebrochen."
+    );
+    assert!(cancel_after < Duration::from_secs(3), "{cancel_after:?}");
+    let median = percentile(&mut samples, 0.5);
+    let p95 = percentile(&mut samples, 0.95);
+    eprintln!(
+        "object search, all schemas: median {median:.0} ms, p95 {p95:.0} ms; cancel after {cancel_after:?}"
+    );
+    assert!(p95 < 6000.0, "{samples:?}");
+}

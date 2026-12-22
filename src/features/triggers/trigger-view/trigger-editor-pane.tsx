@@ -4,6 +4,7 @@ import { VimStatusLine } from "@/components/editor/vim-status-line";
 import { useViewStatePersistence } from "@/features/query/query-editor-pane/use-view-state-persistence";
 import { addSqlFormatAction, attachPlsqlLint, monaco, showSqlError } from "@/lib/monaco";
 import { useEditorKeymap } from "@/lib/monaco/use-editor-keymap";
+import { useRevealLine } from "@/lib/monaco/use-reveal-line";
 import { themeFor } from "./theme-for";
 
 export interface TriggerEditorPaneProps {
@@ -12,6 +13,7 @@ export interface TriggerEditorPaneProps {
   error: string | null;
   errorPrefix: string;
   stateKey?: string;
+  revealLine?: number;
 }
 
 export function TriggerEditorPane({
@@ -20,6 +22,7 @@ export function TriggerEditorPane({
   error,
   errorPrefix,
   stateKey,
+  revealLine,
 }: TriggerEditorPaneProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const vimStatusRef = useRef<HTMLDivElement | null>(null);
@@ -94,6 +97,7 @@ export function TriggerEditorPane({
   }, [value]);
 
   useViewStatePersistence(editorRef, stateKey);
+  useRevealLine(editorRef, revealLine, stateKey);
 
   useEffect(() => {
     monaco.editor.setTheme(themeFor(resolvedTheme));

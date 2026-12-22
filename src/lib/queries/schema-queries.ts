@@ -227,19 +227,29 @@ export function useAllSchemaObjectsQuery(
   });
 }
 
+const ORACLE_SOURCE_LINES = 500;
+
+function cancelOnAbort(signal: AbortSignal): string {
+  const jobId = crypto.randomUUID();
+  signal.addEventListener("abort", () => void cancelExecution(jobId).catch(() => undefined));
+  return jobId;
+}
+
 export function useColumnSearchQuery(term: string, schema?: string) {
   const connection = useActiveConnection();
   const database = useActiveDatabase();
   const enabled = supports(connection, "column_search") && term.trim().length >= 2;
   return useQuery({
     queryKey: ["column-search", connection?.id, database, schema ?? "", term.trim()],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       searchColumns(
         connection!.kind,
         effectiveConnectionString(connection!),
         term.trim(),
         database ?? undefined,
         schema,
+        undefined,
+        { jobId: cancelOnAbort(signal) },
       ),
     enabled,
   });
@@ -251,13 +261,15 @@ export function useSourceSearchQuery(term: string, schema?: string) {
   const enabled = supports(connection, "source_search") && term.trim().length >= 2;
   return useQuery({
     queryKey: ["source-search", connection?.id, database, schema ?? "", term.trim()],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       searchSource(
         connection!.kind,
         effectiveConnectionString(connection!),
         term.trim(),
         database ?? undefined,
         schema,
+        connection!.kind === "oracle" ? ORACLE_SOURCE_LINES : undefined,
+        { jobId: cancelOnAbort(signal) },
       ),
     enabled,
   });

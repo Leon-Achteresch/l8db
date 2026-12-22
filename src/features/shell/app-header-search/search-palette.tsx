@@ -131,7 +131,13 @@ export function SearchPalette({
 
   const askNew = useHasNewFeatures("ai.ask");
   const aiOn = useAiEnabled();
-  const objectCommentsNew = useHasNewFeatures("search.objects.comments");
+  const objectSearchNew = useHasNewFeatures(
+    activeConnection?.kind === "postgres"
+      ? "search.objects.comments"
+      : activeConnection?.kind === "oracle"
+        ? "search.objects.oracle"
+        : undefined,
+  );
   const capabilities = useActiveCapabilities();
   const featureItems = useCallback(
     (query: string, unusedOnly: boolean) =>
@@ -233,10 +239,7 @@ export function SearchPalette({
               kind: "command",
               group: "Befehle",
               icon: TextSearch,
-              badge:
-                activeConnection?.kind === "postgres" && objectCommentsNew ? (
-                  <NewBadge />
-                ) : undefined,
+              badge: objectSearchNew ? <NewBadge /> : undefined,
               keywords: [
                 "spalte",
                 "column",
@@ -348,7 +351,7 @@ export function SearchPalette({
     navigate,
     recentNotebooks,
     objectItems,
-    objectCommentsNew,
+    objectSearchNew,
     packageMemberItems,
     studio,
     studioItems,

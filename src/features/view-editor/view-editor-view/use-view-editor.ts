@@ -27,7 +27,7 @@ import { tabStateKey, useTabState } from "@/lib/tab-state";
 import { useTableTabs } from "@/lib/table-tabs";
 import { tableViewStateKey } from "@/lib/table-view-state";
 
-export function useViewEditor(schema: string, view: string) {
+export function useViewEditor(schema: string, view: string, line?: number) {
   const connection = useActiveConnection();
   const database = useActiveDatabase();
   const capabilities = useActiveCapabilities();
@@ -45,6 +45,9 @@ export function useViewEditor(schema: string, view: string) {
     tabStateKey(`view-editor:${connection?.id}:${database}:${schema}.${view}`, "activeTab"),
     "data",
   );
+  useEffect(() => {
+    if (line) setActiveTab("definition");
+  }, [line, setActiveTab]);
   const [filter, setFilter] = useTableViewState(stateKey, "filter", "");
   const [filterRaw, setFilterRaw] = useTableViewState(stateKey, "filterRaw", false);
   const [sorting, setSorting] = useTableViewState(stateKey, "sorting", []);

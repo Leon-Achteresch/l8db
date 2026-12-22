@@ -3,12 +3,17 @@ import { useEffect, useRef } from "react";
 import { monaco } from "@/lib/monaco";
 import { cn } from "@/lib/utils";
 
+const MAX_MARKS = 500;
+
 interface SqlCodeViewProps {
   value: string;
   className?: string;
+  language?: "sql" | "plsql";
+  line?: number;
+  mark?: RegExp;
 }
 
-export function SqlCodeView({ value, className }: SqlCodeViewProps) {
+export function SqlCodeView({ value, className, language = "sql", line, mark }: SqlCodeViewProps) {
   const container = useRef<HTMLDivElement>(null);
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const { resolvedTheme } = useTheme();
@@ -52,6 +57,32 @@ export function SqlCodeView({ value, className }: SqlCodeViewProps) {
     const model = editor.current?.getModel();
     if (model && model.getValue() !== value) model.setValue(value);
   }, [value]);
+
+  useEffect(() => {
+    const model = editor.current?.getModel();
+    if (model) monaco.editor.setModelLanguage(model, language);
+  }, [language]);
+
+  useEffect(() => {
+    const instance = editor.current;
+    const model = instance?.getModel();
+    if (!instance || !model || !line || line > model.getLineCount()) return;
+    instance.revealLineInCenter(line);
+    const marks = mark
+      ? model.findMatches(mark.source, true, true, !mark.ignoreCase, null, false, MAX_MARKS)
+      : [];
+    const decorations = instance.createDecorationsCollection([
+      {
+        range: new monaco.Range(line, 1, line, 1),
+        options: { isWholeLine: true, className: "sql-hit-line" },
+      },
+      ...marks.map((found) => ({
+        range: found.range,
+        options: { inlineClassName: "sql-hit-mark" },
+      })),
+    ]);
+    return () => decorations.clear();
+  }, [value, line, mark]);
 
   useEffect(() => {
     monaco.editor.setTheme(theme);

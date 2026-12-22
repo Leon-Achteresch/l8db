@@ -39,9 +39,10 @@ const QueryEditorPane = lazy(() =>
 interface ViewEditorViewProps {
   schema: string;
   view: string;
+  line?: number;
 }
 
-export function ViewEditorView({ schema, view }: ViewEditorViewProps) {
+export function ViewEditorView({ schema, view, line }: ViewEditorViewProps) {
   const {
     activeTab,
     busy,
@@ -83,7 +84,7 @@ export function ViewEditorView({ schema, view }: ViewEditorViewProps) {
     stateKey,
     totalCount,
     countLabel,
-  } = useViewEditor(schema, view);
+  } = useViewEditor(schema, view, line);
 
   if (!connection) {
     return (
@@ -282,6 +283,7 @@ export function ViewEditorView({ schema, view }: ViewEditorViewProps) {
                   onRun={handleExecute}
                   registry={registry}
                   stateKey={editorStateKey}
+                  revealLine={line}
                   autoFocus
                 />
               </Suspense>

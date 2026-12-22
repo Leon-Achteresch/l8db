@@ -687,6 +687,8 @@ impl DatabaseKind {
             },
             DatabaseKind::Oracle => Capabilities {
                 query_cancel: true,
+                column_search: true,
+                source_search: true,
                 principals: true,
                 server_info: true,
                 locks: true,
