@@ -7,7 +7,7 @@ import {
   partialMask,
   resolveMasks,
 } from "../src/lib/masking";
-import { connectionMaskRules } from "../src/lib/masking-display";
+import { aiMasks, connectionMaskRules } from "../src/lib/masking-display";
 import type { McpConfig } from "../src/lib/mcp";
 
 describe("Maskierungsfunktionen", () => {
@@ -87,4 +87,13 @@ describe("Regeln pro Verbindung", () => {
       ),
     ).toEqual([{ column: "a", mode: "hash", text: null }]);
   });
+});
+
+test("a masking lock hides every value from the AI while the rules are unavailable", () => {
+  const known = [{ column: "email", mode: "partial" as const, text: null }];
+  expect(aiMasks(["id", "email"], known, true)).toBe(known);
+  expect(aiMasks(["id", "email"], [], false)).toEqual([
+    { column: "id", mode: "text", text: "***" },
+    { column: "email", mode: "text", text: "***" },
+  ]);
 });

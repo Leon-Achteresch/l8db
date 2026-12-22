@@ -11,6 +11,7 @@ import {
   startAddresses,
 } from "@/lib/migration/addresses";
 import {
+  addNewSuggestions,
   type MigrationExport,
   markProduction,
   migrationEntry,
@@ -48,6 +49,7 @@ export function MigrationFlow({ tool: fixedTool, applyKeys, continueLabel, onFin
   const [attempt, setAttempt] = useState(0);
   const external = !migrationTool(tool).steps;
   const before = useRef<Set<string>>(new Set());
+  const suggested = useRef<Set<string>>(new Set());
   const client = useOracleClient();
   const { entries } = data;
   const aliases = useMemo(
@@ -72,7 +74,8 @@ export function MigrationFlow({ tool: fixedTool, applyKeys, continueLabel, onFin
     const start = startAddresses(names, found);
     setFiles(found);
     setAddresses(start);
-    setProduction(suggestProduction(next.entries, start));
+    suggested.current = suggestProduction(next.entries, start);
+    setProduction(suggested.current);
     setPage(
       missingAliases(start, names).length ||
         Object.keys(start.conflicts).length ||
@@ -90,6 +93,13 @@ export function MigrationFlow({ tool: fixedTool, applyKeys, continueLabel, onFin
     const next = added.map((connection) => migrationEntry(toExportedConnection(connection)));
     setData({ ...NOTHING, entries: next });
     setProduction(suggestProduction(next, EMPTY_ADDRESSES));
+    setPage("production");
+  };
+
+  const leaveAddresses = () => {
+    const next = suggestProduction(entries, addresses);
+    setProduction(addNewSuggestions(production, suggested.current, next));
+    suggested.current = next;
     setPage("production");
   };
 
@@ -122,7 +132,7 @@ export function MigrationFlow({ tool: fixedTool, applyKeys, continueLabel, onFin
         client={client}
         onChange={setAddresses}
         onBack={() => setPage("start")}
-        onNext={() => setPage("production")}
+        onNext={leaveAddresses}
       />
     );
   if (page === "production")

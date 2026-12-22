@@ -77,6 +77,9 @@ describe("hotkey conflicts", () => {
   it("toleriert die gewollte F5-Doppelbelegung", () => {
     expect(findHotkeyConflict("F5", "app.refresh", {})).toEqual([]);
     expect(findHotkeyConflict("F5", "query.run", {})).toEqual([]);
+    expect(findHotkeyConflict("F5", "query.runScript", { "query.run": "F5" })).toContain(
+      "query.run",
+    );
   });
 });
 

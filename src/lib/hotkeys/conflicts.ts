@@ -35,7 +35,10 @@ export interface HotkeyConflict {
   ids: string[];
 }
 
-const ALLOWED_OVERLAPS: string[][] = [["app.refresh", "query.run", "query.runScript"]];
+const ALLOWED_OVERLAPS: string[][] = [
+  ["app.refresh", "query.run"],
+  ["app.refresh", "query.runScript"],
+];
 
 function isAllowedOverlap(ids: string[]): boolean {
   const primary = [...new Set(ids.map((id) => id.split("::")[0]))];

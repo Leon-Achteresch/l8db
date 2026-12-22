@@ -537,6 +537,13 @@ fn keep_masking(config: &mut McpConfig, stored: &McpConfig) {
             .connections
             .iter()
             .find(|entry| entry.id == connection.id)
+            .or_else(|| {
+                stored.connections.iter().find(|entry| {
+                    entry.kind == connection.kind
+                        && entry.connection_string == connection.connection_string
+                        && !entry.redact_columns.is_empty()
+                })
+            })
             .map(|entry| entry.redact_columns.clone())
             .unwrap_or_default();
     }
@@ -810,14 +817,20 @@ mod tests {
         saved.redaction.columns.clear();
         saved.connections[0].redact_columns.clear();
         saved.connections.push(McpConnection {
+            id: "copy".into(),
+            ..connection(&["frei"], "umsatz")
+        });
+        saved.connections.push(McpConnection {
             id: "new".into(),
+            connection_string: "postgres://other.example.com/db".into(),
             ..connection(&["frei"], "umsatz")
         });
         keep_masking(&mut saved, &stored);
         assert_eq!(saved.max_rows, 99);
         assert_eq!(saved.redaction, stored.redaction);
         assert_eq!(saved.connections[0].redact_columns, ["kunden_.*"]);
-        assert!(saved.connections[1].redact_columns.is_empty());
+        assert_eq!(saved.connections[1].redact_columns, ["kunden_.*"]);
+        assert!(saved.connections[2].redact_columns.is_empty());
     }
 
     #[test]
