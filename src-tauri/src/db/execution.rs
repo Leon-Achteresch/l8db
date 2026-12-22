@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use futures_util::FutureExt;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 static DEFAULT_QUERY_SECONDS: AtomicU64 = AtomicU64::new(30);
@@ -35,6 +35,21 @@ struct Context {
     options: ExecutionOptions,
     cancel: CancellationToken,
     interrupted: Arc<AtomicBool>,
+    stuck: Arc<OnceLock<Stuck>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stuck {
+    Privileges,
+    Transaction,
+    Unresponsive,
+}
+
+struct Running {
+    cancel: CancellationToken,
+    supported: bool,
+    stuck: Arc<OnceLock<Stuck>>,
 }
 
 tokio::task_local! {
@@ -61,7 +76,7 @@ pub async fn with_parallel_reads<T>(future: impl Future<Output = T>) -> T {
     PARALLEL_READS.scope((), future).await
 }
 
-type Registry = HashMap<String, (CancellationToken, bool)>;
+type Registry = HashMap<String, Running>;
 
 fn registry() -> &'static Mutex<Registry> {
     static REGISTRY: OnceLock<Mutex<Registry>> = OnceLock::new();
@@ -93,6 +108,19 @@ where
 
 pub fn active_cancellation() -> Option<CancellationToken> {
     CONTEXT.try_with(|ctx| ctx.cancel.clone()).ok()
+}
+
+pub fn stuck_report() -> Option<Arc<OnceLock<Stuck>>> {
+    CONTEXT.try_with(|ctx| ctx.stuck.clone()).ok()
+}
+
+pub fn cancel_state(id: &str) -> Result<Option<Stuck>, String> {
+    let entries = registry()
+        .lock()
+        .map_err(|_| "Aufgabenverwaltung blockiert")?;
+    Ok(entries
+        .get(id)
+        .and_then(|running| running.stuck.get().copied()))
 }
 
 pub fn cancellation_token() -> CancellationToken {
@@ -227,13 +255,13 @@ pub fn cancel(id: &str) -> Result<bool, String> {
     let entries = registry()
         .lock()
         .map_err(|_| "Aufgabenverwaltung blockiert")?;
-    let Some((token, supported)) = entries.get(id) else {
+    let Some(running) = entries.get(id) else {
         return Ok(false);
     };
-    if !supported {
+    if !running.supported {
         return Err("Dieser Treiber unterstützt keinen bestätigten Abfrageabbruch.".into());
     }
-    token.cancel();
+    running.cancel.cancel();
     Ok(true)
 }
 
@@ -247,6 +275,7 @@ where
 {
     let options = options.unwrap_or_default();
     let cancel = CancellationToken::new();
+    let stuck = Arc::new(OnceLock::new());
     if let Some(id) = &options.job_id {
         if id.is_empty() || id.len() > 128 {
             return Err("Ungültige Aufgaben-ID".into());
@@ -257,7 +286,14 @@ where
         if entries.contains_key(id) {
             return Err("Aufgabe wird bereits ausgeführt".into());
         }
-        entries.insert(id.clone(), (cancel.clone(), native_cancel));
+        entries.insert(
+            id.clone(),
+            Running {
+                cancel: cancel.clone(),
+                supported: native_cancel,
+                stuck: stuck.clone(),
+            },
+        );
     }
     let _registration = Registration(options.job_id.clone());
     CONTEXT
@@ -266,6 +302,7 @@ where
                 options,
                 cancel,
                 interrupted: Arc::new(AtomicBool::new(false)),
+                stuck,
             },
             AssertUnwindSafe(future).catch_unwind(),
         )
@@ -281,6 +318,10 @@ pub async fn run_query<T, F>(
 where
     F: Future<Output = Result<T, String>>,
 {
+    let options = options.map(|options| ExecutionOptions {
+        no_time_limit: options.no_time_limit && native_cancel,
+        ..options
+    });
     run(options, native_cancel, async {
         if native_cancel {
             DEADLINE.scope(query_duration(), future).await
@@ -623,5 +664,37 @@ mod tests {
         )
         .await
         .unwrap();
+    }
+
+    #[tokio::test]
+    async fn cancel_state_reports_a_stuck_session_only_while_it_runs() {
+        let options = ExecutionOptions {
+            job_id: Some("execution-stuck".into()),
+            ..Default::default()
+        };
+        run(Some(options), true, async {
+            assert_eq!(cancel_state("execution-stuck")?, None);
+            let report = stuck_report().ok_or("Kontext fehlt")?;
+            let _ = report.set(Stuck::Privileges);
+            assert_eq!(cancel_state("execution-stuck")?, Some(Stuck::Privileges));
+            Ok(())
+        })
+        .await
+        .unwrap();
+        assert_eq!(cancel_state("execution-stuck").unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn only_cancellable_queries_run_without_a_time_limit() {
+        for (native_cancel, unlimited) in [(true, true), (false, false)] {
+            let options = ExecutionOptions {
+                no_time_limit: true,
+                ..Default::default()
+            };
+            let limit = run_query(Some(options), native_cancel, async { Ok(query_duration()) })
+                .await
+                .unwrap();
+            assert_eq!(limit.as_secs() > 300, unlimited);
+        }
     }
 }

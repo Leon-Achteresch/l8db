@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { Collapse } from "@/components/motion/collapse";
 import { PresenceButton } from "@/components/motion/presence-button";
 import { ResultError } from "@/features/query/query-result-table/result-error";
@@ -11,10 +11,14 @@ import { ResultSnapshots } from "@/features/query/result-snapshots";
 import { ResultSnapshotsItem } from "@/features/query/result-snapshots-item";
 import type { DatabaseKind, TableInfo } from "@/lib/db";
 import { appear, presence } from "@/lib/motion-presets";
+import { useQueryHistoryStore } from "@/lib/query-history";
 import { queryTimingDescription } from "@/lib/query-result-timing";
+import { cancelOutcome, lastDuration } from "@/lib/running-query";
 import type { SqlMarker } from "@/lib/sql-diagnostics";
 import { tabStateKey, useTabState } from "@/lib/tab-state";
 import { PreviousResultNotice } from "./previous-result-notice";
+import { QueryCancelled } from "./query-cancelled";
+import { QueryRunning } from "./query-running";
 import { ResultHeader } from "./result-header";
 import { ResultMoreMenu } from "./result-more-menu";
 import type { QueryExecutionState } from "./use-query-execution-state";
@@ -65,6 +69,16 @@ export function QueryResultsContent({
   outputPanel,
 }: QueryResultsContentProps) {
   const { result, isRunning, error, statementError, viewSource, scriptEntries } = exec;
+  const { activeJob, runningSql } = exec;
+  const last = useMemo(
+    () =>
+      isRunning
+        ? lastDuration(useQueryHistoryStore.getState().entries, connectionId, runningSql)
+        : null,
+    [isRunning, connectionId, runningSql],
+  );
+  const outcome =
+    activeJob?.error && error?.includes(activeJob.error) ? cancelOutcome(activeJob) : null;
   const statusDetails = result ? queryTimingDescription(result) : undefined;
   const [classicRun, setClassicRun] = useTabState<string | null>(
     tabStateKey(exec.scope, "classicRun"),
@@ -104,8 +118,40 @@ export function QueryResultsContent({
       {actions}
     </>
   );
+  const failure =
+    outcome && activeJob ? (
+      <QueryCancelled task={activeJob} outcome={outcome} kind={kind} />
+    ) : error ? (
+      <ResultError
+        error={error}
+        kind={kind}
+        source={exec.editorError}
+        sql={sql}
+        columns={names?.columns}
+        tables={names?.tables}
+        onReveal={onRevealError}
+        onReplace={onReplaceSql}
+        onFixWithAi={onFixWithAi}
+      />
+    ) : null;
   const previousResult = Boolean(error && result?.columns.length);
   const showResultHeader = !result || isRunning || result.columns.length === 0;
+  const workbench = (
+    <QueryResultWorkbench
+      key={exec.scope}
+      stateKey={tabStateKey(exec.scope, "resultView")}
+      result={result}
+      isLoading={isRunning}
+      error={previousResult ? null : error}
+      kind={kind}
+      statusText={statusText}
+      statusDetails={statusDetails}
+      actions={actions}
+      menuItems={moreItems}
+      chart={previousResult ? undefined : chart}
+      previous={previousResult}
+    />
+  );
   if (outputPanel) return outputPanel;
   return (
     <>
@@ -125,8 +171,9 @@ export function QueryResultsContent({
         <ResultHeader
           isRunning={isRunning}
           error={error}
+          cancelled={Boolean(outcome)}
           result={result}
-          statusText={statusText}
+          statusText={isRunning || outcome ? null : statusText}
           statusDetails={statusDetails}
           actions={resultActions}
         />
@@ -154,17 +201,7 @@ export function QueryResultsContent({
             className="max-h-48 shrink-0 overflow-auto border-b"
           >
             {formatFix}
-            <ResultError
-              error={error}
-              kind={kind}
-              source={exec.editorError}
-              sql={sql}
-              columns={names?.columns}
-              tables={names?.tables}
-              onReveal={onRevealError}
-              onReplace={onReplaceSql}
-              onFixWithAi={onFixWithAi}
-            />
+            {failure}
           </motion.div>
         )}
       </AnimatePresence>
@@ -190,19 +227,7 @@ export function QueryResultsContent({
         {error && !isRunning && !previousResult ? (
           <div className="flex h-full flex-col">
             {formatFix}
-            <div className="min-h-0 flex-1">
-              <ResultError
-                error={error}
-                kind={kind}
-                source={exec.editorError}
-                sql={sql}
-                columns={names?.columns}
-                tables={names?.tables}
-                onReveal={onRevealError}
-                onReplace={onReplaceSql}
-                onFixWithAi={onFixWithAi}
-              />
-            </div>
+            <div className="min-h-0 flex-1">{failure}</div>
           </div>
         ) : showCompare ? (
           <ResultCompareView
@@ -232,21 +257,12 @@ export function QueryResultsContent({
             onToggleMaximized={onToggleMaximized}
             onShowClassic={() => setClassicRun(viewSource.runId)}
           />
+        ) : isRunning && activeJob ? (
+          <QueryRunning key={activeJob.id} task={activeJob} last={last}>
+            {workbench}
+          </QueryRunning>
         ) : (
-          <QueryResultWorkbench
-            key={exec.scope}
-            stateKey={tabStateKey(exec.scope, "resultView")}
-            result={result}
-            isLoading={isRunning}
-            error={previousResult ? null : error}
-            kind={kind}
-            statusText={statusText}
-            statusDetails={statusDetails}
-            actions={actions}
-            menuItems={moreItems}
-            chart={previousResult ? undefined : chart}
-            previous={previousResult}
-          />
+          workbench
         )}
       </div>
     </>

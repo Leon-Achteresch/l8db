@@ -86,6 +86,11 @@ export function preloadTab(router: AnyRouter, tab: Tab): void {
   );
 }
 
+export function queryTabTitle(tabs: readonly Tab[], id: string | undefined): string | undefined {
+  const tab = id ? tabs.find((entry) => entry.kind === "query" && entry.id === id) : undefined;
+  return tab && tabLabel(tab);
+}
+
 export function tabLabel(tab: Tab): string {
   if (tab.kind === "table") return tab.table;
   if (tab.kind === "query") return queryTabLabel(tab);

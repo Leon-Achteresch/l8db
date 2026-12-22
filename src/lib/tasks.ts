@@ -27,7 +27,14 @@ export interface AppTask {
   result?: unknown;
   cancellable: boolean;
   owner?: string;
+  tabId?: string;
+  txId?: string;
+  cancelledAt?: number;
+  forceAt?: number;
+  stuck?: StuckReason;
 }
+
+export type StuckReason = "privileges" | "transaction" | "unresponsive";
 
 interface TasksState {
   tasks: AppTask[];
@@ -146,7 +153,7 @@ syncAcrossWindows("l8db.tasks", (value) => {
 const cancellations = new Map<string, () => Promise<boolean | void>>();
 
 export function startTask(
-  input: Pick<AppTask, "title" | "connectionId" | "connectionName" | "database"> & {
+  input: Pick<AppTask, "title" | "connectionId" | "connectionName" | "database" | "txId"> & {
     id?: string;
     total?: number;
   },
@@ -187,9 +194,11 @@ export function finishTask(id: string, result?: unknown, error?: unknown) {
     error == null ? undefined : error instanceof Error ? error.message : String(error);
   const cancelled = Boolean(
     message &&
-      /vom Server abgebrochen|bevor sie gestartet|vom Benutzer abgebrochen|zwischen den Statements abgebrochen/i.test(
+      (/vom Server abgebrochen|bevor sie gestartet|vom Benutzer abgebrochen|zwischen den Statements abgebrochen|reagierte nicht auf den Abbruch/i.test(
         message,
-      ),
+      ) ||
+        (/Abfrage( wurde)? abgebrochen/i.test(message) &&
+          !/Query-Timeout|nicht bestätigt/.test(message))),
   );
   const preview =
     result && typeof result === "object" && "rows" in result && Array.isArray(result.rows)
@@ -217,6 +226,7 @@ export async function cancelTask(id: string) {
     return;
   updateTask(id, {
     status: "cancelling",
+    cancelledAt: Date.now(),
     detail: "Abbruch angefordert; Serverabschluss wird abgewartet.",
   });
   flushTasks();
@@ -226,6 +236,8 @@ export async function cancelTask(id: string) {
     if (accepted === false && task && isTaskActive(task)) {
       updateTask(id, {
         status: "running",
+        cancelledAt: undefined,
+        forceAt: undefined,
         detail:
           "Aufgabe ist noch nicht gestartet oder bereits abgeschlossen. Bei Bedarf erneut abbrechen.",
       });
@@ -234,7 +246,12 @@ export async function cancelTask(id: string) {
   } catch (error) {
     const task = useTasksStore.getState().tasks.find((entry) => entry.id === id);
     if (task && isTaskActive(task)) {
-      updateTask(id, { status: "running", detail: String(error) });
+      updateTask(id, {
+        status: "running",
+        cancelledAt: undefined,
+        forceAt: undefined,
+        detail: String(error),
+      });
       flushTasks();
     }
     throw error;

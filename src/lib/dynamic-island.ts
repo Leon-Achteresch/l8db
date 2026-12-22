@@ -1,6 +1,7 @@
 import { homeDir } from "@tauri-apps/api/path";
 import { CircleSlash, type LucideIcon } from "lucide-react";
 import { create } from "zustand";
+import { RUNTIME_VISIBLE_AFTER_MS } from "@/lib/running-query";
 import { type AppTask, isQueryTask } from "@/lib/tasks";
 
 export type IslandTone = "neutral" | "success" | "error" | "warning" | "celebrate";
@@ -23,6 +24,7 @@ export interface IslandView {
   label?: string;
   tone?: IslandTone;
   since?: number;
+  cancelling?: { since: number; forceAt?: number };
   percent?: number;
   more?: number;
   idle?: boolean;
@@ -273,6 +275,22 @@ export function taskMoment(task: AppTask): IslandMoment | null {
     title: task.title,
     detail: "abgebrochen",
     duration: 2400,
+  };
+}
+
+export function queryMoment(task: AppTask, title: string, show: () => void): IslandMoment | null {
+  const elapsed = (task.finishedAt ?? Date.now()) - task.startedAt;
+  if (elapsed < RUNTIME_VISIBLE_AFTER_MS || !["success", "error"].includes(task.status))
+    return null;
+  const failed = task.status === "error";
+  return {
+    key: `done:${task.id}`,
+    glyph: { kind: failed ? "cross" : "check" },
+    title,
+    detail: failed ? "fehlgeschlagen" : `fertig nach ${formatIslandDuration(elapsed)}`,
+    tone: failed ? "error" : "success",
+    duration: 6000,
+    action: { label: "Ansehen", run: show },
   };
 }
 

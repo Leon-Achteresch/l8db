@@ -14,6 +14,7 @@ export {
   cancelExecution,
   configureExecutionDefaults,
   confirmSqlExecution,
+  followCancellation,
   isReadOnlyActive,
   READ_ONLY_MESSAGE,
   registerReadOnlyResolver,

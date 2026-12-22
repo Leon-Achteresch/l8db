@@ -82,6 +82,7 @@ pub(crate) async fn dispatch(
         )
         .await
         .and_then(ipc_response_to_value),
+        "cancel_state" => crate::db::commands::cancel_state(a(x, "jobId")?).map(|v| json!(v)),
         "cancel_execution" => {
             crate::db::commands::cancel_execution(a(x, "jobId")?).map(|v| json!(v))
         }

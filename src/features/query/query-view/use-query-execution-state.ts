@@ -18,7 +18,7 @@ import {
   useTabState,
   writeTabState,
 } from "@/lib/tab-state";
-import { cancelTask, useTasksStore } from "@/lib/tasks";
+import { cancelTask, updateTask, useTasksStore } from "@/lib/tasks";
 
 export function useQueryExecutionState(tabId: string) {
   const scope = queryTabScope(tabId);
@@ -36,7 +36,15 @@ export function useQueryExecutionState(tabId: string) {
   );
   const [isRunning, setIsRunning] = useTabState(key("running"), false);
   const [isChecking, setIsChecking] = useState(false);
-  const [activeJobId, setActiveJobId] = useTabState<string | null>(key("activeJobId"), null);
+  const [activeJobId, setJobId] = useTabState<string | null>(key("activeJobId"), null);
+  const setActiveJobId = useCallback(
+    (id: string | null) => {
+      if (id) updateTask(id, { tabId });
+      setJobId(id);
+    },
+    [setJobId, tabId],
+  );
+  const [runningSql, setRunningSql] = useTabState(key("runningSql"), "");
   const activeJob = useTasksStore((state) => state.tasks.find((task) => task.id === activeJobId));
   const stopActiveJob = useCallback(() => {
     if (activeJobId) void cancelTask(activeJobId).catch((failure) => toast.error(String(failure)));
@@ -107,6 +115,8 @@ export function useQueryExecutionState(tabId: string) {
     setErrorSource,
     isRunning,
     setIsRunning,
+    runningSql,
+    setRunningSql,
     isChecking,
     setIsChecking,
     setActiveJobId,

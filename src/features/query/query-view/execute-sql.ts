@@ -9,6 +9,7 @@ import {
 } from "@/lib/db";
 import { ensureManagedTransaction, runManagedOperation } from "@/lib/managed-transactions";
 import { formatOptions } from "@/lib/oracle-format";
+import { supports } from "@/lib/providers";
 import { withAdapterResultTiming, withoutMeasuredQueryTiming } from "@/lib/query-result-timing";
 import { applySelectRowLimit, DEFAULT_SELECT_ROW_LIMIT } from "@/lib/select-row-limit";
 import { expandSessionViews, runSessionViewStatement, sessionViewsFor } from "@/lib/session-views";
@@ -22,6 +23,8 @@ import {
 } from "@/lib/transaction-sql-changes";
 import { getQueryTransaction, useTransactionStore } from "@/lib/transactions";
 
+import { trackTransactionStatement } from "./track-transaction-statement";
+
 interface ExecuteSqlOptions {
   connection: SavedConnection;
   database: string | null;
@@ -30,6 +33,7 @@ interface ExecuteSqlOptions {
   transactionsCapable: boolean;
   onJob: (id: string) => void;
   rowLimit?: number | null;
+  noTimeLimit?: boolean;
 }
 
 export async function executeSqlWithTransactions({
@@ -40,6 +44,7 @@ export async function executeSqlWithTransactions({
   transactionsCapable,
   onJob,
   rowLimit = DEFAULT_SELECT_ROW_LIMIT,
+  noTimeLimit = false,
 }: ExecuteSqlOptions): Promise<QueryResult> {
   const intercepted = await runSessionViewStatement(connection, database, sql);
   if (intercepted) return withoutMeasuredQueryTiming(intercepted);
@@ -61,6 +66,7 @@ export async function executeSqlWithTransactions({
   const executionOptions = {
     onJob,
     confirmed: true,
+    noTimeLimit: noTimeLimit && supports(connection, "query_cancel"),
     ...formatOptions(connection, bound?.sql ?? sql, bound?.values),
   };
   const store = useTransactionStore.getState();
@@ -72,20 +78,27 @@ export async function executeSqlWithTransactions({
     if (issue) throw new Error(issue);
   };
 
+  const runInTransaction = (txId: string) =>
+    runManagedOperation(txId, () =>
+      trackTransactionStatement(connection, database, txId, onJob, ({ onJob, stopped }) => {
+        const options = { ...executionOptions, onJob, track: false };
+        return executeWithTransactionChanges(
+          connection,
+          database,
+          txId,
+          bound ? "" : sql,
+          () =>
+            bound
+              ? executeInTransactionWithParams(txId, bound.sql, bound.values, options)
+              : executeInTransaction(txId, sql, options),
+          { onJob, noTimeLimit: options.noTimeLimit, stopped },
+        );
+      }),
+    );
+
   if (existingTx) {
     rejectUnmanageable();
-    const { result: res, changes } = await runManagedOperation(existingTx.txId, () =>
-      executeWithTransactionChanges(connection, database, existingTx.txId, bound ? "" : sql, () =>
-        bound
-          ? executeInTransactionWithParams(
-              existingTx.txId,
-              bound.sql,
-              bound.values,
-              executionOptions,
-            )
-          : executeInTransaction(existingTx.txId, sql, executionOptions),
-      ),
-    );
+    const { result: res, changes } = await runInTransaction(existingTx.txId);
     if (isDml) {
       for (const change of [
         {
@@ -123,13 +136,7 @@ export async function executeSqlWithTransactions({
     const { txId } = await ensureManagedTransaction(connection, database ?? null, {
       type: "query",
     });
-    const { result: res, changes } = await runManagedOperation(txId, () =>
-      executeWithTransactionChanges(connection, database, txId, bound ? "" : sql, () =>
-        bound
-          ? executeInTransactionWithParams(txId, bound.sql, bound.values, executionOptions)
-          : executeInTransaction(txId, sql, executionOptions),
-      ),
-    );
+    const { result: res, changes } = await runInTransaction(txId);
     for (const change of [
       {
         type: "query" as const,

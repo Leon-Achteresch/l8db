@@ -1079,6 +1079,11 @@ export function hiddenTabLists(
   return out;
 }
 
+export function isTabVisible(key: string, routeKey: string | null): boolean {
+  const state = useSplitView.getState();
+  return key === routeKey || (isSplitShown(state, routeKey) && state.panes.includes(key));
+}
+
 export function useSplitShown(routeKey: string | null): boolean {
   return useSplitView((state) => isSplitShown(state, routeKey));
 }

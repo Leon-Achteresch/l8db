@@ -8,7 +8,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { IslandElapsed } from "@/features/shell/dynamic-island/island-elapsed";
+import { CancelProgress } from "@/components/cancel-progress";
+import { Elapsed } from "@/components/elapsed";
 import { IslandPill } from "@/features/shell/dynamic-island/island-pill";
 import { IslandSymbol } from "@/features/shell/dynamic-island/island-symbol";
 import { useIslandMoments } from "@/features/shell/dynamic-island/use-island-moments";
@@ -120,7 +121,7 @@ export function DynamicIsland({ buttonRef, shortcut, badge, onOpen }: Props) {
           >
             <IslandSymbol glyph={view.glyph} />
             <span className="min-w-0 truncate font-medium @max-[8rem]/header-search:hidden">
-              {view.title}
+              {view.cancelling ? <CancelProgress {...view.cancelling} /> : view.title}
             </span>
             {view.idle ? badge : null}
             {view.detail ? (
@@ -130,7 +131,9 @@ export function DynamicIsland({ buttonRef, shortcut, badge, onOpen }: Props) {
             ) : null}
             {trailing ? (
               <span className="ml-auto flex shrink-0 items-center gap-1.5 @max-[8rem]/header-search:hidden">
-                {view.since !== undefined ? <IslandElapsed since={view.since} /> : null}
+                {view.since !== undefined ? (
+                  <Elapsed since={view.since} className="text-[11px] text-current/70" />
+                ) : null}
                 {view.percent !== undefined ? (
                   <span className="text-[11px] text-current/70 tabular-nums">
                     {PERCENT.format(view.percent / 100)}

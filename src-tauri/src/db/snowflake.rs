@@ -324,6 +324,7 @@ pub struct SnowflakeUrl {
 
 const ACCOUNT_MISSING: &str =
     "Der Account-Identifier fehlt (snowflake://benutzer:passwort@account/DB).";
+const MAX_TIMEOUT_SECONDS: u64 = 604_800;
 const SNOWFLAKE_PARAMS: &[&str] = &[
     "warehouse",
     "role",
@@ -565,7 +566,7 @@ impl SnowflakeAdapter {
         let count = super::split_statements(sql).len().max(1);
         let mut body = json!({
             "statement": sql,
-            "timeout": super::execution::query_duration().as_secs(),
+            "timeout": super::execution::query_duration().as_secs().min(MAX_TIMEOUT_SECONDS),
             "parameters": {"MULTI_STATEMENT_COUNT": count.to_string()},
         });
         for (key, value) in [

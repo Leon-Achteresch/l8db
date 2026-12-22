@@ -67,6 +67,7 @@ import { activateConnectionWithToast, useConnectionSwitch } from "@/lib/ssh";
 import { useDropPreview } from "@/lib/tab-drop";
 import { navigateToTab, preloadTab, tabLabel } from "@/lib/tab-navigation";
 import { remoteTab, sameTabBarTabs, type Tab, tabKey, useTableTabs } from "@/lib/table-tabs";
+import { isTaskActive, useTasksStore } from "@/lib/tasks";
 import { useActiveWorkspaceTab } from "@/lib/use-active-workspace-tab";
 import { useSplitLayout } from "@/lib/use-split-layout";
 import { cn } from "@/lib/utils";
@@ -75,8 +76,15 @@ export function TableTabs() {
   const easyMode = useSettingsStore((state) => state.easyMode);
   const hasSharedTabPending = useSharedTabRequest((state) => state.pending !== null);
   const shownTabs = useRef<Tab[]>([]);
+  const labelledJob = useRef<string | undefined>(undefined);
+  const runningJob = useTasksStore(
+    (state) => state.tasks.find((task) => task.tabId && isTaskActive(task))?.id,
+  );
   const allTabs = useTableTabs((state) => {
-    if (!sameTabBarTabs(shownTabs.current, state.tabs)) shownTabs.current = state.tabs;
+    if (labelledJob.current !== runningJob || !sameTabBarTabs(shownTabs.current, state.tabs)) {
+      labelledJob.current = runningJob;
+      shownTabs.current = state.tabs;
+    }
     return shownTabs.current;
   });
   const openQueryTab = useTableTabs((state) => state.openQueryTab);

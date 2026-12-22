@@ -412,7 +412,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "data",
     title: "Query-Timeout",
     description:
-      "Zeitgrenze für SQL-Ausführungen (5 bis 300 Sekunden). PostgreSQL und SQLite können den Abbruch bestätigen; bei anderen Treibern muss nach einem Timeout der Serverzustand geprüft werden.",
+      "Zeitgrenze für SQL-Ausführungen (5 bis 300 Sekunden). Abfragen im SQL-Editor laufen ohne Grenze, wenn die Datenbank das Abbrechen unterstützt. PostgreSQL und SQLite können den Abbruch bestätigen; bei anderen Treibern muss nach einem Timeout der Serverzustand geprüft werden.",
     keywords: ["timeout", "zeit", "abfrage", "dauer", "abbruch", "sekunden"],
     key: "queryTimeout",
   },

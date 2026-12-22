@@ -137,6 +137,7 @@ export const NEW_FEATURES = {
   "search.package-members": "0.16.0",
   "search.objects.comments": "0.19.0",
   "search.objects.oracle": NEXT_FEATURE_VERSION,
+  "query.results.runtime": NEXT_FEATURE_VERSION,
   "ai.workspace": "0.8.0",
   "ai.chat": "0.8.0",
   "ai.chat.approval": "0.8.0",

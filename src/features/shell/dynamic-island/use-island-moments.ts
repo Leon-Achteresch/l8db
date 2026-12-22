@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { WifiOff } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { isMainWindow, useConnectionsStore } from "@/lib/connections";
 import {
   countQuery,
@@ -9,6 +9,7 @@ import {
   milestoneMoment,
   onboardedMoment,
   productionQuip,
+  queryMoment,
   showIslandMoment,
   takeVersionChange,
   taskMoment,
@@ -17,14 +18,21 @@ import {
 } from "@/lib/dynamic-island";
 import { isProduction } from "@/lib/environments-core";
 import { useSettingsStore } from "@/lib/settings";
+import { isTabVisible } from "@/lib/split-view";
 import { useConnectionSwitch } from "@/lib/ssh";
-import { isOwnTask, isQueryTask, isTaskActive, useTasksStore } from "@/lib/tasks";
+import { navigateToTab, queryTabTitle } from "@/lib/tab-navigation";
+import { tabKey, useTableTabs } from "@/lib/table-tabs";
+import { type AppTask, isOwnTask, isQueryTask, isTaskActive, useTasksStore } from "@/lib/tasks";
 import { getAppVersion } from "@/lib/updater";
+import { useActiveWorkspaceTab } from "@/lib/use-active-workspace-tab";
 
 const AWAY_MS = 30 * 60_000;
 
 export function useIslandMoments() {
   const navigate = useNavigate();
+  const activeTab = useActiveWorkspaceTab();
+  const activeKey = useRef<string | null>(null);
+  activeKey.current = activeTab ? tabKey(activeTab) : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -67,21 +75,26 @@ export function useIslandMoments() {
     };
   }, []);
 
-  useEffect(
-    () =>
-      useTasksStore.subscribe((state, previous) => {
-        const running = new Set(previous.tasks.filter(isTaskActive).map((task) => task.id));
-        for (const task of state.tasks) {
-          if (!running.has(task.id) || isTaskActive(task) || !isOwnTask(task)) continue;
-          const done = taskMoment(task);
-          if (done) showIslandMoment(done);
-          if (task.status !== "success" || !isQueryTask(task)) continue;
-          const milestone = countQuery();
-          if (milestone) showIslandMoment(milestoneMoment(milestone));
-        }
-      }),
-    [],
-  );
+  useEffect(() => {
+    const finishedElsewhere = (task: AppTask) => {
+      const { tabs } = useTableTabs.getState();
+      const tab = tabs.find((entry) => entry.kind === "query" && entry.id === task.tabId);
+      const title = queryTabTitle(tabs, task.tabId);
+      if (!tab || !title || isTabVisible(tabKey(tab), activeKey.current)) return null;
+      return queryMoment(task, title, () => void navigateToTab(navigate, tab));
+    };
+    return useTasksStore.subscribe((state, previous) => {
+      const running = new Set(previous.tasks.filter(isTaskActive).map((task) => task.id));
+      for (const task of state.tasks) {
+        if (!running.has(task.id) || isTaskActive(task) || !isOwnTask(task)) continue;
+        const done = task.tabId ? finishedElsewhere(task) : taskMoment(task);
+        if (done) showIslandMoment(done);
+        if (task.status !== "success" || !isQueryTask(task)) continue;
+        const milestone = countQuery();
+        if (milestone) showIslandMoment(milestoneMoment(milestone));
+      }
+    });
+  }, [navigate]);
 
   useEffect(
     () =>

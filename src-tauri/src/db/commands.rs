@@ -2985,6 +2985,11 @@ pub async fn run_restore(
 }
 
 #[tauri::command]
+pub fn cancel_state(job_id: String) -> Result<Option<super::execution::Stuck>, String> {
+    super::execution::cancel_state(&job_id)
+}
+
+#[tauri::command]
 pub fn cancel_execution(job_id: String) -> Result<bool, String> {
     super::execution::cancel(&job_id)
 }

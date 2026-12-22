@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -10,6 +10,7 @@ use oracle::{Connector, Row};
 use tokio_util::sync::CancellationToken;
 
 use super::column_metadata::ColumnMetadata;
+use super::execution::Stuck;
 use super::oracle_text_limit::oracle_text_limit;
 use super::pool::{BlockingPool, PoolState, IDLE_CHECK_AFTER};
 use super::server_output::ServerMessage;
@@ -4876,6 +4877,7 @@ pub(crate) struct CallGuard {
     action: String,
     kill: Option<Login>,
     german: bool,
+    stuck: Option<Arc<OnceLock<Stuck>>>,
 }
 
 const GERMAN_FORMAT: &str = "DECLARE
@@ -4935,6 +4937,7 @@ impl CallGuard {
             ),
             kill: None,
             german: super::execution::german_format(),
+            stuck: super::execution::stuck_report(),
         }
     }
 
@@ -5056,12 +5059,33 @@ impl CallGuard {
         if finished.recv_timeout(self.grace) != Err(RecvTimeoutError::Timeout) {
             return;
         }
-        if let Some(login) = &self.kill {
-            let done = || finished.try_recv() != Err(std::sync::mpsc::TryRecvError::Empty);
-            if kill_session(login, &self.action, done).unwrap_or(false) {
-                stop.store(KILLED, Ordering::Release);
-            }
+        let done = || finished.try_recv() != Err(std::sync::mpsc::TryRecvError::Empty);
+        let stuck = match &self.kill {
+            None => Stuck::Transaction,
+            Some(login) => match kill_session(login, &self.action, done) {
+                Ok(true) => {
+                    stop.store(KILLED, Ordering::Release);
+                    return;
+                }
+                Ok(false) if done() => return,
+                Ok(false) => Stuck::Unresponsive,
+                Err(error) => stuck_reason(&error),
+            },
+        };
+        if let Some(report) = &self.stuck {
+            let _ = report.set(stuck);
         }
+    }
+}
+
+fn stuck_reason(error: &str) -> Stuck {
+    if ["ORA-01031", "ORA-00942", "ORA-00027"]
+        .iter()
+        .any(|code| error.contains(code))
+    {
+        Stuck::Privileges
+    } else {
+        Stuck::Unresponsive
     }
 }
 
@@ -5516,6 +5540,15 @@ fn find_client_lib_in(candidates: &[PathBuf]) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_missing_rights_blame_the_database_user() {
+        use super::{stuck_reason, Stuck};
+        for code in ["ORA-01031", "ORA-00942", "ORA-00027"] {
+            assert_eq!(stuck_reason(&format!("{code}: x")), Stuck::Privileges);
+        }
+        assert_eq!(stuck_reason("ORA-12541: x"), Stuck::Unresponsive);
+    }
+
     #[test]
     fn plain_new_column_names_follow_oracle_case() {
         assert_eq!(super::new_column_name("name"), "NAME");

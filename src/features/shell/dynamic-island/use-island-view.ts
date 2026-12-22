@@ -1,17 +1,51 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { toast } from "sonner";
 import { useShallow } from "zustand/shallow";
 import { useConnectionsStore } from "@/lib/connections";
 import { ISLAND_TASK_DELAY, type IslandView, useIslandStore } from "@/lib/dynamic-island";
 import { connectionEnvironment, environmentInfo } from "@/lib/environments-core";
 import { useUpdatePrompt } from "@/lib/hooks/use-update-prompt";
+import { RUNTIME_VISIBLE_AFTER_MS, STUCK_TEXT } from "@/lib/running-query";
 import { useConnectionSwitch } from "@/lib/ssh";
-import { isQueryTask, isTaskActive, useTasksStore } from "@/lib/tasks";
+import { queryTabTitle } from "@/lib/tab-navigation";
+import { useTableTabs } from "@/lib/table-tabs";
+import {
+  type AppTask,
+  cancelTask,
+  isOwnTask,
+  isQueryTask,
+  isTaskActive,
+  useTasksStore,
+} from "@/lib/tasks";
 import { useTransactionStore } from "@/lib/transactions";
 import { getInstallPercent, subscribeUpdatePrompt } from "@/lib/updater";
 
 const TRANSACTION_COLOR = "#f59e0b";
 
-function useShownAfter(active: boolean, delay: number): boolean {
+function oldest(tasks: AppTask[], matches: (task: AppTask) => boolean) {
+  const active = tasks.filter((task) => isTaskActive(task) && matches(task));
+  const last = active.at(-1);
+  return {
+    id: last?.id,
+    title: last?.title,
+    status: last?.status,
+    connectionName: last?.connectionName,
+    startedAt: last?.startedAt,
+    cancellable: last?.cancellable,
+    tabId: last?.tabId,
+    cancelledAt: last?.cancelledAt,
+    forceAt: last?.forceAt,
+    stuck: last?.stuck,
+    percent: last?.total
+      ? Math.min(100, Math.round(((last.progress ?? 0) / last.total) * 100))
+      : undefined,
+    count: active.length,
+  };
+}
+
+const isTabQuery = (task: AppTask) => isQueryTask(task) && isOwnTask(task) && Boolean(task.tabId);
+
+function useShownAfter(active: boolean | string | undefined, delay: number): boolean {
   const [shown, setShown] = useState(false);
   useEffect(() => {
     setShown(false);
@@ -19,7 +53,7 @@ function useShownAfter(active: boolean, delay: number): boolean {
     const timer = window.setTimeout(() => setShown(true), delay);
     return () => window.clearTimeout(timer);
   }, [active, delay]);
-  return active && shown;
+  return Boolean(active) && shown;
 }
 
 export function useIslandView(): IslandView {
@@ -36,25 +70,14 @@ export function useIslandView(): IslandView {
     state.connections.find((entry) => entry.id === targetId),
   );
   const task = useTasksStore(
-    useShallow((state) => {
-      const active = state.tasks.filter((entry) => isTaskActive(entry) && !isQueryTask(entry));
-      const last = active.at(-1);
-      return {
-        id: last?.id,
-        title: last?.title,
-        status: last?.status,
-        connectionName: last?.connectionName,
-        startedAt: last?.startedAt,
-        percent: last?.total
-          ? Math.min(100, Math.round(((last.progress ?? 0) / last.total) * 100))
-          : undefined,
-        count: active.length,
-      };
-    }),
+    useShallow((state) => oldest(state.tasks, (entry) => !isQueryTask(entry))),
   );
+  const query = useTasksStore(useShallow((state) => oldest(state.tasks, isTabQuery)));
+  const queryTitle = useTableTabs((state) => queryTabTitle(state.tabs, query.tabId));
   const transactions = useTransactionStore((state) => state.transactions.length);
   const showSwitch = useShownAfter(switching, 250);
   const showTask = useShownAfter(task.id !== undefined, ISLAND_TASK_DELAY);
+  const showQuery = useShownAfter(query.id, RUNTIME_VISIBLE_AFTER_MS);
 
   if (installPercent !== null)
     return {
@@ -71,6 +94,35 @@ export function useIslandView(): IslandView {
       glyph: { kind: "wave", color: environmentInfo(connectionEnvironment(target))?.color },
       title: target ? `Verbinde mit ${target.name}` : "Trenne Verbindung",
     };
+  if (showQuery && query.id !== undefined) {
+    const { id, percent, stuck, cancelledAt } = query;
+    const title = queryTitle ?? query.title ?? "";
+    const more = query.count + task.count - 1;
+    return {
+      key: `task:${id}`,
+      glyph: stuck
+        ? { kind: "cross" }
+        : percent === undefined
+          ? { kind: "wave" }
+          : { kind: "ring", percent },
+      title: stuck ? "Lässt sich nicht beenden" : title,
+      detail: queryTitle ? undefined : query.connectionName,
+      label: stuck ? `Suchen · ${title}: ${STUCK_TEXT[stuck]}` : undefined,
+      tone: stuck ? "warning" : undefined,
+      since: query.startedAt,
+      cancelling:
+        !stuck && cancelledAt ? { since: cancelledAt, forceAt: query.forceAt } : undefined,
+      more: more || undefined,
+      action:
+        query.status === "running" && query.cancellable
+          ? {
+              label: "Abbrechen",
+              run: () =>
+                void cancelTask(id).catch((failure: unknown) => toast.error(String(failure))),
+            }
+          : undefined,
+    };
+  }
   if (showTask && task.id !== undefined) {
     const { percent } = task;
     return {

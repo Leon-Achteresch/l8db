@@ -3,7 +3,9 @@ import type { SavedConnection } from "../src/lib/connections";
 import type { QueryResult } from "../src/lib/db";
 
 const calls: string[] = [];
-let handler: (sql: string) => QueryResult = () => result();
+const cancelled: string[] = [];
+const optionsBySql = new Map<string, Record<string, unknown>>();
+let handler: (sql: string) => QueryResult | Promise<QueryResult> = () => result();
 let databaseChanges: unknown = [];
 
 function result(rows: Record<string, unknown>[] = [], rowsAffected = 1): QueryResult {
@@ -21,8 +23,13 @@ mock.module("@tauri-apps/api/core", () => ({
     if (command === "execute_in_transaction") {
       const sql = String(args.sql);
       calls.push(sql);
+      optionsBySql.set(sql, (args.options ?? {}) as Record<string, unknown>);
       if (sql.includes("FROM pg_index i")) return result([{ name: "id" }]);
       return handler(sql);
+    }
+    if (command === "cancel_execution") {
+      cancelled.push(String(args.jobId));
+      return true;
     }
     if (command === "transaction_database_changes") {
       calls.push(command);
@@ -35,7 +42,9 @@ const { databaseChangesFrom, executeWithTransactionChanges } = await import(
   "../src/lib/transaction-sql-changes"
 );
 const { executeSqlWithTransactions } = await import("../src/features/query/query-view/execute-sql");
+const { runManagedOperation } = await import("../src/lib/managed-transactions");
 const { useTransactionStore } = await import("../src/lib/transactions");
+const { cancelTask, finishTask, startTask, useTasksStore } = await import("../src/lib/tasks");
 const connection: SavedConnection = {
   id: "sql-diff-test",
   name: "SQL diff test",
@@ -46,6 +55,8 @@ const connection: SavedConnection = {
 
 beforeEach(() => {
   calls.length = 0;
+  cancelled.length = 0;
+  optionsBySql.clear();
   handler = () => result();
   databaseChanges = [];
   useTransactionStore.setState({
@@ -591,4 +602,137 @@ test("database diff pairing stays fast for many changed tables", () => {
   );
   expect(median).toBeLessThan(40);
   expect(p95).toBeLessThan(80);
+});
+
+for (const kind of ["postgres", "oracle"] as const) {
+  test(`${kind}: cancelling while the hidden row lock waits never runs the statement`, async () => {
+    let stopped = false;
+    handler = (sql) => {
+      if (!sql.includes("FOR UPDATE")) return result();
+      stopped = true;
+      throw new Error("Abfrage vom Benutzer abgebrochen.");
+    };
+    const original = mock(async () => result());
+    const jobs: string[] = [];
+    await expect(
+      executeWithTransactionChanges(
+        { ...connection, kind },
+        null,
+        "tx",
+        "DELETE FROM app.orders WHERE id = 1",
+        original,
+        { stopped: () => stopped, noTimeLimit: true, onJob: (id) => jobs.push(id) },
+      ),
+    ).rejects.toThrow("die Transaktion ist unverändert");
+    expect(original).not.toHaveBeenCalled();
+    expect(calls.some((sql) => sql.startsWith("DELETE"))).toBe(false);
+    const lock = calls.find((sql) => sql.includes("FOR UPDATE")) ?? "";
+    expect(optionsBySql.get(lock)).toMatchObject({ noTimeLimit: true });
+    const rollback = calls.find((sql) => sql.startsWith("ROLLBACK TO SAVEPOINT")) ?? "";
+    expect(rollback).not.toBe("");
+    expect(optionsBySql.get(rollback)?.noTimeLimit).toBeUndefined();
+    expect(jobs.length).toBeGreaterThan(0);
+  });
+}
+
+test("a statement waiting inside a transaction is one cancellable task", async () => {
+  useTasksStore.setState({ tasks: [] });
+  useTransactionStore.getState().addTransaction({
+    txId: "tx-wait",
+    connectionId: connection.id,
+    connectionName: connection.name,
+    startedAt: Date.now(),
+    changes: [],
+    scope: { type: "query" },
+  });
+  let fail: (error: Error) => void = () => undefined;
+  handler = (sql) =>
+    sql.includes("FOR UPDATE")
+      ? new Promise<QueryResult>((_, reject) => {
+          fail = reject;
+        })
+      : result();
+  let taskId = "";
+  const run = executeSqlWithTransactions({
+    connection,
+    database: null,
+    sql: "UPDATE app.orders SET total = 1 WHERE id = 1",
+    transactionsCapable: true,
+    onJob: (id) => {
+      taskId = id;
+    },
+  });
+  while (!calls.some((sql) => sql.includes("FOR UPDATE"))) await Bun.sleep(1);
+  expect(useTasksStore.getState().tasks).toHaveLength(1);
+  expect(useTasksStore.getState().tasks[0]).toMatchObject({
+    id: taskId,
+    status: "running",
+    cancellable: true,
+  });
+  await cancelTask(taskId);
+  expect(cancelled).toHaveLength(1);
+  fail(new Error("Abfrage vom Benutzer abgebrochen."));
+  await expect(run).rejects.toThrow("abgebrochen");
+  expect(useTasksStore.getState().tasks[0].status).toBe("cancelled");
+  expect(calls.some((sql) => sql.startsWith("UPDATE"))).toBe(false);
+});
+
+test("postgres keeps the cancel reason when the interrupted session refuses the cleanup", async () => {
+  let interrupted = false;
+  handler = (sql) => {
+    if (interrupted) throw new Error("Diese Sitzung wurde abgebrochen.");
+    if (!sql.includes("FOR UPDATE")) return result();
+    interrupted = true;
+    throw new Error("Abfrage vom Server abgebrochen.");
+  };
+  const original = mock(async () => result());
+  await expect(
+    executeWithTransactionChanges(
+      connection,
+      null,
+      "tx",
+      "DELETE FROM app.orders WHERE id = 1",
+      original,
+      { stopped: () => interrupted },
+    ),
+  ).rejects.toThrow("Abfrage vom Server abgebrochen.");
+  expect(original).not.toHaveBeenCalled();
+});
+
+test("a transaction the database already rolled back disappears from the store", async () => {
+  useTransactionStore.getState().addTransaction({
+    txId: "tx-lost",
+    connectionId: connection.id,
+    connectionName: connection.name,
+    startedAt: Date.now(),
+    changes: [],
+    scope: { type: "query" },
+  });
+  const failed = runManagedOperation("tx-lost", async () => {
+    throw new Error(
+      "Abfrage vom Server abgebrochen. SQLite hat die ganze Transaktion zurückgerollt.",
+    );
+  });
+  await expect(failed).rejects.toThrow("abgebrochen");
+  expect(useTransactionStore.getState().transactions).toHaveLength(0);
+  expect(useTransactionStore.getState().busyTransactions).toEqual({});
+});
+
+test("a user cancel is recognised for every driver, a timeout or unconfirmed stop is not", () => {
+  const status = (message: string) => {
+    const id = startTask({ title: "SQL-Abfrage" });
+    finishTask(id, undefined, new Error(message));
+    return useTasksStore.getState().tasks.find((task) => task.id === id)?.status;
+  };
+  for (const message of [
+    "Abfrage abgebrochen: Abfrage auf dem Server beendet (KILL QUERY). Transaktionszustand prüfen.",
+    "Abfrage abgebrochen.",
+    "JDBC-Abfrage wurde abgebrochen.",
+  ])
+    expect(status(message)).toBe("cancelled");
+  for (const message of [
+    "Query-Timeout nach 30 Sekunden: Abfrage abgebrochen.",
+    "Abfrage abgebrochen. Der Serverabschluss ist nicht bestätigt.",
+  ])
+    expect(status(message)).toBe("error");
 });

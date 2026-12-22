@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -778,22 +779,25 @@ where
         _ = cancel.cancelled() => false,
         _ = tokio::time::sleep(duration) => true,
     };
-    {
-        let mut current = state
-            .lock()
-            .map_err(|_| "SQLite-Verbindung ist blockiert".to_string())?;
-        match *current {
-            WAITING => {
-                *current = CANCELLED;
-                return Err("Abfrage abgebrochen, bevor sie gestartet wurde.".to_string());
+    let outcome = loop {
+        {
+            let mut current = state
+                .lock()
+                .map_err(|_| "SQLite-Verbindung ist blockiert".to_string())?;
+            match *current {
+                WAITING => {
+                    *current = CANCELLED;
+                    return Err("Abfrage abgebrochen, bevor sie gestartet wurde.".to_string());
+                }
+                RUNNING => conn.interrupt.interrupt(),
+                _ => {}
             }
-            RUNNING => conn.interrupt.interrupt(),
-            _ => {}
+        }
+        if let Ok(outcome) = tokio::time::timeout(INTERRUPT_RETRY, &mut work).await {
+            break outcome;
         }
     }
-    let outcome = work
-        .await
-        .map_err(|error| format!("SQLite-Task fehlgeschlagen: {error}"))?;
+    .map_err(|error| format!("SQLite-Task fehlgeschlagen: {error}"))?;
 
     match outcome {
         Err(error) if error.to_lowercase().contains("interrupt") => Err(if timed_out {
@@ -805,23 +809,46 @@ where
     }
 }
 
+const INTERRUPT_RETRY: std::time::Duration = std::time::Duration::from_millis(50);
+const TRANSACTION_LOST: &str = "SQLite hat die ganze Transaktion zurückgerollt.";
+
 struct SqliteTx {
     conn: Arc<SqliteConn>,
+    lost: Arc<AtomicBool>,
 }
 
 #[async_trait]
 impl TxSession for SqliteTx {
     async fn execute(&mut self, sql: &str) -> Result<QueryResult, String> {
         let sql = sql.trim().to_string();
-        run_blocking(self.conn.clone(), move |c| run_query(c, &sql, usize::MAX)).await
+        if self.lost.load(Ordering::Acquire) {
+            return Err(TRANSACTION_LOST.into());
+        }
+        let lost = self.lost.clone();
+        run_blocking(self.conn.clone(), move |c| {
+            let result = run_query(c, &sql, usize::MAX);
+            lost.store(result.is_err() && c.is_autocommit(), Ordering::Release);
+            result
+        })
+        .await
+        .map_err(|error| match self.lost.load(Ordering::Acquire) {
+            true => format!("{error} {TRANSACTION_LOST}"),
+            false => error,
+        })
     }
     async fn commit(&mut self) -> Result<(), String> {
+        if self.lost.load(Ordering::Acquire) {
+            return Err(TRANSACTION_LOST.into());
+        }
         run_blocking(self.conn.clone(), |c| {
             c.execute_batch("COMMIT").map_err(map_err)
         })
         .await
     }
     async fn rollback(&mut self) -> Result<(), String> {
+        if self.lost.load(Ordering::Acquire) {
+            return Ok(());
+        }
         run_blocking(self.conn.clone(), |c| {
             c.execute_batch("ROLLBACK").map_err(map_err)
         })
@@ -1147,7 +1174,10 @@ impl DatabaseAdapter for SqliteAdapter {
             Arc::new(SqliteConn::new(conn))
         };
         run_blocking(conn.clone(), |c| c.execute_batch("BEGIN").map_err(map_err)).await?;
-        Ok(Box::new(SqliteTx { conn }))
+        Ok(Box::new(SqliteTx {
+            conn,
+            lost: Arc::default(),
+        }))
     }
 
     async fn execute_query(&self, sql: &str) -> Result<QueryResult, String> {
@@ -2053,6 +2083,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cancelled_write_reports_the_lost_transaction() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("lost.sqlite");
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch("CREATE TABLE t(x)")
+            .unwrap();
+        let url = format!("sqlite://{}", path.display());
+        let db = SqliteAdapter::new(&url, create_pool_state(), "lost".into()).unwrap();
+        let mut tx = db.begin_transaction().await.unwrap();
+        tx.execute("INSERT INTO t VALUES (1)").await.unwrap();
+        let options = super::super::execution::ExecutionOptions {
+            job_id: Some("sqlite-lost-test".into()),
+            ..Default::default()
+        };
+        let write = super::super::execution::run(Some(options), true, tx.execute("INSERT INTO t WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x<1000000000) SELECT x FROM n"));
+        let cancellation = async {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            assert!(super::super::execution::cancel("sqlite-lost-test").unwrap());
+        };
+        let (result, _) = tokio::join!(write, cancellation);
+        let error = result.unwrap_err();
+        assert!(error.contains("vom Server abgebrochen"), "{error}");
+        assert!(error.contains(TRANSACTION_LOST), "{error}");
+        let late = tx.execute("INSERT INTO t VALUES (2)").await.unwrap_err();
+        assert_eq!(late, TRANSACTION_LOST);
+        assert!(tx.commit().await.is_err());
+        tx.rollback().await.unwrap();
+        let rows = db
+            .execute_query("SELECT count(*) AS n FROM t")
+            .await
+            .unwrap();
+        assert_eq!(rows.rows[0]["n"], 0);
+    }
+
+    #[tokio::test]
     async fn cancellation_interrupts_only_its_query() {
         let db = adapter();
         let options = super::super::execution::ExecutionOptions {
@@ -2061,11 +2127,12 @@ mod tests {
         };
         let query = super::super::execution::run(Some(options), true, db.execute_query("WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x<1000000000) SELECT sum(x) FROM n"));
         let cancellation = async {
-            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
             assert!(super::super::execution::cancel("sqlite-cancel-test").unwrap());
         };
         let (result, _) = tokio::join!(query, cancellation);
-        assert!(result.unwrap_err().contains("vom Server abgebrochen"));
+        let error = result.unwrap_err();
+        assert!(error.contains("vom Server abgebrochen"), "{error}");
         assert!(!super::super::execution::cancel("sqlite-cancel-test").unwrap());
         let next = db.execute_query("SELECT 42 AS answer").await.unwrap();
         assert_eq!(next.rows[0]["answer"], 42);

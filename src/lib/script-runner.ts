@@ -12,6 +12,7 @@ import {
   executeInTransaction,
   executeQuery,
   executeWithBinds,
+  followCancellation,
   listTableColumnsDetailed,
   type QueryResult,
   READ_ONLY_MESSAGE,
@@ -116,6 +117,7 @@ export interface ScriptRequest {
   variables?: SubstitutionSession;
   askVariables?: AskVariables;
   title?: string;
+  noTimeLimit?: boolean;
   onJob?: (id: string) => void;
   onProgress?: (entries: ScriptRunEntry[]) => void;
 }
@@ -326,7 +328,13 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
     },
     async () => {
       stopped = true;
-      if (currentJob && supports(connection, "query_cancel")) return cancelExecution(currentJob);
+      if (currentJob && supports(connection, "query_cancel")) {
+        const running = currentJob;
+        const accepted = await cancelExecution(running);
+        if (accepted && connection.kind === "oracle")
+          followCancellation(running, jobId, Boolean(txId));
+        return accepted;
+      }
       updateTask(jobId, {
         detail: "Das aktuelle Statement wird zu Ende geführt; danach stoppt das Skript.",
       });
@@ -1041,7 +1049,7 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
     const execute = async (entry: ScriptRunEntry, sql: string): Promise<QueryResult> => {
       const options = {
         ...internal,
-        noTimeLimit: oracle,
+        noTimeLimit: oracle || Boolean(request.noTimeLimit && supports(connection, "query_cancel")),
         ...formatOptions(connection, sql),
         onJob: (id: string) => {
           currentJob = id;
@@ -1099,8 +1107,13 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
           await executeQuery(connection.kind, url, limited, database ?? undefined, options),
         );
       const tracked = await runManagedOperation(activeTxId, () =>
-        executeWithTransactionChanges(connection, database, activeTxId, sql, () =>
-          executeInTransaction(activeTxId, limited, options),
+        executeWithTransactionChanges(
+          connection,
+          database,
+          activeTxId,
+          sql,
+          () => executeInTransaction(activeTxId, limited, options),
+          { onJob: options.onJob, noTimeLimit: options.noTimeLimit, stopped: () => stopped },
         ),
       );
       record(activeTxId, entry.sql, tracked.result, tracked.changes);
@@ -1335,6 +1348,7 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
       error = `Skript mit EXIT ${finalExit.label} (Code ${finalExit.code}) beendet.`;
     forget();
     const outcome = { entries, lastResult, error, txId, exit: finalExit };
+    if (txId) updateTask(jobId, { txId });
     finishTask(
       jobId,
       {
@@ -1347,6 +1361,7 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
   } catch (failure) {
     progress.cancelTimer();
     forget();
+    if (txId) updateTask(jobId, { txId });
     finishTask(jobId, undefined, failure);
     throw failure;
   }

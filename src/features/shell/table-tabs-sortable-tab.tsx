@@ -28,6 +28,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { AiFlash } from "@/features/automation/ai-flash";
+import { TabRuntime } from "@/features/shell/table-tabs/tab-runtime";
 import { TabStatusMarkers } from "@/features/shell/table-tabs/tab-status-markers";
 import type { ConnectionEnvironment } from "@/lib/connections";
 import { EASE_OUT, SPRING_PRESS, SPRING_TAB } from "@/lib/ease";
@@ -175,6 +176,7 @@ export const TableTabsSortableTab = memo(function TableTabsSortableTab({
         )}
       </span>
       <span className="truncate font-medium">{label}</span>
+      {tab.kind === "query" && <TabRuntime tabId={tab.id} />}
       {poppedOut && (
         <SquareArrowOutUpRightIcon
           aria-label="In eigenem Fenster"

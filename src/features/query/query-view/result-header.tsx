@@ -9,6 +9,7 @@ import { ResultTitle } from "./result-title";
 interface ResultHeaderProps {
   isRunning: boolean;
   error: string | null;
+  cancelled: boolean;
   result: QueryResult | null;
   statusText: string | null;
   statusDetails?: string;
@@ -18,6 +19,7 @@ interface ResultHeaderProps {
 export function ResultHeader({
   isRunning,
   error,
+  cancelled,
   result,
   statusText,
   statusDetails,
@@ -32,7 +34,7 @@ export function ResultHeader({
           "inline-flex items-center gap-1.5 rounded-md border px-1.5 py-0.5 text-[10px]",
           isRunning
             ? "border-primary/30 bg-primary/10 text-primary"
-            : error
+            : error && !cancelled
               ? "border-destructive/30 bg-destructive/10 text-destructive"
               : "border-border bg-background/60 text-muted-foreground",
         )}
@@ -40,11 +42,13 @@ export function ResultHeader({
         <span className={cn("size-1.5 rounded-full bg-current", isRunning && "animate-pulse")} />
         {isRunning
           ? "Wird ausgeführt"
-          : error
-            ? "Fehlgeschlagen"
-            : result
-              ? "Abgeschlossen"
-              : "Bereit"}
+          : cancelled
+            ? "Abgebrochen"
+            : error
+              ? "Fehlgeschlagen"
+              : result
+                ? "Abgeschlossen"
+                : "Bereit"}
       </span>
       {statusText && (
         <QueryResultStatus

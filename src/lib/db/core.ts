@@ -1,7 +1,14 @@
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { type PlsqlWarningRules, useSettingsStore } from "@/lib/settings";
 import { requestSqlConfirmation } from "@/lib/sql-confirmation";
-import { finishTask, isTaskActive, startTask, updateTask, useTasksStore } from "@/lib/tasks";
+import {
+  finishTask,
+  isTaskActive,
+  type StuckReason,
+  startTask,
+  updateTask,
+  useTasksStore,
+} from "@/lib/tasks";
 import {
   recordDatabaseOperation,
   traceCommand,
@@ -362,6 +369,8 @@ async function invokeCommand<T>(command: string, args?: Record<string, unknown>)
                     "Der Server führt diese Abfrage nicht mehr aus; das Ergebnis ist nicht angekommen.",
                   ),
                 );
+              if (accepted && context.kind === "oracle")
+                followCancellation(jobId, jobId, Boolean(args?.txId));
               return accepted;
             }
           : undefined,
@@ -479,4 +488,26 @@ export async function cancelExecution(jobId: string): Promise<boolean> {
     if (attempt < 4) await new Promise((resolve) => setTimeout(resolve, 40));
   }
   return false;
+}
+
+const STUCK_POLL_MS = 1000;
+
+export function followCancellation(jobId: string, taskId: string, inTransaction: boolean): void {
+  const cancelling = () =>
+    useTasksStore
+      .getState()
+      .tasks.some((task) => task.id === taskId && task.status === "cancelling" && !task.stuck);
+  if (!cancelling()) return;
+  if (!inTransaction)
+    updateTask(taskId, {
+      forceAt: Date.now() + useSettingsStore.getState().connectionTimeout * 1000,
+    });
+  const poll = async () => {
+    if (!cancelling()) return;
+    const stuck = await invoke<StuckReason | null>("cancel_state", { jobId }).catch(() => null);
+    if (!cancelling()) return;
+    if (stuck) updateTask(taskId, { stuck, forceAt: undefined });
+    else setTimeout(() => void poll(), STUCK_POLL_MS);
+  };
+  setTimeout(() => void poll(), STUCK_POLL_MS);
 }

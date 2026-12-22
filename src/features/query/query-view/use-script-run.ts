@@ -64,6 +64,7 @@ export function useScriptRun({
   const {
     runningRef,
     setIsRunning,
+    setRunningSql,
     setScriptNote,
     setScriptActiveIndex,
     setStatementError,
@@ -129,6 +130,8 @@ export function useScriptRun({
       if (!connection || runningRef.current) return;
       runningRef.current = true;
       setIsRunning(true);
+      setRunningSql("");
+      setActiveJobId(null);
       const sqlplus = connection.kind === "oracle";
       setScriptNote(
         sqlplus && mode !== "autocommit"
@@ -166,6 +169,7 @@ export function useScriptRun({
           variables: substitutionSession(`${tabId}:${connection.id}`),
           askVariables,
           selectRowLimit: DEFAULT_SELECT_ROW_LIMIT,
+          noTimeLimit: true,
           onJob: setActiveJobId,
           onProgress: (items) => setScriptEntries(shift(items)),
         });
@@ -239,6 +243,7 @@ export function useScriptRun({
       collectOutput,
       runningRef,
       setIsRunning,
+      setRunningSql,
       setScriptNote,
       setScriptActiveIndex,
       setStatementError,

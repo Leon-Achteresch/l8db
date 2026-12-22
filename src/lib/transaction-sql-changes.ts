@@ -1,11 +1,12 @@
 import type { SavedConnection } from "@/lib/connections";
-import type { QueryResult, TransactionTableChanges } from "@/lib/db";
+import type { QueryExecutionOptions, QueryResult, TransactionTableChanges } from "@/lib/db";
 import {
   executeInTransaction,
   listTableColumnsDetailed,
   transactionDatabaseChanges,
 } from "@/lib/db";
 import { formatOptions } from "@/lib/oracle-format";
+import { TRANSACTION_KEPT } from "@/lib/running-query";
 import { sqlTokens } from "@/lib/sql-safety";
 import { splitSqlStatements } from "@/lib/sql-statements";
 import { effectiveConnectionString } from "@/lib/ssh";
@@ -388,20 +389,43 @@ async function executeDynamoChanges(
   return { result, changes };
 }
 
+export interface StatementExecution {
+  onJob?: (id: string) => void;
+  noTimeLimit?: boolean;
+  stopped?: () => boolean;
+}
+
+function rejectStopped(execution: StatementExecution) {
+  if (execution.stopped?.()) throw new Error(TRANSACTION_KEPT);
+}
+
+function hiddenStatements(
+  txId: string,
+  { stopped, ...options }: StatementExecution & QueryExecutionOptions,
+) {
+  return {
+    internal: async (sql: string) => {
+      rejectStopped({ stopped });
+      return executeInTransaction(txId, sql, { ...options, confirmed: true, track: false });
+    },
+    cleanup: (sql: string) => executeInTransaction(txId, sql, { confirmed: true, track: false }),
+  };
+}
+
 async function executeSnapshotChanges(
   connection: SavedConnection,
   database: string | null,
   txId: string,
   parsed: ParsedStatement,
   executeOriginal: () => Promise<QueryResult>,
+  execution: StatementExecution,
 ): Promise<{ result: QueryResult; changes: Change[] }> {
   const kind = connection.kind;
   if (!["mysql", "sqlite", "mssql", "oracle"].includes(kind)) {
     return { result: await executeOriginal(), changes: [] };
   }
   const format = formatOptions(connection, parsed.clean);
-  const internal = (sql: string) =>
-    executeInTransaction(txId, sql, { confirmed: true, track: false, ...format });
+  const { internal, cleanup } = hiddenStatements(txId, { ...execution, ...format });
   const savepoint = `l8db_change_${crypto.randomUUID().replaceAll("-", "")}`;
   const begin = kind === "mssql" ? `SAVE TRANSACTION ${savepoint}` : `SAVEPOINT ${savepoint}`;
   const rollback =
@@ -409,7 +433,7 @@ async function executeSnapshotChanges(
   const release =
     kind === "oracle" || kind === "mssql"
       ? async () => {}
-      : () => internal(`RELEASE SAVEPOINT ${savepoint}`);
+      : () => cleanup(`RELEASE SAVEPOINT ${savepoint}`);
   const maxSnapshotRows = parsed.type === "insert" ? 1000 : 100;
   let keys: string[] = [];
   if (parsed.type === "update") {
@@ -462,16 +486,20 @@ async function executeSnapshotChanges(
       await release();
       return { result: await executeOriginal(), changes: [] };
     }
-  } catch {
-    await internal(rollback);
-    await release();
+  } catch (error) {
+    try {
+      await cleanup(rollback);
+      await release();
+    } catch {
+      throw error;
+    }
     return { result: await executeOriginal(), changes: [] };
   }
   let result: QueryResult;
   try {
     result = await executeOriginal();
   } catch (error) {
-    await internal(rollback).catch(() => undefined);
+    await cleanup(rollback).catch(() => undefined);
     await release().catch(() => undefined);
     throw error;
   }
@@ -554,18 +582,22 @@ export async function executeWithTransactionChanges(
   database: string | null,
   txId: string,
   sql: string,
-  executeOriginal: () => Promise<QueryResult>,
+  runOriginal: () => Promise<QueryResult>,
+  execution: StatementExecution = {},
 ): Promise<{ result: QueryResult; changes: Change[] }> {
+  const executeOriginal = async () => {
+    rejectStopped(execution);
+    return runOriginal();
+  };
   const fallback = async () => ({ result: await executeOriginal(), changes: [] });
   if (connection.kind === "dynamodb") return executeDynamoChanges(txId, sql, executeOriginal);
   const parsed = plan(sql, connection.kind);
   if (!parsed) return fallback();
   if (connection.kind !== "postgres") {
-    return executeSnapshotChanges(connection, database, txId, parsed, executeOriginal);
+    return executeSnapshotChanges(connection, database, txId, parsed, executeOriginal, execution);
   }
   const savepoint = `l8db_change_${crypto.randomUUID().replaceAll("-", "")}`;
-  const internal = (query: string) =>
-    executeInTransaction(txId, query, { confirmed: true, track: false });
+  const { internal, cleanup } = hiddenStatements(txId, execution);
   await internal(`SAVEPOINT ${savepoint}`);
   let applied = false;
   try {
@@ -577,7 +609,7 @@ export async function executeWithTransactionChanges(
       );
       before = selected.rows;
       if (before.length > 100) {
-        await internal(`RELEASE SAVEPOINT ${savepoint}`);
+        await cleanup(`RELEASE SAVEPOINT ${savepoint}`);
         return fallback();
       }
       if (before.length > 0 && parsed.type === "update") {
@@ -587,14 +619,14 @@ export async function executeWithTransactionChanges(
         );
         keys = primaryKey.rows.map((row) => String(row.name));
         if (!keys.length) {
-          await internal(`RELEASE SAVEPOINT ${savepoint}`);
+          await cleanup(`RELEASE SAVEPOINT ${savepoint}`);
           return fallback();
         }
       }
     }
     const result = await internal(`${parsed.clean}\nRETURNING *`);
     applied = true;
-    await internal(`RELEASE SAVEPOINT ${savepoint}`);
+    await cleanup(`RELEASE SAVEPOINT ${savepoint}`);
     let changes: Change[] = [];
     if (parsed.type === "delete") {
       changes = result.rows.map((row) => ({
@@ -639,8 +671,12 @@ export async function executeWithTransactionChanges(
     };
   } catch (error) {
     if (applied) throw error;
-    await internal(`ROLLBACK TO SAVEPOINT ${savepoint}`);
-    await internal(`RELEASE SAVEPOINT ${savepoint}`);
+    try {
+      await cleanup(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+      await cleanup(`RELEASE SAVEPOINT ${savepoint}`);
+    } catch {
+      throw error;
+    }
     return fallback();
   }
 }

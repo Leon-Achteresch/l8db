@@ -1,8 +1,8 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Elapsed } from "@/components/elapsed";
 import { Button } from "@/components/ui/button";
-import { IslandElapsed } from "@/features/shell/dynamic-island/island-elapsed";
 import type { SavedConnection } from "@/lib/connections";
 import type { TransferOutcome, TransferPlan, TransferProgress } from "@/lib/db";
 import { EASE_OUT } from "@/lib/ease";
@@ -247,7 +247,7 @@ export function TransferCinema({
           >
             {state === "running" && (
               <>
-                <IslandElapsed since={startedAt} />
+                <Elapsed since={startedAt} className="text-[11px] text-current/70" />
                 <Button
                   variant="ghost"
                   size="sm"

@@ -82,6 +82,7 @@ export function useRunSql({
   const {
     runningRef,
     setIsRunning,
+    setRunningSql,
     setActiveJobId,
     setScriptEntries,
     setScriptActiveIndex,
@@ -163,6 +164,8 @@ export function useRunSql({
       }
       runningRef.current = true;
       setIsRunning(true);
+      setRunningSql(sql);
+      setActiveJobId(null);
       setScriptEntries(null);
       setScriptActiveIndex(null);
       setError(null);
@@ -210,6 +213,7 @@ export function useRunSql({
           transactionsCapable: caps.transactions,
           onJob: setActiveJobId,
           rowLimit,
+          noTimeLimit: true,
         });
         void recordSuccessfulSql(connection.id, database, tabId, recoverySql).catch((error) =>
           toast.error("Erfolgreicher SQL-Stand konnte nicht gespeichert werden", {
@@ -261,6 +265,7 @@ export function useRunSql({
       tabId,
       runningRef,
       setIsRunning,
+      setRunningSql,
       setActiveJobId,
       setScriptEntries,
       setScriptActiveIndex,
@@ -323,7 +328,12 @@ export function useRunSql({
   const unlimited = useMemo(() => {
     if (!connection || !lastRun) return null;
     const { result, sql, bound, recoverySql } = lastRun;
-    const read = (statement: string, onJob: (id: string) => void, params?: ParameterizedQuery) =>
+    const read = (
+      statement: string,
+      onJob: (id: string) => void,
+      params?: ParameterizedQuery,
+      noTimeLimit = false,
+    ) =>
       executeSqlWithTransactions({
         connection,
         database,
@@ -332,6 +342,7 @@ export function useRunSql({
         transactionsCapable: caps.transactions,
         onJob,
         rowLimit: null,
+        noTimeLimit,
       });
     return {
       result,
@@ -345,7 +356,7 @@ export function useRunSql({
         return counted ? readCount(counted.rows) > ROW_COUNT_CAP : false;
       },
       run: () => runSql(sql, bound, true, true, recoverySql, null),
-      load: (onJob: (id: string) => void) => read(sql, onJob, bound),
+      load: (onJob: (id: string) => void) => read(sql, onJob, bound, true),
     };
   }, [connection, database, caps.transactions, lastRun, runSql]);
 

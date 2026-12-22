@@ -3,6 +3,7 @@ import { useConnectionsStore } from "@/lib/connections/store";
 import { beginTransaction, commitTransaction, rollbackTransaction } from "@/lib/db/transactions";
 import { isProduction, productionConfirmTexts } from "@/lib/environments-core";
 import { supports } from "@/lib/providers";
+import { TRANSACTION_LOST } from "@/lib/running-query";
 import { useSettingsStore } from "@/lib/settings";
 import { requestSqlConfirmation } from "@/lib/sql-confirmation";
 import type { DestructiveStatement } from "@/lib/sql-safety";
@@ -86,6 +87,11 @@ export async function runManagedOperation<T>(txId: string, op: () => Promise<T>)
   try {
     return await op();
   } catch (error) {
+    if (String(error).includes(TRANSACTION_LOST)) {
+      await rollbackTransaction(txId).catch(() => undefined);
+      useTransactionStore.getState().removeTransaction(txId);
+      throw error;
+    }
     useTransactionStore.setState((state) => ({
       panelOpen: true,
       transactions: state.transactions.map((tx) =>
