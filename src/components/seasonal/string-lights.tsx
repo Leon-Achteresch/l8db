@@ -1,14 +1,15 @@
 import { useSyncExternalStore } from "react";
 import { useHoliday } from "@/lib/seasonal";
 import { hasStringLights } from "@/lib/seasonal-calendar";
+import { cn } from "@/lib/utils";
 
 const WIDTH = 640;
 const STEP = 24;
 const COLORS = ["#e8bc61", "#dd9a96", "#9dc4ab", "#a7c8e0"];
 const GROUPS = [
   { duration: "2.3s", delay: "0s" },
-  { duration: "2.9s", delay: "-1.1s" },
-  { duration: "3.6s", delay: "-2.2s" },
+  { duration: "2.9s", delay: "0.4s" },
+  { duration: "3.6s", delay: "0.9s" },
 ];
 
 function ellipse(cx: number, cy: number, rx: number, ry: number): string {
@@ -71,11 +72,13 @@ export function StringLights() {
       {LIT.map((lit, group) => (
         <div
           key={GROUPS[group].delay}
-          className="absolute inset-0 animate-seasonal-twinkle overflow-hidden motion-reduce:animate-none"
+          className={cn(
+            "absolute inset-0 overflow-hidden motion-reduce:animate-none",
+            active && "animate-seasonal-twinkle",
+          )}
           style={{
             animationDuration: GROUPS[group].duration,
             animationDelay: GROUPS[group].delay,
-            animationPlayState: active ? undefined : "paused",
           }}
         >
           <svg aria-hidden width={WIDTH} height={20} className="absolute left-0 top-0">

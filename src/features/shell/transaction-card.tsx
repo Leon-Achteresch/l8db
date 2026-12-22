@@ -68,7 +68,7 @@ export function TransactionCard({ tx }: { tx: ActiveTransaction }) {
       className="rounded-lg border border-border bg-card shadow-xs"
     >
       <div className="flex items-center gap-2 border-b border-border/50 px-3 py-2">
-        <div className="size-2 rounded-full bg-amber-500 animate-pulse" />
+        <div className="size-2 rounded-full bg-amber-500 animate-[pulse_2s_ease-in-out_3]" />
         <div className="min-w-0 flex-1">
           <p title={title} className="text-xs font-semibold text-foreground truncate">
             {title}
