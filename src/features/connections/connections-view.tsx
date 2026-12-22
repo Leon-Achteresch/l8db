@@ -23,6 +23,7 @@ import { ConnectionExportDialog } from "./connection-export-dialog";
 import { ConnectionImportDialog } from "./connection-import-dialog";
 import { ConnectionPickCard } from "./connection-pick-card";
 import { CloudProjectCards } from "./connections-view/cloud-project-cards";
+import { ConnectionCardSlot } from "./connections-view/connection-card-slot";
 import { createConnectionListing } from "./connections-view/connection-listing";
 import { DeleteConnectionDialog } from "./connections-view/delete-connection-dialog";
 import { DeleteServerGroupDialog } from "./connections-view/delete-group-dialog";
@@ -35,6 +36,8 @@ import { setSchemasToUser } from "./connections-view/set-schemas-to-user";
 import { ConnectionsToolbar } from "./connections-view/toolbar";
 import { HostGroupRulesDialog } from "./host-group-rules-dialog";
 import { SecretStorageNotice } from "./secret-storage-notice";
+
+const EAGER_CARDS = 24;
 
 export function ConnectionsView() {
   const connections = useConnectionsStore((state) => state.connections);
@@ -55,6 +58,7 @@ export function ConnectionsView() {
   const [selectedKey, setSelectedKey] = useState("all");
   const [exportOpen, setExportOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [listRoot, setListRoot] = useState<Element | null>(null);
   const importIsNew = useHasNewFeatures("connections.import");
   const [bulkGroup, setBulkGroup] = useState<ServerGroup | null>(null);
   const [deleteGroup, setDeleteGroup] = useState<ServerGroup | null>(null);
@@ -116,6 +120,11 @@ export function ConnectionsView() {
     grouped && effectiveKey !== "all"
       ? groups.filter((group) => group.key === effectiveKey)
       : groups;
+  const eagerIds = new Set(
+    (grouped ? displayGroups.flatMap((group) => group.connections) : filtered)
+      .slice(0, EAGER_CARDS)
+      .map((connection) => connection.id),
+  );
   const shownBaas = cloudKey
     ? baasConnections.filter((item) => item.provider === cloudKey)
     : baasConnections;
@@ -138,7 +147,6 @@ export function ConnectionsView() {
   function renderCard(connection: SavedConnection) {
     return (
       <ConnectionPickCard
-        key={connection.id}
         connection={connection}
         active={activeId === connection.id}
         onOpen={() => {
@@ -166,6 +174,18 @@ export function ConnectionsView() {
             : undefined
         }
       />
+    );
+  }
+
+  function renderSlot(connection: SavedConnection, scrollRoot: Element | null) {
+    return (
+      <ConnectionCardSlot
+        key={connection.id}
+        eager={eagerIds.has(connection.id)}
+        scrollRoot={scrollRoot}
+      >
+        {renderCard(connection)}
+      </ConnectionCardSlot>
     );
   }
 
@@ -198,7 +218,7 @@ export function ConnectionsView() {
     }
   }
 
-  function renderGroup(group: ServerGroup) {
+  function renderGroup(group: ServerGroup, scrollRoot: Element | null) {
     return (
       <ConnectionServerGroupSection
         key={group.key}
@@ -213,7 +233,7 @@ export function ConnectionsView() {
         moveServerGroup={moveServerGroup}
         setDeleteGroup={setDeleteGroup}
       >
-        {group.connections.map(renderCard)}
+        {group.connections.map((connection) => renderSlot(connection, scrollRoot))}
       </ConnectionServerGroupSection>
     );
   }
@@ -341,9 +361,9 @@ export function ConnectionsView() {
               }
             />
           ) : (
-            <div className="min-h-0 flex-1 overflow-y-auto">
+            <div ref={setListRoot} className="min-h-0 flex-1 overflow-y-auto">
               <div className="grid grid-cols-[repeat(auto-fill,minmax(min(15rem,100%),1fr))] gap-3.5">
-                {filtered.map(renderCard)}
+                {filtered.map((connection) => renderSlot(connection, listRoot))}
                 {baasCards}
               </div>
             </div>
