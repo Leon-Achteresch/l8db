@@ -207,7 +207,7 @@ function App() {
 const root = document.getElementById("root");
 if (root)
   createRoot(root).render(
-    <ThemeProvider attribute="class" defaultTheme="dark">
+    <ThemeProvider attribute="class" defaultTheme="dark" scriptProps={{ type: "application/json" }}>
       <HotkeysProvider>
         <QueryClientProvider client={client}>
           <App />

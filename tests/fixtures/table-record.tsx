@@ -96,7 +96,11 @@ function Fixture() {
 const root = document.getElementById("root");
 if (root)
   createRoot(root).render(
-    <ThemeProvider attribute="class" defaultTheme="system">
+    <ThemeProvider
+      attribute="class"
+      defaultTheme="system"
+      scriptProps={{ type: "application/json" }}
+    >
       <QueryClientProvider client={client}>
         <HotkeysProvider>
           <TooltipProvider>

@@ -69,7 +69,7 @@ const client = new QueryClient({
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing fixture root");
 createRoot(host).render(
-  <ThemeProvider attribute="class" defaultTheme="system">
+  <ThemeProvider attribute="class" defaultTheme="system" scriptProps={{ type: "application/json" }}>
     <TooltipProvider>
       <QueryClientProvider client={client}>
         <RouterProvider router={router} />

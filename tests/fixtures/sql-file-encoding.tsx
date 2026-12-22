@@ -99,7 +99,11 @@ const router = createRouter({
 const host = document.getElementById("root");
 if (host)
   createRoot(host).render(
-    <ThemeProvider attribute="class" defaultTheme="system">
+    <ThemeProvider
+      attribute="class"
+      defaultTheme="system"
+      scriptProps={{ type: "application/json" }}
+    >
       <RouterProvider router={router} />
     </ThemeProvider>,
   );

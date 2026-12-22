@@ -37,7 +37,7 @@ const root = document.getElementById("root");
 if (!root) throw Error("Missing fixture root");
 
 createRoot(root).render(
-  <ThemeProvider attribute="class" defaultTheme="system">
+  <ThemeProvider attribute="class" defaultTheme="system" scriptProps={{ type: "application/json" }}>
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
     </QueryClientProvider>

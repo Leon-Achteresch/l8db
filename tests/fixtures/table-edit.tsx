@@ -88,7 +88,7 @@ function App() {
 window.testSaves = [];
 window.testInserts = [];
 createRoot(document.getElementById("root")!).render(
-  <ThemeProvider attribute="class" defaultTheme="dark">
+  <ThemeProvider attribute="class" defaultTheme="dark" scriptProps={{ type: "application/json" }}>
     <HotkeysProvider>
       <QueryClientProvider client={client}>
         <App />

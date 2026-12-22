@@ -13,7 +13,7 @@ function GitBlameFixture() {
   const [sql, setSql] = useState<string | null>(null);
   const value = editing && sql !== null ? sql : host.gitBlameSources[part];
   return (
-    <ThemeProvider attribute="class" defaultTheme="dark">
+    <ThemeProvider attribute="class" defaultTheme="dark" scriptProps={{ type: "application/json" }}>
       <main className="flex h-dvh flex-col">
         <div className="flex gap-2 p-2">
           {(["routine", "spec", "body"] as const).map((entry) => (

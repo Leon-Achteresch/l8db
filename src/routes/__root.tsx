@@ -128,7 +128,12 @@ function RootComponent() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <ThemeProvider attribute="class" defaultTheme="system" disableTransitionOnChange>
+      <ThemeProvider
+        attribute="class"
+        defaultTheme="system"
+        disableTransitionOnChange
+        scriptProps={{ type: "application/json" }}
+      >
         <TooltipProvider>
           <DbThemeRoot className="h-dvh">
             <WorkbenchHost />

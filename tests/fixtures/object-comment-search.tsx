@@ -149,7 +149,11 @@ const host = document.getElementById("root");
 if (!host) throw Error("Missing fixture root");
 createRoot(host).render(
   <ExtensionHostContext.Provider value={extensions}>
-    <ThemeProvider attribute="class" defaultTheme="system">
+    <ThemeProvider
+      attribute="class"
+      defaultTheme="system"
+      scriptProps={{ type: "application/json" }}
+    >
       <HotkeysProvider>
         <QueryClientProvider client={client}>
           <TooltipProvider>

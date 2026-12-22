@@ -1,16 +1,16 @@
+import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
-import { HotkeysProvider } from "@tanstack/react-hotkeys";
-import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "next-themes";
+import { createRoot } from "react-dom/client";
 import { QueryView } from "../../src/features/query/query-view";
 import { useConnectionsStore } from "../../src/lib/connections";
-import { useTableTabs } from "../../src/lib/table-tabs";
-import { useQueryWorkspace } from "../../src/lib/query-workspace";
-import { useHotkeysStore } from "../../src/lib/hotkeys";
 import { ExtensionManager } from "../../src/lib/extensions/manager";
 import { ExtensionHostContext } from "../../src/lib/extensions/react-context";
 import { SandboxRuntime } from "../../src/lib/extensions/sandbox-runtime";
+import { useHotkeysStore } from "../../src/lib/hotkeys";
+import { useQueryWorkspace } from "../../src/lib/query-workspace";
+import { useTableTabs } from "../../src/lib/table-tabs";
 import "../../src/index.css";
 
 useConnectionsStore.setState({
@@ -48,7 +48,7 @@ const rootRoute = createRootRoute({ component: () => <QueryView tabId="test" /> 
 const router = createRouter({ routeTree: rootRoute });
 createRoot(document.getElementById("root")!).render(
   <ExtensionHostContext.Provider value={extensions}>
-    <ThemeProvider attribute="class" defaultTheme="dark">
+    <ThemeProvider attribute="class" defaultTheme="dark" scriptProps={{ type: "application/json" }}>
       <HotkeysProvider>
         <QueryClientProvider client={client}>
           <RouterProvider router={router} />

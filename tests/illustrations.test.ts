@@ -4,7 +4,8 @@ import { resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "..");
 const source = readFileSync(resolve(root, "src/components/illustration.tsx"), "utf8");
-const names = [...source.matchAll(/\|\s*"([a-z-]+)"/g)].map((match) => match[1]);
+const union = source.match(/IllustrationName =([^;]+);/)?.[1] ?? "";
+const names = [...union.matchAll(/"([a-z-]+)"/g)].map((match) => match[1]);
 
 describe("illustrations", () => {
   test("every name ships one small webp", () => {
