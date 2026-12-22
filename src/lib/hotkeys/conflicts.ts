@@ -35,7 +35,7 @@ export interface HotkeyConflict {
   ids: string[];
 }
 
-const ALLOWED_OVERLAPS: string[][] = [["app.refresh", "query.run"]];
+const ALLOWED_OVERLAPS: string[][] = [["app.refresh", "query.run", "query.runScript"]];
 
 function isAllowedOverlap(ids: string[]): boolean {
   const primary = [...new Set(ids.map((id) => id.split("::")[0]))];
@@ -47,7 +47,7 @@ export function detectHotkeyConflicts(resolved?: Record<string, string>): Hotkey
   const full: Record<string, string> = {};
   for (const command of HOTKEY_COMMANDS) {
     full[command.id] = store[command.id] ?? command.defaultHotkey;
-    for (const alias of command.aliases ?? []) {
+    for (const alias of store[command.id] ? [] : (command.aliases ?? [])) {
       full[`${command.id}::${alias}`] = alias;
     }
   }
@@ -79,7 +79,8 @@ export function findHotkeyConflict(
   const hits: string[] = [];
   for (const command of HOTKEY_COMMANDS) {
     if (command.id === ignoreId) continue;
-    const candidates = [store[command.id] ?? command.defaultHotkey, ...(command.aliases ?? [])];
+    const override = store[command.id];
+    const candidates = override ? [override] : [command.defaultHotkey, ...(command.aliases ?? [])];
     if (candidates.some((candidate) => conflictKey(candidate) === wanted)) {
       if (ignoreId && isAllowedOverlap([ignoreId, command.id])) continue;
       hits.push(command.id);

@@ -1,24 +1,33 @@
-import { AlertTriangleIcon, RotateCcwIcon, SearchIcon } from "lucide-react";
+import { AlertTriangleIcon, ArrowRightIcon, RotateCcwIcon, SearchIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { SegmentedControl } from "@/components/motion/segmented-control";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { HotkeyRecorderInput } from "@/components/ui/hotkey-recorder-input";
 import { Input } from "@/components/ui/input";
+import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Switch } from "@/components/ui/switch";
+import { FunctionKeyBar } from "@/features/settings/settings-hotkeys-tab/function-key-bar";
 import { HotkeyNewBadge } from "@/features/settings/settings-hotkeys-tab/hotkey-new-badge";
 import { SettingsRow } from "@/features/settings/settings-row";
 import { useActiveConnection } from "@/lib/connections";
 import {
+  activeHotkeyProfile,
   commandById,
+  customHotkeys,
   detectHotkeyConflicts,
   filterHotkeyCommands,
   findHotkeyConflict,
+  functionKeys,
   groupHotkeyCommands,
+  HOTKEY_PROFILES,
+  hotkeyProfileKeys,
   isHotkeyAvailable,
   resolveHotkey,
+  splitHotkeyForKbd,
   useHotkeysStore,
   validateHotkeyInput,
 } from "@/lib/hotkeys";
@@ -31,14 +40,28 @@ export function SettingsHotkeysTab() {
   const overrides = useHotkeysStore((state) => state.overrides);
   const setOverride = useHotkeysStore((state) => state.setOverride);
   const resetAll = useHotkeysStore((state) => state.resetAll);
+  const applyProfile = useHotkeysStore((state) => state.applyProfile);
   const connection = useActiveConnection();
   const shortcutHints = useSettingsStore((state) => state.shortcutHints);
   const setShortcutHints = useSettingsStore((state) => state.setShortcutHints);
 
   const commands = useMemo(() => filterHotkeyCommands(term), [term]);
-  const groups = useMemo(() => groupHotkeyCommands(commands), [commands]);
+  const groups = useMemo(() => {
+    const changed = hotkeyProfileKeys(activeHotkeyProfile(overrides));
+    const moved = commands.filter(
+      ({ id, defaultHotkey }) => changed[id] && changed[id] !== defaultHotkey,
+    );
+    const label = HOTKEY_PROFILES.find(({ hotkeys }) => hotkeys === changed)?.label;
+    return [
+      ...(moved.length > 0 && label ? [{ area: `Wie in ${label}`, commands: moved }] : []),
+      ...groupHotkeyCommands(commands.filter((command) => !moved.includes(command))),
+    ];
+  }, [commands, overrides]);
   const conflicts = useMemo(() => detectHotkeyConflicts(overrides), [overrides]);
-  const customizedCount = Object.keys(overrides).length;
+  const customizedCount = Object.keys(customHotkeys(overrides)).length;
+  const profile = activeHotkeyProfile(overrides);
+  const profileKeys = hotkeyProfileKeys(profile);
+  const keys = useMemo(() => functionKeys(overrides), [overrides]);
 
   const handleRecord = (id: string, hotkey: string) => {
     const validation = validateHotkeyInput(hotkey);
@@ -62,6 +85,19 @@ export function SettingsHotkeysTab() {
     <div data-setting-id="hotkeys" tabIndex={-1} className="space-y-4">
       <h2 className="text-base font-semibold tracking-tight">Tastenkürzel</h2>
 
+      <SettingsRow settingId="hotkey-profile" featureId="settings.hotkeys.profile">
+        <SegmentedControl
+          label="Tastenprofil"
+          value={profile}
+          onChange={applyProfile}
+          options={HOTKEY_PROFILES.map(({ id, label }) => ({ value: id, label }))}
+        />
+      </SettingsRow>
+      <FunctionKeyBar
+        overrides={overrides}
+        onSelect={(id) => setTerm(commandById(id)?.label ?? "")}
+      />
+
       <SettingsRow settingId="shortcut-hints" featureId="settings.hotkeys.shortcut-hints">
         <Switch
           aria-label="Tastenkürzel-Tipps"
@@ -76,7 +112,14 @@ export function SettingsHotkeysTab() {
           <Input
             value={term}
             onChange={(event) => setTerm(event.target.value)}
-            placeholder="Befehl oder Tastenkürzel suchen…"
+            onKeyDown={(event) => {
+              const pressed = keys.find(({ key, command }) => command && key === event.key);
+              if (!pressed?.command) return;
+              event.preventDefault();
+              event.nativeEvent.stopImmediatePropagation();
+              setTerm(commandById(pressed.command)?.label ?? "");
+            }}
+            placeholder="Befehl suchen oder F-Taste drücken"
             className="h-8 border-transparent bg-muted/50 pl-8 shadow-none"
             aria-label="Tastenkürzel durchsuchen"
           />
@@ -141,7 +184,8 @@ export function SettingsHotkeysTab() {
               </h3>
               {group.commands.map((command) => {
                 const current = resolveHotkey(command.id, overrides);
-                const isDefault = !(command.id in overrides);
+                const isDefault = overrides[command.id] === profileKeys[command.id];
+                const moved = current !== command.defaultHotkey;
                 const available = isHotkeyAvailable(command.id, {
                   hasConnection: connection !== null,
                 });
@@ -175,6 +219,16 @@ export function SettingsHotkeysTab() {
                         </p>
                       )}
                     </div>
+                    {moved && (
+                      <span className="flex shrink-0 items-center gap-2 text-muted-foreground opacity-60">
+                        <KbdGroup>
+                          {splitHotkeyForKbd(command.defaultHotkey).map((key) => (
+                            <Kbd key={key}>{key}</Kbd>
+                          ))}
+                        </KbdGroup>
+                        <ArrowRightIcon className="size-3" aria-label="jetzt" />
+                      </span>
+                    )}
                     <HotkeyRecorderInput
                       value={current}
                       isDefault={isDefault}

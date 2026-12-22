@@ -120,13 +120,14 @@ export function QueryViewDialogs({
         onOpenChange={script.setScriptDialogOpen}
         statementCount={script.scriptSplit.statements.length}
         commandCount={script.scriptSplit.commands.length}
+        writes={script.scriptWrites}
         mode={script.scriptMode}
         unterminated={script.scriptSplit.unterminated}
         transactions={caps.transactions}
         sqlplus={connection?.kind === "oracle"}
         onConfirm={(mode, stopOnError) => {
           script.setScriptDialogOpen(false);
-          void script.runScript(mode, stopOnError);
+          void script.runScript(mode, stopOnError, script.scriptText);
         }}
       />
 

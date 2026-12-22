@@ -7,13 +7,14 @@ import type { ScriptRunMode } from "@/features/query/script-run-dialog";
 import { beginQueryEvent } from "@/lib/discovery/events";
 import { invalidateAfterSql } from "@/lib/query-client";
 import { beginQueryCompletion } from "@/lib/query-completion";
+import { reviewScript } from "@/lib/script-guard";
 import { runSqlScript } from "@/lib/script-runner";
 import { DEFAULT_SELECT_ROW_LIMIT } from "@/lib/select-row-limit";
 import { enableOracleOutput } from "@/lib/server-output";
 import { useSettingsStore } from "@/lib/settings";
 import { locateText } from "@/lib/sql-diagnostics";
 import { scriptPolicyIssue } from "@/lib/sql-safety";
-import { isTransactionalStatement, splitSqlStatements } from "@/lib/sql-statements";
+import { isTransactionalStatement, splitSqlStatements, sqlToRun } from "@/lib/sql-statements";
 import { type AskVariables, substitutionSession } from "@/lib/sql-statements/sqlplus";
 import { effectiveConnectionString } from "@/lib/ssh";
 import { recordUserQueryOutcome } from "@/lib/telemetry";
@@ -27,6 +28,7 @@ import type { QueryExecutionState } from "./use-query-execution-state";
 
 interface UseScriptRunParams {
   sql: string;
+  selectedSql: string;
   filePath: string | null;
   tabId: string;
   askVariables: AskVariables;
@@ -42,6 +44,7 @@ interface UseScriptRunParams {
 
 export function useScriptRun({
   sql,
+  selectedSql,
   filePath,
   tabId,
   askVariables,
@@ -56,6 +59,7 @@ export function useScriptRun({
 }: UseScriptRunParams) {
   const queryClient = useQueryClient();
   const [scriptDialogOpen, setScriptDialogOpen] = useState(false);
+  const [scriptText, setScriptText] = useState("");
   const [scriptMode, setScriptMode] = useState<ScriptRunMode>("autocommit");
   const {
     runningRef,
@@ -77,9 +81,15 @@ export function useScriptRun({
   const scriptSplit = useMemo(
     () =>
       scriptDialogOpen
-        ? splitSqlStatements(sql, connection?.kind, { slashRuns: connection?.kind === "oracle" })
+        ? splitSqlStatements(scriptText, connection?.kind, {
+            slashRuns: connection?.kind === "oracle",
+          })
         : { statements: [], commands: [], unterminated: false },
-    [scriptDialogOpen, sql, connection?.kind],
+    [scriptDialogOpen, scriptText, connection?.kind],
+  );
+  const scriptWrites = useMemo(
+    () => (scriptDialogOpen ? reviewScript(scriptText, connection?.kind).writes : 0),
+    [scriptDialogOpen, scriptText, connection?.kind],
   );
 
   const pickScriptMode = useCallback(
@@ -103,11 +113,16 @@ export function useScriptRun({
     [connection, database, caps.transactions],
   );
 
-  const handleOpenScriptDialog = useCallback(() => {
-    if (!connection) return;
-    setScriptMode(pickScriptMode(sql));
-    setScriptDialogOpen(true);
-  }, [connection, sql, pickScriptMode]);
+  const openScriptDialog = useCallback(
+    (text: string) => {
+      if (!connection) return;
+      setScriptText(text);
+      setScriptMode(pickScriptMode(text));
+      setScriptDialogOpen(true);
+    },
+    [connection, pickScriptMode],
+  );
+  const handleOpenScriptDialog = useCallback(() => openScriptDialog(sql), [openScriptDialog, sql]);
 
   const runScript = useCallback(
     async (mode: ScriptRunMode, stopOnError = true, text = sql) => {
@@ -286,12 +301,22 @@ export function useScriptRun({
     [runScript, pickScriptMode],
   );
 
+  const handleRunScript = useCallback(() => {
+    const text = sqlToRun(sql, selectedSql);
+    if (!connection || !text.trim() || runningRef.current) return;
+    if (reviewScript(text, connection.kind).needsConfirmation) openScriptDialog(text);
+    else void runScriptFor(text);
+  }, [sql, selectedSql, connection, runningRef, openScriptDialog, runScriptFor]);
+
   return {
     scriptSplit,
     scriptDialogOpen,
     setScriptDialogOpen,
     scriptMode,
+    scriptText,
+    scriptWrites,
     handleOpenScriptDialog,
+    handleRunScript,
     runScript,
     runScriptFor,
     handleSelectScriptEntry,

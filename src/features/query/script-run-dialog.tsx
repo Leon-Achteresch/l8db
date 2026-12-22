@@ -41,6 +41,7 @@ interface ScriptRunDialogProps {
   onOpenChange: (open: boolean) => void;
   statementCount: number;
   commandCount?: number;
+  writes?: number;
   mode: ScriptRunMode;
   unterminated: boolean;
   onConfirm: (mode: ScriptRunMode, stopOnError: boolean) => void;
@@ -53,6 +54,7 @@ export function ScriptRunDialog({
   onOpenChange,
   statementCount,
   commandCount = 0,
+  writes = 0,
   mode,
   unterminated,
   onConfirm,
@@ -76,6 +78,12 @@ export function ScriptRunDialog({
           <DialogDescription>
             {statementCountLabel(statementCount, commandCount)}, nacheinander in der Reihenfolge des
             Editors.
+            {writes > 0 && (
+              <span className="mt-1 block font-medium text-foreground">
+                {writes === 1 ? "1 davon ändert Daten" : `${writes} davon ändern Daten`} oder
+                Objekte.
+              </span>
+            )}
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-2 text-xs">

@@ -1283,6 +1283,13 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     keywords: ["tastatur", "hotkey", "shortcut"],
   },
   {
+    id: "hotkey-profile",
+    tabId: "hotkeys",
+    title: "Tastenprofil",
+    description: "Tasten wie in deinem bisherigen Werkzeug. Eigene Kürzel bleiben erhalten.",
+    keywords: ["toad", "sql developer", "ssms", "profil", "f9", "f5", "f4", "umstieg", "tastatur"],
+  },
+  {
     id: "shortcut-hints",
     tabId: "hotkeys",
     title: "Tastenkürzel-Tipps",

@@ -26,6 +26,9 @@ interface QueryEditorContentProps {
   dialectLabel: string;
   editorSync: EditorStateSync;
   onSave: () => void;
+  onRunScript: () => void;
+  onExplain: () => void;
+  onHistory: () => void;
   onSearchTabs: () => void;
 }
 
@@ -45,6 +48,9 @@ export function QueryEditorContent({
   dialectLabel,
   editorSync,
   onSave,
+  onRunScript,
+  onExplain,
+  onHistory,
   onSearchTabs,
 }: QueryEditorContentProps) {
   return (
@@ -67,6 +73,9 @@ export function QueryEditorContent({
           onRunStatement={actions.handleRunStatement}
           onCheck={() => void actions.handleCheck()}
           onPreview={() => void actions.handlePreview()}
+          onRunScript={onRunScript}
+          onExplain={onExplain}
+          onHistory={onHistory}
           onLazySelectionChange={(read) => editorSync.schedule({ tabId, selectedSql: read })}
           onCursorChange={(cursorOffset) => editorSync.schedule({ tabId, cursorOffset })}
           onPositionChange={cursor.setCursorPosition}

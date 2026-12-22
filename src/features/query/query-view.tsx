@@ -1,5 +1,5 @@
 import { motion } from "motion/react";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useGroupRef } from "react-resizable-panels";
 import { useShallow } from "zustand/shallow";
 import { EditorExtensionActions } from "@/features/extensions/editor-extension-actions";
@@ -159,6 +159,7 @@ export function QueryView({ tabId }: QueryViewProps) {
 
   const script = useScriptRun({
     sql,
+    selectedSql: cursor.selectedSql,
     filePath,
     tabId,
     askVariables: substitution.ask,
@@ -212,15 +213,6 @@ export function QueryView({ tabId }: QueryViewProps) {
 
   const hasSelection = cursor.selectedSql.trim().length > 0;
 
-  const shortcutLabel = useQueryViewHotkeys({
-    actions,
-    connected: connection !== null,
-    editorApiRef,
-    handleFileSave: file.handleFileSave,
-    toggleHistory: () => afterPaint(() => historyRef.current?.toggle()),
-    openCsvExport: exportState.openCsvExport,
-  });
-
   const explain = useExplainPlan({
     sql,
     selectedSql: cursor.selectedSql,
@@ -228,6 +220,27 @@ export function QueryView({ tabId }: QueryViewProps) {
     connection,
     database,
     workspace,
+  });
+
+  const { handleExplain } = explain;
+  const { openAnalysis } = analysis;
+  const showPlan = useCallback(() => {
+    openAnalysis("plan");
+    void handleExplain(false);
+  }, [openAnalysis, handleExplain]);
+  const handleRunScript =
+    caps.query_language === "sql" ? script.handleRunScript : actions.handleRun;
+  const toggleHistory = () => afterPaint(() => historyRef.current?.toggle());
+
+  const shortcutLabel = useQueryViewHotkeys({
+    actions,
+    connected: connection !== null,
+    editorApiRef,
+    handleFileSave: file.handleFileSave,
+    handleRunScript,
+    handleExplain: showPlan,
+    toggleHistory,
+    openCsvExport: exportState.openCsvExport,
   });
 
   useAutoAssessment({
@@ -483,6 +496,9 @@ export function QueryView({ tabId }: QueryViewProps) {
               dialectLabel={schema.dialectLabel}
               editorSync={editorSync}
               onSave={() => void file.handleFileSave(false)}
+              onRunScript={handleRunScript}
+              onExplain={showPlan}
+              onHistory={toggleHistory}
               onSearchTabs={() => setTabSearchOpen(true)}
             />
           }

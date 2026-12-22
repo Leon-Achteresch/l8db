@@ -49,6 +49,9 @@ export interface QueryEditorPaneProps {
   onRunStatement?: () => void;
   onCheck?: () => void;
   onPreview?: () => void;
+  onRunScript?: () => void;
+  onExplain?: () => void;
+  onHistory?: () => void;
   onSelectionChange?: (selectedText: string) => void;
   onLazySelectionChange?: (read: () => string) => void;
   onCursorChange?: (offset: number) => void;

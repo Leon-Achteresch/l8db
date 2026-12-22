@@ -14,6 +14,9 @@ interface EditorKeydownHandlers {
   onRunStatement: () => void;
   onCheck: () => void;
   onPreview: () => void;
+  onRunScript: () => void;
+  onExplain: () => void;
+  onHistory: () => void;
   onSave: () => void;
 }
 
@@ -28,6 +31,9 @@ export function createEditorKeydown({
   onRunStatement,
   onCheck,
   onPreview,
+  onRunScript,
+  onExplain,
+  onHistory,
   onSave,
 }: EditorKeydownHandlers) {
   return (event: KeyboardEvent) => {
@@ -50,6 +56,10 @@ export function createEditorKeydown({
       "query.runStatement": onRunStatement,
       "query.check": onCheck,
       "query.preview": onPreview,
+      "query.runScript": onRunScript,
+      "query.explain": onExplain,
+      "query.history": onHistory,
+      "query.describe": () => editor.trigger("l8db", "editor.action.revealDefinition", null),
       "query.save": onSave,
       "query.format": () => {
         void editor.getAction("l8db.format-sql")?.run();
@@ -64,6 +74,9 @@ export function createEditorKeydown({
       "query.nextBookmark": () => gotoBookmarkLine("next"),
       "query.prevBookmark": () => gotoBookmarkLine("previous"),
     };
+    if (overrides["query.complete"])
+      actions["query.complete"] = () =>
+        editor.trigger("l8db", "editor.action.triggerSuggest", null);
     for (const [id, action] of Object.entries(actions)) {
       const command = commandById(id);
       if (!command) continue;

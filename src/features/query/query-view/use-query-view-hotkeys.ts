@@ -18,6 +18,8 @@ interface UseQueryViewHotkeysParams {
   actions: RunActions;
   connected: boolean;
   editorApiRef: RefObject<QueryEditorApi | null>;
+  handleRunScript: () => void;
+  handleExplain: () => void;
   handleFileSave: (saveAs: boolean) => Promise<void>;
   toggleHistory: () => void;
   openCsvExport: () => void;
@@ -32,6 +34,8 @@ export function useQueryViewHotkeys({
   actions,
   connected,
   editorApiRef,
+  handleRunScript,
+  handleExplain,
   handleFileSave,
   toggleHistory,
   openCsvExport,
@@ -99,8 +103,26 @@ export function useQueryViewHotkeys({
     run();
   };
 
+  const canExplain = isHotkeyAvailable("query.explain", { hasConnection: connected, capabilities });
   useHotkeys(
     [
+      {
+        hotkey: hotkeyFor("query.runScript", "Mod+Alt+Shift+Enter"),
+        callback: editorCommand(handleRunScript),
+        options: { enabled: connected, ignoreInputs: false },
+      },
+      {
+        hotkey: hotkeyFor("query.explain", "Mod+Shift+X"),
+        callback: editorCommand(handleExplain),
+        options: { enabled: canExplain, ignoreInputs: false },
+      },
+      {
+        hotkey: hotkeyFor("query.describe", "F4"),
+        callback: editorCommand(() =>
+          editorApiRef.current?.action("editor.action.revealDefinition"),
+        ),
+        options: { enabled: connected, ignoreInputs: false },
+      },
       {
         hotkey: hotkeyFor("query.save", "Mod+S"),
         callback: editorCommand(() => void handleFileSave(false)),
@@ -143,7 +165,7 @@ export function useQueryViewHotkeys({
       },
       {
         hotkey: hotkeyFor("query.history", "Mod+H"),
-        callback: toggleHistory,
+        callback: editorCommand(toggleHistory),
         options: { ignoreInputs: false },
       },
       {
@@ -160,6 +182,8 @@ export function useQueryViewHotkeys({
   useEffect(() => onHotkeyAction("query.runStatement", handleRunStatement), [handleRunStatement]);
   useEffect(() => onHotkeyAction("query.check", () => void handleCheck()), [handleCheck]);
   useEffect(() => onHotkeyAction("query.preview", () => void handlePreview()), [handlePreview]);
+  useEffect(() => onHotkeyAction("query.runScript", handleRunScript), [handleRunScript]);
+  useEffect(() => onHotkeyAction("query.explain", handleExplain), [handleExplain]);
   useEffect(() => onHotkeyAction("query.save", () => void handleFileSave(false)), [handleFileSave]);
   useEffect(
     () => onHotkeyAction("query.saveAs", () => void handleFileSave(true)),
@@ -170,6 +194,12 @@ export function useQueryViewHotkeys({
     const stop = [
       onHotkeyAction("query.format", () => editorApiRef.current?.format()),
       onHotkeyAction("query.comment", () => editorApiRef.current?.toggleComment()),
+      onHotkeyAction("query.describe", () =>
+        editorApiRef.current?.action("editor.action.revealDefinition"),
+      ),
+      onHotkeyAction("query.complete", () =>
+        editorApiRef.current?.action("editor.action.triggerSuggest"),
+      ),
       onHotkeyAction("query.packageMembers", () =>
         editorApiRef.current?.action("editor.action.quickOutline"),
       ),

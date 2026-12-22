@@ -106,10 +106,14 @@ export function RunControls({
             </DropdownMenuItem>
             {showScript && (
               <DropdownMenuItem
+                data-hotkey="query.runScript"
                 onClick={onOpenScript}
                 disabled={isRunning || !connected || !hasSql}
               >
                 Alle Statements ausführen
+                <span className="ml-auto text-[10px] text-muted-foreground">
+                  {shortcutLabel("query.runScript")}
+                </span>
               </DropdownMenuItem>
             )}
           </DropdownMenuContent>

@@ -5,10 +5,17 @@ import { persist } from "zustand/middleware";
 import { createSafeJsonStorage } from "@/lib/buffered-storage";
 import { syncAcrossWindows } from "@/lib/window-sync";
 import { commandById, HOTKEY_COMMANDS } from "./commands";
+import {
+  activeHotkeyProfile,
+  type HotkeyProfileId,
+  hotkeyProfileKeys,
+  withHotkeyProfile,
+} from "./profiles";
 
 interface HotkeysState {
   overrides: Record<string, string>;
   setOverride: (id: string, hotkey: string | null) => void;
+  applyProfile: (id: HotkeyProfileId) => void;
   resetAll: () => void;
 }
 
@@ -20,6 +27,8 @@ export const useHotkeysStore = create<HotkeysState>()(
         set((state) => {
           if (hotkey === null) {
             if (!(id in state.overrides)) return state;
+            const base = hotkeyProfileKeys(activeHotkeyProfile(state.overrides))[id];
+            if (base) return { overrides: { ...state.overrides, [id]: base } };
             const next = { ...state.overrides };
             delete next[id];
             return { overrides: next };
@@ -27,7 +36,11 @@ export const useHotkeysStore = create<HotkeysState>()(
           if (state.overrides[id] === hotkey) return state;
           return { overrides: { ...state.overrides, [id]: hotkey } };
         }),
-      resetAll: () => set({ overrides: {} }),
+      applyProfile: (id) => set((state) => ({ overrides: withHotkeyProfile(state.overrides, id) })),
+      resetAll: () =>
+        set((state) => ({
+          overrides: { ...hotkeyProfileKeys(activeHotkeyProfile(state.overrides)) },
+        })),
     }),
     { name: "l8db.hotkeys", storage: createSafeJsonStorage(), version: 1 },
   ),

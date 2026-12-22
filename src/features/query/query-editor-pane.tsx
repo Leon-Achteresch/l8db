@@ -58,6 +58,9 @@ export function QueryEditorPane({
   onRunStatement,
   onCheck,
   onPreview,
+  onRunScript,
+  onExplain,
+  onHistory,
   onSelectionChange,
   onLazyChange,
   onLazySelectionChange,
@@ -90,6 +93,9 @@ export function QueryEditorPane({
   const onRunStatementRef = useRef(onRunStatement);
   const onCheckRef = useRef(onCheck);
   const onPreviewRef = useRef(onPreview);
+  const onRunScriptRef = useRef(onRunScript);
+  const onExplainRef = useRef(onExplain);
+  const onHistoryRef = useRef(onHistory);
   const onSelectionChangeRef = useRef(onSelectionChange);
   const onLazyChangeRef = useRef(onLazyChange);
   const onLazySelectionChangeRef = useRef(onLazySelectionChange);
@@ -109,6 +115,9 @@ export function QueryEditorPane({
   onRunStatementRef.current = onRunStatement;
   onCheckRef.current = onCheck;
   onPreviewRef.current = onPreview;
+  onRunScriptRef.current = onRunScript;
+  onExplainRef.current = onExplain;
+  onHistoryRef.current = onHistory;
   onSelectionChangeRef.current = onSelectionChange;
   onLazyChangeRef.current = onLazyChange;
   onLazySelectionChangeRef.current = onLazySelectionChange;
@@ -246,6 +255,9 @@ export function QueryEditorPane({
       onRunStatement: () => onRunStatementRef.current?.(),
       onCheck: () => onCheckRef.current?.(),
       onPreview: () => onPreviewRef.current?.(),
+      onRunScript: () => onRunScriptRef.current?.(),
+      onExplain: () => onExplainRef.current?.(),
+      onHistory: () => onHistoryRef.current?.(),
       onSave: () => onSaveRef.current?.(),
     });
     container.addEventListener("keydown", keydown, true);

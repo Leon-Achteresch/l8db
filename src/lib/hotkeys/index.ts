@@ -22,6 +22,16 @@ export {
   isHotkeyAvailable,
 } from "./filter";
 export { MENU_KEYS, type MenuKeyActions, menuKeyHandler } from "./menu-keys";
+export {
+  activeHotkeyProfile,
+  customHotkeys,
+  type FunctionKey,
+  functionKeys,
+  HOTKEY_PROFILES,
+  type HotkeyProfileId,
+  hotkeyProfileKeys,
+  profileHotkey,
+} from "./profiles";
 export type { Hotkey, HotkeyArea, HotkeyCommand, HotkeyOrigin } from "./types";
 export {
   resolveHotkey,

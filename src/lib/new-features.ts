@@ -6,6 +6,7 @@ import { version as appVersion } from "../../package.json";
 export const NEXT_FEATURE_VERSION = "0.25.0";
 
 export const NEW_FEATURES = {
+  "settings.hotkeys.profile": NEXT_FEATURE_VERSION,
   "sidebar.connection.studio": NEXT_FEATURE_VERSION,
   "sidebar.studio": NEXT_FEATURE_VERSION,
   "workspace.tab-popout": "0.22.0",
