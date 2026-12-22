@@ -12,7 +12,7 @@ pub struct PromptProps {
 
 #[component]
 pub fn Prompt(mut hooks: Hooks, props: &mut PromptProps) -> impl Into<AnyElement<'static>> {
-    let mut system = hooks.use_context_mut::<SystemContext>();
+    let system = hooks.use_context_mut::<SystemContext>();
     let done = hooks.use_state(|| None::<String>);
     if let Some(line) = done.read().clone() {
         system.exit();

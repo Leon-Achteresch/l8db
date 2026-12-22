@@ -66,7 +66,7 @@ pub fn App(mut hooks: Hooks, props: &mut AppProps) -> impl Into<AnyElement<'stat
         (0, _) | (_, 0) => (80, 24),
         size => size,
     };
-    let mut system = hooks.use_context_mut::<SystemContext>();
+    let system = hooks.use_context_mut::<SystemContext>();
     let initial = props.initial.clone();
     let model = hooks.use_state(move || {
         initial
