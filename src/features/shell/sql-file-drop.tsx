@@ -8,6 +8,7 @@ import { takeAiDrop } from "@/lib/ai/drop-target";
 import { isMainWindow } from "@/lib/connections";
 import { OPEN_FILES_EVENT, resolveOpenFiles, takePendingOpenFiles } from "@/lib/db/file-open";
 import { type OpenFileTarget, runOpenFileActions } from "@/lib/file-open";
+import { takeMigrationDrop } from "@/lib/migration/drop-target";
 import { isSqlDropName } from "@/lib/sql-file";
 import { takeBucketDrop } from "@/lib/storage/drop-target";
 import { useTableTabs } from "@/lib/table-tabs";
@@ -74,6 +75,7 @@ export function SqlFileDrop() {
       void getCurrentWindow()
         .onDragDropEvent((event) => {
           if (event.payload.type !== "drop") return;
+          if (takeMigrationDrop(event.payload.paths)) return;
           if (takeAiDrop(event.payload.paths, event.payload.position)) return;
           if (takeBucketDrop(event.payload.paths)) return;
           void resolveOpenFiles(event.payload.paths)

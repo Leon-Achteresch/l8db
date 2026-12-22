@@ -179,6 +179,36 @@ export function oracleTnsNames(): Promise<TnsNames> {
   return invoke("oracle_tns_names");
 }
 
+export interface TnsEntry {
+  alias: string;
+  address: string;
+  descriptor: string;
+}
+
+export interface TnsFile {
+  path: string;
+  active: boolean;
+  domain: string | null;
+  directory: boolean;
+  entries: TnsEntry[];
+}
+
+export function oracleTnsFiles(): Promise<TnsFile[]> {
+  return invoke("oracle_tns_files");
+}
+
+export function readTnsFile(path: string): Promise<TnsFile> {
+  return invoke("oracle_read_tns_file", { path });
+}
+
+export function setOracleClientDir(path: string): Promise<void> {
+  return invoke("oracle_use_client_dir", { path });
+}
+
+export function oracleClientDownloadBytes(): Promise<number | null> {
+  return invoke("oracle_client_download_bytes");
+}
+
 export function openTnsNames(): Promise<void> {
   return invoke("oracle_open_tnsnames");
 }

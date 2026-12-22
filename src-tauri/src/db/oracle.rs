@@ -5259,6 +5259,18 @@ pub fn ensure_client_lib() {
     }
 }
 
+pub(super) fn use_client_lib_dir(dir: &Path) -> Result<(), String> {
+    let found = [dir.to_path_buf(), dir.join("bin"), dir.join("lib")]
+        .into_iter()
+        .find(|candidate| has_client_lib(candidate))
+        .ok_or("In diesem Ordner liegt kein Oracle-Client.")?;
+    remember_client_lib(&remembered_path(), &found);
+    if remembered_client_lib(&remembered_path()).as_ref() != Some(&found) {
+        return Err("Der Ordner konnte nicht gespeichert werden.".into());
+    }
+    Ok(())
+}
+
 fn remembered_path() -> PathBuf {
     crate::mcp::config::config_dir().join("oracle-client")
 }
@@ -5269,13 +5281,6 @@ fn remembered_client_lib(file: &Path) -> Option<PathBuf> {
     (!dir.is_empty()).then(|| PathBuf::from(dir))
 }
 
-#[cfg_attr(
-    test,
-    allow(
-        dead_code,
-        reason = "the production caller is compiled out in test builds"
-    )
-)]
 fn remember_client_lib(file: &Path, dir: &Path) {
     if remembered_client_lib(file).as_deref() == Some(dir) {
         return;
@@ -7839,7 +7844,7 @@ pub struct TnsNames {
     pub aliases: Vec<String>,
 }
 
-fn tnsnames_candidates() -> Vec<PathBuf> {
+pub(super) fn tnsnames_candidates() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(admin) = std::env::var_os("TNS_ADMIN") {
         dirs.push(PathBuf::from(admin));
@@ -7848,7 +7853,7 @@ fn tnsnames_candidates() -> Vec<PathBuf> {
         dirs.push(PathBuf::from(home).join("network").join("admin"));
     }
     if let Some(dir) = find_client_lib_dir() {
-        dirs.push(dir.join("network").join("admin"));
+        dirs.extend(super::oracle_tns::network_dirs(&dir));
     }
     if let Some(home) = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
@@ -7857,6 +7862,7 @@ fn tnsnames_candidates() -> Vec<PathBuf> {
         dirs.push(home.join(".oracle"));
         dirs.push(home);
     }
+    dirs.extend(super::oracle_tns::other_tools_dirs());
     dirs.into_iter().map(|d| d.join("tnsnames.ora")).collect()
 }
 

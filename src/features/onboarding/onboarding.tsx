@@ -5,6 +5,7 @@ import { useCallback, useState } from "react";
 import { AppLogo } from "@/components/app-logo";
 import { PresenceButton } from "@/components/motion/presence-button";
 import { Button } from "@/components/ui/button";
+import { MigrationFlow } from "@/features/migration/migration-flow";
 import { finishOnboarding } from "@/features/onboarding/finish-onboarding";
 import { OnboardingChoice } from "@/features/onboarding/onboarding-choice";
 import { OnboardingDrivers } from "@/features/onboarding/onboarding-drivers";
@@ -21,6 +22,7 @@ import {
   TABLE_APPEARANCE_DEFAULTS,
   useSettingsStore,
 } from "@/lib/settings";
+import { activateConnectionWithToast } from "@/lib/ssh";
 import { cn } from "@/lib/utils";
 import { websiteUrl } from "@/lib/website";
 
@@ -45,6 +47,20 @@ export function Onboarding() {
   }, []);
 
   const steps = [
+    {
+      id: "migration",
+      content: (
+        <MigrationFlow
+          applyKeys
+          continueLabel="Weiter einrichten"
+          onFinish={(id) => {
+            if (!id) return setStep(2);
+            finishOnboarding(false);
+            void activateConnectionWithToast(id);
+          }}
+        />
+      ),
+    },
     {
       id: "team-workflow",
       title: "Sicher mit Datenbanken arbeiten",
@@ -287,8 +303,12 @@ export function Onboarding() {
                       exit={{ opacity: 0, x: -48, filter: "blur(6px)" }}
                       transition={{ duration: 0.35, ease: EASE_OUT }}
                     >
-                      <h2 className="text-3xl font-semibold tracking-tight">{current.title}</h2>
-                      <p className="mt-2 text-sm text-muted-foreground">{current.subtitle}</p>
+                      {"title" in current && (
+                        <>
+                          <h2 className="text-3xl font-semibold tracking-tight">{current.title}</h2>
+                          <p className="mt-2 text-sm text-muted-foreground">{current.subtitle}</p>
+                        </>
+                      )}
                       {"content" in current ? (
                         current.content
                       ) : (
@@ -330,7 +350,7 @@ export function Onboarding() {
                         />
                       ))}
                     </div>
-                    <div className="flex gap-2">
+                    <div className={cn("flex gap-2", current.id === "migration" && "hidden")}>
                       <AnimatePresence initial={false}>
                         {"skippable" in current && (
                           <PresenceButton key="presence" variant="ghost" onClick={skipAppearance}>

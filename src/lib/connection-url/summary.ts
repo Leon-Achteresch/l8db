@@ -159,6 +159,14 @@ export function connectionSummary(value: string, kind = kindFromUrl(value)) {
     const multi = multiHostUrl(value);
     const url = new URL(multi ? multi.withHost(multi.hosts[0]) : value.trim());
     const override = resolved === "oracle" ? oracleConnectString(url) : null;
+    const endpoint = override ? endpointFromTnsDescriptor(override) : null;
+    if (endpoint)
+      return {
+        host: endpoint.host,
+        port: endpoint.port || "1521",
+        database: endpoint.service,
+        user: decodeURIComponent(url.username),
+      };
     if (override && !url.hostname) {
       const short = override.length > 48 ? "TNS-Verbindung" : override;
       return { host: short, port: "", database: override, user: decodeURIComponent(url.username) };

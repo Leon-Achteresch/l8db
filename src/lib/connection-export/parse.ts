@@ -9,6 +9,7 @@ import {
 } from "@/lib/connections";
 import type { DatabaseKind, SslMode } from "@/lib/db";
 import { MASK_MODES, type MaskRule } from "@/lib/masking";
+import { isSqlDeveloperExport, parseSqlDeveloperExport } from "@/lib/sqldeveloper-import";
 import { isToadExport, parseToadExport } from "@/lib/toad-import";
 import { stripConnectionSecrets } from "./export";
 import { toCandidate } from "./resolve";
@@ -36,7 +37,7 @@ export interface ImportCandidate {
 export interface ParsedConnectionImport {
   candidates: ImportCandidate[];
   error: string | null;
-  source: "l8db" | "toad";
+  source: "l8db" | "toad" | "sqldeveloper";
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -278,6 +279,12 @@ export function parseConnectionImport(
       error: "Die Datei enthält weder gültiges JSON noch einen Toad-Export.",
       source: "l8db",
     };
+  }
+  if (isSqlDeveloperExport(raw)) {
+    const candidates = parseSqlDeveloperExport(raw).map((parsed, index) =>
+      toCandidate(parsed, index, `Eintrag ${index + 1}`, existing),
+    );
+    return { candidates, error: null, source: "sqldeveloper" };
   }
   if (!isRecord(raw))
     return { candidates: [], error: "Die Datei hat kein bekanntes Format.", source: "l8db" };

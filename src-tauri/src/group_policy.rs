@@ -181,7 +181,7 @@ pub fn document(
 }
 
 #[cfg(windows)]
-fn read_machine_key(subkey: &str) -> Result<Option<RegistryKey>, String> {
+pub(crate) fn read_machine_key(subkey: &str) -> Result<Option<RegistryKey>, String> {
     use windows::core::{PCWSTR, PWSTR};
     use windows::Win32::Foundation::{
         ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, WIN32_ERROR,

@@ -1,8 +1,6 @@
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { readTextFile } from "@tauri-apps/plugin-fs";
-import { FileJson as FileJsonData, Rat } from "lucide";
 import { AlertTriangle, FileJson } from "lucide-react";
-import { MorphIcon } from "morphicons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -26,7 +24,6 @@ interface Props {
 export function L8dbImportPanel({ onClose }: Props) {
   const [candidates, setCandidates] = useState<ImportCandidate[] | null>(null);
   const [fileName, setFileName] = useState("");
-  const [source, setSource] = useState<"l8db" | "toad">("l8db");
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [strategy, setStrategy] = useState<DuplicateStrategy>("skip");
@@ -42,17 +39,12 @@ export function L8dbImportPanel({ onClose }: Props) {
       const picked = await openFileDialog({
         multiple: false,
         directory: false,
-        filters: [
-          { name: "l8db oder Toad", extensions: ["json", "xml"] },
-          { name: "l8db (JSON)", extensions: ["json"] },
-          { name: "Toad for Oracle (XML)", extensions: ["xml"] },
-        ],
+        filters: [{ name: "l8db (JSON)", extensions: ["json"] }],
       });
       if (!picked || typeof picked !== "string") return;
       const text = await readTextFile(picked);
       const parsed = parseConnectionImport(text, useConnectionsStore.getState().connections);
       setFileName(picked.split(/[/\\]/).pop() || picked);
-      setSource(parsed.source);
       setError(parsed.error);
       setCandidates(parsed.error ? null : parsed.candidates);
       setSelected(
@@ -111,11 +103,6 @@ export function L8dbImportPanel({ onClose }: Props) {
                 {...presence("rise")}
                 className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
               >
-                <MorphIcon
-                  icon={source === "toad" ? Rat : FileJsonData}
-                  className="size-3.5 shrink-0"
-                  aria-label={source === "toad" ? "Toad for Oracle" : "l8db"}
-                />
                 <span className="min-w-0 truncate font-mono">{fileName}</span>
               </motion.span>
             )}
