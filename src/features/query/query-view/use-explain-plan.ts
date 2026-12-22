@@ -3,6 +3,7 @@ import { useCallback, useState } from "react";
 import { type ExplainNode, explainQuery } from "@/lib/db";
 import { isProduction, productionConfirmTexts } from "@/lib/environments";
 import { normalizeExplainResult } from "@/lib/explain-normalize";
+import { formatOptions } from "@/lib/oracle-format";
 import { supports } from "@/lib/providers";
 import { resolveQueryRunTarget } from "@/lib/query-run-target";
 import { expandSessionViews, sessionViewsFor } from "@/lib/session-views";
@@ -80,7 +81,7 @@ export function useExplainPlan({
           expandSessionViews(target, sessionViewsFor(connection.id, database), connection.kind),
           analyze,
           database ?? undefined,
-          { confirmed: confirm },
+          { confirmed: confirm, ...formatOptions(connection, target) },
         );
         const node = normalizeExplainResult(plans);
         if (!node) {

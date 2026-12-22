@@ -1,9 +1,12 @@
 import { SegmentedControl } from "@/components/motion/segmented-control";
 import { Button } from "@/components/ui/button";
+import { DateFormatControl } from "@/features/connections/date-format-control";
 import { FunctionKeyBar } from "@/features/settings/settings-hotkeys-tab/function-key-bar";
+import { useConnectionsStore } from "@/lib/connections";
 import { activeHotkeyProfile, type HotkeyProfileId, useHotkeysStore } from "@/lib/hotkeys";
 import type { MigrationEntry } from "@/lib/migration/import";
 import { type MigrationTool, migrationTool } from "@/lib/migration/tools";
+import { setDateFormat } from "@/lib/oracle-format";
 import { MigrationPage } from "./migration-page";
 
 interface Props {
@@ -13,6 +16,7 @@ interface Props {
   known: number;
   missing: number;
   errors: string[];
+  oracle: string[];
   first: MigrationEntry | null;
   continueLabel: string;
   onFinish: (connectionId: string | null) => void;
@@ -25,12 +29,16 @@ export function MigrationDone({
   known,
   missing,
   errors,
+  oracle,
   first,
   continueLabel,
   onFinish,
 }: Props) {
   const overrides = useHotkeysStore((state) => state.overrides);
   const applyProfile = useHotkeysStore((state) => state.applyProfile);
+  const dateFormat = useConnectionsStore(
+    (state) => state.connections.find(({ id }) => id === oracle[0])?.dateFormat ?? null,
+  );
   const { label, keys } = migrationTool(tool);
   const facts = [
     count === 1 ? "1 Verbindung" : `${count} Verbindungen`,
@@ -61,6 +69,12 @@ export function MigrationDone({
             <li key={error}>{error}</li>
           ))}
         </ul>
+      )}
+      {oracle.length > 0 && (
+        <div className="mt-8 flex items-center justify-between gap-4 tabular-nums">
+          <h3 className="text-sm font-medium">Datum und Zahlen in SQL</h3>
+          <DateFormatControl value={dateFormat} onChange={(next) => setDateFormat(oracle, next)} />
+        </div>
       )}
       {keys && (
         <div className="mt-8 space-y-4">

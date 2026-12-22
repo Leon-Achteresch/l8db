@@ -104,6 +104,7 @@ export function useConnectionEditor({
   const [editorMetadataPrefetch, setEditorMetadataPrefetch] = useState(
     seed?.editorMetadataPrefetch !== false,
   );
+  const [dateFormat, setDateFormat] = useState<"de" | null>(seed?.dateFormat ?? null);
   const [environment, setEnvironment] = useState<ConnectionEnvironment | null>(
     seed?.environment ?? null,
   );
@@ -134,6 +135,7 @@ export function useConnectionEditor({
       seed?.commandTunnel?.command ||
       seed?.readOnly ||
       seed?.editorMetadataPrefetch === false ||
+      seed?.dateFormat ||
       seed?.schemas?.length ||
       seed?.color ||
       seed?.environment ||
@@ -236,6 +238,7 @@ export function useConnectionEditor({
     ssl,
     readOnly,
     editorMetadataPrefetch,
+    dateFormat,
     schemaFilter,
     showSingleSchemaSwitcher,
     color,
@@ -320,6 +323,7 @@ export function useConnectionEditor({
       color,
       readOnly,
       editorMetadataPrefetch,
+      dateFormat,
       environment,
       maskRules,
       schemaFilter,
@@ -370,6 +374,7 @@ export function useConnectionEditor({
     quickProviderId,
     readOnly,
     editorMetadataPrefetch,
+    dateFormat,
     reduce,
     result,
     save,
@@ -396,6 +401,7 @@ export function useConnectionEditor({
     setProvider,
     setReadOnly,
     setEditorMetadataPrefetch,
+    setDateFormat,
     setResult,
     setSchemaFilter,
     setShowSingleSchemaSwitcher,

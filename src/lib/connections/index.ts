@@ -17,6 +17,7 @@ export type {
   ConnectionEnvironment,
   ConnectionInput,
   ConnectionTag,
+  DateFormat,
   NetworkCommand,
   NetworkProxy,
   ProxyType,

@@ -149,6 +149,7 @@ export function MigrationFlow({ tool: fixedTool, applyKeys, continueLabel, onFin
       known={data.known}
       missing={entries.filter(({ alias }) => alias && !addresses.found[aliasKey(alias)]).length}
       errors={data.errors}
+      oracle={entries.flatMap(({ id, profile }) => (profile.kind === "oracle" ? [id] : []))}
       first={first}
       continueLabel={continueLabel}
       onFinish={onFinish}

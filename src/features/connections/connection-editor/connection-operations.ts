@@ -60,6 +60,7 @@ export interface ConnectionOperationsContext {
   ssl: SslMode;
   readOnly: boolean;
   editorMetadataPrefetch: boolean;
+  dateFormat: "de" | null;
   schemaFilter: string[];
   showSingleSchemaSwitcher: boolean;
   color: string | null;
@@ -134,6 +135,7 @@ export function createConnectionOperations(ctx: ConnectionOperationsContext) {
     ssl,
     readOnly,
     editorMetadataPrefetch,
+    dateFormat,
     schemaFilter,
     showSingleSchemaSwitcher,
     color,
@@ -284,6 +286,7 @@ export function createConnectionOperations(ctx: ConnectionOperationsContext) {
           configInfo.capabilities.query_language === "sql"
             ? editorMetadataPrefetch
             : connection?.editorMetadataPrefetch,
+        ...(config.kind === "oracle" && dateFormat ? { dateFormat } : {}),
         cloudAuth,
         schemas: configInfo.capabilities.schemas && schemaFilter.length ? schemaFilter : null,
         showSingleSchemaSwitcher,

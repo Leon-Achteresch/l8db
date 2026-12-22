@@ -172,6 +172,7 @@ function parseDetails(value: Record<string, unknown>): Partial<ExportedConnectio
   const details: Partial<ExportedConnection> = {
     ...(cloudAuth ? { cloudAuth } : {}),
     ...(proxyUser ? { proxyUser } : {}),
+    ...(value.dateFormat === "de" ? { dateFormat: "de" } : {}),
     ...(value.commandTunnelOmitted === true ? { commandTunnelOmitted: true } : {}),
   };
   for (const key of TEXT_FIELDS) {

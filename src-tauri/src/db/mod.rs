@@ -3711,6 +3711,9 @@ mod row_path_perf_tests;
 mod live_plan_tests;
 
 #[cfg(test)]
+mod oracle_format_tests;
+
+#[cfg(test)]
 mod oracle_live_tests;
 
 #[cfg(test)]

@@ -20,6 +20,7 @@ export interface QueryExecutionOptions {
   pooled?: boolean;
   queryTimeout?: number;
   noTimeLimit?: boolean;
+  germanFormat?: true;
   maxRows?: number;
   connectionId?: string;
 }
@@ -312,6 +313,7 @@ async function invokeCommand<T>(command: string, args?: Record<string, unknown>)
       ...(options.jobId ? { jobId: options.jobId } : {}),
       ...(options.maxRows ? { maxRows: options.maxRows } : {}),
       ...(options.noTimeLimit ? { noTimeLimit: true } : {}),
+      ...(options.germanFormat ? { germanFormat: true } : {}),
     };
   }
   if (isSql) {

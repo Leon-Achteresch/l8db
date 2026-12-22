@@ -23,6 +23,7 @@ import { scopeKey, useSessionViews, useSessionViewsStore } from "@/lib/session-v
 import { useSettingsStore } from "@/lib/settings";
 import { tabStateKey, useTabState } from "@/lib/tab-state";
 import { findTransaction, useTransactionStore } from "@/lib/transactions";
+import { DateFormatFix } from "./query-view/date-format-fix";
 import { DmlPreviewButton } from "./query-view/dml-preview-button";
 import { ExternalChangeBanner } from "./query-view/external-change-banner";
 import { MultiTargetButton } from "./query-view/multi-target-button";
@@ -210,6 +211,19 @@ export function QueryView({ tabId }: QueryViewProps) {
     setEditorFocus,
     setOutputOpen: output.setOutputOpen,
   });
+
+  const failed = exec.editorError;
+  const failedInPlace =
+    failed && sql.slice(failed.base, failed.base + failed.text.length) === failed.text
+      ? failed
+      : null;
+  const replaceSql = (start: number, end: number, text: string) => {
+    updateQuerySql(tabId, sql.slice(0, start) + text + sql.slice(end));
+    const prefix = sql.slice(0, start);
+    const line = prefix.split("\n").length;
+    const column = prefix.length - prefix.lastIndexOf("\n");
+    requestAnimationFrame(() => editorApiRef.current?.revealMatch(line, column, text.length));
+  };
 
   const hasSelection = cursor.selectedSql.trim().length > 0;
 
@@ -528,6 +542,20 @@ export function QueryView({ tabId }: QueryViewProps) {
                   />
                 ) : null
               }
+              formatFix={
+                connection &&
+                failedInPlace && (
+                  <DateFormatFix
+                    key={failedInPlace.text}
+                    connection={connection}
+                    error={failedInPlace.message}
+                    source={failedInPlace}
+                    script={exec.scriptEntries !== null}
+                    onReplace={replaceSql}
+                    onRun={runSql}
+                  />
+                )
+              }
               sql={sql}
               names={errorNames}
               onFixWithAi={
@@ -539,15 +567,7 @@ export function QueryView({ tabId }: QueryViewProps) {
                 const column = prefix.length - prefix.lastIndexOf("\n");
                 editorApiRef.current?.revealMatch(line, column, marker.end - marker.start);
               }}
-              onReplaceSql={(start, end, text) => {
-                updateQuerySql(tabId, sql.slice(0, start) + text + sql.slice(end));
-                const prefix = sql.slice(0, start);
-                const line = prefix.split("\n").length;
-                const column = prefix.length - prefix.lastIndexOf("\n");
-                requestAnimationFrame(() =>
-                  editorApiRef.current?.revealMatch(line, column, text.length),
-                );
-              }}
+              onReplaceSql={replaceSql}
             />
           }
         />

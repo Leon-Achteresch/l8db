@@ -25,6 +25,7 @@ import {
   finishManagedTransaction,
   runManagedOperation,
 } from "@/lib/managed-transactions";
+import { formatOptions } from "@/lib/oracle-format";
 import { supports } from "@/lib/providers";
 import { useQueryHistoryStore } from "@/lib/query-history";
 import { createScriptProgress } from "@/lib/script-progress";
@@ -1041,6 +1042,7 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
       const options = {
         ...internal,
         noTimeLimit: oracle,
+        ...formatOptions(connection, sql),
         onJob: (id: string) => {
           currentJob = id;
         },

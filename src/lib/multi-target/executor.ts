@@ -2,6 +2,7 @@ import { type SavedConnection, useConnectionsStore } from "@/lib/connections";
 import { listSchemas } from "@/lib/db/catalog";
 import { cancelExecution } from "@/lib/db/core";
 import { executeQuery } from "@/lib/db/rows";
+import { formatOptions } from "@/lib/oracle-format";
 import { prepareConnection } from "@/lib/prepare-connection";
 import { supports } from "@/lib/providers";
 import { schemaScopedConnectionString } from "@/lib/schema-scoped-url";
@@ -97,6 +98,7 @@ export function multiTargetExecutor(
         queryTimeout: timeoutSeconds,
         maxRows,
         connectionId: connection.id,
+        ...formatOptions(connection, sql),
       });
     },
     canCancel: (target) =>

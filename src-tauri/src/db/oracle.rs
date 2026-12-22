@@ -251,6 +251,10 @@ const HINTS: &[(&str, &str, &str)] = &[
     ("ORA-00900", "Anweisung unbekannt", "Oracle erkennt die Anweisung nicht. Das erste Wort prüfen."),
     ("ORA-00001", "Schlüssel verletzt", "Der Wert verletzt einen Primär- oder Eindeutigkeitsschlüssel."),
     ("ORA-01008", "Bindwert fehlt", "Für eine Bindvariable (:name) fehlt der Wert. In der CLI den Wert direkt ins SQL schreiben."),
+    ("ORA-01843", "Datum nicht lesbar", "Das Datum passt nicht zum Format der Verbindung. Immer eindeutig ist DATE '2026-12-24'."),
+    ("ORA-01861", "Datum nicht lesbar", "Das Datum passt nicht zum Format der Verbindung. Immer eindeutig ist DATE '2026-12-24'."),
+    ("ORA-01830", "Datum nicht lesbar", "Hinter dem Datum steht mehr, als das Format erwartet. Immer eindeutig ist DATE '2026-12-24' oder TIMESTAMP '2026-12-24 09:14:00'."),
+    ("ORA-01722", "Keine Zahl", "Ein Text lässt sich nicht als Zahl lesen. Zahlen ohne Anführungszeichen und mit Punkt schreiben, z. B. 1.5."),
     ("ORA-22913", "Speicherklausel fehlt", "Für die Nested-Table-Spalte fehlt NESTED TABLE … STORE AS."),
     ("DPI-1047", "Instant Client fehlt", "Der Oracle Instant Client fehlt oder passt nicht zur Architektur. Unter Treiber analysiert und repariert l8db das."),
 ];
@@ -4837,6 +4841,50 @@ pub(crate) struct CallGuard {
     cancel: Option<CancellationToken>,
     action: String,
     kill: Option<Login>,
+    german: bool,
+}
+
+const GERMAN_FORMAT: &str = "DECLARE
+    kept PLS_INTEGER;
+BEGIN
+    SELECT COUNT(*) INTO kept FROM nls_session_parameters WHERE (parameter, value) IN (('NLS_NUMERIC_CHARACTERS', '.,'), ('NLS_DATE_FORMAT', 'YYYY-MM-DD HH24:MI:SS'), ('NLS_TIMESTAMP_FORMAT', 'YYYY-MM-DD HH24:MI:SS.FF'), ('NLS_TIMESTAMP_TZ_FORMAT', 'YYYY-MM-DD HH24:MI:SS.FF TZH:TZM'));
+    IF kept = 4 THEN
+        EXECUTE IMMEDIATE q'[ALTER SESSION SET NLS_NUMERIC_CHARACTERS = ',.' NLS_DATE_FORMAT = 'DD.MM.RRRR HH24:MI:SS' NLS_TIMESTAMP_FORMAT = 'DD.MM.RRRR HH24:MI:SSXFF' NLS_TIMESTAMP_TZ_FORMAT = 'DD.MM.RRRR HH24:MI:SSXFF TZH:TZM']';
+    END IF;
+    :1 := kept;
+END;";
+
+fn leave_german_format(conn: &Connection, sql: &str) {
+    if (0..2).all(|_| conn.execute(sql, &[]).is_err()) {
+        log::warn!("Oracle-Sitzungsformat nicht zurückgestellt, Sitzung wird geschlossen");
+        if let Err(error) = conn.close() {
+            log::warn!("Oracle-Sitzung nicht geschlossen: {error}");
+        }
+    }
+}
+
+fn with_german_format<T>(
+    conn: &Connection,
+    f: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let kept = conn
+        .execute(GERMAN_FORMAT, &[&OracleType::Int64])
+        .and_then(|block| block.bind_value::<_, i64>(1));
+    match kept {
+        Ok(4) => {
+            let result = f();
+            leave_german_format(conn, NLS_SESSION);
+            result
+        }
+        Ok(_) => f(),
+        Err(error) => {
+            leave_german_format(
+                conn,
+                &format!("DECLARE german PLS_INTEGER; BEGIN SELECT COUNT(*) INTO german FROM nls_session_parameters WHERE parameter = 'NLS_DATE_FORMAT' AND value = 'DD.MM.RRRR HH24:MI:SS'; IF german = 1 THEN EXECUTE IMMEDIATE q'[{NLS_SESSION}]'; END IF; END;"),
+            );
+            Err(map_err(error))
+        }
+    }
 }
 
 impl CallGuard {
@@ -4852,6 +4900,7 @@ impl CallGuard {
                 CALLS.fetch_add(1, Ordering::Relaxed) + 1
             ),
             kill: None,
+            german: super::execution::german_format(),
         }
     }
 
@@ -4916,7 +4965,13 @@ impl CallGuard {
             .next()
             .unwrap_or_default()
             .to_string();
-        let f = move |c: &Connection| super::sql_log::with_source(&role, || f(c));
+        let german = self.german;
+        let f = move |c: &Connection| {
+            super::sql_log::with_source(&role, || match german {
+                true => with_german_format(c, || f(c)),
+                false => f(c),
+            })
+        };
         if self.deadline.is_none() && self.cancel.is_none() {
             return f(conn);
         }

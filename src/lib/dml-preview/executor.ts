@@ -1,6 +1,7 @@
 import type { SavedConnection } from "@/lib/connections";
 import { cancelExecution } from "@/lib/db/core";
 import { previewDml } from "@/lib/db/dml-preview";
+import { formatOptions } from "@/lib/oracle-format";
 import { supports } from "@/lib/providers";
 import { isServerOutputEnabled } from "@/lib/server-output";
 import { expandSessionViews, sessionViewsFor } from "@/lib/session-views";
@@ -58,6 +59,7 @@ export function dmlPreviewExecutor(
           jobId,
           queryTimeout: busy ? Math.min(timeoutSeconds, Math.max(5, shortTimeout)) : timeoutSeconds,
           connectionId: connection.id,
+          ...formatOptions(connection, `${plan.countSql}\n${plan.sampleSql}`),
         },
       ),
     cancel: (jobId) =>

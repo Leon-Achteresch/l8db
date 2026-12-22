@@ -133,6 +133,7 @@ export function toExportedConnection(connection: SavedConnection): ExportedConne
     })),
     ...(connection.cloudAuth ? { cloudAuth: { ...connection.cloudAuth } } : {}),
     ...(connection.proxyUser?.trim() ? { proxyUser: connection.proxyUser.trim() } : {}),
+    ...(connection.dateFormat ? { dateFormat: connection.dateFormat } : {}),
     ...Object.fromEntries(
       TEXT_FIELDS.filter((key) => connection[key]?.trim()).map((key) => [key, connection[key]]),
     ),

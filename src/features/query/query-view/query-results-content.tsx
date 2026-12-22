@@ -37,6 +37,7 @@ interface QueryResultsContentProps {
   compareOpen: boolean;
   connectionId: string | null;
   database: string | null;
+  formatFix?: ReactNode;
   outputTabs?: ReactNode;
   outputPanel?: ReactNode;
 }
@@ -59,6 +60,7 @@ export function QueryResultsContent({
   compareOpen,
   connectionId,
   database,
+  formatFix,
   outputTabs,
   outputPanel,
 }: QueryResultsContentProps) {
@@ -151,6 +153,7 @@ export function QueryResultsContent({
             {...appear("rise")}
             className="max-h-48 shrink-0 overflow-auto border-b"
           >
+            {formatFix}
             <ResultError
               error={error}
               kind={kind}
@@ -185,17 +188,22 @@ export function QueryResultsContent({
       </AnimatePresence>
       <div className="min-h-0 flex-1">
         {error && !isRunning && !previousResult ? (
-          <ResultError
-            error={error}
-            kind={kind}
-            source={exec.editorError}
-            sql={sql}
-            columns={names?.columns}
-            tables={names?.tables}
-            onReveal={onRevealError}
-            onReplace={onReplaceSql}
-            onFixWithAi={onFixWithAi}
-          />
+          <div className="flex h-full flex-col">
+            {formatFix}
+            <div className="min-h-0 flex-1">
+              <ResultError
+                error={error}
+                kind={kind}
+                source={exec.editorError}
+                sql={sql}
+                columns={names?.columns}
+                tables={names?.tables}
+                onReveal={onRevealError}
+                onReplace={onReplaceSql}
+                onFixWithAi={onFixWithAi}
+              />
+            </div>
+          </div>
         ) : showCompare ? (
           <ResultCompareView
             scope={exec.scope}

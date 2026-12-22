@@ -5,6 +5,7 @@ import {
   listTableColumnsDetailed,
   transactionDatabaseChanges,
 } from "@/lib/db";
+import { formatOptions } from "@/lib/oracle-format";
 import { sqlTokens } from "@/lib/sql-safety";
 import { splitSqlStatements } from "@/lib/sql-statements";
 import { effectiveConnectionString } from "@/lib/ssh";
@@ -398,8 +399,9 @@ async function executeSnapshotChanges(
   if (!["mysql", "sqlite", "mssql", "oracle"].includes(kind)) {
     return { result: await executeOriginal(), changes: [] };
   }
+  const format = formatOptions(connection, parsed.clean);
   const internal = (sql: string) =>
-    executeInTransaction(txId, sql, { confirmed: true, track: false });
+    executeInTransaction(txId, sql, { confirmed: true, track: false, ...format });
   const savepoint = `l8db_change_${crypto.randomUUID().replaceAll("-", "")}`;
   const begin = kind === "mssql" ? `SAVE TRANSACTION ${savepoint}` : `SAVEPOINT ${savepoint}`;
   const rollback =

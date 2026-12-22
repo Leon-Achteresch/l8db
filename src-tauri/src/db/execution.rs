@@ -26,6 +26,8 @@ pub struct ExecutionOptions {
     pub max_rows: Option<usize>,
     #[serde(default)]
     pub no_time_limit: bool,
+    #[serde(default)]
+    pub german_format: bool,
 }
 
 #[derive(Clone)]
@@ -134,6 +136,12 @@ pub fn result_row_cap(maximum: usize) -> usize {
         .ok()
         .flatten()
         .map_or(maximum, |rows| rows.clamp(1, maximum))
+}
+
+pub fn german_format() -> bool {
+    CONTEXT
+        .try_with(|ctx| ctx.options.german_format)
+        .unwrap_or(false)
 }
 
 pub fn query_duration() -> Duration {

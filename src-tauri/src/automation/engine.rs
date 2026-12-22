@@ -324,6 +324,7 @@ impl Runner {
             connection_timeout: None,
             max_rows: None,
             no_time_limit: false,
+            german_format: false,
         };
         let work: Boxed<'_, Result<StepOutcome, String>> = Box::pin(execution::with_row_limit(
             crate::automation::steps::export::QUERY_MAX_ROWS as usize + 1,

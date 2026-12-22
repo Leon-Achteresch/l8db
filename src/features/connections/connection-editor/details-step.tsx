@@ -63,6 +63,7 @@ export function ConnectionDetailsStep({
     quickProviderId,
     readOnly,
     editorMetadataPrefetch,
+    dateFormat,
     scanError,
     scanSchemas,
     scannedSchemas,
@@ -81,6 +82,7 @@ export function ConnectionDetailsStep({
     setProvider,
     setReadOnly,
     setEditorMetadataPrefetch,
+    setDateFormat,
     setSchemaFilter,
     setShowSingleSchemaSwitcher,
     setShowPassword,
@@ -325,6 +327,8 @@ export function ConnectionDetailsStep({
         onReadOnly={(value) => setReadOnly(quickKind === "spacetimedb" || value)}
         editorMetadataPrefetch={editorMetadataPrefetch}
         onEditorMetadataPrefetch={setEditorMetadataPrefetch}
+        dateFormat={quickKind === "oracle" ? dateFormat : undefined}
+        onDateFormat={setDateFormat}
         sshEnabled={sshEnabled}
         onSshEnabled={setSshEnabled}
         sshHost={sshHost}

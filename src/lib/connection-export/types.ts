@@ -85,6 +85,7 @@ export interface ExportedConnection {
   maskRules?: MaskRule[];
   cloudAuth?: CloudAuth | null;
   proxyUser?: string;
+  dateFormat?: "de";
   description?: string;
   owner?: string;
   contact?: string;

@@ -86,6 +86,8 @@ export interface TeamLink {
   base: Record<string, unknown>;
 }
 
+export type DateFormat = "de";
+
 export interface SavedConnection {
   id: string;
   name: string;
@@ -106,6 +108,7 @@ export interface SavedConnection {
   schemas?: string[] | null;
   showSingleSchemaSwitcher?: boolean;
   environment?: ConnectionEnvironment | null;
+  dateFormat?: DateFormat | null;
   maskRules?: MaskRule[];
   temporary?: boolean;
   vault?: boolean;

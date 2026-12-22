@@ -8,6 +8,7 @@ import {
   type QueryResult,
 } from "@/lib/db";
 import { ensureManagedTransaction, runManagedOperation } from "@/lib/managed-transactions";
+import { formatOptions } from "@/lib/oracle-format";
 import { withAdapterResultTiming, withoutMeasuredQueryTiming } from "@/lib/query-result-timing";
 import { applySelectRowLimit, DEFAULT_SELECT_ROW_LIMIT } from "@/lib/select-row-limit";
 import { expandSessionViews, runSessionViewStatement, sessionViewsFor } from "@/lib/session-views";
@@ -57,7 +58,11 @@ export async function executeSqlWithTransactions({
     limited && rowLimit && res.columns.length > 0 && res.rows.length >= rowLimit
       ? { ...res, autoLimit: rowLimit }
       : res;
-  const executionOptions = { onJob, confirmed: true };
+  const executionOptions = {
+    onJob,
+    confirmed: true,
+    ...formatOptions(connection, bound?.sql ?? sql, bound?.values),
+  };
   const store = useTransactionStore.getState();
   const existingTx = getQueryTransaction(connection.id, database);
   const classified = analyzedSql(sql, connection.kind);

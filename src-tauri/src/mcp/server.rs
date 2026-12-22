@@ -1662,6 +1662,7 @@ where
                 connection_timeout: Some(10),
                 max_rows: None,
                 no_time_limit: false,
+                german_format: false,
             }),
             matches!(kind, DatabaseKind::Postgres | DatabaseKind::Sqlite),
             future,

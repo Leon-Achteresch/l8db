@@ -32,6 +32,7 @@ import { SshConfigImport } from "./connection-editor/ssh-config-import";
 import { SshJumpHosts } from "./connection-editor/ssh-jump-hosts";
 import type { NetworkDraft } from "./connection-editor/use-network-draft";
 import { ConnectionField } from "./connection-field";
+import { DateFormatField } from "./date-format-field";
 import { MaskRulesEditor } from "./mask-rules-editor";
 import { SchemaPicker } from "./schema-picker";
 
@@ -44,6 +45,8 @@ interface Props {
   onReadOnly: (value: boolean) => void;
   editorMetadataPrefetch: boolean;
   onEditorMetadataPrefetch: (value: boolean) => void;
+  dateFormat?: "de" | null;
+  onDateFormat: (value: "de" | null) => void;
   sshEnabled: boolean;
   onSshEnabled: (value: boolean) => void;
   sshHost: string;
@@ -90,6 +93,8 @@ export function ConnectionAdvancedOptions({
   onReadOnly,
   editorMetadataPrefetch,
   onEditorMetadataPrefetch,
+  dateFormat,
+  onDateFormat,
   sshEnabled,
   onSshEnabled,
   sshHost,
@@ -250,6 +255,7 @@ export function ConnectionAdvancedOptions({
             />
           </label>
         )}
+        {dateFormat !== undefined && <DateFormatField value={dateFormat} onChange={onDateFormat} />}
         {caps.ssh && sshEnabled && (
           <div className="space-y-3 rounded-xl border p-3">
             <p className="text-xs text-muted-foreground">

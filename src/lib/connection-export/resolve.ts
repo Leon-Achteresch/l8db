@@ -53,6 +53,7 @@ function toSavedConnection(profile: ExportedConnection): SavedConnection {
     ...(profile.maskRules ? { maskRules: profile.maskRules.map((rule) => ({ ...rule })) } : {}),
     ...(profile.cloudAuth ? { cloudAuth: { ...profile.cloudAuth } } : {}),
     ...(profile.proxyUser ? { proxyUser: profile.proxyUser } : {}),
+    ...(profile.dateFormat ? { dateFormat: profile.dateFormat } : {}),
     ...Object.fromEntries(
       TEXT_FIELDS.filter((key) => profile[key]).map((key) => [key, profile[key]]),
     ),
