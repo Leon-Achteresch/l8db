@@ -54,7 +54,7 @@ test.skipIf(!process.env.L8DB_PERF_BROWSER)(
 );
 
 test.skipIf(!process.env.L8DB_PERF_BROWSER)(
-  "PDF export and crash reporting only ship the code they use",
+  "PDF export, crash reporting and the AI page only ship the code they use",
   async () => {
     const assets = resolve(import.meta.dir, "../dist/assets");
     const files = await readdir(assets);
@@ -67,8 +67,10 @@ test.skipIf(!process.env.L8DB_PERF_BROWSER)(
     };
     const er = await size("er-diagram-view");
     const sentry = await size("sentry");
+    const ai = await size("ai-view");
     expect(er).toBeLessThan(100_000);
     expect(sentry).toBeLessThan(250_000);
+    expect(ai).toBeLessThan(400_000);
     console.log(
       `er-diagram-view: ${(er / 1000).toFixed(0)} kB, sentry: ${(sentry / 1000).toFixed(0)} kB`,
     );
