@@ -2,18 +2,9 @@ import { invoke } from "./core";
 
 export type SupabaseAuthUserFilter = "all" | "confirmed" | "unconfirmed" | "anonymous" | "banned";
 export type SupabaseAuthUserSort =
-  | "created_desc"
-  | "created_asc"
-  | "last_sign_in_desc"
-  | "last_sign_in_asc"
-  | "email_asc";
+  "created_desc" | "created_asc" | "last_sign_in_desc" | "last_sign_in_asc" | "email_asc";
 export type SupabaseAuthLinkType =
-  | "signup"
-  | "invite"
-  | "magiclink"
-  | "recovery"
-  | "email_change_current"
-  | "email_change_new";
+  "signup" | "invite" | "magiclink" | "recovery" | "email_change_current" | "email_change_new";
 
 export interface SupabaseStudioAuthUser {
   id: string;

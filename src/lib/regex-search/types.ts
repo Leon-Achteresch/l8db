@@ -11,12 +11,10 @@ export interface RegexCompileError {
 }
 
 export type RegexCompileResult =
-  | { ok: true; regex: RegExp; flags: string }
-  | { ok: false; error: RegexCompileError };
+  { ok: true; regex: RegExp; flags: string } | { ok: false; error: RegexCompileError };
 
 export type SearchPatternCompileResult =
-  | { ok: true; regexes: RegExp[]; flags: string }
-  | { ok: false; error: RegexCompileError };
+  { ok: true; regexes: RegExp[]; flags: string } | { ok: false; error: RegexCompileError };
 
 export interface RegexPatternTemplate {
   id: string;

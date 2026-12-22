@@ -9,12 +9,7 @@ import { isMainWindow } from "@/lib/window-role";
 import { syncAcrossWindows } from "@/lib/window-sync";
 
 export type TaskStatus =
-  | "running"
-  | "cancelling"
-  | "success"
-  | "error"
-  | "cancelled"
-  | "interrupted";
+  "running" | "cancelling" | "success" | "error" | "cancelled" | "interrupted";
 
 export interface AppTask {
   id: string;

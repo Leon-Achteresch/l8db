@@ -7,14 +7,7 @@ export interface Token {
 }
 
 export type BlockKind =
-  | "BEGIN"
-  | "DECLARE"
-  | "SUBPROGRAM"
-  | "PACKAGE"
-  | "COMPOUND"
-  | "IF"
-  | "LOOP"
-  | "CASE";
+  "BEGIN" | "DECLARE" | "SUBPROGRAM" | "PACKAGE" | "COMPOUND" | "IF" | "LOOP" | "CASE";
 
 export interface Block {
   kind: BlockKind;

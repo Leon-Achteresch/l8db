@@ -16,8 +16,7 @@ export type DecodedBinary = {
 export const BINARY_UTF8_MAX_BYTES = 256 * 1024;
 
 export type BinaryUtf8Preview =
-  | { state: "text"; text: string }
-  | { state: "empty" | "invalid" | "too-large" };
+  { state: "text"; text: string } | { state: "empty" | "invalid" | "too-large" };
 
 export function decodeBinaryUtf8(bytes: Uint8Array): BinaryUtf8Preview {
   if (bytes.byteLength === 0) return { state: "empty" };

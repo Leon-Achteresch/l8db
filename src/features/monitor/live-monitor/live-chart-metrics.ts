@@ -1,12 +1,7 @@
 import type { LivePoint } from "@/lib/live-monitor";
 
 export type LiveChartMetric =
-  | "queries"
-  | "transactions"
-  | "rows"
-  | "blocks"
-  | "cpu"
-  | "connections";
+  "queries" | "transactions" | "rows" | "blocks" | "cpu" | "connections";
 
 export interface LiveChartRow {
   at: number;

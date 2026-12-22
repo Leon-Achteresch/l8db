@@ -10,8 +10,7 @@ export {
 } from "./sql-format-options";
 
 export type SqlFormatResult =
-  | { ok: true; sql: string }
-  | { ok: false; sql: string; reason: string };
+  { ok: true; sql: string } | { ok: false; sql: string; reason: string };
 
 const COLON_PARAM_DIALECTS = new Set<SqlFormatOptions["dialect"]>([
   "sql",

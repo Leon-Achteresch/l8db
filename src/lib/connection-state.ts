@@ -1,9 +1,5 @@
 export type ConnectionStatus =
-  | "disconnected"
-  | "connecting"
-  | "connected"
-  | "disconnecting"
-  | "error";
+  "disconnected" | "connecting" | "connected" | "disconnecting" | "error";
 
 interface ConnectionStatusInput {
   connectionId: string;

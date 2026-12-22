@@ -17,9 +17,7 @@ interface CheckSqlParams {
 }
 
 export type CheckSqlOutcome =
-  | { status: "skipped" }
-  | { status: "ok" }
-  | { status: "error"; message: string; target: string };
+  { status: "skipped" } | { status: "ok" } | { status: "error"; message: string; target: string };
 
 export async function checkSql({
   sql,

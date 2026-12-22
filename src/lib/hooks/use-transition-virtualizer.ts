@@ -74,4 +74,6 @@ export function useTransitionVirtualizer<
   return instance;
 }
 
-export const useGridVirtualizer = IS_CHROMIUM ? useTransitionVirtualizer : useVirtualizer;
+export const useGridVirtualizer: typeof useTransitionVirtualizer = IS_CHROMIUM
+  ? useTransitionVirtualizer
+  : useVirtualizer;

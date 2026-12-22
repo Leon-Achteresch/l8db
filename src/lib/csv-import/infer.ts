@@ -1,14 +1,7 @@
 import type { CsvCell } from "./types";
 
 export type InferredType =
-  | "empty"
-  | "boolean"
-  | "integer"
-  | "decimal"
-  | "date"
-  | "timestamp"
-  | "json"
-  | "text";
+  "empty" | "boolean" | "integer" | "decimal" | "date" | "timestamp" | "json" | "text";
 
 export const INFERRED_TYPE_LABELS: Record<InferredType, string> = {
   empty: "leer",

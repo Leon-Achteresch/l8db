@@ -15,10 +15,7 @@ export type GridSelectionRange = {
 };
 
 export type NumericCell =
-  | { kind: "null" }
-  | { kind: "number"; value: number }
-  | { kind: "text" }
-  | { kind: "unsupported" };
+  { kind: "null" } | { kind: "number"; value: number } | { kind: "text" } | { kind: "unsupported" };
 
 export type SelectionStats = {
   cellCount: number;

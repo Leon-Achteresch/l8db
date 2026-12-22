@@ -3,8 +3,7 @@ import type { QueryResult } from "@/lib/db/types";
 export const TARGET_COLUMN = "__target";
 
 export type MergeOutcome =
-  | { ok: true; result: QueryResult; targets: number }
-  | { ok: false; reason: string };
+  { ok: true; result: QueryResult; targets: number } | { ok: false; reason: string };
 
 function sameColumns(left: string[], right: string[]): boolean {
   return left.length === right.length && left.every((column, index) => column === right[index]);

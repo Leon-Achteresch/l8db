@@ -44,17 +44,10 @@ export interface SurfaceContext {
 }
 
 export type SurfaceRejection =
-  | "disabled"
-  | "channel"
-  | "busy"
-  | "blocked"
-  | "limit"
-  | "cooldown"
-  | "quiet";
+  "disabled" | "channel" | "busy" | "blocked" | "limit" | "cooldown" | "quiet";
 
 export type SurfaceDecision =
-  | { ok: true; preempts: boolean }
-  | { ok: false; reason: SurfaceRejection };
+  { ok: true; preempts: boolean } | { ok: false; reason: SurfaceRejection };
 
 export const INITIAL_COORDINATOR_STATE: CoordinatorState = {
   active: null,

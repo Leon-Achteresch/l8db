@@ -1,12 +1,7 @@
 import { invoke } from "./core";
 
 export type StudioTableKind =
-  | "table"
-  | "partitioned_table"
-  | "view"
-  | "materialized_view"
-  | "foreign_table"
-  | "unknown";
+  "table" | "partitioned_table" | "view" | "materialized_view" | "foreign_table" | "unknown";
 
 export interface StudioTable {
   schema: string;
@@ -60,17 +55,7 @@ export interface StudioTableInfo {
 }
 
 export type StudioFilterOperator =
-  | "eq"
-  | "neq"
-  | "lt"
-  | "gt"
-  | "lte"
-  | "gte"
-  | "like"
-  | "ilike"
-  | "is_null"
-  | "not_null"
-  | "in";
+  "eq" | "neq" | "lt" | "gt" | "lte" | "gte" | "like" | "ilike" | "is_null" | "not_null" | "in";
 
 export interface StudioRowFilter {
   column: string;

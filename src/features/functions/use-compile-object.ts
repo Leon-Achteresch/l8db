@@ -8,11 +8,7 @@ import { resultToast } from "@/lib/result-toast";
 import { effectiveConnectionString } from "@/lib/ssh";
 
 export type CompileObjectType =
-  | "function"
-  | "procedure"
-  | "package_spec"
-  | "package_body"
-  | "routine";
+  "function" | "procedure" | "package_spec" | "package_body" | "routine";
 
 export type CompileState =
   | { status: "idle" }

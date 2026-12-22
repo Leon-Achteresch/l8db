@@ -2,13 +2,7 @@ import { applicablePrivs } from "@/features/users/users-view/priv-key";
 import type { PrivilegeChange, RolePrivileges, TablePrivileges } from "@/lib/db";
 
 type PrivilegeField =
-  | "select"
-  | "insert"
-  | "update"
-  | "delete"
-  | "truncate"
-  | "references"
-  | "trigger";
+  "select" | "insert" | "update" | "delete" | "truncate" | "references" | "trigger";
 
 const PRIVILEGE_FIELDS: Record<string, PrivilegeField> = {
   SELECT: "select",

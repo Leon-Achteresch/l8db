@@ -38,14 +38,7 @@ export type Line = { from: number; to: number; speaker: Speaker; text: string };
 export type Outcome = "running" | "success" | "failure";
 
 export type EpisodeKind =
-  | "coffee"
-  | "deadlock"
-  | "vacuum"
-  | "conga"
-  | "snail"
-  | "fortress"
-  | "rain"
-  | "party";
+  "coffee" | "deadlock" | "vacuum" | "conga" | "snail" | "fortress" | "rain" | "party";
 
 export type Episode = { kind: EpisodeKind; start: number; duration: number; step: number };
 

@@ -2,13 +2,7 @@ import type { SavedConnection } from "@/lib/connections";
 import { capabilitiesFor } from "@/lib/providers";
 
 export type CompareObjectType =
-  | "table"
-  | "view"
-  | "materialized_view"
-  | "routine"
-  | "procedure"
-  | "package"
-  | "sequence";
+  "table" | "view" | "materialized_view" | "routine" | "procedure" | "package" | "sequence";
 
 export interface CompareSideSelection {
   connectionId: string | null;

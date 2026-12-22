@@ -15,9 +15,7 @@ import type { DbRole, DbRoleAttributes } from "@/lib/db/supabase-studio-database
 import { useDatabaseAction } from "./use-database-action";
 
 export type RoleDialogMode =
-  | { kind: "create" }
-  | { kind: "edit"; role: DbRole }
-  | { kind: "password"; role: DbRole };
+  { kind: "create" } | { kind: "edit"; role: DbRole } | { kind: "password"; role: DbRole };
 
 const FLAGS: [keyof Omit<DbRoleAttributes, "connection_limit">, string][] = [
   ["login", "Anmelden (LOGIN)"],

@@ -28,13 +28,7 @@ import { ScriptEntryOutput } from "./script-entry-output";
 import { scriptPageForEntry, scriptResultPage } from "./script-result-page";
 
 export type ScriptRunStatus =
-  | "pending"
-  | "running"
-  | "success"
-  | "warning"
-  | "error"
-  | "skipped"
-  | "ignored";
+  "pending" | "running" | "success" | "warning" | "error" | "skipped" | "ignored";
 
 export interface ScriptRunMessage {
   level: string;

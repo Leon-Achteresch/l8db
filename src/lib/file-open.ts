@@ -7,10 +7,7 @@ import { sqlFileTitle } from "@/lib/sql-file";
 import { activateConnectionWithToast } from "@/lib/ssh";
 
 export type OpenFileTarget =
-  | { to: "/" }
-  | { to: "/notebook" }
-  | { to: "/query/$id"; id: string }
-  | null;
+  { to: "/" } | { to: "/notebook" } | { to: "/query/$id"; id: string } | null;
 
 type ConnectionAction = Extract<OpenFileAction, { action: "connection" }>;
 

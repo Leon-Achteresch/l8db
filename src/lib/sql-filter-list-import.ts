@@ -8,8 +8,7 @@ type Failure = { ok: false; error: string };
 type Parsed = { ok: true; values: string[] } | Failure;
 
 export type SqlFilterListImport =
-  | { ok: true; values: string[]; encoded: string; added: number; total: number }
-  | Failure;
+  { ok: true; values: string[]; encoded: string; added: number; total: number } | Failure;
 
 export function looksLikeSqlFilterList(text: string): boolean {
   return /^\s*\(\s*(?:n?'|[+-]?\d|true\b|false\b|null\b)/i.test(text);

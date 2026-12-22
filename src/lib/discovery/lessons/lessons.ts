@@ -2,8 +2,7 @@ import type { FeatureEventValue } from "../events";
 import type { FeatureCapability, GuideStep } from "../types";
 
 export type LessonCheck =
-  | { feature: string }
-  | { event: string; where?: Readonly<Record<string, FeatureEventValue>> };
+  { feature: string } | { event: string; where?: Readonly<Record<string, FeatureEventValue>> };
 
 export interface LessonStep extends GuideStep {
   id: string;

@@ -23,12 +23,7 @@ import { cn } from "@/lib/utils";
 import { useStepForm } from "./step-form-context";
 
 export type ConnectionCapability =
-  | "backup"
-  | "restore"
-  | "csv_import"
-  | "table_copy"
-  | "data_compare"
-  | "full_table_export";
+  "backup" | "restore" | "csv_import" | "table_copy" | "data_compare" | "full_table_export";
 
 const CAPABILITY_MESSAGE: Record<ConnectionCapability, string> = {
   backup: "Backup wird für diesen Datenbanktyp nicht unterstützt.",

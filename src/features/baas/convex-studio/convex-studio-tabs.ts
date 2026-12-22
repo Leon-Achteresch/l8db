@@ -12,14 +12,7 @@ import {
 import type { SidebarObjectTab } from "@/features/sidebar/sidebar-object-tabs";
 
 export type ConvexStudioSectionId =
-  | "overview"
-  | "data"
-  | "functions"
-  | "logs"
-  | "files"
-  | "schedules"
-  | "environment"
-  | "settings";
+  "overview" | "data" | "functions" | "logs" | "files" | "schedules" | "environment" | "settings";
 
 export interface ConvexStudioTab {
   id: ConvexStudioSectionId;

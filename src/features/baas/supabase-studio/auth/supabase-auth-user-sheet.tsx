@@ -58,9 +58,7 @@ const BAN_DURATIONS = [
 ];
 
 type Confirm =
-  | { kind: "delete" }
-  | { kind: "signout" }
-  | { kind: "factor"; id: string; name: string };
+  { kind: "delete" } | { kind: "signout" } | { kind: "factor"; id: string; name: string };
 
 interface Props {
   reference: string;

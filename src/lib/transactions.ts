@@ -42,9 +42,7 @@ export interface ActiveTransaction {
 }
 
 export type TransactionScope =
-  | { type: "connection" }
-  | { type: "query" }
-  | { type: "table"; schema: string; table: string };
+  { type: "connection" } | { type: "query" } | { type: "table"; schema: string; table: string };
 
 interface TransactionStoreState {
   transactions: ActiveTransaction[];

@@ -2,13 +2,7 @@ import type { Flow, Step } from "@/lib/db/automation";
 import { flattenSteps, insertStep, mapLevel, removeStep } from "./step-tree";
 
 export type GraphNodeKind =
-  | "start"
-  | "step"
-  | "loop"
-  | "entry"
-  | "add"
-  | "end_success"
-  | "end_failure";
+  "start" | "step" | "loop" | "entry" | "add" | "end_success" | "end_failure";
 export type GraphHandle = "success" | "failure" | "yes" | "no";
 export type GraphEdgeRole = "sequence" | "goto" | "end";
 

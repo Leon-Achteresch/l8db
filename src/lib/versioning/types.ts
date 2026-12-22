@@ -1,13 +1,7 @@
 import type { CompareSideSelection } from "@/lib/compare-types";
 
 export type VersioningKind =
-  | "postgres"
-  | "oracle"
-  | "mysql"
-  | "mssql"
-  | "sqlite"
-  | "duckdb"
-  | "clickhouse";
+  "postgres" | "oracle" | "mysql" | "mssql" | "sqlite" | "duckdb" | "clickhouse";
 
 export type DeployKind = "postgres" | "oracle";
 

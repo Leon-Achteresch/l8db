@@ -43,13 +43,7 @@ export type TableFilterMode = "simple" | "sql";
 
 export type EditorKeymap = "default" | "vim";
 export type EditorFontFamily =
-  | "system"
-  | "sf-mono"
-  | "menlo"
-  | "consolas"
-  | "cascadia"
-  | "fira"
-  | "jetbrains";
+  "system" | "sf-mono" | "menlo" | "consolas" | "cascadia" | "fira" | "jetbrains";
 
 export interface SettingsState {
   easyMode: boolean;

@@ -5,14 +5,7 @@ export const DIAGNOSTICS_FORMAT = "l8db-diagnostics";
 export const DIAGNOSTICS_VERSION = 1;
 
 export type DiagnosticsSectionId =
-  | "app"
-  | "system"
-  | "drivers"
-  | "providers"
-  | "connections"
-  | "settings"
-  | "errors"
-  | "logs";
+  "app" | "system" | "drivers" | "providers" | "connections" | "settings" | "errors" | "logs";
 
 export const DIAGNOSTICS_SECTIONS: {
   id: DiagnosticsSectionId;

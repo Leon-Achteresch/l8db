@@ -2,12 +2,7 @@ import type { DatabaseKind } from "@/lib/db";
 import type { SchemaSnapshot, SnapshotDiffEntry } from "@/lib/schema-snapshot";
 
 export type MigrationStatementKind =
-  | "create_table"
-  | "add_column"
-  | "alter_column"
-  | "primary_key"
-  | "drop_column"
-  | "drop_table";
+  "create_table" | "add_column" | "alter_column" | "primary_key" | "drop_column" | "drop_table";
 
 export interface MigrationStatement {
   id: string;

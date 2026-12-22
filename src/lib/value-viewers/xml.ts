@@ -53,8 +53,7 @@ export function formatXml(text: string, indent = "  "): string {
 }
 
 export type XmlParseResult =
-  | { document: Document; error: null }
-  | { document: null; error: string };
+  { document: Document; error: null } | { document: null; error: string };
 
 export function parseXml(text: string): XmlParseResult {
   if (typeof DOMParser === "undefined")

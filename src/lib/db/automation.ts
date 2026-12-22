@@ -21,16 +21,7 @@ export type Comparator =
   | "not_empty";
 export type IfExists = "overwrite" | "append" | "rename" | "fail";
 export type ExportFormat =
-  | "csv"
-  | "tsv"
-  | "json"
-  | "jsonl"
-  | "xlsx"
-  | "xml"
-  | "html"
-  | "parquet"
-  | "markdown"
-  | "sql";
+  "csv" | "tsv" | "json" | "jsonl" | "xlsx" | "xml" | "html" | "parquet" | "markdown" | "sql";
 export type CopyModeConfig = "create" | "truncate" | "append";
 export type ImportFileFormat = "csv" | "json" | "ndjson" | "xlsx" | "parquet";
 export type Severity = "warning" | "error";
@@ -40,12 +31,7 @@ export type LogLevel = "debug" | "info" | "warn" | "error";
 export type IntervalUnit = "minutes" | "hours" | "days";
 export type AfterOutcome = "success" | "failure" | "always";
 export type NotifyWhen =
-  | "success"
-  | "failure"
-  | "always"
-  | "warning"
-  | "alert_triggered"
-  | "alert_resolved";
+  "success" | "failure" | "always" | "warning" | "alert_triggered" | "alert_resolved";
 export type SmtpSecurity = "starttls" | "tls" | "none";
 export type WebhookKind = "slack" | "teams" | "discord" | "generic";
 export type SshAuthKind = "password" | "key" | "agent";
@@ -60,14 +46,7 @@ export type RunStatus =
   | "skipped"
   | "interrupted";
 export type TriggerKind =
-  | "manual"
-  | "schedule"
-  | "app_start"
-  | "after_task"
-  | "cli"
-  | "background"
-  | "run_task"
-  | "rerun";
+  "manual" | "schedule" | "app_start" | "after_task" | "cli" | "background" | "run_task" | "rerun";
 export type AlertStatus = "unknown" | "ok" | "triggered" | "error";
 
 export interface Environment {

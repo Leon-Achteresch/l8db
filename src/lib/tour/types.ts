@@ -8,11 +8,7 @@ export type TourWait =
   | { type: "element"; selector: string };
 
 export type TourSkipIf =
-  | "has-connection"
-  | "has-active"
-  | "no-connection"
-  | "no-tables"
-  | "editor-open";
+  "has-connection" | "has-active" | "no-connection" | "no-tables" | "editor-open";
 
 export type TourStep = {
   id: string;

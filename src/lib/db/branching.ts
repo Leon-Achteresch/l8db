@@ -19,16 +19,7 @@ export type MaskStrategy =
   | "empty_json"
   | "fixed";
 export type ColumnCategory =
-  | "text"
-  | "number"
-  | "date"
-  | "timestamp"
-  | "json"
-  | "uuid"
-  | "bytea"
-  | "inet"
-  | "bool"
-  | "other";
+  "text" | "number" | "date" | "timestamp" | "json" | "uuid" | "bytea" | "inet" | "bool" | "other";
 
 export interface MaskRule {
   schema: string;

@@ -3,15 +3,7 @@ import { WORK_LOG_CHARS } from "./chat-history";
 import type { AiSession } from "./store";
 
 export type ContextTileKind =
-  | "system"
-  | "project"
-  | "tools"
-  | "context"
-  | "chat"
-  | "results"
-  | "summary"
-  | "draft"
-  | "other";
+  "system" | "project" | "tools" | "context" | "chat" | "results" | "summary" | "draft" | "other";
 
 export interface ContextTile {
   id: string;

@@ -97,9 +97,7 @@ export function cellText(value: unknown): string | null {
 }
 
 export type XlsxCell =
-  | { kind: "empty" }
-  | { kind: "number"; text: string }
-  | { kind: "text"; text: string };
+  { kind: "empty" } | { kind: "number"; text: string } | { kind: "text"; text: string };
 
 export function cellFor(value: unknown, nullText = "", keepText = false): XlsxCell {
   const text = cellText(value) ?? nullText;

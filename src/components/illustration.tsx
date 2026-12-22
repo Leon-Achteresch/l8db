@@ -1,14 +1,7 @@
 import { cn } from "@/lib/utils";
 
 export type IllustrationName =
-  | "empty"
-  | "connect"
-  | "not-found"
-  | "error"
-  | "success"
-  | "welcome"
-  | "search"
-  | "query";
+  "empty" | "connect" | "not-found" | "error" | "success" | "welcome" | "search" | "query";
 
 export function Illustration({ name, className }: { name: IllustrationName; className?: string }) {
   return (
