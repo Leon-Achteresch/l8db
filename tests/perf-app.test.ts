@@ -1784,35 +1784,40 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
 );
 
 test.skipIf(!process.env.L8DB_PERF_APP || process.env.L8DB_PERF_ENGINE === "webkit")(
-  "Ruhender SQL-Editor zeichnet den unsichtbaren Browser-Textcursor nicht dauernd neu",
+  "SQL-Editor braucht nach einer Eingabe wenig und im Leerlauf keine CPU für den Textcursor",
   async () => {
     const app = await open("/query", ".monaco-editor .view-line");
     try {
       const page = app.page;
       await page.locator(".monaco-editor .view-lines").first().click();
       await page.keyboard.type("select 1");
-      await page.evaluate(() => document.documentElement.setAttribute("data-user-idle", ""));
-      await page.waitForTimeout(11_000);
-      const caret = await page.evaluate(() =>
-        document.activeElement
-          ? getComputedStyle(document.activeElement).getPropertyValue("caret-animation")
-          : "",
-      );
       const session = await page.context().browser()?.newBrowserCDPSession();
       if (!session) throw new Error("Kein Browser");
       const cpuSeconds = async () => {
         const { processInfo } = await session.send("SystemInfo.getProcessInfo");
         return processInfo.reduce((sum, process) => sum + process.cpuTime, 0);
       };
-      const WINDOW_MS = 10_000;
-      const before = await cpuSeconds();
-      await page.waitForTimeout(WINDOW_MS);
-      const cpuPercent = ((await cpuSeconds()) - before) / (WINDOW_MS / 100_000);
-      const result = { caret, cpuPercent, windowMs: WINDOW_MS, limitPercent: 1 };
+      const cpuPercent = async (windowMs: number) => {
+        const before = await cpuSeconds();
+        await page.waitForTimeout(windowMs);
+        return ((await cpuSeconds()) - before) / (windowMs / 100_000);
+      };
+      await page.waitForTimeout(500);
+      const active = await cpuPercent(6000);
+      await page.evaluate(() => document.documentElement.setAttribute("data-user-idle", ""));
+      await page.waitForTimeout(1000);
+      const caret = await page.evaluate(() =>
+        document.activeElement
+          ? getComputedStyle(document.activeElement).getPropertyValue("caret-animation")
+          : "",
+      );
+      const idle = await cpuPercent(10_000);
+      const result = { caret, active, idle, limits: { active: 4, idle: 1 } };
       console.log(`perf idle-sql-editor ${JSON.stringify(result)}`);
       await reportScenario("idle-sql-editor-chromium", result);
       expect(caret).toBe("manual");
-      expect(cpuPercent).toBeLessThan(result.limitPercent);
+      expect(active).toBeLessThan(result.limits.active);
+      expect(idle).toBeLessThan(result.limits.idle);
       expect(app.errors).toEqual([]);
     } finally {
       await app.close();

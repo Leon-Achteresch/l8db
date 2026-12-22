@@ -3,12 +3,19 @@ import {
   QUERY_WORKSPACE_DEFAULTS,
   QUERY_WORKSPACE_PRESETS,
   sanitizeWorkspace,
+  useQueryWorkspace,
 } from "../src/lib/query-workspace";
 
 describe("query workspace persistence", () => {
   test("discards obsolete configurable SELECT limits", () => {
     expect(sanitizeWorkspace({ selectRowLimit: 0 })).toEqual({});
     expect(sanitizeWorkspace({ selectRowLimit: 250 })).toEqual({});
+  });
+  test("moves the old smooth cursor default to blinking once", () => {
+    const migrate = useQueryWorkspace.persist.getOptions().migrate;
+    expect(migrate?.({ cursorBlinking: "smooth" }, 1)).toEqual({ cursorBlinking: "blink" });
+    expect(migrate?.({ cursorBlinking: "solid" }, 1)).toEqual({ cursorBlinking: "solid" });
+    expect(migrate?.({ cursorBlinking: "smooth" }, 2)).toEqual({ cursorBlinking: "smooth" });
   });
   test("ignores corrupted values and never restores actions from storage", () => {
     expect(
