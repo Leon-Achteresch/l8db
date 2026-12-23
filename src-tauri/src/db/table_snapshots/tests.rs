@@ -442,11 +442,15 @@ async fn live_side_effects_and_concurrent_rewrites() {
     let (before, ()) = tokio::join!(lab.take("public", "zeit_umbau", 5000), release);
     let before = before.unwrap();
     assert_eq!(before.rows, 1000);
-    lab.run("UPDATE zeit_umbau SET found = 0 WHERE id = 1; INSERT INTO zeit_umbau VALUES (2000, 5, 5); BEGIN").await;
+    lab.run(
+        "UPDATE zeit_umbau SET found = 0 WHERE id = 1; INSERT INTO zeit_umbau VALUES (2000, 5, 5)",
+    )
+    .await;
     let after = lab.take("public", "zeit_umbau", 5000).await.unwrap();
     let script = restore_script(root, &before.id, &after.id).unwrap();
     assert!(script.notes.iter().any(|note| note.contains("CASCADE")));
     lab.run("SET TimeZone = 'Asia/Tokyo'").await;
+    lab.run("BEGIN").await;
     lab.run(&script.sql).await;
     let zone: String = lab
         .client

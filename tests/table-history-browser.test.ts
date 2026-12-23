@@ -165,9 +165,9 @@ test.skipIf(!base || !bridge)(
   async () => {
     const { SQL } = await import("bun");
     const db = new SQL(process.env.L8DB_E2E_PG_URL ?? "");
-    await db.unsafe(`DROP TABLE IF EXISTS table_0000; CREATE TABLE table_0000 (id int PRIMARY KEY, kunde text, betrag numeric(12,2), status text, bezahlt_am date, daten jsonb);
-      INSERT INTO table_0000 SELECT g, (ARRAY['Anna Beispiel','Ben Muster','Clara Probe'])[1 + g % 3], g * 19.9, 'offen', NULL, jsonb_build_object('positionen', g % 5) FROM generate_series(1, 240) g;`);
     for (const theme of ["dark", "light"] as const) {
+      await db.unsafe(`DROP TABLE IF EXISTS table_0000; CREATE TABLE table_0000 (id int PRIMARY KEY, kunde text, betrag numeric(12,2), status text, bezahlt_am date, daten jsonb);
+      INSERT INTO table_0000 SELECT g, (ARRAY['Anna Beispiel','Ben Muster','Clara Probe'])[1 + g % 3], g * 19.9, 'offen', NULL, jsonb_build_object('positionen', g % 5) FROM generate_series(1, 240) g;`);
       const page = await open(theme);
       await page.exposeFunction("liveInvoke", async (command: string, args: unknown) =>
         (
@@ -205,7 +205,7 @@ test.skipIf(!base || !bridge)(
       await page.screenshot({ path: `test-artifacts/browser/table-history-live-${theme}.png` });
       await page.getByRole("button", { name: "Rückdreh-SQL öffnen" }).click();
       await page.waitForURL(/\/query\//);
-      await page.getByText("UPDATE").first().waitFor();
+      await page.getByText("$l8db_restore$").first().waitFor();
       await page.waitForTimeout(500);
       await page.screenshot({ path: `test-artifacts/browser/table-history-sql-${theme}.png` });
       const [{ count }] = await db.unsafe(
@@ -217,9 +217,6 @@ test.skipIf(!base || !bridge)(
         return JSON.stringify(tabs).includes("l8db_restore");
       });
       expect(sql).toBe(true);
-      await db.unsafe(
-        "DELETE FROM table_0000 WHERE id > 1000; INSERT INTO table_0000 VALUES (5, 'x'), (18, 'y')",
-      );
       await page.close();
     }
     await db.unsafe("DROP TABLE table_0000");
