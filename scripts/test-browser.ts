@@ -31,6 +31,7 @@ const registered = [
   "table-server-output",
   "number-display",
   "table-record",
+  "table-history",
   "binary-utf8",
   "sql-file-encoding",
   "editor-metadata",

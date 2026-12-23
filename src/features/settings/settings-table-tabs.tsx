@@ -1,7 +1,7 @@
 import { Check, Plus } from "lucide-react";
 import { SettingsRow } from "@/features/settings/settings-row";
 import { useSettingsStore } from "@/lib/settings";
-import { TABLE_DETAIL_TABS } from "@/lib/table-detail-tabs";
+import { CONFIGURABLE_TABLE_DETAIL_TABS } from "@/lib/table-detail-tabs";
 import { cn } from "@/lib/utils";
 
 export function SettingsTableTabs() {
@@ -11,7 +11,7 @@ export function SettingsTableTabs() {
   return (
     <SettingsRow settingId="table-tabs" stacked>
       <div className="flex flex-wrap gap-1.5">
-        {TABLE_DETAIL_TABS.map((tab) => {
+        {CONFIGURABLE_TABLE_DETAIL_TABS.map((tab) => {
           const visible = !hidden.includes(tab.id);
           const Icon = visible ? Check : Plus;
           return (

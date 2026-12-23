@@ -226,6 +226,7 @@ pub fn run() {
             windows::handle_args(app.handle(), &args, false);
             automation::spawn_init(app.handle().clone());
             mcp::inbox::spawn(app.handle().clone());
+            db::table_snapshots::spawn_cleanup(app.handle().clone());
             desktop::mark_setup_finished();
             Ok(())
         })
@@ -795,6 +796,13 @@ pub fn run() {
             db::commands::export_table_csv,
             db::commands::read_table_snapshot,
             db::commands::compare_table_data,
+            db::table_snapshots::table_snapshot_list,
+            db::table_snapshots::table_snapshot_create,
+            db::table_snapshots::table_snapshot_delete,
+            db::table_snapshots::table_snapshot_compare,
+            db::table_snapshots::table_snapshot_restore_sql,
+            db::table_snapshots::table_snapshot_usage,
+            db::table_snapshots::table_snapshot_clear,
             db::commands::cancel_table_export,
             db::commands::add_column,
             db::commands::alter_column,

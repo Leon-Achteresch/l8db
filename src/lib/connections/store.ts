@@ -3,6 +3,7 @@ import { type PersistStorage, persist, type StorageValue } from "zustand/middlew
 import { splitSecretParams, withSecretParams } from "@/lib/connection-export/export";
 import { type HostGroupRule, matchingHostRule } from "@/lib/connection-groups";
 import { closeSshTunnel, loadSecret as readKeychainSecret } from "@/lib/db/admin";
+import { clearTableSnapshots } from "@/lib/db/table-snapshots";
 import { connectionInOtherWindow } from "@/lib/db/windows";
 import { isMaskingLocked } from "@/lib/organization-state";
 import {
@@ -294,6 +295,7 @@ export const useConnectionsStore = create<ConnectionsState>()(
         pendingQuerySecrets.delete(id);
         resolvedQuerySecrets.delete(id);
         void deleteSecret(id).catch(() => undefined);
+        void clearTableSnapshots(id).catch(() => undefined);
         for (const suffix of NETWORK_SECRET_SUFFIXES) {
           void deleteSecret(`${id}${suffix}`).catch(() => undefined);
         }

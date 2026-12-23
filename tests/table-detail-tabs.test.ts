@@ -4,6 +4,7 @@ import {
   availableTableDetailTabs,
   resolveTableDetailTab,
   TABLE_DETAIL_TABS,
+  visibleTableDetailTabs,
 } from "../src/lib/table-detail-tabs";
 
 const storage = new Map<string, string>();
@@ -83,6 +84,13 @@ test("ausgeblendeter aktiver Tab fällt auf einen sichtbaren Tab zurück", () =>
   expect(resolveTableDetailTab("data", visible)).toBe("columns");
   expect(resolveTableDetailTab("audit", visible)).toBe("audit");
   expect(resolveTableDetailTab("data", [])).toBe("");
+});
+
+test("Zeitreise ist nur sichtbar, solange sie geöffnet ist", () => {
+  const tabs = availableTableDetailTabs(false, { table_snapshots: true } as Capabilities);
+  const ids = (selected: string) => visibleTableDetailTabs(tabs, [], selected).map((tab) => tab.id);
+  expect(ids("data")).toEqual(["data", "columns", "performance"]);
+  expect(ids("history")).toContain("history");
 });
 
 test("Grants sind für unterstützte Tabellen und Views verfügbar", () => {

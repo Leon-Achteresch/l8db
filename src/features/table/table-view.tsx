@@ -16,7 +16,7 @@ import { mysqlColumnOnUpdate } from "@/lib/mysql-column-update";
 import { oracleColumnTextLimit } from "@/lib/oracle-column-text-limit";
 import type { TableDetailTab } from "@/lib/table-detail-tabs";
 import { ClickhouseMergeEngineBadge } from "./table-view/clickhouse-merge-engine-badge";
-import { TablePerfPanel } from "./table-view/lazy-panels";
+import { TableHistoryPanel, TablePerfPanel } from "./table-view/lazy-panels";
 import { TableDataContent } from "./table-view/table-data-content";
 import { TableExportDialogs } from "./table-view/table-export-dialogs";
 import { TableToolbarActions } from "./table-view/table-toolbar-actions";
@@ -88,6 +88,8 @@ export function TableView(props: TableViewProps) {
     fullExportSource,
     handleExport,
     setDetailTab,
+    openHistory,
+    canOpenHistory,
     filter,
     filterRaw,
     sorting,
@@ -232,6 +234,8 @@ export function TableView(props: TableViewProps) {
           {unlogged ? <UnloggedTableBadge key={stateKey} /> : null}
           {mergeEngine && <ClickhouseMergeEngineBadge key={stateKey} context={mergeEngine} />}
           <TableToolbarActions
+            openHistory={openHistory}
+            canOpenHistory={canOpenHistory}
             extensionActions={extensionActions}
             connection={connection}
             database={database}
@@ -281,6 +285,25 @@ export function TableView(props: TableViewProps) {
 
         <TabsContent value="partitions" className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <TablePartitionsPanel schema={schema} table={table} />
+        </TabsContent>
+
+        <TabsContent value="history" className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <Suspense
+            fallback={
+              <div role="status" className="p-4 text-sm text-muted-foreground">
+                Ansicht wird geladen…
+              </div>
+            }
+          >
+            <TableHistoryPanel
+              key={stateKey}
+              schema={schema}
+              table={table}
+              hasPrimaryKey={
+                !columnDetails || columnDetails.some((column) => column.is_primary_key)
+              }
+            />
+          </Suspense>
         </TabsContent>
 
         <TabsContent value="grants" className="flex min-h-0 flex-1 flex-col overflow-hidden">

@@ -68,6 +68,7 @@ export interface Capabilities {
   schema_snapshot: boolean;
   full_table_export: boolean;
   data_compare: boolean;
+  table_snapshots: boolean;
   procedures: boolean;
   compile_objects: boolean;
   invalid_objects: boolean;
