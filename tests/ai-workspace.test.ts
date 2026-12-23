@@ -14,7 +14,7 @@ import { readAiSessions, writeAiSessions } from "@/lib/ai/session-db";
 import {
   AI_PROVIDERS,
   type AiSession,
-  aiSessionsLoaded,
+  ensureAiSessionsLoaded,
   mergeAiRecords,
   useAiStore,
 } from "@/lib/ai/store";
@@ -307,7 +307,7 @@ test("stored data of a removed provider falls back to a known one and keeps the 
   try {
     const path = "../src/lib/ai/store.ts?removed-provider";
     const fresh = (await import(path)) as typeof import("@/lib/ai/store");
-    await fresh.aiSessionsLoaded;
+    await fresh.ensureAiSessionsLoaded();
     const state = fresh.useAiStore.getState();
     expect(state.profileId).toBe("codex");
     expect(state.profiles.map((entry) => entry.id).sort()).toEqual(
@@ -415,7 +415,7 @@ async function withStorage(run: (stored: Map<string, string>) => Promise<void>) 
     },
   });
   try {
-    await aiSessionsLoaded;
+    await ensureAiSessionsLoaded();
     await run(stored);
   } finally {
     if (descriptor) Object.defineProperty(globalThis, "localStorage", descriptor);
@@ -497,7 +497,7 @@ test("AI storage migrates legacy localStorage chats into IndexedDB once", () =>
     const profiles = [{ ...useAiStore.getState().profiles[0], model: "legacy-model" }];
     localStorage.setItem("l8db.ai", JSON.stringify({ profiles, sessions: [legacy], servers: [] }));
     const fresh = (await import("@/lib/ai/store?legacy")) as typeof import("@/lib/ai/store");
-    await fresh.aiSessionsLoaded;
+    await fresh.ensureAiSessionsLoaded();
     expect(fresh.useAiStore.getState().sessions.map((session) => session.id)).toContain(
       "legacy-chat",
     );
@@ -512,7 +512,7 @@ test("AI storage imports chats left unsaved when a window closed", () =>
     const pending = storedSession("pending-chat", "Written during pagehide", { updatedAt: 7 });
     localStorage.setItem("l8db.ai.pending", JSON.stringify({ sessions: [pending] }));
     const fresh = (await import("@/lib/ai/store?pending")) as typeof import("@/lib/ai/store");
-    await fresh.aiSessionsLoaded;
+    await fresh.ensureAiSessionsLoaded();
     expect(JSON.stringify(await readAiSessions(["pending-chat"]))).toContain(
       "Written during pagehide",
     );
@@ -532,7 +532,7 @@ test("AI storage retries a failed history load on the next save", () =>
     let fresh: typeof import("@/lib/ai/store");
     try {
       fresh = (await import("@/lib/ai/store?retry")) as typeof import("@/lib/ai/store");
-      await fresh.aiSessionsLoaded;
+      await fresh.ensureAiSessionsLoaded();
     } finally {
       IDBObjectStore.prototype.getAll = getAll;
     }
@@ -602,7 +602,7 @@ test("AI startup turns connection-bound chats into general chats once and keeps 
     };
     try {
       const fresh = (await import("@/lib/ai/store?general")) as typeof import("@/lib/ai/store");
-      await fresh.aiSessionsLoaded;
+      await fresh.ensureAiSessionsLoaded();
       const ids = ["bound-a", "bound-b", "bound-none", "already-general", "local-bound"];
       const raw = await readAiSessions(ids);
       expect(raw.some((session) => "connectionId" in session)).toBe(false);
@@ -629,7 +629,7 @@ test("AI startup turns connection-bound chats into general chats once and keeps 
       const again = (await import(
         "@/lib/ai/store?general-again"
       )) as typeof import("@/lib/ai/store");
-      await again.aiSessionsLoaded;
+      await again.ensureAiSessionsLoaded();
       await Bun.sleep(200);
       expect(written).toEqual([]);
     } finally {

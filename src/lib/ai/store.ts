@@ -224,9 +224,10 @@ const defaults: StoredProfile[] = AI_PROVIDERS.map((provider) => ({
   mode: "",
   updatedAt: 0,
 }));
-const initial = readStorage();
+let { sessions: legacySessions, ...initial } = readStorage();
 export const useAiStore = create<AiState>((set) => ({
   ...initial,
+  sessions: [],
   persistenceError: "",
   profiles: mergeAiRecords(defaults, initial.profiles),
   open: false,
@@ -242,26 +243,35 @@ export const useAiStore = create<AiState>((set) => ({
   },
   profileId: readProfile(),
   sessionId: null,
-  setOpen: (open) => set({ open, minimized: false }),
+  setOpen: (open) => {
+    if (open) void ensureAiSessionsLoaded();
+    set({ open, minimized: false });
+  },
   minimized: false,
   setMinimized: (minimized) => set({ minimized }),
   pendingPrompt: "",
-  ask: (pendingPrompt, pendingContext = []) =>
-    set({ pendingPrompt, pendingContext, open: true, minimized: false }),
+  ask: (pendingPrompt, pendingContext = []) => {
+    void ensureAiSessionsLoaded();
+    set({ pendingPrompt, pendingContext, open: true, minimized: false });
+  },
   pendingDraft: "",
-  draft: (text) =>
+  draft: (text) => {
+    void ensureAiSessionsLoaded();
     set((state) => ({
       pendingDraft: state.pendingDraft ? `${state.pendingDraft}\n\n${text}` : text,
       open: true,
       minimized: false,
-    })),
+    }));
+  },
   pendingContext: [],
-  attach: (item) =>
+  attach: (item) => {
+    void ensureAiSessionsLoaded();
     set((state) => ({
       pendingContext: [...state.pendingContext.filter((entry) => entry.id !== item.id), item],
       open: true,
       minimized: false,
-    })),
+    }));
+  },
   selectProfile: (profileId) => {
     set({ profileId, sessionId: null });
     try {
@@ -270,7 +280,10 @@ export const useAiStore = create<AiState>((set) => ({
       return;
     }
   },
-  selectSession: (sessionId) => set({ sessionId }),
+  selectSession: (sessionId) => {
+    if (sessionId) void ensureAiSessionsLoaded();
+    set({ sessionId });
+  },
   saveProfile: (profile) =>
     set((state) => ({
       profiles: mergeAiRecords(state.profiles, [
@@ -280,7 +293,8 @@ export const useAiStore = create<AiState>((set) => ({
         },
       ]),
     })),
-  saveSession: (session) =>
+  saveSession: (session) => {
+    void ensureAiSessionsLoaded();
     set((state) => ({
       sessions: mergeAiRecords(state.sessions, [
         {
@@ -292,7 +306,8 @@ export const useAiStore = create<AiState>((set) => ({
           ),
         },
       ]),
-    })),
+    }));
+  },
   saveServer: (server, deleted) =>
     set((state) => ({
       servers: mergeAiRecords(state.servers, [
@@ -306,17 +321,22 @@ export const useAiStore = create<AiState>((set) => ({
 }));
 const SESSIONS_KEY = "l8db.ai.sessions";
 const PENDING_KEY = "l8db.ai.pending";
+const RECENT_KEY = "l8db.ai.recent-profile";
 const STORAGE_ERROR =
   "AI-Daten konnten nicht lokal gespeichert werden. Lösche bei vollem Speicher ein altes Gespräch.";
 const SAVE_DELAY = 150;
 const SAVE_GAP = 500;
+const RELEASE_DELAY = 60_000;
 const dirty = new Set<string>();
 const writing = new Set<string>();
-let legacySessions = initial.sessions.length > 0;
 let applyingRemote = false;
 let localFailed = false;
 let sessionsFailed = false;
 let loadFailed = false;
+let loading: Promise<void> | undefined;
+let loaded = false;
+let holders = 0;
+let releaseTimer: ReturnType<typeof setTimeout> | undefined;
 let flushing: Promise<void> = Promise.resolve();
 let persistTimer: ReturnType<typeof setTimeout> | undefined;
 const savedAt = new Map<string, number>();
@@ -355,15 +375,18 @@ function readPending(): AiSession[] {
     return [];
   }
 }
-async function loadSessions() {
+async function importSessions() {
   const pending = readPending();
-  if (legacySessions || pending.length) {
-    const failed = await writeAiSessions([...initial.sessions, ...pending]);
-    if (failed.length) throw new Error("AI-Verlauf konnte nicht übernommen werden");
-    localStorage.removeItem(PENDING_KEY);
-    legacySessions = false;
-    persistData();
-  }
+  if (!legacySessions.length && !pending.length) return;
+  const failed = await writeAiSessions([...legacySessions, ...pending]);
+  if (failed.length) throw new Error("AI-Verlauf konnte nicht übernommen werden");
+  localStorage.removeItem(PENDING_KEY);
+  legacySessions = [];
+  persistData();
+}
+async function loadSessions() {
+  applySessions(legacySessions);
+  await importSessions();
   const general: AiSession[] = [];
   const stored = (await readAiSessions()).map((session) => {
     if (!("connectionId" in session)) return session;
@@ -377,12 +400,75 @@ async function loadSessions() {
     }
   });
   applySessions(stored);
-  loadFailed = false;
+  loaded = true;
+  rememberRecentProfile();
   if (general.length) await writeAiSessions(general).catch(() => undefined);
+}
+async function attempt(task: () => Promise<void>) {
+  try {
+    await task();
+    loadFailed = false;
+  } catch {
+    loadFailed = true;
+  }
+  report();
+}
+export function ensureAiSessionsLoaded(): Promise<void> {
+  loading ??= attempt(loadSessions);
+  return loading;
+}
+export function holdAiSessions(): () => void {
+  holders++;
+  clearTimeout(releaseTimer);
+  void ensureAiSessionsLoaded();
+  return () => {
+    holders--;
+    if (!holders) releaseTimer = setTimeout(releaseSessions, RELEASE_DELAY);
+  };
+}
+function releaseSessions() {
+  void loading?.then(() => {
+    if (holders || !loaded) return;
+    loaded = false;
+    loading = undefined;
+    useAiStore.setState((state) => ({
+      sessions: state.sessions.filter(
+        ({ id }) => id === state.sessionId || dirty.has(id) || writing.has(id),
+      ),
+    }));
+  });
+}
+export function lastAiSession(sessions: AiSession[], profileId?: string): AiSession | null {
+  let last: AiSession | null = null;
+  for (const session of sessions) {
+    if (session.deleted || (profileId && session.profileId !== profileId)) continue;
+    if (!last || session.updatedAt > last.updatedAt) last = session;
+  }
+  return last;
+}
+function rememberRecentProfile() {
+  const value = lastAiSession(useAiStore.getState().sessions)?.profileId ?? "";
+  try {
+    if (localStorage.getItem(RECENT_KEY) !== value) localStorage.setItem(RECENT_KEY, value);
+  } catch {
+    return;
+  }
+}
+export function recentAiProfileId(): string | undefined {
+  let stored: string | null = null;
+  if (!loaded) {
+    try {
+      stored = localStorage.getItem(RECENT_KEY);
+      if (stored === null) holdAiSessions()();
+    } catch {
+      stored = null;
+    }
+  }
+  return stored || lastAiSession(useAiStore.getState().sessions)?.profileId;
 }
 function flushSessions(): Promise<void> {
   flushing = flushing.then(async () => {
-    if (loadFailed) await loadSessions().catch(() => undefined);
+    if (loadFailed) await attempt(loading ? loadSessions : importSessions);
     if (dirty.size) {
       for (const id of dirty) {
         writing.add(id);
@@ -442,13 +528,14 @@ function persistData() {
     const value = JSON.stringify({
       profiles: mergeAiRecords(state.profiles, other.profiles),
       servers: mergeAiRecords(state.servers, other.servers),
-      ...(legacySessions ? { sessions: other.sessions } : {}),
+      ...(legacySessions.length ? { sessions: other.sessions } : {}),
     });
     if (localStorage.getItem(KEY) !== value) localStorage.setItem(KEY, value);
     localFailed = false;
   } catch {
     localFailed = true;
   }
+  if (loaded) rememberRecentProfile();
   report();
 }
 useAiStore.subscribe((state, previous) => {
@@ -460,12 +547,9 @@ useAiStore.subscribe((state, previous) => {
     return;
   schedulePersist();
 });
-export const aiSessionsLoaded = loadSessions().catch(() => {
-  loadFailed = true;
-  report();
-});
+void attempt(importSessions);
 export async function aiUploadIds(): Promise<string[] | null> {
-  await aiSessionsLoaded;
+  await ensureAiSessionsLoaded();
   if (loadFailed) return null;
   return [
     ...new Set(
@@ -487,9 +571,10 @@ syncAcrossWindows(KEY, (value) => {
     profiles: mergeAiRecords(state.profiles, incoming.profiles),
     servers: mergeAiRecords(state.servers, incoming.servers),
   }));
-  applySessions(incoming.sessions);
+  if (loading) applySessions(incoming.sessions);
 });
 syncAcrossWindows(SESSIONS_KEY, (value) => {
+  if (!loading) return;
   try {
     const ids: unknown = JSON.parse(value ?? "{}").ids;
     if (Array.isArray(ids))

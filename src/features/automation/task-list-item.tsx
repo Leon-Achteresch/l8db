@@ -6,7 +6,7 @@ import {
   TerminalIcon,
   Trash2Icon,
 } from "lucide-react";
-import type { MouseEvent } from "react";
+import { type MouseEvent, memo } from "react";
 import { IconMenu, IconMenuContent, IconMenuItem, IconMenuSeparator } from "@/components/icon-menu";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -20,14 +20,14 @@ import {
 import { DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { formatRelative, runStatusLabel } from "@/lib/automation/format";
+import { runStatusLabel } from "@/lib/automation/format";
 import { useAutomationStore } from "@/lib/automation/store";
 import type { TaskSummary } from "@/lib/db/automation";
 import { formatMenuShortcut } from "@/lib/hotkeys";
 import { cn } from "@/lib/utils";
 import { AiFlash } from "./ai-flash";
 import { StatusIcon } from "./status-icon";
-import { useTaskActions } from "./use-task-actions";
+import type { useTaskActions } from "./use-task-actions";
 
 interface Props {
   summary: TaskSummary;
@@ -35,32 +35,33 @@ interface Props {
   active: boolean;
   checked: boolean;
   selectionMode: boolean;
-  now: number;
-  onOpen: (event: MouseEvent) => void;
-  onCheck: () => void;
+  nextRun: string | null;
+  actions: ReturnType<typeof useTaskActions>;
+  onOpen: (id: string, event: MouseEvent) => void;
+  onCheck: (id: string) => void;
 }
 
-function subline(summary: TaskSummary, now: number, progress: string | null): string {
+function subline(summary: TaskSummary, nextRun: string | null, progress: string | null): string {
   if (summary.runningRunId) return progress ? `läuft · ${progress}` : "läuft …";
   if (!summary.task.enabled)
     return summary.state.disabledReason ? "Automatisch pausiert" : "Pausiert";
-  if (summary.state.nextRunAt) return formatRelative(summary.state.nextRunAt, now);
+  if (nextRun) return nextRun;
   if (summary.state.lastStatus) return runStatusLabel(summary.state.lastStatus);
   return summary.task.schedules.length ? "Kein nächster Termin" : "Nur manuell";
 }
 
-export function TaskListItem({
+export const TaskListItem = memo(function TaskListItem({
   summary,
   depth,
   active,
   checked,
   selectionMode,
-  now,
+  nextRun,
+  actions,
   onOpen,
   onCheck,
 }: Props) {
   const { task, state } = summary;
-  const actions = useTaskActions();
   const progress = useAutomationStore((store) => {
     const run = summary.runningRunId ? store.activeRuns[summary.runningRunId] : undefined;
     return run
@@ -69,7 +70,7 @@ export function TaskListItem({
   });
   const status = summary.runningRunId ? "running" : state.lastStatus;
   const failing = state.lastStatus === "failed" || state.lastStatus === "timeout";
-  const text = subline(summary, now, progress);
+  const text = subline(summary, nextRun, progress);
   const targets = () => {
     const selection = useAutomationStore.getState().selection;
     return selection.includes(task.id) && selection.length > 1 ? selection : [task.id];
@@ -100,7 +101,7 @@ export function TaskListItem({
         </span>
         <Checkbox
           checked={checked}
-          onCheckedChange={onCheck}
+          onCheckedChange={() => onCheck(task.id)}
           aria-label={`„${task.name}“ auswählen`}
           className={cn(
             "absolute inset-0 m-auto transition-opacity duration-150",
@@ -113,7 +114,7 @@ export function TaskListItem({
       <button
         type="button"
         data-task-open={task.id}
-        onClick={onOpen}
+        onClick={(event) => onOpen(task.id, event)}
         aria-current={active ? "true" : undefined}
         className="flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-md py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
       >
@@ -189,7 +190,7 @@ export function TaskListItem({
         onCheckedChange={(enabled) => void actions.setEnabled([task.id], enabled)}
         aria-label={task.enabled ? `„${task.name}“ pausieren` : `„${task.name}“ aktivieren`}
       />
-      <AiFlash id={`task:${task.id}`} reveal />
+      <AiFlash id={`task:${task.id}`} />
     </div>
   );
 
@@ -233,4 +234,4 @@ export function TaskListItem({
       </ContextMenuContent>
     </ContextMenu>
   );
-}
+});

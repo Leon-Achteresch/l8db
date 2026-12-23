@@ -10,6 +10,7 @@ import {
   objectPreviewContent,
 } from "../src/features/storage/object-preview-content";
 import type { ObjectPreview as Preview } from "../src/lib/db";
+import { parseCsv } from "../src/lib/storage/s3";
 
 const MiB = 1024 * 1024;
 function response(bytes: string | Uint8Array, mime: string, size?: number): Preview {
@@ -142,4 +143,42 @@ test("S3 renders oversized image and PDF previews within the read and decoding b
     globalThis.atob = original;
     client.clear();
   }
+});
+
+test("CSV parsing keeps quotes, line breaks and unfinished records intact", () => {
+  expect(parseCsv('a,"b ""x"" c",d\r\n1,"zwei\nZeilen",3')).toEqual([
+    ["a", 'b "x" c', "d"],
+    ["1", "zwei\nZeilen", "3"],
+  ]);
+  expect(parseCsv('vor"mitte"nach,2\r3,4\n')).toEqual([
+    ["vormittenach", "2"],
+    ["3", "4"],
+  ]);
+  expect(parseCsv('1,"offen')).toEqual([["1", "offen"]]);
+  expect(parseCsv('1,2\n3,"offen', ",", true)).toEqual([["1", "2"]]);
+  expect(parseCsv("a\tb,c\n\n", "\t")).toEqual([["a", "b,c"], [""]]);
+  expect(parseCsv("")).toEqual([]);
+});
+
+test("a CSV preview with 60,000 records is parsed within budget", async () => {
+  const lines = Array.from(
+    { length: 60_000 },
+    (_, i) => `${i},"Name, ${i}",${i * 1.5},einfacher Text,2026-01-01T00:00:00Z`,
+  );
+  const text = lines.join("\r\n");
+  let rows: string[][] = [];
+  const timing = await measureScenario(() => {
+    rows = parseCsv(text);
+  }, 15);
+  expect(rows).toHaveLength(60_000);
+  expect(rows[59_999]).toEqual([
+    "59999",
+    "Name, 59999",
+    "89998.5",
+    "einfacher Text",
+    "2026-01-01T00:00:00Z",
+  ]);
+  await reportScenario("s3-csv-preview", { ...timing, rows: rows.length, characters: text.length });
+  expect(timing.medianMs).toBeLessThan(100);
+  expect(timing.p95Ms).toBeLessThan(300);
 });

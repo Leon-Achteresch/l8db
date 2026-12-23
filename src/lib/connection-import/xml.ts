@@ -242,7 +242,7 @@ export function attribute(element: XmlElement, ...names: string[]): string {
     const lower = name.toLowerCase();
     for (let k = 0; k < keys.length; k++) {
       const entry = keys[k];
-      if (entry.toLowerCase() === lower) {
+      if (entry.length === lower.length && entry.toLowerCase() === lower) {
         const trimmed = attrs[entry].trim();
         if (trimmed) return trimmed;
         break;

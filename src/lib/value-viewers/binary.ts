@@ -1,5 +1,10 @@
 const HEX = "0123456789abcdef";
-const HEX_BODY = /^[0-9a-fA-F]*$/;
+const HEX_CODES = Uint8Array.from(HEX, (char) => char.charCodeAt(0));
+const NIBBLES = new Uint8Array(128).fill(255);
+for (let i = 0; i < 16; i++) {
+  NIBBLES[HEX.charCodeAt(i)] = i;
+  NIBBLES[HEX.toUpperCase().charCodeAt(i)] = i;
+}
 const BASE64_BODY = /^[A-Za-z0-9+/]*={0,2}$/;
 const BINARY_TYPE = /bytea|blob|binary|image|raw|bindata|bytes/;
 const NOT_BINARY_TYPE = /^binary_(?:float|double)|char|text/;
@@ -50,21 +55,27 @@ export function hexBlobByteLength(value: string): number {
 export function hexToBytes(hex: string): Uint8Array | null {
   const body =
     hex.startsWith("\\x") || hex.startsWith("0x") || hex.startsWith("0X") ? hex.slice(2) : hex;
-  if (body.length % 2 !== 0 || !HEX_BODY.test(body)) return null;
+  if (body.length % 2 !== 0) return null;
   const out = new Uint8Array(body.length / 2);
   for (let i = 0; i < out.length; i++) {
-    out[i] = Number.parseInt(body.substr(i * 2, 2), 16);
+    const high = body.charCodeAt(i * 2);
+    const low = body.charCodeAt(i * 2 + 1);
+    if ((high | low) > 127) return null;
+    const first = NIBBLES[high];
+    const second = NIBBLES[low];
+    if ((first | second) > 15) return null;
+    out[i] = (first << 4) | second;
   }
   return out;
 }
 
-export function bytesToHex(bytes: Uint8Array, separator = ""): string {
-  const parts = new Array<string>(bytes.length);
+export function bytesToHex(bytes: Uint8Array): string {
+  const out = new Uint8Array(bytes.length * 2);
   for (let i = 0; i < bytes.length; i++) {
-    const b = bytes[i];
-    parts[i] = HEX[b >> 4] + HEX[b & 15];
+    out[i * 2] = HEX_CODES[bytes[i] >> 4];
+    out[i * 2 + 1] = HEX_CODES[bytes[i] & 15];
   }
-  return parts.join(separator);
+  return new TextDecoder().decode(out);
 }
 
 export function bytesToHexLiteral(bytes: Uint8Array): string {
@@ -75,7 +86,7 @@ export function bytesToBase64(bytes: Uint8Array): string {
   let out = "";
   const chunk = 0x8000;
   for (let i = 0; i < bytes.length; i += chunk) {
-    out += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    out += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk) as unknown as number[]);
   }
   return btoa(out);
 }

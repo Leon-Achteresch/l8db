@@ -144,38 +144,30 @@ export async function layoutStepGraph(
 
 export function edgeLanes(graph: StepGraph, boxes: Map<string, GraphBox>): Map<string, number> {
   const parents = new Map(graph.nodes.map((node) => [node.id, node.parentId]));
-  const ancestors = (id: string) => {
-    const result = new Set<string>([id]);
-    let cursor = parents.get(id);
-    while (cursor) {
-      result.add(cursor);
-      cursor = parents.get(cursor);
-    }
-    return result;
-  };
   const lanes = new Map<string, number>();
   const taken: { top: number; bottom: number; x: number }[] = [];
   for (const edge of graph.edges) {
     const source = boxes.get(edge.source);
     const target = boxes.get(edge.target);
     if (!source || !target) continue;
-    const skip = new Set([...ancestors(edge.source), ...ancestors(edge.target)]);
+    const skip = new Set<string>();
+    for (const end of [edge.source, edge.target])
+      for (let id: string | null | undefined = end; id; id = parents.get(id)) skip.add(id);
     const top = Math.min(source.y + source.height, target.y);
     const bottom = Math.max(source.y, target.y);
-    const columns = [source.x + source.width / 2, target.x + target.width / 2];
-    const between = [...boxes]
-      .filter(([id, box]) => !skip.has(id) && box.y < bottom && box.y + box.height > top)
-      .map(([, box]) => box);
-    const blocked = between.some((box) =>
-      columns.some((x) => x > box.x - 6 && x < box.x + box.width + 6),
-    );
+    const sourceX = source.x + source.width / 2;
+    const targetX = target.x + target.width / 2;
+    let right = Math.max(source.x + source.width, target.x + target.width);
+    let blocked = false;
+    for (const [id, box] of boxes) {
+      if (box.y >= bottom || box.y + box.height <= top || skip.has(id)) continue;
+      const left = box.x - 6;
+      const end = box.x + box.width;
+      if (end > right) right = end;
+      blocked ||= (sourceX > left && sourceX < end + 6) || (targetX > left && targetX < end + 6);
+    }
     if (!blocked && target.y >= source.y + source.height) continue;
-    let x =
-      Math.max(
-        source.x + source.width,
-        target.x + target.width,
-        ...between.map((box) => box.x + box.width),
-      ) + 22;
+    let x = right + 22;
     while (taken.some((lane) => Math.abs(lane.x - x) < 8 && lane.top < bottom && lane.bottom > top))
       x += 12;
     taken.push({ top, bottom, x });

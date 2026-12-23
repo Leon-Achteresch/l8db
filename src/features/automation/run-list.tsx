@@ -4,19 +4,19 @@ import { type KeyboardEvent, useRef } from "react";
 import { formatDateTime, formatDuration, triggerLabel } from "@/lib/automation/format";
 import type { RunSummary } from "@/lib/db/automation";
 import { cn } from "@/lib/utils";
+import { RunElapsed } from "./run-elapsed";
 import { StatusIcon } from "./status-icon";
 
 interface Props {
   runs: RunSummary[];
   selectedId: string | null;
   loaded: boolean;
-  now: number;
   onSelect: (id: string) => void;
 }
 
 const ROW = 56;
 
-export function RunList({ runs, selectedId, loaded, now, onSelect }: Props) {
+export function RunList({ runs, selectedId, loaded, onSelect }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
     count: runs.length,
@@ -63,10 +63,6 @@ export function RunList({ runs, selectedId, loaded, now, onSelect }: Props) {
         {virtualizer.getVirtualItems().map((item) => {
           const run = runs[item.index];
           const selected = run.id === selectedId;
-          const duration =
-            run.status === "running"
-              ? formatDuration(now - new Date(run.startedAt).getTime())
-              : formatDuration(run.durationMs);
           return (
             <div
               key={run.id}
@@ -98,7 +94,11 @@ export function RunList({ runs, selectedId, loaded, now, onSelect }: Props) {
                     run.status === "running" ? "text-primary" : "text-foreground/80",
                   )}
                 >
-                  {duration}
+                  {run.status === "running" ? (
+                    <RunElapsed startedAt={run.startedAt} />
+                  ) : (
+                    formatDuration(run.durationMs)
+                  )}
                 </span>
                 <span className="text-[11px] text-muted-foreground">
                   {triggerLabel(run.trigger)}

@@ -425,30 +425,37 @@ export function selectFormat(key: string): string | null {
 }
 
 export function parseCsv(text: string, delimiter = ",", completeRowsOnly = false): string[][] {
+  const separator = delimiter.charCodeAt(0);
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
-  let quoted = false;
+  let start = 0;
   for (let i = 0; i < text.length; i++) {
-    const char = text[i];
-    if (quoted) {
-      if (char === '"' && text[i + 1] === '"') {
-        field += '"';
-        i++;
-      } else if (char === '"') quoted = false;
-      else field += char;
-    } else if (char === '"') quoted = true;
-    else if (char === delimiter) {
-      row.push(field);
+    const code = text.charCodeAt(i);
+    if (code === 34) {
+      field += text.slice(start, i);
+      let end = text.indexOf('"', i + 1);
+      while (end >= 0 && text.charCodeAt(end + 1) === 34) {
+        field += text.slice(i + 1, end + 1);
+        i = end + 1;
+        end = text.indexOf('"', i + 1);
+      }
+      if (end < 0) end = text.length;
+      field += text.slice(i + 1, end);
+      i = end;
+      start = end + 1;
+    } else if (code === separator || code === 10 || code === 13) {
+      row.push(field + text.slice(start, i));
       field = "";
-    } else if (char === "\n" || char === "\r") {
-      if (char === "\r" && text[i + 1] === "\n") i++;
-      row.push(field);
-      rows.push(row);
-      row = [];
-      field = "";
-    } else field += char;
+      if (code !== separator) {
+        if (code === 13 && text.charCodeAt(i + 1) === 10) i++;
+        rows.push(row);
+        row = [];
+      }
+      start = i + 1;
+    }
   }
+  field += text.slice(start);
   if (!completeRowsOnly && (field || row.length)) {
     row.push(field);
     rows.push(row);

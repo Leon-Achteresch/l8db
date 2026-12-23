@@ -23,13 +23,14 @@ type Connection = {
   targetId: string;
   sourceHandle: string;
   targetHandle: string;
+  sourceColumn: string;
+  targetColumn: string;
   label: string;
   source?: TableEndpoint;
   target?: TableEndpoint;
   sourceFrame: ErClusterFrame;
   targetFrame: ErClusterFrame;
-  count: number;
-  highlighted: boolean;
+  foreignKeys: ForeignKeyInfo[];
 };
 
 const LABEL_STYLE = { fontSize: 10, fill: "var(--color-muted-foreground)" };
@@ -41,24 +42,70 @@ const MARKER_END = {
   height: 16,
 };
 
+const EDGE_STYLE = {
+  stroke: "var(--color-primary)",
+  strokeWidth: 1.4,
+  strokeOpacity: 0.8,
+  vectorEffect: "non-scaling-stroke",
+} as const;
+const ACTIVE_STYLE = { ...EDGE_STYLE, strokeWidth: 2.5 };
+const DIMMED_STYLE = {
+  stroke: EDGE_STYLE.stroke,
+  strokeWidth: EDGE_STYLE.strokeWidth,
+  opacity: 0.2,
+  vectorEffect: EDGE_STYLE.vectorEffect,
+};
+
+type RoutedEdge = Edge<{
+  points: ErPoint[];
+  highlighted: boolean;
+  label: string;
+  count: number;
+  foreignKeys: ForeignKeyInfo[];
+}>;
+
+const dimmedEdges = new WeakMap<RoutedEdge, RoutedEdge>();
+
+function dimEdge(edge: RoutedEdge): RoutedEdge {
+  const known = dimmedEdges.get(edge);
+  if (known) return known;
+  const dimmed = { ...edge, style: DIMMED_STYLE };
+  dimmedEdges.set(edge, dimmed);
+  return dimmed;
+}
+
+export function highlightEdges(
+  edges: RoutedEdge[],
+  selected: Set<string>,
+  exporting: boolean,
+): RoutedEdge[] {
+  if (selected.size === 0) return edges;
+  return edges.map((edge) => {
+    const { data } = edge;
+    const highlighted = data?.foreignKeys.some(
+      (fk) =>
+        selected.has(erTableKey(fk.from_schema, fk.from_table)) ||
+        selected.has(erTableKey(fk.to_schema, fk.to_table)),
+    );
+    if (data && highlighted)
+      return {
+        ...edge,
+        data: { ...data, highlighted },
+        style: exporting ? EDGE_STYLE : ACTIVE_STYLE,
+      };
+    return exporting ? edge : dimEdge(edge);
+  });
+}
+
 function routeCacheKey(clusterId: string, a: ErPoint, b: ErPoint): string {
   return `${clusterId}\0${a.x},${a.y}\0${b.x},${b.y}`;
 }
 
-function endpoint(
-  node: TableNodeType,
-  handle: string | null | undefined,
-  source: boolean,
-): ErPoint {
-  const columns = node.data.columns;
-  const suffix = source ? "-source" : "-target";
-  let column = 0;
-  for (let i = 0; i < columns.length; i++) {
-    if (columns[i].name + suffix === handle) {
-      column = i;
-      break;
-    }
-  }
+function endpoint(node: TableNodeType, columnName: string, source: boolean): ErPoint {
+  const column = Math.max(
+    0,
+    node.data.columns.findIndex((entry) => entry.name === columnName),
+  );
   return {
     x: node.position.x + (source ? NODE_WIDTH + 4 : -4),
     y: node.position.y + HEADER_HEIGHT + column * (ROW_HEIGHT + 1) + ROW_HEIGHT / 2,
@@ -80,14 +127,13 @@ export function buildRoutedEdges(
   selected: Set<string>,
   exporting: boolean,
   routeCache = new Map<string, ErPoint[]>(),
-): Edge[] {
+): RoutedEdge[] {
   const nodes = new Map<string, TableEndpoint>();
   const schemaTableFrames = new Map<string, Map<string, ErClusterFrame>>();
   const obstacles = new Map<string, ErObstacle[]>();
   const columnRight = new Map<number, number>();
   const rowBottom = new Map<number, number>();
   const hasExpanded = expanded.size > 0;
-  const hasSelected = selected.size > 0;
 
   for (let f = 0; f < frames.length; f++) {
     const frame = frames[f];
@@ -160,21 +206,20 @@ export function buildRoutedEdges(
           existing.label += `, ${fk.from_column} → ${fk.to_column}`;
           continue;
         }
-        const highlighted =
-          hasSelected && (selected.has(sourceTableId) || selected.has(targetTableId));
         const conn: Connection = {
           id: constraintKey,
           sourceId: sourceTableId,
           targetId: targetTableId,
           sourceHandle: `${fk.from_column}-source`,
           targetHandle: `${fk.to_column}-target`,
+          sourceColumn: fk.from_column,
+          targetColumn: fk.to_column,
           label: `${fk.from_column} → ${fk.to_column}`,
           source,
           target,
           sourceFrame,
           targetFrame,
-          count: 1,
-          highlighted,
+          foreignKeys: [fk],
         };
         detailConnections.set(constraintKey, conn);
         connectionList.push(conn);
@@ -184,15 +229,10 @@ export function buildRoutedEdges(
       seenConstraints.add(constraintKey);
       const fromLinkId = source?.node.id ?? sourceFrame.cluster.id;
       const toLinkId = target?.node.id ?? targetFrame.cluster.id;
-      const highlighted =
-        hasSelected &&
-        (selected.has(sourceTableId || erTableKey(fk.from_schema, fk.from_table)) ||
-          selected.has(targetTableId || erTableKey(fk.to_schema, fk.to_table)));
       let targets = clusterLinks.get(fromLinkId);
       let existing = targets?.get(toLinkId);
       if (existing) {
-        existing.count++;
-        if (highlighted) existing.highlighted = true;
+        existing.foreignKeys.push(fk);
       } else {
         if (!targets) {
           targets = new Map<string, Connection>();
@@ -204,13 +244,14 @@ export function buildRoutedEdges(
           targetId: toLinkId,
           sourceHandle: source ? `${fk.from_column}-source` : "cluster-source",
           targetHandle: target ? `${fk.to_column}-target` : "cluster-target",
+          sourceColumn: fk.from_column,
+          targetColumn: fk.to_column,
           label: "",
           source,
           target,
           sourceFrame,
           targetFrame,
-          count: 1,
-          highlighted,
+          foreignKeys: [fk],
         };
         targets.set(toLinkId, existing);
         connectionList.push(existing);
@@ -219,15 +260,15 @@ export function buildRoutedEdges(
   }
 
   const previousLocal = new Map<string, ErPoint[][]>();
-  const edges: Edge[] = [];
+  const edges: RoutedEdge[] = [];
   for (let i = 0; i < connectionList.length; i++) {
     const conn = connectionList[i];
-    const { source, target, sourceFrame, targetFrame, count, highlighted } = conn;
+    const { source, target, sourceFrame, targetFrame, foreignKeys } = conn;
     const from = source
-      ? endpoint(source.node, conn.sourceHandle, true)
+      ? endpoint(source.node, conn.sourceColumn, true)
       : { x: sourceFrame.width + 4, y: sourceFrame.height / 2 };
     const to = target
-      ? endpoint(target.node, conn.targetHandle, false)
+      ? endpoint(target.node, conn.targetColumn, false)
       : { x: -4, y: targetFrame.height / 2 };
     let points: ErPoint[];
     if (sourceFrame === targetFrame) {
@@ -293,7 +334,7 @@ export function buildRoutedEdges(
     const label =
       source && target
         ? `${conn.sourceId}: ${conn.label} (${conn.targetId})`
-        : `${source?.node.data.label ?? sourceFrame.cluster.label} → ${target?.node.data.label ?? targetFrame.cluster.label} · ${count} FK`;
+        : `${source?.node.data.label ?? sourceFrame.cluster.label} → ${target?.node.data.label ?? targetFrame.cluster.label} · ${foreignKeys.length} FK`;
     edges.push({
       id: conn.id,
       source: conn.sourceId,
@@ -307,16 +348,11 @@ export function buildRoutedEdges(
       labelBgStyle: LABEL_BG_STYLE,
       markerEnd: MARKER_END,
       ariaLabel: label,
-      data: { points, highlighted, label, count },
-      style: {
-        stroke: "var(--color-primary)",
-        strokeWidth: highlighted && !exporting ? 2.5 : 1.4,
-        ...(!hasSelected || highlighted || exporting ? { strokeOpacity: 0.8 } : { opacity: 0.2 }),
-        vectorEffect: "non-scaling-stroke",
-      },
+      data: { points, highlighted: false, label, count: foreignKeys.length, foreignKeys },
+      style: EDGE_STYLE,
       selectable: false,
       deletable: false,
     });
   }
-  return edges;
+  return highlightEdges(edges, selected, exporting);
 }

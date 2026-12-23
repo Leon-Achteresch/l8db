@@ -53,3 +53,32 @@ test("Navicat import of 2,000 connections batches legacy decryption into one req
     candidates.filter((candidate) => !candidate.skipReason).length,
   );
 });
+
+test("parsing 5,000 Navicat connections with differently cased attributes stays within budget", async () => {
+  const rows = Array.from({ length: 5000 }, (_, index) => {
+    const host = index % 2 ? "Host" : "HOST";
+    return `<Connection ConnectionName="Navicat ${index}" ConnType="${index % 2 ? "MYSQL" : "POSTGRESQL"}" ${host}="db-${index}.example.com" Port="${index % 2 ? 3306 : 5432}" Database="app_${index}" UserName="user_${index}" SavePassword="false" SSH="false" SSL="false"/>`;
+  });
+  const text = `<Connections Ver="1.5">${rows.join("")}</Connections>`;
+  let decryptions = 0;
+  const parse = () =>
+    parseNavicatExport(text, async (values) => {
+      decryptions += values.length;
+      return values.map(() => "");
+    });
+  const { connections } = await parse();
+  expect(connections).toHaveLength(5000);
+  expect(connections[0].host).toBe("db-0.example.com");
+  expect(connections[4999].host).toBe("db-4999.example.com");
+  const timing = await measureScenario(async () => {
+    await parse();
+  }, RUNS);
+  reportScenario("connection-import-navicat-5000", {
+    connections: connections.length,
+    characters: text.length,
+    ...timing,
+  });
+  expect(decryptions).toBe(0);
+  expect(timing.medianMs).toBeLessThan(200);
+  expect(timing.p95Ms).toBeLessThan(500);
+});

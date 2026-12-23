@@ -47,6 +47,75 @@ function simplify(points: ErPoint[]): ErPoint[] {
   return result;
 }
 
+const UNKNOWN = -1;
+const BLOCKED = -2;
+
+interface HeapEntry {
+  state: number;
+  cost: number;
+  priority: number;
+}
+
+function pushHeap(heap: HeapEntry[], entry: HeapEntry): void {
+  let index = heap.length;
+  heap.push(entry);
+  while (index > 0) {
+    const parent = (index - 1) >> 1;
+    if (heap[parent].priority <= entry.priority) break;
+    heap[index] = heap[parent];
+    index = parent;
+  }
+  heap[index] = entry;
+}
+
+function popHeap(heap: HeapEntry[]): HeapEntry | undefined {
+  const first = heap[0];
+  const last = heap.pop();
+  if (!last || heap.length === 0) return first;
+  let index = 0;
+  while (index * 2 + 1 < heap.length) {
+    let child = index * 2 + 1;
+    if (child + 1 < heap.length && heap[child + 1].priority < heap[child].priority) child++;
+    if (heap[child].priority >= last.priority) break;
+    heap[index] = heap[child];
+    index = child;
+  }
+  heap[index] = last;
+  return first;
+}
+
+interface RouteLine {
+  at: number;
+  from: number;
+  to: number;
+}
+
+function splitLines(routes: ErPoint[][]) {
+  const vertical: RouteLine[] = [];
+  const horizontal: RouteLine[] = [];
+  for (const route of routes) {
+    for (let i = 1; i < route.length; i++) {
+      const a = route[i - 1];
+      const b = route[i];
+      if (a.x === b.x) vertical.push({ at: a.x, from: Math.min(a.y, b.y), to: Math.max(a.y, b.y) });
+      if (a.y === b.y)
+        horizontal.push({ at: a.y, from: Math.min(a.x, b.x), to: Math.max(a.x, b.x) });
+    }
+  }
+  return { vertical, horizontal };
+}
+
+function countCrossings(lines: RouteLine[], a: number, b: number, at: number): number {
+  const low = Math.min(a, b);
+  const high = Math.max(a, b);
+  let count = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.at > low && line.at < high && at > line.from && at < line.to) count++;
+  }
+  return count;
+}
+
 export function routeRelationship(
   source: ErPoint,
   target: ErPoint,
@@ -75,117 +144,73 @@ export function routeRelationship(
       ...obstacles.flatMap((rect) => [rect.y - 24, rect.y + rect.height + 24]),
     ]),
   ].sort((a, b) => a - b);
-  const startCell = ys.indexOf(start.y) * xs.length + xs.indexOf(start.x);
-  const endCell = ys.indexOf(end.y) * xs.length + xs.indexOf(end.x);
-  const pointOf = (cell: number): ErPoint => ({
-    x: xs[cell % xs.length],
-    y: ys[Math.floor(cell / xs.length)],
-  });
-  const heap: { state: number; cost: number; priority: number }[] = [];
-  const push = (entry: (typeof heap)[number]) => {
-    heap.push(entry);
-    let index = heap.length - 1;
-    while (index > 0) {
-      const parent = Math.floor((index - 1) / 2);
-      if (heap[parent].priority <= entry.priority) break;
-      heap[index] = heap[parent];
-      index = parent;
-    }
-    heap[index] = entry;
-  };
-  const pop = () => {
-    const first = heap[0];
-    const last = heap.pop();
-    if (!last || heap.length === 0) return first;
-    let index = 0;
-    while (index * 2 + 1 < heap.length) {
-      let child = index * 2 + 1;
-      if (child + 1 < heap.length && heap[child + 1].priority < heap[child].priority) child++;
-      if (heap[child].priority >= last.priority) break;
-      heap[index] = heap[child];
-      index = child;
-    }
-    heap[index] = last;
-    return first;
-  };
-  const costs = new Map<number, number>([[startCell * 2, 0]]);
-  const parents = new Map<number, number>();
-  const clearSegments = new Map<string, boolean>();
-  push({ state: startCell * 2, cost: 0, priority: 0 });
-  while (heap.length > 0) {
-    const current = pop();
-    if (!current || current.cost !== costs.get(current.state)) continue;
-    const cell = Math.floor(current.state / 2);
+  const columns = xs.length;
+  const states = columns * ys.length * 2;
+  const startState = (ys.indexOf(start.y) * columns + xs.indexOf(start.x)) * 2;
+  const endCell = ys.indexOf(end.y) * columns + xs.indexOf(end.x);
+  const costs = new Float64Array(states).fill(Number.POSITIVE_INFINITY);
+  const parents = new Int32Array(states).fill(-1);
+  const crossings = new Int32Array(states).fill(UNKNOWN);
+  const lines = splitLines(previousRoutes);
+  const heap: HeapEntry[] = [];
+  costs[startState] = 0;
+  pushHeap(heap, { state: startState, cost: 0, priority: 0 });
+  for (let current = popHeap(heap); current; current = popHeap(heap)) {
+    const { state, cost } = current;
+    if (cost !== costs[state]) continue;
+    const cell = state >> 1;
     if (cell === endCell) {
       const points = [target, end];
-      let state: number | undefined = current.state;
-      while (state !== undefined) {
-        points.push(pointOf(Math.floor(state / 2)));
-        state = parents.get(state);
+      for (let step = state; step !== -1; step = parents[step]) {
+        const visited = step >> 1;
+        points.push({ x: xs[visited % columns], y: ys[Math.floor(visited / columns)] });
       }
       points.push(source);
       return simplify(points.reverse());
     }
-    const from = pointOf(cell);
-    const x = cell % xs.length;
-    const y = Math.floor(cell / xs.length);
-    const neighbors = [
-      ...(x > 0 ? [{ cell: cell - 1, direction: 0 }] : []),
-      ...(x + 1 < xs.length ? [{ cell: cell + 1, direction: 0 }] : []),
-      ...(y > 0 ? [{ cell: cell - xs.length, direction: 1 }] : []),
-      ...(y + 1 < ys.length ? [{ cell: cell + xs.length, direction: 1 }] : []),
-    ];
-    for (const neighbor of neighbors) {
-      const to = pointOf(neighbor.cell);
-      const segment =
-        cell < neighbor.cell ? `${cell}:${neighbor.cell}` : `${neighbor.cell}:${cell}`;
-      let clear = clearSegments.get(segment);
-      if (clear === undefined) {
-        clear = !obstacles.some((obstacle) => segmentHitsObstacle(from, to, obstacle));
-        clearSegments.set(segment, clear);
-      }
-      if (!clear) continue;
-      let crossings = 0;
-      for (const route of previousRoutes) {
-        for (let index = 1; index < route.length; index++) {
-          const a = route[index - 1];
-          const b = route[index];
-          if (
-            from.y === to.y &&
-            a.x === b.x &&
-            a.x > Math.min(from.x, to.x) &&
-            a.x < Math.max(from.x, to.x) &&
-            from.y > Math.min(a.y, b.y) &&
-            from.y < Math.max(a.y, b.y)
-          )
-            crossings++;
-          if (
-            from.x === to.x &&
-            a.y === b.y &&
-            a.y > Math.min(from.y, to.y) &&
-            a.y < Math.max(from.y, to.y) &&
-            from.x > Math.min(a.x, b.x) &&
-            from.x < Math.max(a.x, b.x)
-          )
-            crossings++;
-        }
-      }
-      const cost =
-        current.cost +
+    const column = cell % columns;
+    const row = Math.floor(cell / columns);
+    for (let side = 0; side < 4; side++) {
+      const direction = side >> 1;
+      const offset = side % 2 === 0 ? -1 : 1;
+      const x = direction === 0 ? column + offset : column;
+      const y = direction === 0 ? row : row + offset;
+      if (x < 0 || x >= columns || y < 0 || y >= ys.length) continue;
+      const nextCell = y * columns + x;
+      const next = nextCell * 2 + direction;
+      const from = { x: xs[column], y: ys[row] };
+      const to = { x: xs[x], y: ys[y] };
+      const base =
+        cost +
         Math.abs(from.x - to.x) +
         Math.abs(from.y - to.y) +
-        (current.state % 2 !== neighbor.direction ? 24 : 0) +
-        crossings * 400;
-      const next = neighbor.cell * 2 + neighbor.direction;
-      if (cost >= (costs.get(next) ?? Number.POSITIVE_INFINITY)) continue;
-      costs.set(next, cost);
-      parents.set(next, current.state);
-      push({ state: next, cost, priority: cost + Math.abs(to.x - end.x) + Math.abs(to.y - end.y) });
+        (state % 2 !== direction ? 24 : 0);
+      if (base >= costs[next]) continue;
+      const segment = Math.min(cell, nextCell) * 2 + direction;
+      if (crossings[segment] === UNKNOWN)
+        crossings[segment] = obstacles.some((obstacle) => segmentHitsObstacle(from, to, obstacle))
+          ? BLOCKED
+          : direction === 0
+            ? countCrossings(lines.vertical, from.x, to.x, from.y)
+            : countCrossings(lines.horizontal, from.y, to.y, from.x);
+      if (crossings[segment] === BLOCKED) continue;
+      const total = base + crossings[segment] * 400;
+      if (total >= costs[next]) continue;
+      costs[next] = total;
+      parents[next] = state;
+      pushHeap(heap, {
+        state: next,
+        cost: total,
+        priority: total + Math.abs(to.x - end.x) + Math.abs(to.y - end.y),
+      });
     }
   }
   return null;
 }
 
 export function relationshipPath(points: ErPoint[]): string {
-  return points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x},${point.y}`).join(" ");
+  let path = "";
+  for (let i = 0; i < points.length; i++)
+    path += `${i === 0 ? "M" : " L"}${points[i].x},${points[i].y}`;
+  return path;
 }

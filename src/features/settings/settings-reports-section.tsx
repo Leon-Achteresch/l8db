@@ -16,7 +16,7 @@ import { SettingsGroup } from "@/features/settings/settings-group";
 import { SettingsRow } from "@/features/settings/settings-row";
 import { aiConsentGiven, requestAiConsent, useAiAccess } from "@/lib/ai/access";
 import { editorAiSupported } from "@/lib/ai/editor/client";
-import { AI_PROVIDERS, useAiStore } from "@/lib/ai/store";
+import { AI_PROVIDERS, holdAiSessions, useAiStore } from "@/lib/ai/store";
 import { issueReportsAvailable } from "@/lib/db/issues";
 import type { ProblemKind } from "@/lib/problem-reports/detector";
 import {
@@ -44,6 +44,7 @@ export function SettingsReportsSection() {
   useAiAccess((state) => state.consent);
   const [available, setAvailable] = useState(true);
 
+  useEffect(() => holdAiSessions(), []);
   useEffect(() => {
     let live = true;
     issueReportsAvailable()

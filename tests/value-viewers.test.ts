@@ -369,3 +369,45 @@ describe("detection", () => {
     expect(cellValueBadge(42)).toBeNull();
   });
 });
+
+describe("scanner edge cases", () => {
+  test("hex text with a single invalid digit is rejected", () => {
+    for (const text of ["0z", "z0", "0", "0g11", "é0", "00 1"]) expect(hexToBytes(text)).toBeNull();
+    expect(hexToBytes("00fFAb")).toEqual(new Uint8Array([0, 255, 171]));
+  });
+
+  test("WKT numbers accept signs, fractions and exponents but no trailing text", () => {
+    expect(parseWkt("POINT(-1.5e2 +.25)").geometry).toEqual({
+      type: "Point",
+      coordinates: [-150, 0.25],
+    });
+    expect(parseWkt("MULTIPOINT(1 2, (3 4))").geometry).toEqual({
+      type: "MultiPoint",
+      coordinates: [
+        [1, 2],
+        [3, 4],
+      ],
+    });
+    for (const [text, message] of [
+      ["POINT(1 2) x", "WKT enthält überzählige Zeichen."],
+      ["POINT(1e 2)", "Koordinate im WKT erwartet."],
+      ["POINT(1 2", "WKT ist unvollständig."],
+      ["POINT", "WKT ist unvollständig."],
+      ["(1 2)", "Geometrietyp im WKT erwartet."],
+      ["POINT[1 2)", "Unerwartetes Zeichen „[“ im WKT."],
+    ])
+      expect(() => parseWkt(text)).toThrow(message);
+  });
+
+  test("serialized coordinates keep 15 significant digits without trailing zeros", () => {
+    const text = (...coordinates: number[]) => toWkt({ type: "Point", coordinates });
+    expect(text(0.1 + 0.2, 99.99999999999999)).toBe("POINT (0.3 100)");
+    expect(text(-0.5, 120)).toBe("POINT (-0.5 120)");
+    expect(text(1.5e-7, 123456789012345.6)).toBe("POINT (1.5e-7 123456789012346)");
+    expect(text(0.000001, 1e21)).toBe("POINT (0.000001 1e+21)");
+  });
+
+  test("vectors fall back to the tolerant parser when the text is not plain JSON", () => {
+    expect([...(parseVectorValue("[+1, .5, 2.]", "vector")?.values ?? [])]).toEqual([1, 0.5, 2]);
+  });
+});

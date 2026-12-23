@@ -1,5 +1,5 @@
 import { save } from "@tauri-apps/plugin-dialog";
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import { useAutomationStore } from "@/lib/automation/store";
 import { toast } from "@/lib/automation/toast";
 import {
@@ -98,5 +98,8 @@ export function useTaskActions() {
 
   const remove = useCallback((ids: string[]) => confirmDelete(ids), [confirmDelete]);
 
-  return { run, duplicate, copyCommand, exportTasks, setEnabled, remove };
+  return useMemo(
+    () => ({ run, duplicate, copyCommand, exportTasks, setEnabled, remove }),
+    [run, duplicate, copyCommand, exportTasks, setEnabled, remove],
+  );
 }

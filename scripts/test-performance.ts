@@ -118,6 +118,9 @@ const SUITES = {
     "tests/perf-table-grid-memory.test.ts",
     "tests/perf-ai-highlight.test.ts",
     "tests/perf-misc-idle-realtime.test.ts",
+    "tests/perf-ai-lazy-load.test.ts",
+    "tests/perf-value-viewers.test.ts",
+    "tests/perf-er-automation.test.ts",
   ],
   browser: [
     "tests/perf-browser.test.ts",

@@ -1,3 +1,4 @@
+import type { RefObject } from "react";
 import { CopyAsMenu } from "@/components/copy-as-menu";
 import {
   ContextMenuItem,
@@ -26,13 +27,13 @@ export function ObjectRowMenu({
   row,
   targets,
   readOnly,
-  actions,
+  handlers,
 }: {
   bucket: string;
   row: BrowserRow;
   targets: BrowserRow[];
   readOnly: boolean;
-  actions: RowActions;
+  handlers: RefObject<{ actions: RowActions }>;
 }) {
   const isObject = row.kind === "object" && !row.deleteMarker;
   const editable =
@@ -41,17 +42,17 @@ export function ObjectRowMenu({
   return (
     <>
       {!multi && (
-        <ContextMenuItem onSelect={() => actions.open(row)}>
+        <ContextMenuItem onSelect={() => handlers.current.actions.open(row)}>
           {row.kind === "folder" ? "Öffnen" : "Details"}
         </ContextMenuItem>
       )}
       {isObject && !multi && (
-        <ContextMenuItem onSelect={() => actions.openExternally(row)}>
+        <ContextMenuItem onSelect={() => handlers.current.actions.openExternally(row)}>
           Im Browser öffnen
         </ContextMenuItem>
       )}
       {(isObject || row.kind === "folder") && (
-        <ContextMenuItem onSelect={() => actions.download(targets)}>
+        <ContextMenuItem onSelect={() => handlers.current.actions.download(targets)}>
           Herunterladen{multi ? ` (${targets.length})` : ""}
         </ContextMenuItem>
       )}
@@ -68,7 +69,9 @@ export function ObjectRowMenu({
               S3-URI
             </ContextMenuItem>
             {isObject && (
-              <ContextMenuItem onSelect={() => actions.presign(row)}>Presigned URL</ContextMenuItem>
+              <ContextMenuItem onSelect={() => handlers.current.actions.presign(row)}>
+                Presigned URL
+              </ContextMenuItem>
             )}
           </CopyAsMenu>
         </>
@@ -77,19 +80,28 @@ export function ObjectRowMenu({
         <>
           <ContextMenuSeparator />
           {editable && !multi && (
-            <ContextMenuItem onSelect={() => actions.edit(row)}>Inhalt bearbeiten</ContextMenuItem>
+            <ContextMenuItem onSelect={() => handlers.current.actions.edit(row)}>
+              Inhalt bearbeiten
+            </ContextMenuItem>
           )}
           {!multi && !row.versionId && (
-            <ContextMenuItem onSelect={() => actions.rename(row)}>Umbenennen…</ContextMenuItem>
+            <ContextMenuItem onSelect={() => handlers.current.actions.rename(row)}>
+              Umbenennen…
+            </ContextMenuItem>
           )}
-          <ContextMenuItem onSelect={() => actions.copy(targets)}>Kopieren nach…</ContextMenuItem>
+          <ContextMenuItem onSelect={() => handlers.current.actions.copy(targets)}>
+            Kopieren nach…
+          </ContextMenuItem>
           {!row.versionId && (
-            <ContextMenuItem onSelect={() => actions.move(targets)}>
+            <ContextMenuItem onSelect={() => handlers.current.actions.move(targets)}>
               Verschieben nach…
             </ContextMenuItem>
           )}
           <ContextMenuSeparator />
-          <ContextMenuItem variant="destructive" onSelect={() => actions.remove(targets)}>
+          <ContextMenuItem
+            variant="destructive"
+            onSelect={() => handlers.current.actions.remove(targets)}
+          >
             Löschen{multi ? ` (${targets.length})` : ""}…
             <ContextMenuShortcut>{formatMenuShortcut(MENU_KEYS.drop)}</ContextMenuShortcut>
           </ContextMenuItem>

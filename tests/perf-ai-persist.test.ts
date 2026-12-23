@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { sanitizeAiRich, text } from "@/lib/ai/rich-core";
 import { readAiSessions, writeAiSessions } from "@/lib/ai/session-db";
-import { type AiSession, aiSessionsLoaded, useAiStore } from "@/lib/ai/store";
+import { type AiSession, ensureAiSessionsLoaded, useAiStore } from "@/lib/ai/store";
 import { reportScenario } from "../scripts/performance-report";
 
 const output = "x".repeat(2_000);
@@ -52,7 +52,7 @@ test("AI chats persist per session in IndexedDB with bounded writes", async () =
   const put = IDBObjectStore.prototype.put;
   const written: string[] = [];
   try {
-    await aiSessionsLoaded;
+    await ensureAiSessionsLoaded();
     const history = Array.from({ length: 40 }, (_, index) => session(index));
     const historyChars = JSON.stringify(history).length;
     await writeAiSessions(history);
@@ -118,7 +118,7 @@ test("a streamed answer is written at most twice per second and other chats stay
   const written: string[] = [];
   const text = async (id: string) => (await readAiSessions([id]))[0]?.messages.at(-1)?.text;
   try {
-    await aiSessionsLoaded;
+    await ensureAiSessionsLoaded();
     await Bun.sleep(200);
     IDBObjectStore.prototype.put = function (...args: Parameters<IDBObjectStore["put"]>) {
       written.push((args[0] as AiSession).id);
@@ -264,7 +264,7 @@ test("AI startup migration to general chats writes each bound chat once", async 
   const count = 200;
   const ids = Array.from({ length: count }, (_, index) => `perf-general-${index}`);
   try {
-    await aiSessionsLoaded;
+    await ensureAiSessionsLoaded();
     const migrate: number[] = [];
     const idle: number[] = [];
     const migratedPuts: number[] = [];
@@ -291,7 +291,7 @@ test("AI startup migration to general chats writes each bound chat once", async 
           const fresh = (await import(
             `@/lib/ai/store?general-${phase}-${run}`
           )) as typeof import("@/lib/ai/store");
-          await fresh.aiSessionsLoaded;
+          await fresh.ensureAiSessionsLoaded();
           durations.push(performance.now() - start);
           writes.push(puts);
         }

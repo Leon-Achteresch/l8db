@@ -40,7 +40,7 @@ export async function readAiSessions(ids?: string[]): Promise<AiSession[]> {
   const database = await openDatabase();
   const transaction = database.transaction(STORE, "readonly");
   const store = transaction.objectStore(STORE);
-  const sessions: AiSession[] = [];
+  let sessions: AiSession[] = [];
   if (ids)
     for (const id of ids) {
       const request = store.get(id);
@@ -50,7 +50,9 @@ export async function readAiSessions(ids?: string[]): Promise<AiSession[]> {
     }
   else {
     const request = store.getAll();
-    request.onsuccess = () => sessions.push(...request.result);
+    request.onsuccess = () => {
+      sessions = request.result;
+    };
   }
   await finished(transaction);
   return sessions;

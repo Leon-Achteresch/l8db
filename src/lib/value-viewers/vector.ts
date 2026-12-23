@@ -58,10 +58,22 @@ function parseSparse(text: string): ParsedVector | null {
   return finish(values, true, "text");
 }
 
+function parseJsonNumbers(text: string): Float64Array | null {
+  try {
+    const items: unknown[] = JSON.parse(text);
+    for (let i = 0; i < items.length; i++) if (typeof items[i] !== "number") return null;
+    return new Float64Array(items as number[]);
+  } catch {
+    return null;
+  }
+}
+
 export function parseVectorText(text: string): ParsedVector | null {
   const trimmed = text.trim();
   if (trimmed.startsWith("{")) return parseSparse(trimmed);
   if (!trimmed.startsWith("[") || !trimmed.endsWith("]")) return null;
+  const numbers = parseJsonNumbers(trimmed);
+  if (numbers) return finish(numbers, false, "text");
   const body = trimmed.slice(1, -1).trim();
   if (!body) return finish(new Float64Array(0), false, "text");
   const parts = body.split(",");
@@ -185,15 +197,15 @@ export function compactVectorPreview(value: string, head = 3): string {
   let dims = 0;
   const parts: string[] = [];
   let start = 1;
-  if (value.slice(1, end).trim()) {
-    for (let i = 1; i <= end; i++) {
-      const code = value.charCodeAt(i);
-      if (code === 44 || i === end) {
-        if (parts.length < head) parts.push(shortNumber(value.slice(start, i)));
-        dims++;
-        start = i + 1;
-      }
+  let comma = value.indexOf(",", start);
+  if (comma !== -1 || value.slice(1, end).trim()) {
+    for (; comma !== -1; comma = value.indexOf(",", start)) {
+      if (parts.length < head) parts.push(shortNumber(value.slice(start, comma)));
+      dims++;
+      start = comma + 1;
     }
+    if (parts.length < head) parts.push(shortNumber(value.slice(start, end)));
+    dims++;
   }
   return `[${parts.join(", ")}${dims > head ? ", …" : ""}] (${dims}d)`;
 }

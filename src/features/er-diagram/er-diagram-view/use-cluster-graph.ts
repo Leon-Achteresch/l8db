@@ -13,7 +13,10 @@ import {
   ROW_HEIGHT,
 } from "@/features/er-diagram/er-diagram-view/constants";
 import { estimateNodeHeight } from "@/features/er-diagram/er-diagram-view/node-dimensions";
-import { buildRoutedEdges } from "@/features/er-diagram/er-diagram-view/route-edges";
+import {
+  buildRoutedEdges,
+  highlightEdges,
+} from "@/features/er-diagram/er-diagram-view/route-edges";
 import type { ErPoint } from "@/features/er-diagram/er-diagram-view/route-relationship";
 import type {
   ClusterNodeType,
@@ -85,19 +88,67 @@ async function loadClusterNodes(frame: ErClusterFrame): Promise<TableNodeType[]>
   );
 }
 
+function clusterNode(frame: ErClusterFrame, expanded: boolean, loading: boolean): ClusterNodeType {
+  return {
+    id: frame.cluster.id,
+    type: "clusterNode",
+    position: frame.position,
+    width: frame.width,
+    height: frame.height,
+    measured: { width: frame.width, height: frame.height },
+    handles: [
+      {
+        id: "cluster-target",
+        type: "target",
+        position: Position.Left,
+        x: -3,
+        y: frame.height / 2 - 3,
+        width: 6,
+        height: 6,
+      },
+      {
+        id: "cluster-source",
+        type: "source",
+        position: Position.Right,
+        x: frame.width - 3,
+        y: frame.height / 2 - 3,
+        width: 6,
+        height: 6,
+      },
+    ],
+    style: { width: frame.width, height: frame.height },
+    draggable: false,
+    selectable: false,
+    deletable: false,
+    connectable: false,
+    focusable: false,
+    data: {
+      label: frame.cluster.label,
+      schema: [...new Set(frame.cluster.tables.map((table) => table.schema))].join(", "),
+      tableCount: frame.cluster.tables.length,
+      relationCount: new Set(frame.cluster.foreignKeys.map(erForeignKeyKey)).size,
+      preview: frame.cluster.tables.slice(0, 4).map((table) => table.name),
+      isolated: frame.cluster.isolated,
+      expanded,
+      loading,
+    },
+  };
+}
+
 export function useClusterGraph(schema: ERSchema | undefined, exporting: boolean) {
   const { clusters } = useMemo(
     () => buildErClusters(schema ?? { tables: [], foreign_keys: [] }),
     [schema],
   );
   const frames = useMemo(() => buildClusterFrames(clusters), [clusters]);
-  const { layoutCache, savedPositions, routeCache } = useMemo(
+  const { layoutCache, savedPositions, routeCache, clusterNodes } = useMemo(
     () => ({
       layoutCache: new Map<string, Promise<TableNodeType[]> | undefined>(
         frames.map((frame) => [frame.cluster.id, undefined]),
       ),
       savedPositions: new Map(frames.map((frame) => [frame.cluster.id, frame.position])),
       routeCache: new Map<string, ErPoint[]>(),
+      clusterNodes: new Map<string, ClusterNodeType>(),
     }),
     [frames],
   );
@@ -163,63 +214,32 @@ export function useClusterGraph(schema: ERSchema | undefined, exporting: boolean
   );
 
   useEffect(() => {
-    const frameNodes: ClusterNodeType[] = frames.map((frame) => ({
-      id: frame.cluster.id,
-      type: "clusterNode",
-      position: frame.position,
-      width: frame.width,
-      height: frame.height,
-      measured: { width: frame.width, height: frame.height },
-      handles: [
-        {
-          id: "cluster-target",
-          type: "target",
-          position: Position.Left,
-          x: -3,
-          y: frame.height / 2 - 3,
-          width: 6,
-          height: 6,
-        },
-        {
-          id: "cluster-source",
-          type: "source",
-          position: Position.Right,
-          x: frame.width - 3,
-          y: frame.height / 2 - 3,
-          width: 6,
-          height: 6,
-        },
-      ],
-      style: { width: frame.width, height: frame.height },
-      draggable: false,
-      selectable: false,
-      deletable: false,
-      connectable: false,
-      focusable: false,
-      data: {
-        label: frame.cluster.label,
-        schema: [...new Set(frame.cluster.tables.map((table) => table.schema))].join(", "),
-        tableCount: frame.cluster.tables.length,
-        relationCount: new Set(frame.cluster.foreignKeys.map(erForeignKeyKey)).size,
-        preview: frame.cluster.tables.slice(0, 4).map((table) => table.name),
-        isolated: frame.cluster.isolated,
-        expanded: expandedIds.has(frame.cluster.id),
-        loading: activeIds.has(frame.cluster.id) && !expandedIds.has(frame.cluster.id),
-      },
-    }));
+    const frameNodes = frames.map((frame) => {
+      const id = frame.cluster.id;
+      const expanded = expandedIds.has(id);
+      const loading = !expanded && activeIds.has(id);
+      const key = `${expanded}:${loading}:${id}`;
+      const node = clusterNodes.get(key) ?? clusterNode(frame, expanded, loading);
+      clusterNodes.set(key, node);
+      return node;
+    });
     const tableNodes = frames.flatMap((frame) =>
       expandedIds.has(frame.cluster.id) ? (loadedNodes.get(frame.cluster.id) ?? []) : [],
     );
     setNodes((current) => {
       const previous = new Map(current.map((node) => [node.id, node]));
-      return [...frameNodes, ...tableNodes].map((node) => ({
-        ...node,
-        position: savedPositions.get(node.id) ?? node.position,
-        selected: previous.get(node.id)?.selected,
-        measured: previous.get(node.id)?.measured ?? node.measured,
-      }));
+      return [...frameNodes, ...tableNodes].map((node) => {
+        const known = previous.get(node.id);
+        if (known?.data === node.data) return known;
+        return {
+          ...node,
+          position: savedPositions.get(node.id) ?? node.position,
+          selected: known?.selected,
+          measured: known?.measured ?? node.measured,
+        };
+      });
     });
-  }, [frames, activeIds, expandedIds, loadedNodes, savedPositions]);
+  }, [frames, activeIds, expandedIds, loadedNodes, savedPositions, clusterNodes]);
 
   const selectedKeys = JSON.stringify(
     nodes
@@ -227,17 +247,13 @@ export function useClusterGraph(schema: ERSchema | undefined, exporting: boolean
       .map((node) => node.id)
       .sort(),
   );
+  const routes = useMemo(
+    () => buildRoutedEdges(frames, loadedNodes, expandedIds, new Set(), false, routeCache),
+    [frames, loadedNodes, expandedIds, routeCache],
+  );
   const edges = useMemo(
-    () =>
-      buildRoutedEdges(
-        frames,
-        loadedNodes,
-        expandedIds,
-        new Set<string>(JSON.parse(selectedKeys)),
-        exporting,
-        routeCache,
-      ),
-    [frames, loadedNodes, expandedIds, selectedKeys, exporting, routeCache],
+    () => highlightEdges(routes, new Set<string>(JSON.parse(selectedKeys)), exporting),
+    [routes, selectedKeys, exporting],
   );
 
   const onNodesChange = useCallback(

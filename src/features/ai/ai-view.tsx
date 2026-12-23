@@ -49,7 +49,13 @@ import { aiFigures } from "@/lib/ai/result";
 import { mergeAiRich, normalizeAiRich } from "@/lib/ai/rich";
 import { useAiSetupNeeded } from "@/lib/ai/setup";
 import { recordAiSpend, settleAiSpend } from "@/lib/ai/spend";
-import { AI_PROVIDERS, type AiSession, aiUploadIds, useAiStore } from "@/lib/ai/store";
+import {
+  AI_PROVIDERS,
+  type AiSession,
+  aiUploadIds,
+  holdAiSessions,
+  useAiStore,
+} from "@/lib/ai/store";
 import { aiLatestLeaf, aiThread } from "@/lib/ai/thread";
 import { mergeAiUsage, summarizeAiUsage } from "@/lib/ai/usage";
 import { isReadOnlyConnection, type SavedConnection, useConnectionsStore } from "@/lib/connections";
@@ -230,6 +236,8 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
     }),
     [profile.id, profile.provider, profile.binary, profile.home, profile.endpoint, revision],
   );
+  const needsSessions = state.open || fullPage || runId !== null;
+  useEffect(() => (needsSessions ? holdAiSessions() : undefined), [needsSessions]);
   const input = useRef<HTMLTextAreaElement>(null);
   const run = useRef<string | null>(null);
   const appController = useRef<AbortController | null>(null);

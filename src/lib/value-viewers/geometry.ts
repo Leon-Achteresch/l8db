@@ -86,6 +86,21 @@ class WkbReader {
     this.offset += 8;
     return value;
   }
+
+  positions(count: number, size: number, little: boolean): Position[] {
+    this.need(count * size * 8);
+    const { view } = this;
+    let { offset } = this;
+    const out: Position[] = [];
+    for (let i = 0; i < count; i++) {
+      const position = [view.getFloat64(offset, little), view.getFloat64(offset + 8, little)];
+      for (let d = 2; d < size; d++) position.push(view.getFloat64(offset + d * 8, little));
+      out.push(position);
+      offset += size * 8;
+    }
+    this.offset = offset;
+    return out;
+  }
 }
 
 type WkbHeader = { srid: number | null; hasZ: boolean; hasM: boolean; extended: boolean };
@@ -113,22 +128,12 @@ function readWkb(reader: WkbReader, header: WkbHeader, depth = 0): Geometry {
   header.hasZ ||= hasZ;
   header.hasM ||= hasM;
   const size = 2 + (hasZ ? 1 : 0) + (hasM ? 1 : 0);
-  const point = (): Position => {
-    const out: Position = [];
-    for (let i = 0; i < size; i++) out.push(reader.f64(little));
-    return out;
-  };
   const count = (itemBytes: number) => {
     const n = reader.u32(little);
     if (n * itemBytes > reader.remaining) throw new Error("WKB ist unvollständig.");
     return n;
   };
-  const points = () => {
-    const n = count(size * 8);
-    const out: Position[] = [];
-    for (let i = 0; i < n; i++) out.push(point());
-    return out;
-  };
+  const points = () => reader.positions(count(size * 8), size, little);
   const rings = () => {
     const n = count(4);
     const out: Position[][] = [];
@@ -148,7 +153,7 @@ function readWkb(reader: WkbReader, header: WkbHeader, depth = 0): Geometry {
   };
   switch (code) {
     case 1: {
-      const p = point();
+      const [p] = reader.positions(1, size, little);
       return { type: "Point", coordinates: p.every(Number.isNaN) ? [] : p };
     }
     case 2:
@@ -308,22 +313,44 @@ export function parseMssqlGeometry(bytes: Uint8Array, geography = false): Parsed
   return finish(build(0, 0));
 }
 
-type Token = { kind: "word" | "number" | "punct"; text: string };
-
-function tokenizeWkt(text: string): Token[] {
-  const tokens: Token[] = [];
-  const pattern = /\s*(?:([A-Za-z]+)|([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)|([(),])|(\S))/y;
-  pattern.lastIndex = 0;
-  while (pattern.lastIndex < text.length) {
-    const match = pattern.exec(text);
-    if (!match) break;
-    if (match[1]) tokens.push({ kind: "word", text: match[1].toUpperCase() });
-    else if (match[2]) tokens.push({ kind: "number", text: match[2] });
-    else if (match[3]) tokens.push({ kind: "punct", text: match[3] });
-    else if (match[4]) throw new Error(`Unerwartetes Zeichen „${match[4]}“ im WKT.`);
-  }
-  return tokens;
+function isSpace(code: number): boolean {
+  return (
+    code === 32 || (code >= 9 && code <= 13) || (code > 127 && /\s/.test(String.fromCharCode(code)))
+  );
 }
+
+function digitsEnd(text: string, start: number): number {
+  let index = start;
+  for (let code = text.charCodeAt(index); code >= 48 && code <= 57; ) {
+    index++;
+    code = text.charCodeAt(index);
+  }
+  return index;
+}
+
+function signEnd(text: string, start: number): number {
+  const code = text.charCodeAt(start);
+  return code === 43 || code === 45 ? start + 1 : start;
+}
+
+function numberEnd(text: string, start: number): number {
+  const whole = signEnd(text, start);
+  let end = digitsEnd(text, whole);
+  if (text.charCodeAt(end) === 46) {
+    const fraction = digitsEnd(text, end + 1);
+    if (end === whole && fraction === end + 1) return start;
+    end = fraction;
+  } else if (end === whole) return start;
+  const exponent = text.charCodeAt(end);
+  if (exponent === 69 || exponent === 101) {
+    const digits = signEnd(text, end + 1);
+    const last = digitsEnd(text, digits);
+    if (last > digits) end = last;
+  }
+  return end;
+}
+
+const WKT_TOKENS = /[A-Za-z]+|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?|[(),\s]/g;
 
 export function parseWkt(input: string): ParsedGeometry {
   let text = input.trim();
@@ -333,58 +360,71 @@ export function parseWkt(input: string): ParsedGeometry {
     srid = Number(sridMatch[1]);
     text = text.slice(sridMatch[0].length);
   }
-  const tokens = tokenizeWkt(text);
   let index = 0;
   let hasZ = false;
   let hasM = false;
-  const peek = () => tokens[index];
-  const next = () => {
-    const token = tokens[index++];
-    if (!token) throw new Error("WKT ist unvollständig.");
-    return token;
+  const fail = (message: string): Error => {
+    const [stray] = text.replace(WKT_TOKENS, "");
+    return new Error(stray ? `Unerwartetes Zeichen „${stray}“ im WKT.` : message);
   };
-  const expect = (punct: string) => {
-    const token = next();
-    if (token.text !== punct) throw new Error(`„${punct}“ im WKT erwartet.`);
+  const peek = () => {
+    while (index < text.length && isSpace(text.charCodeAt(index))) index++;
+    return text.charCodeAt(index);
   };
-  const isPunct = (punct: string) => peek()?.kind === "punct" && peek()?.text === punct;
+  const take = (code: number) => {
+    if (peek() !== code) return false;
+    index++;
+    return true;
+  };
+  const expect = (punct: "(" | ")") => {
+    if (take(punct.charCodeAt(0))) return;
+    throw fail(index < text.length ? `„${punct}“ im WKT erwartet.` : "WKT ist unvollständig.");
+  };
+  const word = (accept: (word: string) => boolean): string | null => {
+    peek();
+    let end = index;
+    while (/[A-Za-z]/.test(text.charAt(end))) end++;
+    const found = text.slice(index, end).toUpperCase();
+    if (!found || !accept(found)) return null;
+    index = end;
+    return found;
+  };
+  const number = (): number | null => {
+    peek();
+    const end = numberEnd(text, index);
+    if (end === index) return null;
+    const value = Number(text.slice(index, end));
+    index = end;
+    return value;
+  };
   const position = (): Position => {
-    const out: Position = [];
-    while (peek()?.kind === "number") out.push(Number(next().text));
-    if (out.length < 2) throw new Error("Koordinate im WKT erwartet.");
+    const x = number();
+    const y = number();
+    if (x === null || y === null) throw fail("Koordinate im WKT erwartet.");
+    const out = [x, y];
+    for (let extra = number(); extra !== null; extra = number()) out.push(extra);
     return out;
   };
   const list = <T>(item: () => T): T[] => {
     expect("(");
     const out = [item()];
-    while (isPunct(",")) {
-      index++;
-      out.push(item());
-    }
+    while (take(44)) out.push(item());
     expect(")");
     return out;
   };
-  const empty = () => {
-    if (peek()?.kind === "word" && peek()?.text === "EMPTY") {
-      index++;
-      return true;
-    }
-    return false;
-  };
   const multiPoint = () => {
-    if (isPunct("(")) {
-      index++;
-      const p = position();
-      expect(")");
-      return p;
-    }
-    return position();
+    if (!take(40)) return position();
+    const p = position();
+    expect(")");
+    return p;
   };
   const geometry = (depth: number): Geometry => {
-    if (depth > 32) throw new Error("WKT ist zu tief verschachtelt.");
-    const word = next();
-    if (word.kind !== "word") throw new Error("Geometrietyp im WKT erwartet.");
-    let name = word.text;
+    if (depth > 32) throw fail("WKT ist zu tief verschachtelt.");
+    const type = word(() => true);
+    if (!type) {
+      throw fail(index < text.length ? "Geometrietyp im WKT erwartet." : "WKT ist unvollständig.");
+    }
+    let name = type;
     for (const suffix of ["ZM", "Z", "M"]) {
       if (name.length > suffix.length && name.endsWith(suffix)) {
         const base = name.slice(0, -suffix.length);
@@ -396,12 +436,12 @@ export function parseWkt(input: string): ParsedGeometry {
         }
       }
     }
-    if (peek()?.kind === "word" && ["Z", "M", "ZM"].includes(peek()?.text ?? "")) {
-      const dim = next().text;
+    const dim = word((text) => text === "Z" || text === "M" || text === "ZM");
+    if (dim) {
       hasZ ||= dim.includes("Z");
       hasM ||= dim.includes("M");
     }
-    const isEmpty = empty();
+    const isEmpty = word((text) => text === "EMPTY") !== null;
     switch (name) {
       case "POINT":
         return { type: "Point", coordinates: isEmpty ? [] : list(position)[0] };
@@ -428,11 +468,12 @@ export function parseWkt(input: string): ParsedGeometry {
           geometries: isEmpty ? [] : list(() => geometry(depth + 1)),
         };
       default:
-        throw new Error(`WKT-Geometrietyp ${word.text} wird nicht unterstützt.`);
+        throw fail(`WKT-Geometrietyp ${type} wird nicht unterstützt.`);
     }
   };
   const result = geometry(0);
-  if (index !== tokens.length) throw new Error("WKT enthält überzählige Zeichen.");
+  peek();
+  if (index !== text.length) throw fail("WKT enthält überzählige Zeichen.");
   return { geometry: result, srid, format: "wkt", hasZ, hasM };
 }
 
@@ -571,6 +612,17 @@ export function parseGeometryValue(value: unknown, dataType?: string | null): Pa
   throw new Error("Wert konnte nicht als Geometrie gelesen werden.");
 }
 
+export function tryParseGeometryBytes(
+  bytes: Uint8Array,
+  dataType?: string | null,
+): ParsedGeometry | null {
+  try {
+    return parseGeometryBytes(bytes, dataType);
+  } catch {
+    return null;
+  }
+}
+
 export function tryParseGeometry(value: unknown, dataType?: string | null): ParsedGeometry | null {
   try {
     return parseGeometryValue(value, dataType);
@@ -581,11 +633,26 @@ export function tryParseGeometry(value: unknown, dataType?: string | null): Pars
 
 function formatNumber(value: number): string {
   if (Number.isInteger(value)) return String(value);
-  return String(Number(value.toPrecision(15)));
+  const text = value.toPrecision(15);
+  if (!text.includes(".") || text.includes("e")) return String(Number(text));
+  let end = text.length;
+  while (text.charCodeAt(end - 1) === 48) end--;
+  return text.slice(0, text.charCodeAt(end - 1) === 46 ? end - 1 : end);
 }
 
 function wktPosition(p: Position): string {
-  return p.map(formatNumber).join(" ");
+  let out = "";
+  for (let i = 0; i < p.length; i++) out += i ? ` ${formatNumber(p[i])}` : formatNumber(p[i]);
+  return out;
+}
+
+function wktPositions(positions: Position[]): string {
+  let out = "(";
+  for (let i = 0; i < positions.length; i++) {
+    if (i) out += ", ";
+    out += wktPosition(positions[i]);
+  }
+  return `${out})`;
 }
 
 function wktBody(geometry: Geometry): string {
@@ -594,18 +661,16 @@ function wktBody(geometry: Geometry): string {
       return geometry.coordinates.length ? `(${wktPosition(geometry.coordinates)})` : "EMPTY";
     case "LineString":
     case "MultiPoint":
-      return geometry.coordinates.length
-        ? `(${geometry.coordinates.map(wktPosition).join(", ")})`
-        : "EMPTY";
+      return geometry.coordinates.length ? wktPositions(geometry.coordinates) : "EMPTY";
     case "Polygon":
     case "MultiLineString":
       return geometry.coordinates.length
-        ? `(${geometry.coordinates.map((r) => `(${r.map(wktPosition).join(", ")})`).join(", ")})`
+        ? `(${geometry.coordinates.map(wktPositions).join(", ")})`
         : "EMPTY";
     case "MultiPolygon":
       return geometry.coordinates.length
         ? `(${geometry.coordinates
-            .map((poly) => `(${poly.map((r) => `(${r.map(wktPosition).join(", ")})`).join(", ")})`)
+            .map((poly) => `(${poly.map(wktPositions).join(", ")})`)
             .join(", ")})`
         : "EMPTY";
     case "GeometryCollection":
@@ -665,7 +730,9 @@ export function geometryBounds(geometries: Geometry[]): Bounds | null {
   let maxX = Number.NEGATIVE_INFINITY;
   let maxY = Number.NEGATIVE_INFINITY;
   for (const geometry of geometries) {
-    forEachPosition(geometry, ([x, y]) => {
+    forEachPosition(geometry, (p) => {
+      const x = p[0];
+      const y = p[1];
       if (!Number.isFinite(x) || !Number.isFinite(y)) return;
       if (x < minX) minX = x;
       if (y < minY) minY = y;

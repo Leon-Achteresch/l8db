@@ -14,10 +14,12 @@ import {
   looksLikeWkt,
   type ParsedGeometry,
   tryParseGeometry,
+  tryParseGeometryBytes,
 } from "./geometry";
 import { type ImageFormat, sniffImageBytes, sniffImageHexPrefix, sniffImageText } from "./image";
 import {
   compactVectorPreview,
+  float32Vector,
   isVectorDataType,
   looksLikeVectorText,
   type ParsedVector,
@@ -70,24 +72,26 @@ export function analyzeValue(value: unknown, dataType?: string | null): ValueAna
     isGeoJsonGeometryObject(value) ||
     (text !== null && (looksLikeWkt(text) || looksLikeHexWkb(text))) ||
     (binary !== null && binary.source === "hex" && !image);
-  const geometry = geometryHint ? tryParseGeometry(value, dataType) : null;
+  const geometry = !geometryHint
+    ? null
+    : binary?.source === "hex"
+      ? tryParseGeometryBytes(binary.bytes, dataType)
+      : tryParseGeometry(value, dataType);
   const vectorTyped = isVectorDataType(dataType);
-  const vectorHint =
-    vectorTyped ||
-    Array.isArray(value) ||
-    (text !== null && looksLikeVectorText(text)) ||
-    (binary !== null && !image && !geometry);
-  const vector = vectorHint ? parseVectorValue(value, dataType) : null;
-  const usableVector =
-    vector && (vectorTyped || vector.source !== "float32" || !isBinaryDataType(dataType))
-      ? vector
-      : null;
+  const vector =
+    binary && text !== null
+      ? vectorTyped || (!image && !geometry && !isBinaryDataType(dataType))
+        ? float32Vector(binary.bytes)
+        : null
+      : vectorTyped || Array.isArray(value) || (text !== null && looksLikeVectorText(text))
+        ? parseVectorValue(value, dataType)
+        : null;
   const xml =
     text !== null && !image && (isXmlDataType(dataType) || looksLikeXml(text)) ? text : null;
   const kinds: ValueViewerKind[] = [];
   if (image) kinds.push("image");
   if (geometry) kinds.push("geometry");
-  if (usableVector && usableVector.dims > 0) kinds.push("vector");
+  if (vector && vector.dims > 0) kinds.push("vector");
   if (xml) kinds.push("xml");
   if (binary) kinds.push("binary");
   kinds.push("text");
@@ -95,17 +99,17 @@ export function analyzeValue(value: unknown, dataType?: string | null): ValueAna
     ? "image"
     : geometry
       ? "geometry"
-      : usableVector &&
+      : vector &&
           (vectorTyped ||
-            usableVector.source === "text" ||
-            (usableVector.source === "array" && usableVector.dims >= 16))
+            vector.source === "text" ||
+            (vector.source === "array" && vector.dims >= 16))
         ? "vector"
         : xml
           ? "xml"
           : binary
             ? "binary"
             : "text";
-  return { kinds, initial, binary, image, geometry, vector: usableVector, xml };
+  return { kinds, initial, binary, image, geometry, vector, xml };
 }
 
 export type CellBadge = {

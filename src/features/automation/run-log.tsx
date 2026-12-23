@@ -1,3 +1,4 @@
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { CopyIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SegmentedControl } from "@/components/motion/segmented-control";
@@ -59,11 +60,20 @@ export function RunLog({ logs, steps, live }: Props) {
     [logs, level, step],
   );
 
+  const virtualizer = useVirtualizer({
+    count: visible.length,
+    getScrollElement: () => scroller.current,
+    estimateSize: () => 20,
+    getItemKey: (index) => visible[index].seq,
+    initialRect: { width: 0, height: 320 },
+    overscan: 20,
+    useFlushSync: false,
+  });
+
   useEffect(() => {
-    const element = scroller.current;
-    if (live && element && pinned.current && visible.length)
-      element.scrollTop = element.scrollHeight;
-  }, [visible.length, live]);
+    if (live && pinned.current && visible.length)
+      virtualizer.scrollToIndex(visible.length - 1, { align: "end" });
+  }, [visible.length, live, virtualizer]);
 
   const copy = async () => {
     const text = visible
@@ -125,24 +135,30 @@ export function RunLog({ logs, steps, live }: Props) {
             {logs.length ? "Keine Zeilen für diesen Filter." : "Keine Logzeilen."}
           </p>
         ) : (
-          <ol>
-            {visible.map((line) => (
-              <li
-                key={line.seq}
-                className="grid grid-cols-[4.5rem_3.5rem_1fr] gap-x-2 px-3 hover:bg-muted/60"
-              >
-                <span className="tabular-nums text-muted-foreground">{formatTime(line.at)}</span>
-                <span className={cn("font-semibold", TAG[line.level].className)}>
-                  {TAG[line.level].text}
-                </span>
-                <span className="min-w-0 break-words whitespace-pre-wrap">
-                  {line.stepId && stepNames.get(line.stepId) && (
-                    <span className="text-muted-foreground">{stepNames.get(line.stepId)} · </span>
-                  )}
-                  {line.message}
-                </span>
-              </li>
-            ))}
+          <ol className="relative" style={{ height: virtualizer.getTotalSize() }}>
+            {virtualizer.getVirtualItems().map((item) => {
+              const line = visible[item.index];
+              return (
+                <li
+                  key={item.key}
+                  ref={virtualizer.measureElement}
+                  data-index={item.index}
+                  style={{ transform: `translateY(${item.start}px)` }}
+                  className="absolute inset-x-0 top-0 grid grid-cols-[4.5rem_3.5rem_1fr] gap-x-2 px-3 hover:bg-muted/60"
+                >
+                  <span className="tabular-nums text-muted-foreground">{formatTime(line.at)}</span>
+                  <span className={cn("font-semibold", TAG[line.level].className)}>
+                    {TAG[line.level].text}
+                  </span>
+                  <span className="min-w-0 break-words whitespace-pre-wrap">
+                    {line.stepId && stepNames.get(line.stepId) && (
+                      <span className="text-muted-foreground">{stepNames.get(line.stepId)} · </span>
+                    )}
+                    {line.message}
+                  </span>
+                </li>
+              );
+            })}
           </ol>
         )}
       </div>

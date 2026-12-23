@@ -6,6 +6,7 @@ import {
   runStatusTone,
   type StatusTone,
 } from "@/lib/automation/format";
+import { useNow } from "@/lib/automation/use-now";
 import type { StepRun } from "@/lib/db/automation";
 import { cn } from "@/lib/utils";
 import { StatusIcon } from "./status-icon";
@@ -15,7 +16,6 @@ interface Props {
   startedAt: string;
   finishedAt: string | null;
   live: boolean;
-  now: number;
 }
 
 interface Row {
@@ -72,7 +72,8 @@ function groupRows(steps: StepRun[]): Row[] {
   return [...rows.values()];
 }
 
-export function RunTimeline({ steps, startedAt, finishedAt, live, now }: Props) {
+export function RunTimeline({ steps, startedAt, finishedAt, live }: Props) {
+  const now = useNow(1000, live);
   const start = time(startedAt) ?? now;
   const rows = useMemo(() => groupRows(steps), [steps]);
   const end = useMemo(() => {

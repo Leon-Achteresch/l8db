@@ -26,10 +26,10 @@ import {
 } from "@/lib/automation/format";
 import { useAutomationStore } from "@/lib/automation/store";
 import { toast } from "@/lib/automation/toast";
-import { useNow } from "@/lib/automation/use-now";
 import { cancelAutomationRun, getAutomationRun, type RunTaskInput } from "@/lib/db/automation";
 import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
+import { RunElapsed } from "./run-elapsed";
 import { RunLog } from "./run-log";
 import { RunOutputs } from "./run-outputs";
 import { RunTimeline } from "./run-timeline";
@@ -53,8 +53,6 @@ export function RunDetail({ runId }: Props) {
   const startRun = useAutomationStore((state) => state.startRun);
   const selectRun = useAutomationStore((state) => state.selectRun);
   const [tab, setTab] = useState("log");
-  const live = Boolean(active) || listed?.status === "running";
-  const now = useNow(1000, live);
   const detail = useQuery({
     queryKey: ["automation", "run", runId, listed?.status, listed?.finishedAt],
     queryFn: () => getAutomationRun(runId),
@@ -91,7 +89,6 @@ export function RunDetail({ runId }: Props) {
     );
 
   const running = summary.status === "running";
-  const duration = running ? now - new Date(summary.startedAt).getTime() : summary.durationMs;
   const tone = runStatusTone(summary.status);
   const current = running ? steps.filter((step) => step.status === "running").at(-1) : undefined;
 
@@ -116,7 +113,14 @@ export function RunDetail({ runId }: Props) {
 
   const meta = [
     { label: "Start", value: formatDateTime(summary.startedAt) },
-    { label: "Dauer", value: formatDuration(duration) },
+    {
+      label: "Dauer",
+      value: running ? (
+        <RunElapsed startedAt={summary.startedAt} />
+      ) : (
+        formatDuration(summary.durationMs)
+      ),
+    },
     {
       label: "Auslöser",
       value: summary.triggerDetail
@@ -257,7 +261,6 @@ export function RunDetail({ runId }: Props) {
           startedAt={summary.startedAt}
           finishedAt={summary.finishedAt}
           live={running}
-          now={now}
         />
       </section>
 

@@ -1,7 +1,6 @@
 import { MousePointerClickIcon } from "lucide-react";
 import { useEffect } from "react";
 import { useAutomationStore } from "@/lib/automation/store";
-import { useNow } from "@/lib/automation/use-now";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { HistoryFilters } from "./history-filters";
 import { RunDetail } from "./run-detail";
@@ -12,8 +11,6 @@ export function HistoryView() {
   const loaded = useAutomationStore((state) => state.runsLoaded);
   const selectedRunId = useAutomationStore((state) => state.selectedRunId);
   const selectRun = useAutomationStore((state) => state.selectRun);
-  const anyRunning = runs.some((run) => run.status === "running");
-  const now = useNow(1000, anyRunning);
   const feature = useNewFeatureVisibility<HTMLDivElement>("automation.history");
 
   useEffect(() => {
@@ -29,13 +26,7 @@ export function HistoryView() {
       <HistoryFilters />
       <div className="flex min-h-0 flex-1">
         <div className="w-[min(22rem,40%)] shrink-0 border-r">
-          <RunList
-            runs={runs}
-            selectedId={selectedRunId}
-            loaded={loaded}
-            now={now}
-            onSelect={selectRun}
-          />
+          <RunList runs={runs} selectedId={selectedRunId} loaded={loaded} onSelect={selectRun} />
         </div>
         <div className="min-w-0 flex-1 overflow-y-auto">
           {selectedRunId ? (

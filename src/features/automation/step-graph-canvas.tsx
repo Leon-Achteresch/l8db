@@ -11,6 +11,7 @@ import {
   type Viewport,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
+import { replaceEqualDeep } from "@tanstack/react-query";
 import { LoaderCircleIcon, LocateFixedIcon, MinusIcon, PlusIcon } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import {
@@ -148,6 +149,8 @@ export function StepGraphCanvas({
   const [announcement, setAnnouncement] = useState("");
   const seen = useRef<Set<string> | null>(null);
   const placed = useRef(false);
+  const knownNodes = useRef<StepFlowNode[]>([]);
+  const knownEdges = useRef<StepFlowEdge[]>([]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -206,16 +209,15 @@ export function StepGraphCanvas({
       ? focusId
       : (selectedId ?? flat[0]?.step.id ?? null);
 
-  const nodes = useMemo<StepFlowNode[]>(() => {
+  const placedNodes = useMemo<StepFlowNode[]>(() => {
     if (!boxes) return [];
     const result: StepFlowNode[] = [];
     for (const node of graph.nodes) {
       const box = boxes.get(node.id);
       if (!box) continue;
-      const position = drag?.id === node.id ? { x: drag.x, y: drag.y } : { x: box.x, y: box.y };
       const common = {
         id: node.id,
-        position,
+        position: { x: box.x, y: box.y },
         parentId: node.parentId ?? undefined,
         width: box.width,
         height: box.height,
@@ -267,11 +269,11 @@ export function StepGraphCanvas({
         });
       }
     }
-    return result;
+    knownNodes.current = replaceEqualDeep(knownNodes.current, result);
+    return knownNodes.current;
   }, [
     boxes,
     graph.nodes,
-    drag,
     counts,
     connectionName,
     taskName,
@@ -282,6 +284,16 @@ export function StepGraphCanvas({
     taskNames,
     flat,
   ]);
+
+  const nodes = useMemo(
+    () =>
+      drag
+        ? placedNodes.map((node) =>
+            node.id === drag.id ? { ...node, position: { x: drag.x, y: drag.y } } : node,
+          )
+        : placedNodes,
+    [placedNodes, drag],
+  );
 
   useEffect(() => {
     if (!boxes) return;
@@ -295,8 +307,9 @@ export function StepGraphCanvas({
 
   const lanes = useMemo(() => edgeLanes(graph, absolute), [graph, absolute]);
 
-  const edges = useMemo<StepFlowEdge[]>(
-    () =>
+  const plainEdges = useMemo<StepFlowEdge[]>(() => {
+    knownEdges.current = replaceEqualDeep(
+      knownEdges.current,
       graph.edges
         .filter((edge) => boxes?.has(edge.source) && boxes.has(edge.target))
         .map((edge) => ({
@@ -305,7 +318,7 @@ export function StepGraphCanvas({
           source: edge.source,
           target: edge.target,
           sourceHandle: edge.handle,
-          selected: edge.id === selectedEdge,
+          selected: false,
           selectable: edge.deletable,
           focusable: edge.deletable,
           deletable: false,
@@ -322,11 +335,28 @@ export function StepGraphCanvas({
             label: edge.label,
             insert: edge.insert,
             deletable: edge.deletable,
-            dropping: edge.id === dropEdge,
+            dropping: false,
             lane: lanes.get(edge.id) ?? null,
           },
         })),
-    [graph.edges, boxes, selectedEdge, dropEdge, parents, lanes],
+    );
+    return knownEdges.current;
+  }, [graph.edges, boxes, parents, lanes]);
+
+  const edges = useMemo(
+    () =>
+      selectedEdge || dropEdge
+        ? plainEdges.map((edge) =>
+            edge.data && (edge.id === selectedEdge || edge.id === dropEdge)
+              ? {
+                  ...edge,
+                  selected: edge.id === selectedEdge,
+                  data: { ...edge.data, dropping: edge.id === dropEdge },
+                }
+              : edge,
+          )
+        : plainEdges,
+    [plainEdges, selectedEdge, dropEdge],
   );
 
   const bounds = useMemo(() => {
@@ -525,26 +555,35 @@ export function StepGraphCanvas({
     [graph.edges, onChange, steps],
   );
 
+  const handlers: StepGraphActions = {
+    select: (id) => {
+      setFocusId(id);
+      setSelectedEdge(null);
+      onSelect(id);
+    },
+    focus: (id) => {
+      const pane = ref.current?.querySelector<HTMLElement>(".react-flow");
+      if (pane) {
+        pane.scrollTop = 0;
+        pane.scrollLeft = 0;
+      }
+      ensureVisible(id);
+    },
+    keyDown,
+    insert: onInsert,
+    disconnect,
+  };
+  const latest = useRef(handlers);
+  latest.current = handlers;
   const actions = useMemo<StepGraphActions>(
     () => ({
-      select: (id) => {
-        setFocusId(id);
-        setSelectedEdge(null);
-        onSelect(id);
-      },
-      focus: (id) => {
-        const pane = ref.current?.querySelector<HTMLElement>(".react-flow");
-        if (pane) {
-          pane.scrollTop = 0;
-          pane.scrollLeft = 0;
-        }
-        ensureVisible(id);
-      },
-      keyDown,
-      insert: onInsert,
-      disconnect,
+      select: (id) => latest.current.select(id),
+      focus: (id) => latest.current.focus(id),
+      keyDown: (id, event) => latest.current.keyDown(id, event),
+      insert: (insert, type) => latest.current.insert(insert, type),
+      disconnect: (edgeId) => latest.current.disconnect(edgeId),
     }),
-    [keyDown, onInsert, disconnect, onSelect, ensureVisible, ref],
+    [],
   );
 
   const connect = useCallback(

@@ -1,12 +1,15 @@
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { CheckIcon, SearchIcon, SearchXIcon, XIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { type MouseEvent, type ReactNode, useEffect, useMemo, useRef } from "react";
+import { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef } from "react";
 import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { useAiFlashStore } from "@/lib/automation/ai-flash-store";
+import { formatRelative } from "@/lib/automation/format";
 import { type TaskStatusFilter, useAutomationStore } from "@/lib/automation/store";
 import { useAutomationUiState } from "@/lib/automation/ui-state";
 import { useNow } from "@/lib/automation/use-now";
@@ -18,6 +21,7 @@ import { TaskFilterChip as FilterChip } from "./task-filter-chip";
 import { TaskListDraftItem } from "./task-list-draft-item";
 import { TaskListFolder } from "./task-list-folder";
 import { TaskListItem } from "./task-list-item";
+import { useTaskActions } from "./use-task-actions";
 
 const STATUS_OPTIONS: { value: TaskStatusFilter; label: string }[] = [
   { value: "all", label: "Alle" },
@@ -100,6 +104,11 @@ function option(selected: boolean, onSelect: () => void, label: ReactNode, key?:
   );
 }
 
+type TaskRow = { key: string; depth: number } & (
+  | { folder: FolderNode; open: boolean }
+  | { summary: TaskSummary }
+);
+
 export function TaskList() {
   const tasks = useAutomationStore((state) => state.tasks);
   const selectedId = useAutomationStore((state) => state.selectedId);
@@ -120,8 +129,12 @@ export function TaskList() {
   const collapsed = useAutomationUiState((state) => state.collapsedFolders);
   const toggleFolder = useAutomationUiState((state) => state.toggleFolder);
   const now = useNow();
+  const actions = useTaskActions();
+  const checked = useMemo(() => new Set(selection), [selection]);
   const anchor = useRef<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const flashes = useAiFlashStore((state) => state.flashes);
+  const revealed = useRef(0);
   const keyHandler = useRef<(event: KeyboardEvent, container: HTMLElement) => void>(() => {});
 
   const folders = useMemo(() => {
@@ -158,18 +171,42 @@ export function TaskList() {
   const tree = useMemo(() => buildTree(visible), [visible]);
   const chipFiltering = Boolean(folderFilter || tagFilter || statusFilter !== "all");
   const filtering = Boolean(term) || chipFiltering;
-  const isOpen = (path: string) => filtering || !collapsed.includes(path);
-
-  const order = useMemo(() => {
-    const ids: string[] = [];
-    const walk = (node: FolderNode) => {
-      for (const child of node.folders.values())
-        if (filtering || !collapsed.includes(child.path)) walk(child);
-      for (const task of node.tasks) ids.push(task.task.id);
+  const rows = useMemo(() => {
+    const list: TaskRow[] = [];
+    const walk = (node: FolderNode, depth: number) => {
+      for (const folder of node.folders.values()) {
+        const open = filtering || !collapsed.includes(folder.path);
+        list.push({ key: `folder:${folder.path}`, folder, depth, open });
+        if (open) walk(folder, depth + 1);
+      }
+      for (const summary of node.tasks) list.push({ key: summary.task.id, summary, depth });
     };
-    walk(tree);
-    return ids;
+    walk(tree, 0);
+    return list;
   }, [tree, collapsed, filtering]);
+  const order = useMemo(
+    () => rows.flatMap((row) => ("summary" in row ? [row.summary.task.id] : [])),
+    [rows],
+  );
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => listRef.current,
+    estimateSize: (index) => ("folder" in rows[index] ? 32 : 50),
+    getItemKey: (index) => rows[index].key,
+    gap: 1,
+    initialRect: { width: 0, height: 900 },
+    overscan: 10,
+    useFlushSync: false,
+  });
+
+  useEffect(() => {
+    const index = rows.findIndex(
+      (row) => "summary" in row && (flashes[`task:${row.key}`] ?? 0) > revealed.current,
+    );
+    if (index < 0) return;
+    revealed.current = flashes[`task:${rows[index].key}`];
+    virtualizer.scrollToIndex(index);
+  }, [flashes, rows, virtualizer]);
 
   const open = (id: string, event: MouseEvent) => {
     if (event.metaKey || event.ctrlKey) {
@@ -190,6 +227,17 @@ export function TaskList() {
     if (selection.length) setSelection([]);
     select(id);
   };
+
+  const openRef = useRef(open);
+  openRef.current = open;
+  const openTask = useCallback((id: string, event: MouseEvent) => openRef.current(id, event), []);
+  const checkTask = useCallback(
+    (id: string) => {
+      anchor.current = id;
+      toggleSelected(id);
+    },
+    [toggleSelected],
+  );
 
   const onKeyDown = (event: KeyboardEvent, container: HTMLElement) => {
     const target = event.target as HTMLElement;
@@ -222,39 +270,6 @@ export function TaskList() {
     container.addEventListener("keydown", listener);
     return () => container.removeEventListener("keydown", listener);
   }, []);
-
-  const renderNode = (node: FolderNode, depth: number): ReactNode => (
-    <>
-      {[...node.folders.values()].map((child) => (
-        <TaskListFolder
-          key={child.path}
-          name={child.name}
-          count={child.count}
-          depth={depth}
-          open={isOpen(child.path)}
-          onToggle={() => toggleFolder(child.path)}
-        >
-          {renderNode(child, depth + 1)}
-        </TaskListFolder>
-      ))}
-      {node.tasks.map((summary) => (
-        <TaskListItem
-          key={summary.task.id}
-          summary={summary}
-          depth={depth}
-          active={summary.task.id === selectedId}
-          checked={selection.includes(summary.task.id)}
-          selectionMode={selection.length > 0}
-          now={now}
-          onOpen={(event) => open(summary.task.id, event)}
-          onCheck={() => {
-            anchor.current = summary.task.id;
-            toggleSelected(summary.task.id);
-          }}
-        />
-      ))}
-    </>
-  );
 
   return (
     <section aria-label="Tasks" className="flex h-full min-h-0 flex-col bg-sidebar/40">
@@ -357,7 +372,46 @@ export function TaskList() {
             </div>
           )
         ) : (
-          <div className="flex flex-col gap-px">{renderNode(tree, 0)}</div>
+          <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
+            {virtualizer.getVirtualItems().map((item) => {
+              const row = rows[item.index];
+              return (
+                <div
+                  key={item.key}
+                  ref={virtualizer.measureElement}
+                  data-index={item.index}
+                  className="absolute inset-x-0 top-0"
+                  style={{ transform: `translateY(${item.start}px)` }}
+                >
+                  {"folder" in row ? (
+                    <TaskListFolder
+                      name={row.folder.name}
+                      count={row.folder.count}
+                      depth={row.depth}
+                      open={row.open}
+                      onToggle={() => toggleFolder(row.folder.path)}
+                    />
+                  ) : (
+                    <TaskListItem
+                      summary={row.summary}
+                      depth={row.depth}
+                      active={row.summary.task.id === selectedId}
+                      checked={checked.has(row.summary.task.id)}
+                      selectionMode={selection.length > 0}
+                      nextRun={
+                        row.summary.state.nextRunAt
+                          ? formatRelative(row.summary.state.nextRunAt, now)
+                          : null
+                      }
+                      actions={actions}
+                      onOpen={openTask}
+                      onCheck={checkTask}
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
         )}
       </div>
       <TaskBulkBar />
