@@ -884,6 +884,15 @@ export function hasBindParameters(sql: string, kind?: DatabaseKind): boolean {
 }
 
 const MAYBE_DML_FIRST = new Set(["UPDATE", "DELETE", "MERGE", "INSERT", "WITH"]);
+const INSERT_SOURCE_HINT_RE = /select|with/i;
+const CTE_DML_HINT_RE = /update|delete|insert|merge/i;
+
+function cannotBeDml(first: string, statement: string): boolean {
+  return (
+    (first === "INSERT" && !INSERT_SOURCE_HINT_RE.test(statement)) ||
+    (first === "WITH" && !CTE_DML_HINT_RE.test(statement))
+  );
+}
 
 function isAsciiWordStart(code: number): boolean {
   return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
@@ -925,7 +934,7 @@ export function needsDmlPreview(sql: string, dialect: string): boolean {
   for (let i = 0; i < statements.length; i++) {
     const stmt = statements[i].text;
     const first = firstTopLevelWord(stmt, dialect);
-    if (!first || !MAYBE_DML_FIRST.has(first)) continue;
+    if (!first || !MAYBE_DML_FIRST.has(first) || cannotBeDml(first, stmt)) continue;
     if (first === "UPDATE" || first === "DELETE" || first === "MERGE") return true;
     if (kindOfTokens(sqlTokens(stmt, dialect)) !== null) return true;
   }
@@ -946,7 +955,7 @@ export function deriveDmlPreview(
   for (let i = 0; i < rawTexts.length; i++) {
     const raw = rawTexts[i];
     const first = firstTopLevelWord(raw, dialect);
-    if (first !== null && !MAYBE_DML_FIRST.has(first)) {
+    if (first !== null && (!MAYBE_DML_FIRST.has(first) || cannotBeDml(first, raw))) {
       if (first !== ";") {
         totalNonEmpty++;
         if (totalNonEmpty > 1 && firstRelevant && whereMissing) break;

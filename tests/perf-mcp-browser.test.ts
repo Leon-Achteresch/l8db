@@ -25,6 +25,7 @@ const SETTLE_MS = Number(process.env.L8DB_MCP_SETTLE_MS ?? 20000);
 const TAB_P95_MS = Number(process.env.L8DB_MCP_TAB_P95 ?? 300);
 const ACTIVITY_MS = Number(process.env.L8DB_MCP_ACTIVITY_MS ?? 2600);
 const BEAMS = ".mcp-flow .mcp-surge";
+const GUIDE_OPEN_P95_MS = Number(process.env.L8DB_MCP_GUIDE_OPEN_P95 ?? 300);
 
 type McpLog = { calls: string[]; saves: number };
 
@@ -123,7 +124,17 @@ async function seedMcp(page: Page) {
         configPath: `~/.${id}/mcp.json`,
         installed: index < 4,
         registered: index < 2,
+        lastSeen: null as number | null,
       }));
+      const guided = {
+        id: "deutschlandgpt",
+        name: "DeutschlandGPT",
+        configPath: "~/.deutschlandgpt/mcp.json",
+        installed: true,
+        registered: false,
+        lastSeen: null as number | null,
+      };
+      clients.unshift(guided);
       const audit = Array.from({ length: 50 }, (_, index) => ({
         ts: new Date(Date.UTC(2026, 10, 29, 12, 0, index)).toISOString(),
         connection: `db_${index}`,
@@ -142,6 +153,9 @@ async function seedMcp(page: Page) {
       const inner = internals.invoke;
       Object.assign(window, {
         __mcp: log,
+        __mcpSeen: () => {
+          guided.lastSeen = Date.now();
+        },
         __mcpActivity: (connection: string) => {
           audit.unshift({
             ts: new Date().toISOString(),
@@ -168,7 +182,11 @@ async function seedMcp(page: Page) {
             config = (args as { config: typeof config }).config;
             return null;
           case "mcp_clients":
-            return clients;
+            return structuredClone(clients);
+          case "mcp_register":
+            guided.registered = (args as { on: boolean }).on;
+            guided.lastSeen = null;
+            return structuredClone(clients);
           case "mcp_server_command":
             return "l8db mcp";
           case "mcp_audit_tail":
@@ -375,4 +393,72 @@ test.skipIf(!process.env.L8DB_PERF_BROWSER)(
     }
   },
   120000,
+);
+
+test.skipIf(!process.env.L8DB_PERF_BROWSER)(
+  "DeutschlandGPT guide opens fast, polls only while it waits and continues on its own",
+  async () => {
+    const app = await launch();
+    try {
+      const page = await app.browser.newPage({ viewport: { width: 1600, height: 900 } });
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await seedMcp(page);
+      await page.goto(`${app.base}/mcp?tab=clients`);
+      const dialog = page.getByRole("dialog");
+      const setup = page.getByRole("button", { name: "Einrichten" });
+      const clientReads = async () =>
+        (await readLog(page)).calls.filter((call) => call === "mcp_clients").length;
+
+      const openSamples: number[] = [];
+      for (let run = 0; run < 8; run++) {
+        await setup.waitFor();
+        const started = await page.evaluate(() => performance.now());
+        await setup.click();
+        await dialog
+          .locator(TILE)
+          .nth(PAGE_SIZE - 1)
+          .waitFor({ state: "attached" });
+        if (run >= 2) openSamples.push((await page.evaluate(() => performance.now())) - started);
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "detached" });
+      }
+      const open = percentiles(openSamples);
+
+      await setup.click();
+      expect(await dialog.locator(TILE).count()).toBe(PAGE_SIZE);
+      expect(await clientReads()).toBe(1);
+      await dialog.getByRole("button", { name: "Weiter", exact: true }).click();
+      await dialog.getByRole("heading", { name: "Einmal in DeutschlandGPT erlauben" }).waitFor();
+      const calls = (await readLog(page)).calls;
+      expect(calls.filter((call) => call === "mcp_register").length).toBe(1);
+
+      const waitingBefore = await clientReads();
+      await page.waitForTimeout(5000);
+      const waitingReads = (await clientReads()) - waitingBefore;
+      expect(waitingReads).toBeGreaterThanOrEqual(1);
+      expect(waitingReads).toBeLessThanOrEqual(3);
+
+      await page.evaluate(() => (window as unknown as { __mcpSeen: () => void }).__mcpSeen());
+      await dialog.getByRole("heading", { name: "Verbunden. So stellst du Fragen" }).waitFor();
+      const connectedBefore = await clientReads();
+      await page.waitForTimeout(3000);
+      expect(await clientReads()).toBe(connectedBefore);
+
+      await dialog.getByRole("button", { name: "Fertig" }).click();
+      await dialog.waitFor({ state: "detached" });
+      await page.getByRole("button", { name: "Anleitung" }).waitFor();
+      expect(errors).toEqual([]);
+
+      await reportScenario(`mcp-guide-${process.env.L8DB_PERF_ENGINE ?? "chromium"}`, {
+        connections: CONNECTIONS,
+        open,
+        waitingReads,
+      });
+      expect(open.p95Ms).toBeLessThan(GUIDE_OPEN_P95_MS);
+    } finally {
+      await app.close();
+    }
+  },
+  60000,
 );

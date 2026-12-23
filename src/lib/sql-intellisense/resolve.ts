@@ -1,6 +1,6 @@
 import type { FunctionInfo, TableInfo } from "@/lib/db";
 import { type PlsqlMember, parsePlsqlMembers } from "@/lib/plsql";
-import { columnsByTable, findRelation } from "./catalog";
+import { columnsByTable, findRelation, routinesNamed } from "./catalog";
 import { findRef, type QueryScope } from "./scope";
 import type { SqlObjectRegistry, SqlToken, Suggestion, SymbolTarget } from "./types";
 
@@ -55,12 +55,13 @@ function findRoutine(
   name: string,
   schema: string | null,
 ): SymbolTarget | null {
-  const inSchema = (fn: FunctionInfo) => eq(fn.name, name) && (!schema || eq(fn.schema, schema));
-  const pkg = registry.functions.find((fn) => isPackage(fn) && inSchema(fn));
+  const inSchema = (fn: FunctionInfo) => !schema || eq(fn.schema, schema);
+  const functions = routinesNamed(registry.functions, name).filter(inSchema);
+  const pkg = functions.find(isPackage);
   if (pkg) return { kind: "package", schema: pkg.schema, name: pkg.name };
-  const fn = registry.functions.find((entry) => !isPackage(entry) && inSchema(entry));
+  const [fn] = functions;
   if (fn) return { kind: "function", schema: fn.schema, name: fn.name, oid: fn.oid };
-  const proc = registry.procedures.find(inSchema);
+  const proc = routinesNamed(registry.procedures, name).find(inSchema);
   if (proc) return { kind: "procedure", schema: proc.schema, name: proc.name, oid: proc.oid };
   return null;
 }
@@ -93,7 +94,7 @@ export function resolveSymbol(
   if (token.qualifier) {
     const qualifier = token.qualifier;
     const ref = scope && findRef(scope, qualifier);
-    const pkg = !ref && registry.functions.find((fn) => isPackage(fn) && eq(fn.name, qualifier));
+    const pkg = !ref && routinesNamed(registry.functions, qualifier).find(isPackage);
     if (pkg) {
       return {
         kind: "package",
@@ -132,7 +133,7 @@ export function packageForQualifier(
 ): FunctionInfo | null {
   const match = /"?([\w$#]+)"?\s*\.\s*[\w$#]*$/.exec(lineBeforeCursor);
   if (!match || (scope && findRef(scope, match[1]))) return null;
-  return registry.functions.find((fn) => isPackage(fn) && eq(fn.name, match[1])) ?? null;
+  return routinesNamed(registry.functions, match[1]).find(isPackage) ?? null;
 }
 
 export function memberSuggestions(members: PlsqlMember[]): Suggestion[] {

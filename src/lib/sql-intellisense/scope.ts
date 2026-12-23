@@ -1,6 +1,6 @@
 import type { DatabaseKind } from "@/lib/db";
 import { tokenize } from "@/lib/sql-diagnostics/plsql-tokenize";
-import { splitSqlStatements } from "@/lib/sql-statements";
+import { type SqlStatement, splitSqlStatements, splitSqlUntil } from "@/lib/sql-statements";
 
 export interface TableRef {
   schema: string | null;
@@ -372,18 +372,39 @@ export function scopeAt(sql: string, offset: number, dialect?: DatabaseKind): Qu
   };
 }
 
+function onlySpace(sql: string, from: number, to: number): boolean {
+  const end = Math.min(to, sql.length);
+  for (let i = from; i < end; i++) {
+    const code = sql.charCodeAt(i);
+    if (code === 32 || (code >= 9 && code <= 13)) continue;
+    if (code < 128 || sql[i].trim() !== "") return false;
+  }
+  return true;
+}
+
+function boundsIn(
+  statements: SqlStatement[],
+  sql: string,
+  offset: number,
+): { start: number; end: number } | number {
+  let start = 0;
+  for (const statement of statements) {
+    if (statement.start > offset) return { start, end: statement.start };
+    if (offset <= statement.end) return { start: statement.start, end: statement.end };
+    if (sql.charCodeAt(statement.end - 1) !== 59 && onlySpace(sql, statement.end, offset))
+      return { start: statement.start, end: offset };
+    start = statement.end;
+  }
+  return start;
+}
+
 export function statementBounds(
   sql: string,
   offset: number,
   dialect?: string,
 ): { start: number; end: number } {
-  let start = 0;
-  for (const statement of splitSqlStatements(sql, dialect).statements) {
-    if (statement.start > offset) return { start, end: statement.start };
-    const open = !statement.text.endsWith(";") && !sql.slice(statement.end, offset).trim();
-    if (offset <= statement.end || open)
-      return { start: statement.start, end: Math.max(statement.end, offset) };
-    start = statement.end;
-  }
-  return { start, end: sql.length };
+  const near = boundsIn(splitSqlUntil(sql, offset, dialect).statements, sql, offset);
+  if (typeof near !== "number") return near;
+  const all = boundsIn(splitSqlStatements(sql, dialect).statements, sql, offset);
+  return typeof all === "number" ? { start: all, end: sql.length } : all;
 }

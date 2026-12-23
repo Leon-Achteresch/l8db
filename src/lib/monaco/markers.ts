@@ -2,6 +2,7 @@ import * as monaco from "monaco-editor/editor/editor.api";
 import { useConnectionsStore } from "@/lib/connections";
 import { impactCallMarkers, type SqlMarker, sqlErrorMarkers } from "@/lib/sql-diagnostics";
 import { activeConnectionKind } from "./format";
+import { modelText } from "./model-text";
 import { lintPlsqlModel } from "./sql-analysis-runner";
 
 function setSqlMarkers(model: monaco.editor.ITextModel, owner: string, markers: SqlMarker[]) {
@@ -41,7 +42,7 @@ export function showSqlError(
 ): void {
   const model = editor.getModel();
   if (!model) return;
-  const source = error?.text ?? model.getValue();
+  const source = error ? (error.text ?? modelText(model)) : "";
   const markers = error
     ? [
         ...sqlErrorMarkers(error.message, source, error.base ?? 0, activeConnectionKind()),
@@ -124,7 +125,7 @@ export function showQueryAssessment(
     return false;
   }
   const target = sql.trim();
-  const found = target ? model.getValue().indexOf(target) : -1;
+  const found = target ? modelText(model).indexOf(target) : -1;
   if (found < 0) {
     monaco.editor.setModelMarkers(model, "l8db-query-assessment", []);
     return false;

@@ -4,16 +4,23 @@ import { McpCommandBox } from "@/features/mcp/mcp-command-box";
 import { McpEmptyState } from "@/features/mcp/mcp-empty-state";
 import { McpSectionHeader } from "@/features/mcp/mcp-section-header";
 import type { McpClient } from "@/lib/mcp";
+import { GUIDED_CLIENT } from "@/lib/mcp-guide";
 
 interface McpClientsSectionProps {
   clients: McpClient[];
   command: string;
   onToggleClient: (client: McpClient) => void;
+  onGuide: () => void;
 }
 
 const rank = (client: McpClient) => (client.installed || client.registered ? 0 : 1);
 
-export function McpClientsSection({ clients, command, onToggleClient }: McpClientsSectionProps) {
+export function McpClientsSection({
+  clients,
+  command,
+  onToggleClient,
+  onGuide,
+}: McpClientsSectionProps) {
   const sorted = [...clients].sort((a, b) => rank(a) - rank(b));
   return (
     <section className="space-y-4">
@@ -27,6 +34,7 @@ export function McpClientsSection({ clients, command, onToggleClient }: McpClien
               key={client.id}
               client={client}
               onToggle={() => onToggleClient(client)}
+              onGuide={client.id === GUIDED_CLIENT ? onGuide : undefined}
             />
           ))}
         </div>

@@ -516,21 +516,26 @@ impl Server {
                     "l8db MCP ist deaktiviert. In l8db unter MCP aktivieren und neu verbinden.",
                 ),
             )),
-            "initialize" => Ok(json!({
-                "protocolVersion": params
-                    .get("protocolVersion")
-                    .and_then(Value::as_str)
-                    .map_or(PROTOCOL_VERSION, |version| {
-                        if version < MODERN_VERSION && VERSIONS.contains(&version) {
-                            version
-                        } else {
-                            VERSIONS[1]
-                        }
-                    }),
-                "capabilities": capabilities,
-                "serverInfo": server_info,
-                "instructions": INSTRUCTIONS
-            })),
+            "initialize" => {
+                if let Some(client) = params["clientInfo"]["name"].as_str() {
+                    super::clients::note_seen(&super::clients::Paths::system(), client);
+                }
+                Ok(json!({
+                    "protocolVersion": params
+                        .get("protocolVersion")
+                        .and_then(Value::as_str)
+                        .map_or(PROTOCOL_VERSION, |version| {
+                            if version < MODERN_VERSION && VERSIONS.contains(&version) {
+                                version
+                            } else {
+                                VERSIONS[1]
+                            }
+                        }),
+                    "capabilities": capabilities,
+                    "serverInfo": server_info,
+                    "instructions": INSTRUCTIONS
+                }))
+            }
             "server/discover" => Ok(json!({
                 "supportedVersions": VERSIONS,
                 "capabilities": capabilities,

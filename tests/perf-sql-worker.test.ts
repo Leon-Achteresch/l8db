@@ -5,6 +5,7 @@ import {
   analyzeSql,
   foldSqlModel,
   lintPlsqlModel,
+  SQL_ANALYSIS_IDLE_MS,
   SQL_WORKER_MIN_CHARS,
 } from "../src/lib/monaco/sql-analysis-runner";
 import { lintPlsql } from "../src/lib/sql-diagnostics";
@@ -178,4 +179,92 @@ test("unknown-table lint reuses the catalog index of 50,000 tables", async () =>
     limits: { p95Ms: 1 },
   });
   expect(p95Ms).toBeLessThan(1);
+});
+
+test("a typing burst skips outdated worker jobs and returns the latest result", async () => {
+  let posts = 0;
+  const postMessage = originalWorker.prototype.postMessage;
+  originalWorker.prototype.postMessage = function (
+    this: Worker,
+    ...args: Parameters<Worker["postMessage"]>
+  ) {
+    posts++;
+    postMessage.apply(this, args);
+  };
+  let release: (() => void) | undefined;
+  const realSetTimeout = globalThis.setTimeout;
+  const idleDelays: number[] = [];
+  try {
+    await analyzeSql("fold", plsql);
+    expect(posts).toBe(1);
+    posts = 0;
+    globalThis.setTimeout = ((run: () => void, delay: number) => {
+      if (delay === SQL_ANALYSIS_IDLE_MS) {
+        idleDelays.push(delay);
+        release = run;
+        return 0;
+      }
+      return realSetTimeout(run, delay);
+    }) as typeof setTimeout;
+    let version = 1;
+    const edited = {
+      getValue: () => `${plsql}\n-- ${version}`,
+      getVersionId: () => version,
+      isDisposed: () => false,
+    };
+    const tokens: { isCancellationRequested: boolean }[] = [];
+    const replies: (Promise<unknown> | unknown)[] = [];
+    const start = performance.now();
+    for (let edit = 0; edit < 20; edit++) {
+      version++;
+      for (const token of tokens) token.isCancellationRequested = true;
+      const token = { isCancellationRequested: false };
+      tokens.push(token);
+      replies.push(lintPlsqlModel(edited), foldSqlModel(edited, token));
+    }
+    const results = await Promise.all(replies);
+    const settledMs = performance.now() - start;
+    await reportScenario("sql-analysis-stale-jobs", {
+      edits: 20,
+      jobsRequested: 40,
+      jobsPosted: posts,
+      settledMs,
+      budgets: { jobsPosted: 4 },
+    });
+    expect(posts).toBeGreaterThan(0);
+    expect(posts).toBeLessThanOrEqual(4);
+    expect(results.slice(0, -2).every((result) => result === null)).toBe(true);
+    expect(results.at(-2)).toEqual(lintPlsql(edited.getValue()));
+    expect(results.at(-1)).toEqual(sqlFoldingRanges(edited.getValue()));
+    expect(idleDelays.length).toBeGreaterThan(0);
+    release?.();
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+    originalWorker.prototype.postMessage = postMessage;
+  }
+});
+
+test("lint stops after the number of markers the editor can show", async () => {
+  const tables = [{ schema: "app", name: "known" }] as TableInfo[];
+  const sql = Array.from(
+    { length: 20_000 },
+    (_, index) => `SELECT * FROM missing_${index} WHERE id = ${index};`,
+  ).join("\n");
+  const capped: number[] = [];
+  for (let run = 0; run < 15; run++) {
+    const start = performance.now();
+    expect(lintUnknownTables(sql, tables, false, 500)).toHaveLength(500);
+    capped.push(performance.now() - start);
+  }
+  expect(lintUnknownTables(sql, tables).slice(0, 500)).toEqual(
+    lintUnknownTables(sql, tables, false, 500),
+  );
+  const p95Ms = percentile(capped, 0.95);
+  await reportScenario("sql-lint-marker-limit", {
+    unknownTables: 20_000,
+    markers: 500,
+    p95Ms,
+    budgets: { p95Ms: 15 },
+  });
+  expect(p95Ms).toBeLessThan(15);
 });

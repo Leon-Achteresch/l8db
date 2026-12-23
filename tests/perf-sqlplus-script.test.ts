@@ -314,3 +314,62 @@ test("a waiting statement becomes visible and cancellation publishes one stable 
   await Bun.sleep(100);
   expect(frames.length).toBe(finalUpdates);
 }, 10000);
+
+test("a 10,000-statement transaction batches its change log instead of copying it per statement", async () => {
+  const statements = 10_000;
+  const sql = Array.from(
+    { length: statements },
+    (_, index) => `INSERT INTO app.orders (id, note) VALUES (${index}, 'Notiz ${index}');`,
+  ).join("\n");
+  let updates = 0;
+  const unsubscribe = useTransactionStore.subscribe((state, previous) => {
+    if (state.transactions !== previous.transactions) updates++;
+  });
+  try {
+    const started = performance.now();
+    const outcome = await runSqlScript({
+      connection: postgres,
+      database: null,
+      sql,
+      mode: "new-transaction",
+    });
+    const durationMs = performance.now() - started;
+    const changes = useTransactionStore.getState().transactions[0]?.changes ?? [];
+    await reportScenario("script-transaction-change-log", {
+      statements,
+      durationMs,
+      storeUpdates: updates,
+      recordedChanges: changes.length,
+      budgets: { durationMs: 3000, storeUpdates: 40 },
+    });
+    expect(outcome.error).toBeNull();
+    expect(changes).toHaveLength(statements);
+    expect(changes[0].sql).toContain("VALUES (0,");
+    expect(changes.at(-1)?.sql).toContain(`VALUES (${statements - 1},`);
+    expect(new Set(changes.map((change) => change.id)).size).toBe(statements);
+    expect(updates).toBeLessThanOrEqual(40);
+    expect(durationMs).toBeLessThan(3000);
+  } finally {
+    unsubscribe();
+  }
+});
+
+test("recorded changes appear while a later statement is still running", async () => {
+  let executed = 0;
+  let visibleDuringWait = 0;
+  onExecute = async () => {
+    executed++;
+    if (executed !== 12) return;
+    await Bun.sleep(400);
+    visibleDuringWait = useTransactionStore.getState().transactions[0]?.changes.length ?? 0;
+  };
+  const outcome = await runSqlScript({
+    connection: postgres,
+    database: null,
+    sql: Array.from({ length: 12 }, (_, index) => `CREATE TABLE t${index} (id int);`).join("\n"),
+    mode: "new-transaction",
+  });
+  expect(outcome.error).toBeNull();
+  expect(visibleDuringWait).toBe(11);
+  expect(useTransactionStore.getState().transactions[0]?.changes).toHaveLength(12);
+});

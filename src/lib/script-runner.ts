@@ -76,7 +76,11 @@ import {
   executeWithTransactionChanges,
   refreshDatabaseChanges,
 } from "@/lib/transaction-sql-changes";
-import { getQueryTransaction, useTransactionStore } from "@/lib/transactions";
+import {
+  getQueryTransaction,
+  type TransactionChange,
+  useTransactionStore,
+} from "@/lib/transactions";
 
 const CONNECT_UNSUPPORTED =
   "CONNECT/DISCONNECT wird nicht unterstützt. Das Skript wurde angehalten, damit die folgenden Statements nicht im falschen Schema laufen.";
@@ -104,6 +108,8 @@ const BIND_TYPE =
 const MAX_SCRIPT_OUTPUT = 20_000;
 const OUTPUT_BATCH = 2000;
 const OUTPUT_ROUNDS = MAX_SCRIPT_OUTPUT / OUTPUT_BATCH;
+const CHANGE_FLUSH_MS = 250;
+const CHANGE_FLUSH_IDLE_FACTOR = 20;
 const SPOOL_EXTENSIONS = new Set(["lst", "log", "txt", "out"]);
 
 export interface ScriptRequest {
@@ -217,6 +223,48 @@ function createdObject(sql: string): { type: string; owner: string | null; name:
     owner: target.schema,
     name: target.object,
   };
+}
+
+function createChangeRecorder() {
+  let waiting: TransactionChange[] = [];
+  let target = "";
+  let nextFlushAt = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const flush = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    if (!waiting.length) return;
+    const batch = waiting;
+    waiting = [];
+    const started = performance.now();
+    useTransactionStore.setState((state) => ({
+      transactions: state.transactions.map((tx) =>
+        tx.txId === target ? { ...tx, changes: tx.changes.concat(batch) } : tx,
+      ),
+    }));
+    const finished = performance.now();
+    nextFlushAt =
+      finished + Math.max(CHANGE_FLUSH_MS, (finished - started) * CHANGE_FLUSH_IDLE_FACTOR);
+  };
+
+  const add = (txId: string, changes: Omit<TransactionChange, "id" | "timestamp">[]) => {
+    if (txId !== target) flush();
+    target = txId;
+    for (const change of changes)
+      waiting.push({ id: crypto.randomUUID(), timestamp: Date.now(), ...change });
+    const wait = nextFlushAt - performance.now();
+    if (wait <= 0) flush();
+    else timer ??= setTimeout(flush, wait);
+  };
+
+  const clear = (txId: string) => {
+    if (txId === target) waiting = [];
+    flush();
+    useTransactionStore.getState().clearChanges(txId);
+  };
+
+  return { add, flush, clear };
 }
 
 export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcome> {
@@ -376,6 +424,7 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
     spool: null as { path: string; mode: "CREATE" | "REPLACE" | "APPEND"; from: number } | null,
     lastObject: null as { type: string; owner: string | null; name: string } | null,
   };
+  const recorder = createChangeRecorder();
   try {
     if (mode === "new-transaction") {
       txId = (await ensureManagedTransaction(connection, database, { type: "query" })).txId;
@@ -448,15 +497,16 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
     const settle = async () => {
       const active = txId;
       if (!active) return;
+      recorder.flush();
       if (
         !useTransactionStore.getState().transactions.find((tx) => tx.txId === active)?.changes
           .length
       )
         return;
-      if (!(await pendingTransaction().catch(() => true)))
-        useTransactionStore.getState().clearChanges(active);
+      if (!(await pendingTransaction().catch(() => true))) recorder.clear(active);
     };
     const confirmCommit = async (active: string, always: boolean) => {
+      recorder.flush();
       const changes =
         useTransactionStore.getState().transactions.find((item) => item.txId === active)?.changes ??
         [];
@@ -476,7 +526,7 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
       }
       if (action === "COMMIT") await confirmCommit(active, true);
       await runManagedOperation(active, () => executeInTransaction(active, sql, internal));
-      useTransactionStore.getState().clearChanges(active);
+      recorder.clear(active);
       plus.uncommitted = 0;
     };
     const resolveStatus = (status: ExitStatus): { code: number; label: string } => {
@@ -515,6 +565,7 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
       const chosen: ExitAction = action ?? (plus.exitCommit ? "COMMIT" : "ROLLBACK");
       const active = txId;
       if (active) {
+        recorder.flush();
         await finishManagedTransaction(active, chosen === "COMMIT").catch((failure: unknown) =>
           /abgebrochen/.test(message(failure)) ? abort(failure) : Promise.reject(failure),
         );
@@ -1026,9 +1077,9 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
       changes: Awaited<ReturnType<typeof executeWithTransactionChanges>>["changes"],
     ) => {
       if (!isTransactionalStatement(sql, connection.kind)) return;
-      for (const change of [
+      recorder.add(active, [
         {
-          type: "query" as const,
+          type: "query",
           sql,
           rowsAffected: connection.kind === "dynamodb" ? null : result.rows_affected,
           planned: connection.kind === "dynamodb",
@@ -1038,13 +1089,7 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
             Number(result.rows_affected) > 0,
         },
         ...changes,
-      ]) {
-        useTransactionStore.getState().addChange(active, {
-          id: crypto.randomUUID(),
-          timestamp: Date.now(),
-          ...change,
-        });
-      }
+      ]);
     };
     const execute = async (entry: ScriptRunEntry, sql: string): Promise<QueryResult> => {
       const options = {
@@ -1184,7 +1229,7 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
             if (created) plus.lastObject = created;
           }
         }
-        if (txId && ddl) useTransactionStore.getState().clearChanges(txId);
+        if (txId && ddl) recorder.clear(txId);
         else if (txId && ends) await settle();
         if (txId && plus.autocommit && (plsql || isTransactionalStatement(sql, connection.kind))) {
           plus.uncommitted += 1;
@@ -1204,7 +1249,7 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
           plus.sqlcode = 0;
           entry.feedback = compileWarning(sql);
           for (const line of details) if (line.trim()) say(entry, "WARNING", line.trim());
-          if (txId) useTransactionStore.getState().clearChanges(txId);
+          if (txId) recorder.clear(txId);
           failure = null;
         } else {
           entry.status = "error";
@@ -1312,6 +1357,7 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
       progress.changed(tail);
     }
     progress.flush();
+    recorder.flush();
     const ran = entries.filter((entry) => entry.durationMs !== null);
     if (ran.length)
       useQueryHistoryStore.getState().record({
@@ -1326,7 +1372,7 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
     if (openTx && oracle && !exit) {
       const open = await pendingTransaction().catch(() => true);
       if (!open) {
-        useTransactionStore.getState().clearChanges(openTx);
+        recorder.clear(openTx);
         if (mode === "new-transaction") {
           await finishManagedTransaction(openTx, false).catch(() => undefined);
           txId = null;
@@ -1360,6 +1406,7 @@ export async function runSqlScript(request: ScriptRequest): Promise<ScriptOutcom
     return outcome;
   } catch (failure) {
     progress.cancelTimer();
+    recorder.flush();
     forget();
     if (txId) updateTask(jobId, { txId });
     finishTask(jobId, undefined, failure);
