@@ -13,6 +13,7 @@ export {
   FLAT_COMMENT_DIALECTS,
   runsOneStatementPerCall,
   splitSqlStatements,
+  splitSqlUntil,
   sqlToRun,
   statementAtOffset,
   statementAtOffsetDetailed,

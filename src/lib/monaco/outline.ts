@@ -1,5 +1,6 @@
 import * as monaco from "monaco-editor/editor/editor.api";
 import { parsePlsqlMembers } from "@/lib/plsql";
+import { modelText } from "./model-text";
 
 const outlineModels = new WeakSet<monaco.editor.ITextModel>();
 
@@ -11,7 +12,7 @@ for (const language of ["sql", "plsql"]) {
   monaco.languages.registerDocumentSymbolProvider(language, {
     provideDocumentSymbols: (model) => {
       if (!outlineModels.has(model)) return [];
-      return parsePlsqlMembers(model.getValue()).map((member) => {
+      return parsePlsqlMembers(modelText(model)).map((member) => {
         const range = new monaco.Range(
           member.line,
           1,

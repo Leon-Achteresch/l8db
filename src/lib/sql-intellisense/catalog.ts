@@ -1,7 +1,8 @@
-import type { ColumnInfo, TableInfo } from "@/lib/db";
+import type { ColumnInfo, FunctionInfo, TableInfo } from "@/lib/db";
 
 export const columnIndexes = new WeakMap<ColumnInfo[], Map<string, ColumnInfo[]>>();
 const relationIndexes = new WeakMap<TableInfo[], Map<string, TableInfo[]>>();
+const routineIndexes = new WeakMap<FunctionInfo[], Map<string, FunctionInfo[]>>();
 
 function groupByName<T>(
   entries: T[],
@@ -31,4 +32,10 @@ export function findRelation(tables: TableInfo[], name: string, schema: string |
   );
   const owner = schema?.toLowerCase();
   return owner ? matches?.find((table) => table.schema.toLowerCase() === owner) : matches?.[0];
+}
+
+export function routinesNamed(routines: FunctionInfo[], name: string): FunctionInfo[] {
+  return (
+    groupByName(routines, routineIndexes, (routine) => routine.name).get(name.toLowerCase()) ?? []
+  );
 }

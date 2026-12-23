@@ -14,6 +14,7 @@ import {
 } from "@/lib/sql-format-options";
 import { formatSqlInWorker } from "@/lib/sql-format-runner";
 import { splitSqlStatements, statementAtOffset } from "@/lib/sql-statements";
+import { modelText } from "./model-text";
 
 export function activeConnectionKind(): DatabaseKind | null {
   const { connections, activeId } = useConnectionsStore.getState();
@@ -114,7 +115,7 @@ for (const lang of ["sql", "plsql"]) {
     provideOnTypeFormattingEdits(model, position, _ch, _options, token) {
       const offset = model.getOffsetAt(position);
       const statement = statementAtOffset(
-        model.getValue(),
+        modelText(model),
         offset - 1,
         activeConnectionKind() ?? undefined,
       );
@@ -132,7 +133,7 @@ for (const lang of ["sql", "plsql"]) {
   monaco.languages.registerDefinitionProvider(lang, {
     provideDefinition(model, position) {
       const offset = model.getOffsetAt(position);
-      const pair = plsqlBlockPairs(model.getValue()).find(
+      const pair = plsqlBlockPairs(modelText(model)).find(
         (p) => p.close.start <= offset && offset <= p.close.end,
       );
       if (!pair) return null;

@@ -1,6 +1,7 @@
 import type { SqlMarker } from "../sql-diagnostics/markers";
 import { lintPlsql } from "../sql-diagnostics/plsql-lint";
 import { type SqlFoldRange, sqlFoldingRanges } from "../sql-folding";
+import { modelText } from "./model-text";
 
 export const SQL_WORKER_MIN_CHARS = 200_000;
 export const SQL_ANALYSIS_IDLE_MS = 30_000;
@@ -22,22 +23,49 @@ function analyze<K extends AnalysisKind>(kind: K, text: string): Analyses[K] {
   return (kind === "lint" ? lintPlsql(text) : sqlFoldingRanges(text)) as Analyses[K];
 }
 
+interface AnalysisJob {
+  id: number;
+  kind: AnalysisKind;
+  text: string;
+  stale: () => boolean;
+  resolve: (result: unknown) => void;
+}
+
+const isNeverStale = () => false;
+
 let analysisWorker: Worker | null = null;
 let nextAnalysisId = 0;
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
-const pendingAnalyses = new Map<
-  number,
-  { resolve: (result: unknown) => void; fallback: () => void }
->();
+let activeJob: AnalysisJob | null = null;
+let waitingJobs: AnalysisJob[] = [];
 
-function endWhenIdle(worker: Worker) {
-  if (pendingAnalyses.size > 0) return;
+function endWhenIdle() {
   clearTimeout(idleTimer);
+  if (!analysisWorker) return;
   idleTimer = setTimeout(() => {
-    if (analysisWorker !== worker || pendingAnalyses.size > 0) return;
-    worker.terminate();
+    analysisWorker?.terminate();
     analysisWorker = null;
   }, SQL_ANALYSIS_IDLE_MS);
+}
+
+function runNextJob() {
+  while (!activeJob) {
+    const job = waitingJobs.shift();
+    if (!job) return endWhenIdle();
+    if (job.stale()) {
+      job.resolve(null);
+      continue;
+    }
+    clearTimeout(idleTimer);
+    try {
+      analysisWorker ??= startWorker();
+      activeJob = job;
+      analysisWorker.postMessage({ id: job.id, kind: job.kind, text: job.text });
+    } catch {
+      activeJob = null;
+      job.resolve(analyze(job.kind, job.text));
+    }
+  }
 }
 
 function startWorker(): Worker {
@@ -45,68 +73,65 @@ function startWorker(): Worker {
     type: "module",
   });
   worker.onmessage = (event: MessageEvent<{ id: number; result: unknown }>) => {
-    const pending = pendingAnalyses.get(event.data.id);
-    if (!pending) return;
-    pendingAnalyses.delete(event.data.id);
-    pending.resolve(event.data.result);
-    endWhenIdle(worker);
+    const job = activeJob;
+    if (job?.id !== event.data.id) return;
+    activeJob = null;
+    job.resolve(event.data.result);
+    runNextJob();
   };
   worker.onerror = () => {
     if (analysisWorker !== worker) return;
     worker.terminate();
     analysisWorker = null;
-    const failed = [...pendingAnalyses.values()];
-    pendingAnalyses.clear();
-    for (const pending of failed) pending.fallback();
+    const failed = activeJob ? [activeJob, ...waitingJobs] : waitingJobs;
+    activeJob = null;
+    waitingJobs = [];
+    for (const job of failed) job.resolve(job.stale() ? null : analyze(job.kind, job.text));
   };
   return worker;
+}
+
+function analyzeUnlessStale<K extends AnalysisKind>(
+  kind: K,
+  text: string,
+  stale: () => boolean,
+): Analyses[K] | Promise<Analyses[K] | null> {
+  if (text.length < SQL_WORKER_MIN_CHARS || typeof Worker === "undefined")
+    return analyze(kind, text);
+  return new Promise((resolve) => {
+    waitingJobs.push({
+      id: ++nextAnalysisId,
+      kind,
+      text,
+      stale,
+      resolve: (result) => resolve(result as Analyses[K] | null),
+    });
+    runNextJob();
+  });
 }
 
 export function analyzeSql<K extends AnalysisKind>(
   kind: K,
   text: string,
 ): Analyses[K] | Promise<Analyses[K]> {
-  if (text.length < SQL_WORKER_MIN_CHARS || typeof Worker === "undefined")
-    return analyze(kind, text);
-  clearTimeout(idleTimer);
-  let worker: Worker;
-  try {
-    analysisWorker ??= startWorker();
-    worker = analysisWorker;
-  } catch {
-    return analyze(kind, text);
-  }
-  const id = ++nextAnalysisId;
-  return new Promise((resolve) => {
-    pendingAnalyses.set(id, {
-      resolve: (result) => resolve(result as Analyses[K]),
-      fallback: () => resolve(analyze(kind, text)),
-    });
-    try {
-      worker.postMessage({ id, kind, text });
-    } catch {
-      pendingAnalyses.delete(id);
-      resolve(analyze(kind, text));
-      endWhenIdle(worker);
-    }
-  });
+  return analyzeUnlessStale(kind, text, isNeverStale) as Analyses[K] | Promise<Analyses[K]>;
 }
 
 export function lintPlsqlModel(model: AnalyzedModel): SqlMarker[] | Promise<SqlMarker[] | null> {
   const version = model.getVersionId();
-  const markers = analyzeSql("lint", model.getValue());
+  const stale = () => model.isDisposed() || model.getVersionId() !== version;
+  const markers = analyzeUnlessStale("lint", modelText(model), stale);
   if (!(markers instanceof Promise)) return markers;
-  return markers.then((result) =>
-    model.isDisposed() || model.getVersionId() !== version ? null : result,
-  );
+  return markers.then((result) => (stale() ? null : result));
 }
 
 export function foldSqlModel(
-  model: Pick<AnalyzedModel, "getValue">,
+  model: Pick<AnalyzedModel, "getValue" | "getVersionId">,
   token: { isCancellationRequested: boolean },
 ): SqlFoldRange[] | null | Promise<SqlFoldRange[] | null> {
-  if (token.isCancellationRequested) return null;
-  const ranges = analyzeSql("fold", model.getValue());
+  const stale = () => token.isCancellationRequested;
+  if (stale()) return null;
+  const ranges = analyzeUnlessStale("fold", modelText(model), stale);
   if (!(ranges instanceof Promise)) return ranges;
-  return ranges.then((result) => (token.isCancellationRequested ? null : result));
+  return ranges.then((result) => (stale() ? null : result));
 }

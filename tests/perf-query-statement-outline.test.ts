@@ -44,8 +44,10 @@ test("outline retention is bounded while oversized scripts remain fully availabl
 test("3000-statement navigator reuses its bounded outline across repeated tab switches", async () => {
   const sql = Array.from({ length: 3000 }, (_, index) => `SELECT ${index} AS value;`).join("\n");
   const cache = new QueryStatementOutlineCache();
+  let revision = 0;
   const baseline = await measureScenario(() => {
-    const visible = new QueryStatementOutlineCache().read(sql, "postgres").slice(0, 40);
+    const fresh = `${sql}\n-- ${revision++}`;
+    const visible = new QueryStatementOutlineCache().read(fresh, "postgres").slice(0, 40);
     for (const entry of visible) entry.summary;
   });
   const entries = cache.read(sql, "postgres");
@@ -210,18 +212,21 @@ test("the blank-line option keeps statement-at-cursor latency on a 5000-statemen
   const { statementAtOffset } = await import("../src/lib/sql-statements");
   const sql = oracleScript(5000);
   const offset = Math.floor(sql.length / 2);
+  let revision = 0;
+  const fresh = (text: string) => `-- ${String(revision++).padStart(6, "0")}\n${text}`;
+  const shift = fresh("").length;
   const plain = await measureScenario(() => {
-    statementAtOffset(sql, offset, "oracle");
+    statementAtOffset(fresh(sql), offset + shift, "oracle");
   });
   const blank = await measureScenario(() => {
-    statementAtOffset(sql, offset, "oracle", { blankLines: true });
+    statementAtOffset(fresh(sql), offset + shift, "oracle", { blankLines: true });
   });
   const outline = await measureScenario(() => {
-    new QueryStatementOutlineCache().read(sql, "oracle", true);
+    new QueryStatementOutlineCache().read(fresh(sql), "oracle", true);
   });
   const closed = `${sql}${"\n/\n".repeat(2000)}`;
   const trailing = await measureScenario(() => {
-    statementAtOffset(closed, closed.length, "oracle");
+    statementAtOffset(fresh(closed), closed.length + shift, "oracle");
   });
   const cache = new QueryStatementOutlineCache();
   const entries = cache.read(sql, "oracle", true);

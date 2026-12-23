@@ -316,12 +316,213 @@ export interface SqlSplitOptions {
   slashRuns?: boolean;
 }
 
+interface CachedSplit {
+  sql: string;
+  dialect: string | undefined;
+  mode: number;
+  result: SqlSplitResult;
+  restartable: boolean[];
+}
+
+interface SplitRange {
+  from: number;
+  resumeFrom: number;
+  resumeAt: (index: number) => boolean;
+  restartable: boolean[];
+}
+
+const SPLIT_CACHE_MIN_CHARS = 10_000;
+const SPLIT_CACHE_ENTRIES = 4;
+const SPLIT_CACHE_IDLE_MS = 10_000;
+const WHOLE_SCRIPT_DIALECTS = new Set(["mssql", "redis", "mongodb", "convex", "elasticsearch"]);
+const splitCache: WeakRef<CachedSplit>[] = [];
+let latestSplit: CachedSplit | null = null;
+let releaseTimer: ReturnType<typeof setTimeout> | undefined;
+
+function keepWhileTyping(entry: CachedSplit) {
+  latestSplit = entry;
+  clearTimeout(releaseTimer);
+  releaseTimer = setTimeout(() => {
+    latestSplit = null;
+  }, SPLIT_CACHE_IDLE_MS);
+}
+
+function splitMode(dialect: string | undefined, options: SqlSplitOptions): number {
+  return (options.blankLines ? 1 : 0) | (options.slashRuns && dialect === "oracle" ? 2 : 0);
+}
+
+function* cachedEntries(
+  dialect: string | undefined,
+  mode: number,
+): Generator<CachedSplit, undefined> {
+  if (latestSplit?.dialect === dialect && latestSplit?.mode === mode) yield latestSplit;
+  for (const ref of splitCache) {
+    const entry = ref.deref();
+    if (entry && entry !== latestSplit && entry.dialect === dialect && entry.mode === mode)
+      yield entry;
+  }
+  return undefined;
+}
+
+function cachedSplit(
+  sql: string,
+  dialect: string | undefined,
+  options: SqlSplitOptions,
+): SqlSplitResult | null {
+  if (sql.length < SPLIT_CACHE_MIN_CHARS) return null;
+  const mode = splitMode(dialect, options);
+  for (const entry of cachedEntries(dialect, mode)) if (entry.sql === sql) return entry.result;
+  return null;
+}
+
 export function splitSqlStatements(
   sql: string,
   dialect?: string,
   options: SqlSplitOptions = {},
 ): SqlSplitResult {
-  return splitSqlInternal(sql, dialect, options, -1);
+  if (sql.length < SPLIT_CACHE_MIN_CHARS) return splitSqlInternal(sql, dialect, options, -1);
+  const cached = cachedSplit(sql, dialect, options);
+  if (cached) return cached;
+  const mode = splitMode(dialect, options);
+  const entry = splitEdited(sql, dialect, options, mode) ?? splitFresh(sql, dialect, options, mode);
+  keepWhileTyping(entry);
+  splitCache.unshift(new WeakRef(entry));
+  if (splitCache.length > SPLIT_CACHE_ENTRIES) splitCache.length = SPLIT_CACHE_ENTRIES;
+  return entry.result;
+}
+
+function splitFresh(
+  sql: string,
+  dialect: string | undefined,
+  options: SqlSplitOptions,
+  mode: number,
+): CachedSplit {
+  const restartable: boolean[] = [];
+  const range: SplitRange | undefined = WHOLE_SCRIPT_DIALECTS.has(dialect ?? "")
+    ? undefined
+    : {
+        from: 0,
+        resumeFrom: Number.POSITIVE_INFINITY,
+        resumeAt: () => false,
+        restartable,
+      };
+  const result = splitSqlInternal(sql, dialect, options, -1, range);
+  return { sql, dialect, mode, result, restartable };
+}
+
+function commonPrefix(a: string, b: string): number {
+  let low = 0;
+  let high = Math.min(a.length, b.length);
+  while (low < high) {
+    const mid = (low + high + 1) >>> 1;
+    if (a.slice(low, mid) === b.slice(low, mid)) low = mid;
+    else high = mid - 1;
+  }
+  return low;
+}
+
+function commonSuffix(a: string, b: string, max: number): number {
+  let low = 0;
+  let high = max;
+  while (low < high) {
+    const mid = (low + high + 1) >>> 1;
+    if (a.slice(a.length - mid, a.length - low) === b.slice(b.length - mid, b.length - low))
+      low = mid;
+    else high = mid - 1;
+  }
+  return low;
+}
+
+function firstFrom(list: SqlStatement[], position: number): number {
+  let low = 0;
+  let high = list.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (list[mid].start < position) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+function appendMoved(
+  out: SqlStatement[],
+  sql: string,
+  list: SqlStatement[],
+  from: number,
+  to: number,
+  delta: number,
+): void {
+  for (let i = from; i < to; i++) {
+    const start = list[i].start + delta;
+    const end = list[i].end + delta;
+    out.push({ text: sql.slice(start, end), start, end });
+  }
+}
+
+function splitEdited(
+  sql: string,
+  dialect: string | undefined,
+  options: SqlSplitOptions,
+  mode: number,
+): CachedSplit | null {
+  if (WHOLE_SCRIPT_DIALECTS.has(dialect ?? "")) return null;
+  const previous = cachedEntries(dialect, mode).next().value;
+  if (!previous) return null;
+  const prefix = commonPrefix(previous.sql, sql);
+  const shorter = Math.min(previous.sql.length, sql.length);
+  const suffix = commonSuffix(previous.sql, sql, shorter - prefix);
+  if (prefix + suffix < sql.length / 2) return null;
+  const { statements, commands, unterminated } = previous.result;
+  const delta = sql.length - previous.sql.length;
+  let first = firstFrom(statements, prefix + 1) - 1;
+  while (first >= 0 && !previous.restartable[first]) first -= 1;
+  const from = first < 0 ? 0 : statements[first].start;
+  const kept = Math.max(0, first);
+  const resumeFrom = sql.length - suffix;
+  let resumed = -1;
+  const range: SplitRange = {
+    from,
+    resumeFrom,
+    resumeAt: (index) => {
+      const at = firstFrom(statements, index - delta);
+      if (statements[at]?.start !== index - delta || !previous.restartable[at]) return false;
+      if (sql.lastIndexOf("\n", index - 1) < resumeFrom) return false;
+      resumed = at;
+      return true;
+    },
+    restartable: previous.restartable.slice(0, kept),
+  };
+  const middle = splitSqlInternal(sql, dialect, options, -1, range);
+  const result: SqlSplitResult = {
+    statements: [],
+    commands: [],
+    unterminated: resumed < 0 ? middle.unterminated : unterminated,
+  };
+  appendMoved(result.statements, sql, statements, 0, kept, 0);
+  for (const statement of middle.statements) result.statements.push(statement);
+  appendMoved(result.commands, sql, commands, 0, firstFrom(commands, from), 0);
+  for (const command of middle.commands) result.commands.push(command);
+  let { restartable } = range;
+  if (resumed >= 0) {
+    const rest = firstFrom(commands, statements[resumed].start);
+    appendMoved(result.statements, sql, statements, resumed, statements.length, delta);
+    appendMoved(result.commands, sql, commands, rest, commands.length, delta);
+    restartable = restartable.concat(previous.restartable.slice(resumed));
+  }
+  return { sql, dialect, mode, result, restartable };
+}
+
+export function splitSqlUntil(
+  sql: string,
+  offset: number,
+  dialect?: string,
+  options: SqlSplitOptions = {},
+): SqlSplitResult {
+  if (dialect === "mssql") return splitSqlStatements(sql, dialect, options);
+  return (
+    cachedSplit(sql, dialect, options) ??
+    splitSqlInternal(sql, dialect, options, Math.max(0, offset))
+  );
 }
 
 function splitSqlInternal(
@@ -329,6 +530,7 @@ function splitSqlInternal(
   dialect: string | undefined,
   options: SqlSplitOptions,
   stopAfter: number,
+  range?: SplitRange,
 ): SqlSplitResult {
   const blankLines = options.blankLines === true;
   if (dialect === "redis") {
@@ -361,8 +563,9 @@ function splitSqlInternal(
   const statements: SqlStatement[] = [];
   const commands: SqlStatement[] = [];
   const length = sql.length;
-  let index = 0;
+  let index = range?.from ?? 0;
   let segmentStart = -1;
+  let segmentRestartable = false;
   let hasCode = false;
   let unterminated = false;
   let plsql = false;
@@ -394,6 +597,7 @@ function splitSqlInternal(
     let done = false;
     if (end > segmentStart) {
       statements.push({ text: sql.slice(segmentStart, end), start: segmentStart, end });
+      range?.restartable.push(segmentRestartable);
       if (canStopEarly && end >= stopAfter) done = true;
     }
     segmentStart = -1;
@@ -466,6 +670,13 @@ function splitSqlInternal(
       if (canStopEarly && index > stopAfter) {
         stoppedEarly = true;
         break;
+      }
+      if (range) {
+        segmentRestartable = delimiter === ";" && !executable && !awaitingSlash;
+        if (segmentRestartable && index >= range.resumeFrom && range.resumeAt(index)) {
+          stoppedEarly = true;
+          break;
+        }
       }
       segmentStart = index;
     }
@@ -935,7 +1146,7 @@ function splitSqlInternal(
 
 const MSSQL_BATCH_START =
   /^(?:CREATE\s+(?:OR\s+ALTER\s+)?|ALTER\s+)(?:PROC|PROCEDURE|FUNCTION|TRIGGER|VIEW|SCHEMA)\b/i;
-const MSSQL_SINGLE_QUOTES = /'(?:[^']|'')*'/g;
+const MSSQL_SINGLE_QUOTES = /'[^']*'/g;
 const MSSQL_BRACKETS = /\[[^\]]*\]/g;
 const MSSQL_LINE_COMMENTS = /--.*$/gm;
 const MSSQL_BLOCK_COMMENTS = /\/\*[\s\S]*?\*\//g;
@@ -1067,7 +1278,7 @@ export function statementAtOffsetDetailed(
   options: SqlSplitOptions = {},
 ): OffsetMatch | null {
   const position = Math.max(0, Math.min(offset, sql.length));
-  const split = splitSqlInternal(sql, dialect, options, position);
+  const split = splitSqlUntil(sql, position, dialect, options);
   const stmtHit = findInSorted(split.statements, position);
   const cmdHit = split.commands.length
     ? findInSorted(split.commands, position)

@@ -13,6 +13,7 @@ import {
   monaco,
   showSqlError,
 } from "@/lib/monaco";
+import { modelText } from "@/lib/monaco/model-text";
 import { useEditorKeymap } from "@/lib/monaco/use-editor-keymap";
 import { useRevealLine } from "@/lib/monaco/use-reveal-line";
 import { attachSqlIntellisense } from "@/lib/monaco-intellisense";
@@ -205,21 +206,22 @@ export function QueryEditorPane({
       });
     });
 
+    const currentText = () => {
+      const model = editor.getModel();
+      return model ? modelText(model) : "";
+    };
     let lintTimer: ReturnType<typeof setTimeout> | null = null;
     const changeSub = editor.onDidChangeModelContent(() => {
       if (!suppressPublishRef.current) {
         const lazyChange = onLazyChangeRef.current;
         if (lazyChange) {
-          const read = lazyRead(
-            () => editor.getValue(),
-            (text) => {
-              lastEmittedValueRef.current = text;
-            },
-          );
+          const read = lazyRead(currentText, (text) => {
+            lastEmittedValueRef.current = text;
+          });
           pendingReadsRef.current.content = read;
           lazyChange(read);
         } else {
-          const nextValue = editor.getValue();
+          const nextValue = currentText();
           lastEmittedValueRef.current = nextValue;
           onChangeRef.current?.(nextValue);
         }

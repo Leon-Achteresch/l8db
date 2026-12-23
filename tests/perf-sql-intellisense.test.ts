@@ -496,3 +496,69 @@ test("large PostgreSQL and Oracle catalogs build in interruptible slices and reu
     expect(retained).toBeLessThan(4 * 1024 * 1024);
   }
 }, 30000);
+
+test("keystrokes stay below one frame with 5,000 tables and 250,000 columns", async () => {
+  const usedMb = () => {
+    Bun.gc(true);
+    return heapSize() / 1_048_576;
+  };
+  const tables: TableInfo[] = Array.from({ length: 5000 }, (_, index) => ({
+    schema: `schema_${index % 20}`,
+    name: `table_${index}_${["orders", "customers", "items"][index % 3]}`,
+  }));
+  const columns: ColumnInfo[] = tables.flatMap((info, index) =>
+    Array.from({ length: 50 }, (_, column) => ({
+      schema: info.schema,
+      table: info.name,
+      name: column < 3 ? ["id", "created_at", "status"][column] : `col_${index}_${column}`,
+      data_type: "text",
+    })),
+  );
+  const registry: SqlObjectRegistry = {
+    schemas: [],
+    tables,
+    views: [],
+    columns,
+    functions: [],
+    procedures: [],
+    dialect: "postgres",
+  };
+  const snippets = [{ shortcut: "sel", name: "Select", body: "SELECT 1" }];
+  const query = "SELECT o.id FROM schema_1.table_1_customers o WHERE ";
+  const before = usedMb();
+  prepareCompletions(registry);
+  const words = ["c", "cu", "cus", "cust", "customer", "xyzq", "t1o", "created"];
+  const runs: Record<string, number> = {};
+  for (const word of words) {
+    const typed = await measureScenario(() => {
+      const items = suggestCompletions(registry, query + word, query + word, snippets);
+      expect(limitMatches(items, word, 300).items.length).toBeLessThanOrEqual(300);
+    }, 15);
+    runs[word] = typed.p95Ms;
+  }
+  const retainedMb = usedMb() - before;
+  const slowestP95Ms = Math.max(...Object.values(runs));
+  await reportScenario("completion-250k-columns", {
+    tables: tables.length,
+    columns: columns.length,
+    keystrokeP95Ms: runs,
+    retainedMb,
+    budgets: { slowestP95Ms: 16, retainedMb: 45 },
+  });
+  expect(slowestP95Ms).toBeLessThan(16);
+  expect(retainedMb).toBeLessThan(45);
+  const items = suggestCompletions(registry, query, query, snippets);
+  expect(suggestCompletions(registry, query, query, snippets)).toBe(items);
+  expect(items.findLast((item) => item.label === "created_at")).toMatchObject({
+    kind: "column",
+    detail: "text · 4999 Tabellen",
+    insertText: "created_at",
+  });
+});
+
+test("identifiers whose lower case is longer than the original do not break completion", () => {
+  const items = [{ label: "xİ" }, { label: "İstanbul" }, { label: "\u212Aelvin" }];
+  expect(limitMatches(items, "i", 10).items).toEqual([{ label: "xİ" }, { label: "İstanbul" }]);
+  expect(limitMatches([{ label: "İx" }, ...items], "x", 10).items).toEqual([{ label: "xİ" }]);
+  expect(limitMatches(items, "k", 10).items).toEqual([{ label: "\u212Aelvin" }]);
+});

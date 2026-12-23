@@ -1,8 +1,11 @@
 import { monaco, overflowWidgetsDomNode } from "@/lib/monaco";
 import { activeConnectionKind } from "@/lib/monaco/format";
+import { modelText } from "@/lib/monaco/model-text";
 import { lintUnknownTables } from "@/lib/sql-lint";
 
 import type { SchemaRegistry } from "./types";
+
+const MAX_LINT_MARKERS = 500;
 
 export function themeFor(resolved: string | undefined): string {
   return resolved === "dark" ? "l8db-dark" : "l8db-light";
@@ -16,7 +19,12 @@ export function refreshLintMarkers(
   if (!model) return;
   const findings =
     model.getLanguageId() === "sql"
-      ? lintUnknownTables(model.getValue(), registry.tables, activeConnectionKind() === "oracle")
+      ? lintUnknownTables(
+          modelText(model),
+          registry.tables,
+          activeConnectionKind() === "oracle",
+          MAX_LINT_MARKERS,
+        )
       : [];
   monaco.editor.setModelMarkers(
     model,

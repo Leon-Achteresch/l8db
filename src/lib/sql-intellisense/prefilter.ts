@@ -1,3 +1,5 @@
+import { letterBits, type SearchMask } from "./search-mask";
+
 function isAsciiAlnum(code: number): boolean {
   return (code >= 97 && code <= 122) || (code >= 65 && code <= 90) || (code >= 48 && code <= 57);
 }
@@ -13,7 +15,7 @@ function isWordStart(text: string, index: number): boolean {
     }
   }
   const previous = text[index - 1];
-  const current = text[index];
+  const current = text[index] ?? "";
   return (
     !/[a-z0-9]/i.test(previous) ||
     (previous === previous.toLowerCase() && current !== current.toLowerCase())
@@ -22,17 +24,6 @@ function isWordStart(text: string, index: number): boolean {
 
 export function mayMatchWord(candidate: string, word: string): boolean {
   return matchesLower(candidate, candidate.toLowerCase(), word.toLowerCase());
-}
-
-const lowered = new WeakMap<object, string>();
-
-function lowerCandidate(item: { label: string; filterText?: string }): string {
-  let text = lowered.get(item);
-  if (text === undefined) {
-    text = (item.filterText ?? item.label).toLowerCase();
-    lowered.set(item, text);
-  }
-  return text;
 }
 
 function matchesLower(candidate: string, text: string, pattern: string): boolean {
@@ -61,13 +52,17 @@ export function limitMatches<T extends { label: string; filterText?: string }>(
   const cap = Math.max(0, limit);
   if (!word) return { items: items.slice(0, cap), truncated: items.length > cap };
   const prefix = word.toLowerCase();
+  const letters = letterBits(prefix);
+  const initial = letterBits(prefix[0]);
   const matching: T[] = [];
   const prefixMatches: T[] = [];
   const otherMatches: T[] = [];
   let count = 0;
-  for (const item of items) {
+  for (const item of items as (T & Partial<SearchMask>)[]) {
+    if (item.letters !== undefined && (item.letters & letters) !== letters) continue;
+    if (item.starts !== undefined && (item.starts & initial) === 0) continue;
     const candidate = item.filterText ?? item.label;
-    const text = lowerCandidate(item);
+    const text = candidate.toLowerCase();
     const startsWithWord = text.startsWith(prefix);
     if (!startsWithWord && !matchesLower(candidate, text, prefix)) continue;
     count++;
