@@ -38,7 +38,13 @@ async function open(theme: "dark" | "light" = "dark"): Promise<Page> {
 
 async function openHistory(page: Page) {
   await page.goto(`${base}/tables/public/table_0000`);
-  await page.getByRole("tab", { name: "Zeitreise" }).click();
+  await page.getByRole("tab", { name: "Daten", exact: true }).waitFor();
+  expect(await page.getByRole("tab", { name: "Zeitreise" }).count()).toBe(0);
+  await page.getByRole("button", { name: "Objekt", exact: true }).click();
+  const entry = page.getByRole("menuitem", { name: "Zeitreise" });
+  await entry.waitFor();
+  await page.screenshot({ path: "test-artifacts/browser/table-history-menu.png" });
+  await entry.click();
   await page.getByLabel("Name des Schnappschusses").waitFor();
 }
 

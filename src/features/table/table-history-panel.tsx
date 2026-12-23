@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { errorMessageOf } from "@/lib/error-details";
-import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { formatBytes } from "@/lib/storage-usage";
 import { CURRENT_STATE } from "@/lib/table-history";
 import { SnapshotDiffView } from "./table-history-panel/snapshot-diff-view";
@@ -18,7 +17,6 @@ interface Props {
 }
 
 export function TableHistoryPanel({ schema, table, hasPrimaryKey }: Props) {
-  const { ref } = useNewFeatureVisibility<HTMLDivElement>("table.history");
   const history = useTableHistory(schema, table);
   const [name, setName] = useState("");
   const [baseId, setBaseId] = useState<string | null>(null);
@@ -29,10 +27,7 @@ export function TableHistoryPanel({ schema, table, hasPrimaryKey }: Props) {
 
   if (!hasPrimaryKey && !list.isLoading && snapshots.length === 0) {
     return (
-      <div
-        ref={ref}
-        className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center"
-      >
+      <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
         <HistoryIcon className="size-6 text-muted-foreground" />
         <p className="text-sm font-medium">Kein Primärschlüssel</p>
         <p className="max-w-sm text-sm text-muted-foreground">
@@ -43,7 +38,7 @@ export function TableHistoryPanel({ schema, table, hasPrimaryKey }: Props) {
   }
 
   return (
-    <div ref={ref} className="flex min-h-0 flex-1 overflow-hidden">
+    <div className="flex min-h-0 flex-1 overflow-hidden">
       <aside className="flex w-72 shrink-0 flex-col bg-muted/30" aria-label="Schnappschüsse">
         <form
           className="flex items-center gap-1.5 p-3"

@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { PencilIcon, SettingsIcon, TrashIcon, WrenchIcon } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -22,6 +22,7 @@ interface ObjectAdminMenuProps {
   name: string;
   objectType: ObjectAdminType;
   showAlter?: boolean;
+  children?: ReactNode;
 }
 
 export function ObjectAdminMenu({
@@ -29,6 +30,7 @@ export function ObjectAdminMenu({
   name,
   objectType,
   showAlter = true,
+  children,
 }: ObjectAdminMenuProps) {
   const connection = useActiveConnection();
   const navigate = useNavigate();
@@ -82,6 +84,7 @@ export function ObjectAdminMenu({
               Struktur ändern…
             </DropdownMenuItem>
           )}
+          {children}
           <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" onClick={() => setDropOpen(true)}>
             <TrashIcon className="size-3.5" />

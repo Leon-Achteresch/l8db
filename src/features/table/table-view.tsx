@@ -88,6 +88,8 @@ export function TableView(props: TableViewProps) {
     fullExportSource,
     handleExport,
     setDetailTab,
+    openHistory,
+    canOpenHistory,
     filter,
     filterRaw,
     sorting,
@@ -232,6 +234,8 @@ export function TableView(props: TableViewProps) {
           {unlogged ? <UnloggedTableBadge key={stateKey} /> : null}
           {mergeEngine && <ClickhouseMergeEngineBadge key={stateKey} context={mergeEngine} />}
           <TableToolbarActions
+            openHistory={openHistory}
+            canOpenHistory={canOpenHistory}
             extensionActions={extensionActions}
             connection={connection}
             database={database}

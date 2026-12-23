@@ -20,6 +20,7 @@ export const TABLE_DETAIL_TABS: {
   label: string;
   entity?: "table" | "view";
   capability?: keyof Capabilities;
+  onDemand?: boolean;
 }[] = [
   { id: "data", label: "Daten" },
   { id: "columns", label: "Spalten" },
@@ -29,7 +30,13 @@ export const TABLE_DETAIL_TABS: {
   { id: "constraints", label: "Einschränkungen", entity: "table", capability: "constraints" },
   { id: "rls", label: "RLS", entity: "table", capability: "rls" },
   { id: "partitions", label: "Partitionen", entity: "table", capability: "partitions" },
-  { id: "history", label: "Zeitreise", entity: "table", capability: "table_snapshots" },
+  {
+    id: "history",
+    label: "Zeitreise",
+    entity: "table",
+    capability: "table_snapshots",
+    onDemand: true,
+  },
   { id: "grants", label: "Rechte", capability: "object_grants" },
   { id: "used-by", label: "Verwendet von", capability: "used_by" },
   { id: "performance", label: "Leistung" },
@@ -46,6 +53,16 @@ export function availableTableDetailTabs(isView: boolean, caps: Capabilities, ea
   ).map((tab) =>
     tab.id === "columns" && caps.terms ? { ...tab, label: caps.terms.columns } : tab,
   );
+}
+
+export const CONFIGURABLE_TABLE_DETAIL_TABS = TABLE_DETAIL_TABS.filter((tab) => !tab.onDemand);
+
+export function visibleTableDetailTabs(
+  tabs: typeof TABLE_DETAIL_TABS,
+  hidden: TableDetailTab[],
+  selected: string,
+) {
+  return tabs.filter((tab) => (tab.onDemand ? tab.id === selected : !hidden.includes(tab.id)));
 }
 
 export function resolveTableDetailTab(
