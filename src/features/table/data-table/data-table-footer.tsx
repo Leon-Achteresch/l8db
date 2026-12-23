@@ -126,7 +126,7 @@ export const DataTableFooter = memo(function DataTableFooter({
           </span>
         )}
       </div>
-      <div className="flex items-center justify-end gap-1.5">
+      <div className="flex min-h-6 items-center justify-end gap-1.5">
         {onRefresh && (
           <button
             type="button"
