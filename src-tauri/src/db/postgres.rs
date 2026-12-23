@@ -418,6 +418,20 @@ impl PostgresAdapter {
         super::execution::postgres(client, &self.ssl, None, future).await
     }
 
+    fn cap_stop<'a>(&'a self, sql: &'a str, capped: bool) -> Option<CapStop<'a>> {
+        let stoppable = capped
+            && sql.len() <= CAP_STOP_SQL_BYTES
+            && single_read_statement(sql)
+            && !super::mentions_word(sql, &["insert", "update", "delete", "merge"]);
+        stoppable.then(|| CapStop {
+            config: &self.config,
+            ssl: &self.ssl,
+            sql,
+            grace: CAP_GRACE,
+            requested: Default::default(),
+        })
+    }
+
     async fn timed<F, T>(&self, token: tokio_postgres::CancelToken, future: F) -> Result<T, String>
     where
         F: std::future::Future<Output = Result<T, String>>,
@@ -1048,7 +1062,7 @@ impl SimpleResult {
         self.rows_affected = Some(count);
     }
 
-    pub(crate) fn push(&mut self, message: SimpleQueryMessage) {
+    pub(crate) fn push(&mut self, message: SimpleQueryMessage) -> bool {
         match message {
             SimpleQueryMessage::RowDescription(columns) => {
                 self.describe(columns.iter().map(|c| c.name().to_string()).collect())
@@ -1058,10 +1072,10 @@ impl SimpleResult {
                     self.describe(row.columns().iter().map(|c| c.name().to_string()).collect());
                 }
                 if !self.collecting || self.full() {
-                    return;
+                    return self.collecting;
                 }
                 let Some(columns) = &self.columns else {
-                    return;
+                    return false;
                 };
                 let mut object = serde_json::Map::with_capacity(columns.len());
                 for (index, column) in columns.iter().enumerate() {
@@ -1078,6 +1092,7 @@ impl SimpleResult {
             SimpleQueryMessage::CommandComplete(count) => self.complete(count),
             _ => {}
         }
+        false
     }
 
     pub(crate) fn finish(self, start: std::time::Instant) -> QueryResult {
@@ -1095,18 +1110,113 @@ pub(crate) async fn run_simple_query(
     client: &tokio_postgres::Client,
     sql: &str,
 ) -> Result<QueryResult, String> {
+    run_capped_query(client, sql, None).await
+}
+
+async fn run_capped_query(
+    client: &tokio_postgres::Client,
+    sql: &str,
+    stop: Option<&CapStop<'_>>,
+) -> Result<QueryResult, String> {
     let start = std::time::Instant::now();
-    let failed = |error| copy_hint(sql, map_pg_err(error));
-    let messages = client.simple_query_raw(sql).await.map_err(failed)?;
-    futures_util::pin_mut!(messages);
     let mut result = SimpleResult {
         limit: Some(super::execution::row_limit()),
         ..SimpleResult::default()
     };
-    while let Some(message) = messages.try_next().await.map_err(failed)? {
-        result.push(message);
-    }
+    read_messages(client, sql, stop, |message| result.push(message)).await?;
     Ok(result.finish(start))
+}
+
+const CAP_GRACE: std::time::Duration = std::time::Duration::from_millis(10);
+const CAP_STOP_SQL_BYTES: usize = 64 * 1024;
+
+struct CapStop<'a> {
+    config: &'a tokio_postgres::Config,
+    ssl: &'a super::connection::PgTls,
+    sql: &'a str,
+    grace: std::time::Duration,
+    requested: std::sync::atomic::AtomicBool,
+}
+
+impl CapStop<'_> {
+    fn requested(&self) -> bool {
+        self.requested.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    async fn stop(&self, client: &tokio_postgres::Client) -> bool {
+        tokio::time::sleep(self.grace).await;
+        let Ok(probe) = super::execution::connect_postgres(self.config, self.ssl).await else {
+            return false;
+        };
+        let sql = self.sql.replace('\\', "\\\\").replace('\'', "''");
+        let check = format!(
+            r"SELECT (SELECT count(*) > 0 AND bool_and(backend_xid IS NULL) FROM pg_stat_activity WHERE usename = session_user AND state = 'active' AND left(query, 64) = left(q.sql, 64)) AND NOT EXISTS (SELECT 1 FROM pg_proc WHERE provolatile = 'v' AND (lower(proname) = ANY(regexp_split_to_array(lower(q.sql), '[^[:alnum:]_]+')) OR (proname ~ '[^[:alnum:]_]' AND position(lower(proname) IN lower(q.sql)) > 0))) FROM (SELECT E'{sql}'::text AS sql) q"
+        );
+        let unwritten = probe.simple_query(&check).await.is_ok_and(|messages| {
+            messages.iter().any(|message| {
+                matches!(message, SimpleQueryMessage::Row(row) if row.get(0) == Some("t"))
+            })
+        });
+        let Ok(tls) = super::connection::tls_connector(self.ssl) else {
+            return false;
+        };
+        if !unwritten {
+            return false;
+        }
+        self.requested
+            .store(true, std::sync::atomic::Ordering::Release);
+        client.cancel_token().cancel_query(tls).await.is_ok()
+    }
+}
+
+async fn read_messages(
+    client: &tokio_postgres::Client,
+    sql: &str,
+    stop: Option<&CapStop<'_>>,
+    mut push: impl FnMut(SimpleQueryMessage) -> bool,
+) -> Result<(), String> {
+    let failed = |error| copy_hint(sql, map_pg_err(error));
+    let messages = client.simple_query_raw(sql).await.map_err(failed)?;
+    futures_util::pin_mut!(messages);
+    let stopped = async {
+        match stop {
+            Some(stop) => stop.stop(client).await,
+            None => false,
+        }
+    };
+    futures_util::pin_mut!(stopped);
+    let mut stopping = false;
+    let mut stoppable = stop.is_some();
+    loop {
+        let message = tokio::select! {
+            biased;
+            done = &mut stopped, if stopping => {
+                if done {
+                    return Ok(());
+                }
+                stopping = false;
+                continue;
+            }
+            message = messages.try_next() => message,
+        };
+        match message {
+            Ok(Some(message)) => {
+                if push(message) && stoppable {
+                    stoppable = false;
+                    stopping = true;
+                }
+            }
+            Ok(None) => return Ok(()),
+            Err(error)
+                if stopping
+                    && stop.is_some_and(CapStop::requested)
+                    && error.code() == Some(&tokio_postgres::error::SqlState::QUERY_CANCELED) =>
+            {
+                return Ok(());
+            }
+            Err(error) => return Err(failed(error)),
+        }
+    }
 }
 
 pub(crate) async fn run_simple_text(
@@ -1163,14 +1273,12 @@ async fn run_simple_query_json(
     client: &tokio_postgres::Client,
     sql: &str,
     cap: Option<usize>,
+    stop: Option<&CapStop<'_>>,
 ) -> Result<super::RawQueryResult, String> {
     use super::json_stream::{
         preencode_keys, push_json_string, write_columns_header, write_query_result_footer,
     };
     let start = std::time::Instant::now();
-    let failed = |error| copy_hint(sql, map_pg_err(error));
-    let messages = client.simple_query_raw(sql).await.map_err(failed)?;
-    futures_util::pin_mut!(messages);
     let limit = cap.unwrap_or_else(super::execution::row_limit);
     let mut out = String::new();
     let mut encoded_keys: Vec<String> = Vec::new();
@@ -1195,7 +1303,7 @@ async fn run_simple_query_json(
         }
     };
 
-    while let Some(message) = messages.try_next().await.map_err(failed)? {
+    read_messages(client, sql, stop, |message| {
         match message {
             SimpleQueryMessage::RowDescription(columns) => {
                 init_columns(
@@ -1217,13 +1325,11 @@ async fn run_simple_query_json(
                     );
                 }
                 if !collecting {
-                    continue;
+                    return false;
                 }
                 if (row_count as usize) >= limit {
-                    if cap.is_some() {
-                        truncated = true;
-                    }
-                    continue;
+                    truncated = cap.is_some();
+                    return true;
                 }
                 if row_count > 0 {
                     out.push(',');
@@ -1245,7 +1351,9 @@ async fn run_simple_query_json(
             }
             _ => {}
         }
-    }
+        false
+    })
+    .await?;
     if !described {
         write_columns_header(&mut out, &[]);
     }
@@ -2877,8 +2985,11 @@ impl DatabaseAdapter for PostgresAdapter {
                 .await
                 .map_err(map_pg_err)?;
         }
-        let outcome = self.controlled(&conn, run_simple_query(&conn, sql)).await;
-        if self.read_only {
+        let stop = self.cap_stop(sql, super::execution::row_limit() < usize::MAX);
+        let outcome = self
+            .controlled(&conn, run_capped_query(&conn, sql, stop.as_ref()))
+            .await;
+        if self.read_only && !stop.is_some_and(|stop| stop.requested()) {
             let _ = conn.simple_query("ROLLBACK").await;
         }
         outcome
@@ -2906,14 +3017,16 @@ impl DatabaseAdapter for PostgresAdapter {
             Some(conn) => conn,
             None => super::execution::connect_postgres(&self.config, &self.ssl).await?,
         };
+        let stop = self.cap_stop(sql, super::execution::row_limit() < usize::MAX);
         let (begin, outcome) = tokio::join!(
             conn.simple_query(POOLED_BEGIN),
-            self.controlled(&conn, run_simple_query(&conn, sql)),
+            self.controlled(&conn, run_capped_query(&conn, sql, stop.as_ref())),
         );
         if begin.is_err() && conn.is_closed() && !fresh {
             return self.execute_query(sql).await;
         }
-        if begin.is_ok() && !conn.is_closed() && !super::execution::interrupted() {
+        let stopped = stop.is_some_and(|stop| stop.requested());
+        if begin.is_ok() && !conn.is_closed() && !stopped && !super::execution::interrupted() {
             let reset = match begin.as_deref().map(pooled_on_cockroach) {
                 Ok(true) => "ROLLBACK; RESET ALL",
                 _ => "ROLLBACK",
@@ -3014,10 +3127,11 @@ impl DatabaseAdapter for PostgresAdapter {
                 .await
                 .map_err(map_pg_err)?;
         }
+        let stop = self.cap_stop(sql, cap.is_some());
         let outcome = self
-            .controlled(&conn, run_simple_query_json(&conn, sql, cap))
+            .controlled(&conn, run_simple_query_json(&conn, sql, cap, stop.as_ref()))
             .await;
-        if self.read_only {
+        if self.read_only && !stop.is_some_and(|stop| stop.requested()) {
             let _ = conn.simple_query("ROLLBACK").await;
         }
         outcome
@@ -3049,14 +3163,16 @@ impl DatabaseAdapter for PostgresAdapter {
             Some(conn) => conn,
             None => super::execution::connect_postgres(&self.config, &self.ssl).await?,
         };
+        let stop = self.cap_stop(sql, cap.is_some());
         let (begin, outcome) = tokio::join!(
             conn.simple_query(POOLED_BEGIN),
-            self.controlled(&conn, run_simple_query_json(&conn, sql, cap)),
+            self.controlled(&conn, run_simple_query_json(&conn, sql, cap, stop.as_ref())),
         );
         if begin.is_err() && conn.is_closed() && !fresh {
             return self.execute_query_json(sql, cap).await;
         }
-        if begin.is_ok() && !conn.is_closed() && !super::execution::interrupted() {
+        let stopped = stop.is_some_and(|stop| stop.requested());
+        if begin.is_ok() && !conn.is_closed() && !stopped && !super::execution::interrupted() {
             let reset = match begin.as_deref().map(pooled_on_cockroach) {
                 Ok(true) => "ROLLBACK; RESET ALL",
                 _ => "ROLLBACK",
@@ -6961,6 +7077,10 @@ fn routine_ddl_in_pg_temp(sql: &str) -> Option<String> {
 #[cfg(all(test, debug_assertions))]
 #[path = "postgres_page_live_tests.rs"]
 mod page_live_tests;
+
+#[cfg(test)]
+#[path = "postgres_cap_tests.rs"]
+mod cap_tests;
 
 #[cfg(all(test, debug_assertions))]
 #[path = "postgres_table_persistence_live_tests.rs"]
