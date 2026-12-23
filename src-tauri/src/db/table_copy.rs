@@ -784,14 +784,17 @@ async fn fetch_copy_page(
 
 async fn write_copy_page(
     writer: &mut BatchWriter,
-    rows: &[serde_json::Value],
+    rows: Vec<serde_json::Value>,
     pairs: &[(String, String)],
 ) -> Result<(), import::Failure> {
-    for row in rows {
-        let mut values = Vec::with_capacity(pairs.len());
-        for (source_col, _) in pairs {
-            values.push(row.get(source_col).and_then(super::export::value_text));
-        }
+    for mut row in rows {
+        let values = pairs
+            .iter()
+            .map(|(source_col, _)| match row.get_mut(source_col)?.take() {
+                serde_json::Value::String(text) => Some(text),
+                other => super::export::value_text(&other),
+            })
+            .collect();
         writer.push(values).await?;
     }
     Ok(())
@@ -927,7 +930,7 @@ async fn copy_rows(
         let has_more = fetched >= COPY_BATCH_ROWS;
         if pipeline && has_more {
             let (write_res, prefetched) = tokio::join!(
-                write_copy_page(&mut writer, &page.rows, &pairs),
+                write_copy_page(&mut writer, page.rows, &pairs),
                 fetch_copy_page(
                     source,
                     &request.source.schema,
@@ -945,7 +948,7 @@ async fn copy_rows(
             }
             next_page = Some(prefetched);
         } else {
-            if let Err(failure) = write_copy_page(&mut writer, &page.rows, &pairs).await {
+            if let Err(failure) = write_copy_page(&mut writer, page.rows, &pairs).await {
                 let message = failure.message.clone();
                 let result = import::finish_failure(writer, failure, &target_names).await;
                 return Err(result.error.unwrap_or(message));
@@ -1479,5 +1482,82 @@ mod tests {
             };
             failed_truncate_copy_keeps_target_rows(kind, &url, &schema).await;
         }
+    }
+
+    struct Discard;
+
+    #[async_trait::async_trait]
+    impl TxSession for Discard {
+        async fn execute(&mut self, _sql: &str) -> Result<super::super::QueryResult, String> {
+            Err("nicht erwartet".into())
+        }
+        async fn commit(&mut self) -> Result<(), String> {
+            Ok(())
+        }
+        async fn rollback(&mut self) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn copied_text_cells_are_moved_out_of_the_page() {
+        use crate::db::row_path_perf_tests::thread_allocations;
+        let rows = COPY_BATCH_ROWS as usize / 2;
+        let names: Vec<String> = (0..10).map(|n| format!("c{n}")).collect();
+        let pairs: Vec<(String, String)> = names.iter().map(|n| (n.clone(), n.clone())).collect();
+        let columns: Vec<super::super::ImportColumnInfo> = names
+            .iter()
+            .map(|name| super::super::ImportColumnInfo {
+                name: name.clone(),
+                data_type: "text".into(),
+                is_nullable: true,
+                has_default: false,
+                is_identity: false,
+                is_generated: false,
+                ordinal_position: 1,
+            })
+            .collect();
+        let page = || -> Vec<serde_json::Value> {
+            (0..rows)
+                .map(|n| {
+                    names
+                        .iter()
+                        .map(|name| (name.clone(), format!("{name} {n}").into()))
+                        .collect::<serde_json::Map<_, _>>()
+                        .into()
+                })
+                .collect()
+        };
+        let mut allocations = u64::MAX;
+        for _ in 0..5 {
+            let plan = import::prepare_plan_with_columns(
+                Dialect::Sqlite,
+                super::super::create_adapter_from_string(
+                    DatabaseKind::Sqlite,
+                    ":memory:",
+                    None,
+                    super::super::pool::create_pool_state(),
+                )
+                .unwrap()
+                .as_ref(),
+                "main",
+                "t",
+                &names,
+                None,
+                &columns,
+            )
+            .await
+            .unwrap();
+            let mut writer = BatchWriter::new(plan, Box::new(Discard));
+            let page = page();
+            let before = thread_allocations();
+            write_copy_page(&mut writer, page, &pairs)
+                .await
+                .ok()
+                .unwrap();
+            allocations = allocations.min(thread_allocations() - before);
+        }
+        println!("Kopierseite {rows} x 10: {allocations} Allokationen");
+        assert!(allocations < rows as u64 * 13, "{allocations}");
     }
 }

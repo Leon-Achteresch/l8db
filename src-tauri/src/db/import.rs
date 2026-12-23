@@ -91,13 +91,12 @@ impl Dialect {
 
     pub fn text_literal(self, value: &str) -> String {
         match self {
-            Dialect::Mysql | Dialect::Clickhouse => format!(
-                "'{}'",
-                value
-                    .replace('\\', "\\\\")
-                    .replace('\'', if self == Dialect::Mysql { "''" } else { "\\'" })
+            Dialect::Mysql | Dialect::Clickhouse => quoted(
+                "",
+                &value.replace('\\', "\\\\"),
+                if self == Dialect::Mysql { "''" } else { "\\'" },
             ),
-            Dialect::Mssql => format!("N'{}'", value.replace('\'', "''")),
+            Dialect::Mssql => quoted("N", value, "''"),
             Dialect::Oracle if value.len() > 3000 => {
                 let chars: Vec<char> = value.chars().collect();
                 chars
@@ -109,9 +108,23 @@ impl Dialect {
                     .collect::<Vec<_>>()
                     .join(" || ")
             }
-            _ => format!("'{}'", value.replace('\'', "''")),
+            _ => quoted("", value, "''"),
         }
     }
+}
+
+fn quoted(prefix: &str, value: &str, quote: &str) -> String {
+    let mut out = String::with_capacity(prefix.len() + value.len() + 2);
+    out.push_str(prefix);
+    out.push('\'');
+    for (index, part) in value.split('\'').enumerate() {
+        if index > 0 {
+            out.push_str(quote);
+        }
+        out.push_str(part);
+    }
+    out.push('\'');
+    out
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -446,9 +459,12 @@ fn literal_with_class(
     let decimal = decimals.normalize(class, value);
     let value = decimal.as_deref().unwrap_or(value);
     if dialect == Dialect::Postgres {
-        return match (class, parse_bool(value)) {
-            (TypeClass::Bool, Some(flag)) => if flag { "'true'" } else { "'false'" }.into(),
-            _ => super::quote_literal(value),
+        let flag = (class == TypeClass::Bool)
+            .then(|| parse_bool(value))
+            .flatten();
+        return match flag {
+            Some(flag) => if flag { "'true'" } else { "'false'" }.into(),
+            None => quoted("", value, "''"),
         };
     }
     match class {
@@ -600,6 +616,22 @@ impl ImportPlan {
         )
     }
 
+    fn normalize_copy_row(&self, classes: &[TypeClass], row: &mut [Option<String>]) {
+        for (class, cell) in classes.iter().zip(row) {
+            let Some(value) = cell else {
+                continue;
+            };
+            if let Some(decimal) = self.decimals.normalize(*class, value) {
+                *value = decimal;
+            }
+            if *class == TypeClass::Bool {
+                if let Some(flag) = parse_bool(value) {
+                    *value = flag.to_string();
+                }
+            }
+        }
+    }
+
     pub fn bulk_row(
         &self,
         classes: &[TypeClass],
@@ -612,14 +644,6 @@ impl ImportPlan {
                 let Some(value) = value else {
                     return Some(None);
                 };
-                if self.dialect == Dialect::Postgres {
-                    let decimal = self.decimals.normalize(*class, value);
-                    let value = decimal.unwrap_or_else(|| value.clone());
-                    return Some(Some(match (class, parse_bool(&value)) {
-                        (TypeClass::Bool, Some(flag)) => flag.to_string(),
-                        _ => value,
-                    }));
-                }
                 match class {
                     TypeClass::Integer | TypeClass::Decimal => {
                         let decimal = self.decimals.normalize(*class, value);
@@ -1708,11 +1732,33 @@ impl BatchWriter {
 
     async fn run_bulk(
         &mut self,
-        rows: &[Vec<Option<String>>],
+        rows: &mut Vec<Vec<Option<String>>>,
     ) -> Result<Counts, (String, Option<usize>)> {
         let Some(bulk) = &self.bulk else {
             return Err(("Array-DML nicht verfügbar.".into(), None));
         };
+        let total = rows.len();
+        if self.plan.dialect == Dialect::Postgres {
+            let mut binds = std::mem::take(rows);
+            for row in &mut binds {
+                self.plan.normalize_copy_row(&bulk.classes, row);
+            }
+            let result = self
+                .session
+                .execute_many(&bulk.sql, &bulk.numeric, binds)
+                .await;
+            return match result {
+                Ok(written) => Ok(Counts {
+                    inserted: written,
+                    updated: 0,
+                    skipped: (total as u64).saturating_sub(written),
+                }),
+                Err(message) => {
+                    let failed = self.session.failed_row();
+                    Err((message, failed.map(|line| line.min(total - 1))))
+                }
+            };
+        }
         let mut index = 0;
         let mut written = 0;
         while index < rows.len() {
@@ -1751,21 +1797,16 @@ impl BatchWriter {
                 literals.push(self.plan.row_literals(&rows[index]));
                 index += 1;
             }
-            let result = self
-                .session
+            self.session
                 .execute(&self.plan.insert_sql(&literals))
                 .await
                 .map_err(|message| (message, None))?;
-            written += if self.plan.dialect == Dialect::Postgres && self.plan.xmax {
-                result.rows.len() as u64
-            } else {
-                literals.len() as u64
-            };
+            written += literals.len() as u64;
         }
         Ok(Counts {
             inserted: written,
             updated: 0,
-            skipped: (rows.len() as u64).saturating_sub(written),
+            skipped: (total as u64).saturating_sub(written),
         })
     }
 
@@ -1806,7 +1847,7 @@ impl BatchWriter {
             });
         }
         let rows = std::mem::take(&mut self.batch);
-        let pending = std::mem::take(&mut self.pending);
+        let mut pending = std::mem::take(&mut self.pending);
         self.batch_keys.clear();
         self.batch_bytes = 0;
         let copy = !pending.is_empty() && self.plan.dialect == Dialect::Postgres;
@@ -1825,7 +1866,7 @@ impl BatchWriter {
                 .await
                 .map_err(|message| (message, None))
         } else {
-            self.run_bulk(&pending).await
+            self.run_bulk(&mut pending).await
         };
         match result {
             Ok(counts) => {
@@ -2331,17 +2372,21 @@ mod tests {
             pg.bulk_sql(&classes),
             "COPY \"s\".\"t\" (\"n\", \"b\", \"t\") FROM STDIN"
         );
+        let mut row = [Some("1,5".into()), Some("ja".into()), Some(" a\tb ".into())];
+        pg.normalize_copy_row(&classes, &mut row);
         assert_eq!(
-            pg.bulk_row(
-                &classes,
-                &[Some("1,5".into()), Some("ja".into()), Some(" a\tb ".into())]
-            ),
-            Some(vec![
+            row,
+            [
                 Some("1.5".into()),
                 Some("true".into()),
                 Some(" a\tb ".into())
-            ])
+            ]
         );
+        for (value, expected) in [("vielleicht", "vielleicht"), ("0", "false")] {
+            let mut row = [None, Some(value.into()), Some("ja".into())];
+            pg.normalize_copy_row(&classes, &mut row);
+            assert_eq!(row, [None, Some(expected.into()), Some("ja".into())]);
+        }
         pg.columns[0].is_identity = true;
         assert!(pg.bulk_classes().is_none());
         pg.overriding = true;
@@ -2677,6 +2722,95 @@ mod tests {
         assert_eq!(log.last().map(String::as_str), Some("COMMIT"));
     }
 
+    #[test]
+    fn text_literals_escape_like_before_with_one_allocation() {
+        use crate::db::row_path_perf_tests::thread_allocations;
+        for value in ["", "'", "O'Neil", "''a'", "\\", "a\\'b\\\\", "ä🐘'\n"] {
+            let doubled = value.replace('\'', "''");
+            let slashes = value.replace('\\', "\\\\");
+            for (dialect, expected) in [
+                (Dialect::Postgres, format!("'{doubled}'")),
+                (Dialect::Sqlite, format!("'{doubled}'")),
+                (Dialect::Oracle, format!("'{doubled}'")),
+                (Dialect::Mssql, format!("N'{doubled}'")),
+                (Dialect::Mysql, format!("'{}'", slashes.replace('\'', "''"))),
+                (
+                    Dialect::Clickhouse,
+                    format!("'{}'", slashes.replace('\'', "\\'")),
+                ),
+            ] {
+                assert_eq!(dialect.text_literal(value), expected);
+            }
+        }
+        let value = "lorem ipsum dolor sit amet ".repeat(10);
+        for (dialect, limit) in [
+            (Dialect::Postgres, 1),
+            (Dialect::Sqlite, 1),
+            (Dialect::Mssql, 1),
+            (Dialect::Mysql, 2),
+        ] {
+            let before = thread_allocations();
+            std::hint::black_box(literal(dialect, "text", Some(&value)));
+            let allocations = thread_allocations() - before;
+            let classified = {
+                let before = thread_allocations();
+                std::hint::black_box(classify("text"));
+                thread_allocations() - before
+            };
+            assert_eq!(allocations - classified, limit, "{dialect:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn postgres_copy_moves_cells_instead_of_cloning_them() {
+        use crate::db::row_path_perf_tests::thread_allocations;
+        const ROWS: usize = 20_000;
+        let mut wide = plan(Dialect::Postgres, None);
+        wide.columns = (0..10)
+            .map(|n| column(&format!("c{n}"), if n == 0 { "integer" } else { "text" }))
+            .collect();
+        let mut allocations = u64::MAX;
+        let mut times = Vec::new();
+        for _ in 0..5 {
+            let rows: Vec<Vec<Option<String>>> = (0..ROWS)
+                .map(|n| {
+                    (0..10)
+                        .map(|c| {
+                            Some(if c == 0 {
+                                n.to_string()
+                            } else {
+                                "x".repeat(200)
+                            })
+                        })
+                        .collect()
+                })
+                .collect();
+            let mut writer = BatchWriter::new(
+                wide.clone(),
+                Box::new(CopySink {
+                    log: Arc::default(),
+                    fail: None,
+                    calls: 0,
+                    failed: None,
+                }),
+            );
+            let before = thread_allocations();
+            let started = std::time::Instant::now();
+            for row in rows {
+                writer.push(row).await.ok().unwrap();
+            }
+            assert_eq!(writer.commit().await.ok().unwrap().inserted, ROWS as u64);
+            times.push(started.elapsed());
+            allocations = allocations.min(thread_allocations() - before);
+        }
+        times.sort();
+        println!(
+            "COPY-Vorbereitung {ROWS} x 10: median {:?}, p95 {:?}, {allocations} Allokationen",
+            times[2], times[4]
+        );
+        assert!(allocations < 1_000, "{allocations}");
+    }
+
     #[tokio::test]
     async fn postgres_copy_failures_report_the_server_line() {
         let (mut writer, log) = copy_writer(Some((2, Some(41))));
@@ -2797,13 +2931,9 @@ mod tests {
         assert_eq!(dot.row_literals(&pair("1", "1,234")), ["1", "1234"]);
         assert_eq!(dot.row_literals(&pair("1", "1,5")), ["1", "'1,5'"]);
         let pg = amounts(Dialect::Postgres, Some(false));
-        assert_eq!(
-            pg.bulk_row(
-                &[TypeClass::Integer, TypeClass::Decimal],
-                &pair("1", "12,500.25")
-            ),
-            Some(vec![Some("1".into()), Some("12500.25".into())])
-        );
+        let mut row = pair("1", "12,500.25");
+        pg.normalize_copy_row(&[TypeClass::Integer, TypeClass::Decimal], &mut row);
+        assert_eq!(row, pair("1", "12500.25"));
     }
 
     #[tokio::test]
