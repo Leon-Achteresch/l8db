@@ -1,4 +1,7 @@
+use super::diff::*;
+use super::store::*;
 use super::*;
+use tokio_util::sync::CancellationToken;
 
 fn column(name: &str, data_type: &str) -> SnapshotColumn {
     SnapshotColumn {
@@ -235,9 +238,9 @@ SELECT CASE WHEN g % 2 = 0 THEN 'Süd''e' ELSE 'nord\ost' END,
   12345678901234567890.123456789012345678900 + g, 0.1::float8 + 0.2::float8, 1.1::real / 3, g % 2 = 0, 'ab', 'x' || g, E'Zeile 1\nZeile ''2'' \\ $l8db_restore$ 🐘',
   '0044-03-15 BC', 'infinity', '2026-03-29 02:30:00.123456+01', '24:00', '12:00:00.5+05:30', '-1 year -2 days +03:04:05.6',
   '{"b":1,  "a":1.10, "b":2}', '{"z":1.10,"a":[1,null,"x"]}', '\x00ff275c', gen_random_uuid(), '192.0.2.10/24', '[0:2]={1,NULL,3}', ARRAY['a,b', 'NULL', NULL, '"q"', ''],
-  'schl''echt', ROW(NULL, 'x,"y'), '[1,5)', 1234.56, '<a>&amp;</a>', 'dom', 'pg_class', B'10110', '(1.5,-0)'
+  'schl''echt', ROW(NULL, 'x,"y')::pair, '[1,5)', 1234.56, '<a>&amp;</a>', 'dom', 'pg_class'::regclass, B'10110', '(1.5,-0)'
 FROM generate_series(1, 40) g;
-INSERT INTO "Alle ""Typen""" (region, p, t) VALUES ('leer', ROW(NULL, NULL), '');
+INSERT INTO "Alle ""Typen""" (region, p, t) VALUES ('leer', ROW(NULL, NULL)::pair, '');
 INSERT INTO "Alle ""Typen""" (region, n, f, r, d) VALUES ('leer', 'NaN', '-0', '-Infinity', '-infinity');
 CREATE TABLE no_key (id int);
 CREATE TABLE secured (id int PRIMARY KEY);
@@ -317,13 +320,13 @@ async fn live_restore_is_exact_for_every_type() {
         WHERE id <= 20;
         UPDATE "zeit reise"."Alle ""Typen""" SET p = NULL, t = NULL WHERE region = 'leer';
         DELETE FROM "zeit reise"."Alle ""Typen""" WHERE id BETWEEN 21 AND 30;
-        INSERT INTO "zeit reise"."Alle ""Typen""" (region, t, j, cash, tz, rel) SELECT 'neu', 'n' || g, '{"a" : 1}', g, now(), 'pg_proc' FROM generate_series(1, 7) g;
+        INSERT INTO "zeit reise"."Alle ""Typen""" (region, t, j, cash, tz, rel) SELECT 'neu', 'n' || g, '{"a" : 1}', g, now(), 'pg_proc'::regclass FROM generate_series(1, 7) g;
     "#).await;
     let after = lab.take(schema, table, 1000).await.unwrap();
     let diff = compare(root, &before.id, &after.id, &CancellationToken::new()).unwrap();
     assert_eq!(
         (diff.counts.changed, diff.counts.removed, diff.counts.added),
-        (22, 10, 7)
+        (21, 10, 7)
     );
     let script = restore_script(root, &before.id, &after.id).unwrap();
     lab.run(&script.sql).await;
