@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use futures_util::{StreamExt, TryStreamExt};
-use mongodb::bson::{doc, Bson, Document};
+use mongodb::bson::{doc, Bson, Document, RawBsonRef, RawDocument};
 use mongodb::Client;
 
 use super::pool::PoolState;
@@ -203,6 +203,141 @@ fn to_json(bson: Bson) -> serde_json::Value {
             Err(_) => Bson::DateTime(date).into_relaxed_extjson(),
         },
         value => value.into_relaxed_extjson(),
+    }
+}
+
+fn push_raw_json(out: &mut String, value: RawBsonRef<'_>) -> Result<(), String> {
+    use super::json_stream::{push_i64_digits, push_json_f64, push_json_string, push_json_value};
+    use std::fmt::Write as _;
+    match value {
+        RawBsonRef::Null => out.push_str("null"),
+        RawBsonRef::Boolean(value) => out.push_str(if value { "true" } else { "false" }),
+        RawBsonRef::String(text) => push_json_string(out, text),
+        RawBsonRef::Int32(value) => push_i64_digits(out, i64::from(value)),
+        RawBsonRef::Int64(value)
+            if (-9_007_199_254_740_991..=9_007_199_254_740_991).contains(&value) =>
+        {
+            push_i64_digits(out, value)
+        }
+        RawBsonRef::Double(value) if value.is_finite() => push_json_f64(out, value),
+        RawBsonRef::ObjectId(id) => {
+            out.push_str("{\"$oid\":\"");
+            for byte in id.bytes() {
+                let _ = write!(out, "{byte:02x}");
+            }
+            out.push_str("\"}");
+        }
+        RawBsonRef::Decimal128(value) => {
+            let _ = write!(out, "{{\"$numberDecimal\":\"{value}\"}}");
+        }
+        RawBsonRef::DateTime(date) => match date.try_to_rfc3339_string() {
+            Ok(text) => {
+                let _ = write!(out, "{{\"$date\":\"{text}\"}}");
+            }
+            Err(_) => push_json_value(out, &to_json(Bson::DateTime(date))),
+        },
+        RawBsonRef::Document(document) => push_raw_document(out, document, None)?,
+        RawBsonRef::Array(values) => {
+            out.push('[');
+            for (index, value) in values.into_iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                push_raw_json(out, value.map_err(unreadable)?)?;
+            }
+            out.push(']');
+        }
+        other => {
+            let value = Bson::try_from(other.to_raw_bson()).map_err(unreadable)?;
+            push_json_value(out, &to_json(value));
+        }
+    }
+    Ok(())
+}
+
+fn push_raw_document(
+    out: &mut String,
+    document: &RawDocument,
+    mut columns: Option<&mut Vec<String>>,
+) -> Result<(), String> {
+    out.push('{');
+    for (index, entry) in document.iter().enumerate() {
+        let (key, value) = entry.map_err(unreadable)?;
+        if let Some(columns) = columns.as_deref_mut() {
+            if !columns.iter().any(|column| *column == *key) {
+                columns.push(key.to_string());
+            }
+        }
+        if index > 0 {
+            out.push(',');
+        }
+        super::json_stream::push_json_string(out, key);
+        out.push(':');
+        push_raw_json(out, value)?;
+    }
+    out.push('}');
+    Ok(())
+}
+
+fn unreadable(error: impl std::fmt::Display) -> String {
+    format!("MongoDB: Dokument ist nicht lesbar: {error}")
+}
+
+#[derive(Default)]
+struct JsonRows {
+    columns: Vec<String>,
+    json: String,
+    count: usize,
+}
+
+impl JsonRows {
+    fn begin(&mut self) {
+        if self.count > 0 {
+            self.json.push(',');
+        }
+        self.count += 1;
+    }
+
+    fn push(&mut self, document: &RawDocument) -> Result<(), String> {
+        self.begin();
+        push_raw_document(&mut self.json, document, Some(&mut self.columns))
+    }
+
+    fn push_reply(&mut self, item: Bson) {
+        self.begin();
+        if let Bson::Document(document) = &item {
+            add_columns(&mut self.columns, document);
+        }
+        super::json_stream::push_json_value(&mut self.json, &to_json(item));
+    }
+}
+
+fn with_columns_header(columns: &[String], rows: &str) -> String {
+    let header: usize = columns.iter().map(|name| name.len() + 3).sum();
+    let mut json = String::with_capacity(header + rows.len() + 128);
+    super::json_stream::write_columns_header(&mut json, columns);
+    json.push_str(rows);
+    json
+}
+
+fn add_columns(columns: &mut Vec<String>, document: &Document) {
+    for key in document.keys() {
+        if !columns.contains(key) {
+            columns.push(key.clone());
+        }
+    }
+}
+
+enum CommandReply {
+    Cursor(mongodb::Cursor<Document>),
+    Documents(Vec<Bson>),
+}
+
+fn affected(documents: &[Bson]) -> Option<u64> {
+    match documents.first()?.as_document()?.get("n")? {
+        Bson::Int32(n) => u64::try_from(*n).ok(),
+        Bson::Int64(n) if *n <= 9_007_199_254_740_991 => u64::try_from(*n).ok(),
+        _ => None,
     }
 }
 
@@ -474,6 +609,97 @@ impl MongoAdapter {
             .ok_or_else(|| "Kein Datenbankname in der URL. Wähle eine Datenbank.".to_string())
     }
 
+    async fn start_command(&self, client: &Client, sql: &str) -> Result<CommandReply, String> {
+        let command = match super::mongo_shell::to_command(sql) {
+            Some(command) => command?,
+            None => parse_document(sql, "Der Befehl")?,
+        };
+        if command.is_empty() {
+            return Err("Gib ein MongoDB-Befehlsdokument ein, z. B. {\"find\": \"users\", \"filter\": {}} oder {\"aggregate\": \"orders\", \"pipeline\": [], \"cursor\": {}}".to_string());
+        }
+        let db = self.database_name(client).await?;
+        let mut command = command;
+        if command.contains_key("aggregate") && !command.contains_key("cursor") {
+            command.insert("cursor", doc! {});
+        }
+        let cursor_command = command.keys().next().is_some_and(|name| {
+            matches!(
+                name.as_str(),
+                "find" | "aggregate" | "listCollections" | "listIndexes"
+            )
+        });
+        if cursor_command {
+            return client
+                .database(&db)
+                .run_cursor_command(command)
+                .await
+                .map(CommandReply::Cursor)
+                .map_err(map_err);
+        }
+        let mut result = client
+            .database(&db)
+            .run_command(command)
+            .await
+            .map_err(map_err)?;
+        if let Ok(errors) = result.get_array("writeErrors") {
+            if !errors.is_empty() {
+                return Err(write_error(errors));
+            }
+        }
+        if let Ok(error) = result.get_document("writeConcernError") {
+            return Err(write_error(&[Bson::Document(error.clone())]));
+        }
+        let documents = match result.get_array_mut("documents") {
+            Ok(batch) => std::mem::take(batch),
+            Err(_) => vec![Bson::Document(result)],
+        };
+        Ok(CommandReply::Documents(documents))
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "mirrors the fetch_rows parameters of DatabaseAdapter"
+    )]
+    async fn page_cursor(
+        &self,
+        schema: &str,
+        table: &str,
+        filter: Option<&str>,
+        limit: i64,
+        offset: i64,
+        order_by: Option<&str>,
+        order_desc: bool,
+    ) -> Result<mongodb::Cursor<Document>, String> {
+        let client = self.client().await?;
+        let query = parse_document(filter.unwrap_or(""), "Der Filter")?;
+        let collection = client.database(schema).collection::<Document>(table);
+        let mut find = collection
+            .find(query)
+            .skip(offset.max(0) as u64)
+            .limit(limit);
+        if let Some(field) = order_by {
+            find = find.sort(doc! { field: if order_desc { -1 } else { 1 } });
+        }
+        timed(async { find.await.map_err(map_err) }).await
+    }
+
+    async fn sampled_names(&self, schema: &str, table: &str) -> Result<Vec<String>, String> {
+        Ok(self
+            .sample_columns(schema, table)
+            .await?
+            .into_iter()
+            .map(|(name, _, _)| name)
+            .collect())
+    }
+
+    async fn empty_page_columns(&self, schema: &str, table: &str) -> Result<Vec<String>, String> {
+        let mut columns = self.sampled_names(schema, table).await?;
+        if columns.is_empty() {
+            columns.push("_id".to_string());
+        }
+        Ok(columns)
+    }
+
     async fn sample_columns(
         &self,
         schema: &str,
@@ -683,53 +909,75 @@ impl DatabaseAdapter for MongoAdapter {
         _is_view: bool,
         _allow_raw_filter: bool,
     ) -> Result<TableData, String> {
-        let client = self.client().await?;
-        let query = parse_document(filter.unwrap_or(""), "Der Filter")?;
-        let coll = client.database(schema).collection::<Document>(table);
         if limit <= 0 {
+            parse_document(filter.unwrap_or(""), "Der Filter")?;
             return Ok(TableData {
-                columns: self
-                    .sample_columns(schema, table)
-                    .await?
-                    .into_iter()
-                    .map(|(name, _, _)| name)
-                    .collect(),
+                columns: self.sampled_names(schema, table).await?,
                 rows: vec![],
             });
         }
-        let mut find = coll
-            .find(query)
-            .skip(offset.max(0) as u64)
-            .limit(limit.max(0));
-        if let Some(field) = order_by {
-            find = find.sort(doc! { field: if order_desc { -1 } else { 1 } });
-        }
-        let mut cursor = timed(async { find.await.map_err(map_err) }).await?;
+        let mut cursor = self
+            .page_cursor(schema, table, filter, limit, offset, order_by, order_desc)
+            .await?;
         let mut documents: Vec<serde_json::Value> = Vec::new();
         let mut columns: Vec<String> = vec!["_id".to_string()];
         while let Some(document) = cursor.try_next().await.map_err(map_err)? {
-            for key in document.keys() {
-                if !columns.contains(key) {
-                    columns.push(key.clone());
-                }
-            }
+            add_columns(&mut columns, &document);
             documents.push(to_json(Bson::Document(document)));
         }
         if documents.is_empty() {
-            columns = self
-                .sample_columns(schema, table)
-                .await?
-                .into_iter()
-                .map(|(n, _, _)| n)
-                .collect();
-            if columns.is_empty() {
-                columns.push("_id".to_string());
-            }
+            columns = self.empty_page_columns(schema, table).await?;
         }
         Ok(TableData {
             columns,
             rows: documents,
         })
+    }
+
+    async fn fetch_rows_json(
+        &self,
+        schema: &str,
+        table: &str,
+        filter: Option<&str>,
+        limit: i64,
+        offset: i64,
+        order_by: Option<&str>,
+        order_desc: bool,
+        is_view: bool,
+        allow_raw_filter: bool,
+    ) -> Result<String, String> {
+        if limit <= 0 {
+            let empty = self
+                .fetch_rows(
+                    schema,
+                    table,
+                    filter,
+                    limit,
+                    offset,
+                    order_by,
+                    order_desc,
+                    is_view,
+                    allow_raw_filter,
+                )
+                .await?;
+            return serde_json::to_string(&empty).map_err(|e| e.to_string());
+        }
+        let mut cursor = self
+            .page_cursor(schema, table, filter, limit, offset, order_by, order_desc)
+            .await?;
+        let mut rows = JsonRows {
+            columns: vec!["_id".to_string()],
+            ..JsonRows::default()
+        };
+        while cursor.advance().await.map_err(map_err)? {
+            rows.push(cursor.current())?;
+        }
+        if rows.count == 0 {
+            rows.columns = self.empty_page_columns(schema, table).await?;
+        }
+        let mut json = with_columns_header(&rows.columns, &rows.json);
+        super::json_stream::write_table_data_footer(&mut json);
+        Ok(json)
     }
 
     async fn count_rows(
@@ -788,95 +1036,92 @@ impl DatabaseAdapter for MongoAdapter {
     async fn execute_query(&self, sql: &str) -> Result<QueryResult, String> {
         let client = self.client().await?;
         let start = std::time::Instant::now();
-        let command = match super::mongo_shell::to_command(sql) {
-            Some(command) => command?,
-            None => parse_document(sql, "Der Befehl")?,
-        };
-        if command.is_empty() {
-            return Err("Gib ein MongoDB-Befehlsdokument ein, z. B. {\"find\": \"users\", \"filter\": {}} oder {\"aggregate\": \"orders\", \"pipeline\": [], \"cursor\": {}}".to_string());
-        }
-        let db = self.database_name(&client).await?;
-        let mut command = command;
-        if command.contains_key("aggregate") && !command.contains_key("cursor") {
-            command.insert("cursor", doc! {});
-        }
-        let cursor_command = command.keys().next().is_some_and(|name| {
-            matches!(
-                name.as_str(),
-                "find" | "aggregate" | "listCollections" | "listIndexes"
-            )
-        });
-        let mut truncated = false;
-        let (result, batch) = if cursor_command {
-            let (items, capped) = timed(async {
-                let cursor = client
-                    .database(&db)
-                    .run_cursor_command(command)
-                    .await
-                    .map_err(map_err)?;
-                collect_capped(cursor, super::commands::MAX_RESULT_ROWS)
-                    .await
-                    .map_err(map_err)
-            })
-            .await?;
-            truncated = capped;
-            (
-                Document::new(),
-                Some(items.into_iter().map(Bson::Document).collect::<Vec<_>>()),
-            )
-        } else {
-            let result = timed(async {
-                client
-                    .database(&db)
-                    .run_command(command)
-                    .await
-                    .map_err(map_err)
-            })
-            .await?;
-            if let Ok(errors) = result.get_array("writeErrors") {
-                if !errors.is_empty() {
-                    return Err(write_error(errors));
+        let (documents, truncated, rows_affected) = timed(async {
+            match self.start_command(&client, sql).await? {
+                CommandReply::Cursor(cursor) => {
+                    let (items, truncated) =
+                        collect_capped(cursor, super::commands::MAX_RESULT_ROWS)
+                            .await
+                            .map_err(map_err)?;
+                    let documents = items.into_iter().map(Bson::Document).collect();
+                    Ok((documents, truncated, None))
+                }
+                CommandReply::Documents(documents) => {
+                    let affected = affected(&documents);
+                    Ok::<(Vec<Bson>, bool, Option<u64>), String>((documents, false, affected))
                 }
             }
-            if let Ok(error) = result.get_document("writeConcernError") {
-                return Err(write_error(&[Bson::Document(error.clone())]));
-            }
-            let batch = result.get_array("documents").ok().cloned();
-            (result, batch)
-        };
-        let (columns, rows) = match batch {
-            Some(items) => {
-                let mut columns: Vec<String> = Vec::new();
-                let rows: Vec<serde_json::Value> = items
-                    .into_iter()
-                    .map(|item| {
-                        if let Bson::Document(d) = &item {
-                            for key in d.keys() {
-                                if !columns.contains(key) {
-                                    columns.push(key.clone());
-                                }
-                            }
-                        }
-                        to_json(item)
-                    })
-                    .collect();
-                (columns, rows)
-            }
-            None => {
-                let columns: Vec<String> = result.keys().cloned().collect();
-                (columns, vec![to_json(Bson::Document(result))])
-            }
-        };
-        let affected = (!cursor_command)
-            .then(|| rows.first())
-            .flatten()
-            .and_then(|r| r.get("n"))
-            .and_then(|n| n.as_u64());
+        })
+        .await?;
+        let mut columns: Vec<String> = Vec::new();
+        let rows = documents
+            .into_iter()
+            .map(|item| {
+                if let Bson::Document(document) = &item {
+                    add_columns(&mut columns, document);
+                }
+                to_json(item)
+            })
+            .collect();
         Ok(QueryResult {
             columns,
             rows,
-            rows_affected: affected,
+            rows_affected,
             execution_time_ms: start.elapsed().as_millis() as u64,
+            truncated,
+        })
+    }
+
+    async fn execute_query_json(
+        &self,
+        sql: &str,
+        cap: Option<usize>,
+    ) -> Result<super::RawQueryResult, String> {
+        let client = self.client().await?;
+        let start = std::time::Instant::now();
+        let cap = cap.unwrap_or(usize::MAX);
+        let (rows, truncated, rows_affected) = timed(async {
+            let mut rows = JsonRows::default();
+            match self.start_command(&client, sql).await? {
+                CommandReply::Cursor(mut cursor) => {
+                    while cursor.advance().await.map_err(map_err)? {
+                        if rows.count == super::commands::MAX_RESULT_ROWS {
+                            return Ok((rows, true, None));
+                        }
+                        let end = rows.json.len();
+                        rows.push(cursor.current())?;
+                        if rows.count > cap {
+                            rows.json.truncate(end);
+                        }
+                    }
+                    Ok((rows, false, None))
+                }
+                CommandReply::Documents(documents) => {
+                    let affected = affected(&documents);
+                    for item in documents {
+                        let end = rows.json.len();
+                        rows.push_reply(item);
+                        if rows.count > cap {
+                            rows.json.truncate(end);
+                        }
+                    }
+                    Ok((rows, false, affected))
+                }
+            }
+        })
+        .await?;
+        let truncated = truncated || rows.count > cap;
+        let mut json = with_columns_header(&rows.columns, &rows.json);
+        super::json_stream::write_query_result_footer(
+            &mut json,
+            rows_affected,
+            start.elapsed().as_millis() as u64,
+            truncated,
+        );
+        Ok(super::RawQueryResult {
+            json,
+            row_count: rows.count.min(cap) as u64,
+            rows_affected,
             truncated,
         })
     }
@@ -1526,6 +1771,10 @@ mod tests {
         assert_eq!(json["t"]["$date"], "1970-01-01T00:00:00Z");
     }
 }
+
+#[cfg(test)]
+#[path = "mongodb_perf_tests.rs"]
+mod perf_tests;
 
 #[cfg(test)]
 #[path = "mongodb_tests.rs"]
