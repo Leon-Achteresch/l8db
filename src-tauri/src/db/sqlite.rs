@@ -489,8 +489,9 @@ impl SqliteAdapter {
         };
         conn.busy_timeout(std::time::Duration::from_secs(5))
             .map_err(map_err)?;
-        conn.pragma_update(None, "cache_size", -PAGE_CACHE_KIB)
-            .map_err(map_err)?;
+        if let Err(error) = conn.pragma_update(None, "cache_size", -PAGE_CACHE_KIB) {
+            log::warn!("SQLite-Seitencache nicht vergrößert: {error}");
+        }
         Ok(conn)
     }
 

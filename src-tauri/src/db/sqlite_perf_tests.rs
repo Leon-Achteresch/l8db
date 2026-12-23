@@ -39,3 +39,19 @@ fn repeated_index_lookups_stay_in_a_bounded_page_cache() {
     assert!(second < 50, "{second}");
     assert!(used <= (PAGE_CACHE_KIB + 2_048) * 1024, "{used}");
 }
+
+#[test]
+fn a_file_with_a_damaged_schema_still_opens_for_repair() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("damaged.db").display().to_string();
+    let run = |sql: &str| {
+        SqliteAdapter::open(&path, false)
+            .unwrap()
+            .execute_batch(sql)
+    };
+    run("CREATE TABLE a (id INTEGER); PRAGMA writable_schema=ON; UPDATE sqlite_master SET sql='CREATE TABLE a ('").unwrap();
+    assert!(run("SELECT * FROM a").is_err());
+    run("PRAGMA writable_schema=ON; UPDATE sqlite_master SET sql='CREATE TABLE a (id INTEGER)'")
+        .unwrap();
+    run("SELECT * FROM a").unwrap();
+}
