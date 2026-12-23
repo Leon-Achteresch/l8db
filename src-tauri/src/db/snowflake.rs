@@ -1032,7 +1032,12 @@ impl DatabaseAdapter for SnowflakeAdapter {
         cap: Option<usize>,
     ) -> Result<super::RawQueryResult, String> {
         let started = Instant::now();
-        let statement = self.run(sql).await?;
+        let statement = match cap {
+            Some(cap) => {
+                super::execution::with_row_limit(cap.saturating_add(1), self.run(sql)).await?
+            }
+            None => self.run(sql).await?,
+        };
         let columns = statement.names();
         Ok(super::json_stream::serialize_grid_query_json(
             &columns,
@@ -1394,6 +1399,14 @@ mod tests {
         assert_eq!(capped.rows.len(), 2001);
         assert!(capped.truncated);
         assert_eq!(server.requests().len(), 3);
+        let server = start();
+        let raw = adapter(&server.base)
+            .execute_query_json("select n from t", Some(1000))
+            .await
+            .unwrap();
+        assert_eq!(raw.row_count, 1000);
+        assert!(raw.truncated);
+        assert_eq!(server.requests().len(), 2);
     }
 
     #[tokio::test]

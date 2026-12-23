@@ -401,10 +401,7 @@ impl ClickhouseAdapter {
             })
     }
 
-    async fn query(
-        &self,
-        sql: &str,
-    ) -> Result<(Vec<String>, Vec<Vec<serde_json::Value>>, Option<u64>), String> {
+    async fn body(&self, sql: &str) -> Result<(String, Option<u64>), String> {
         let sql = match output_format(sql) {
             Some((start, end, name)) if !name.eq_ignore_ascii_case("Null") => {
                 format!("{}{}", &sql[..start], &sql[end..])
@@ -417,6 +414,14 @@ impl ClickhouseAdapter {
             .and_then(|s| s.get("written_rows"))
             .map(int)
             .map(|n| n as u64);
+        Ok((body, written))
+    }
+
+    async fn query(
+        &self,
+        sql: &str,
+    ) -> Result<(Vec<String>, Vec<Vec<serde_json::Value>>, Option<u64>), String> {
+        let (body, written) = self.body(sql).await?;
         let (columns, rows) = parse_body(&body)?;
         Ok((columns, rows, written))
     }
@@ -685,6 +690,176 @@ fn parse_body(body: &str) -> Result<(Vec<String>, Rows), String> {
         rows.push(row);
     }
     Ok((super::unique_column_names(names), rows))
+}
+
+#[derive(Clone, Copy)]
+enum CellKind {
+    Plain,
+    Decimal,
+    Aggregate,
+}
+
+fn cell_kind(column_type: &str) -> CellKind {
+    let base = base_type(column_type);
+    if base.starts_with("Decimal") {
+        CellKind::Decimal
+    } else if base.starts_with("AggregateFunction(") {
+        CellKind::Aggregate
+    } else {
+        CellKind::Plain
+    }
+}
+
+fn push_converted(out: &mut String, raw: &str, convert: fn(&mut serde_json::Value)) {
+    match serde_json::from_str(&quote_unsafe_integers(raw)) {
+        Ok(mut value) => {
+            convert(&mut value);
+            super::json_stream::push_json_value(out, &value);
+        }
+        Err(_) => out.push_str(raw),
+    }
+}
+
+fn push_cell(out: &mut String, raw: &str, kind: CellKind, raw_bytes: bool) {
+    let first = raw.as_bytes().first().copied().unwrap_or_default();
+    match kind {
+        CellKind::Aggregate if raw != "null" => {
+            super::json_stream::push_json_string(out, AGGREGATE_STATE)
+        }
+        CellKind::Decimal if first != b'"' || !raw.contains('.') => {
+            push_converted(out, raw, unquote_safe_ints)
+        }
+        CellKind::Plain if raw_bytes && raw.chars().any(is_raw_byte) => {
+            push_converted(out, raw, restore_raw_bytes)
+        }
+        _ if first == b'"' => out.push_str(raw),
+        _ if first == b'-' || first.is_ascii_digit() => {
+            let unsafe_integer =
+                !raw.contains(['.', 'e', 'E']) && !super::exact_number::is_exact_in_js(raw);
+            if unsafe_integer {
+                out.push('"');
+            }
+            out.push_str(raw);
+            if unsafe_integer {
+                out.push('"');
+            }
+        }
+        _ => out.push_str(&quote_unsafe_integers(raw)),
+    }
+}
+
+struct RowWriter<'a> {
+    out: &'a mut String,
+    keys: &'a [String],
+    kinds: &'a [CellKind],
+    raw_bytes: bool,
+}
+
+impl<'de> serde::de::Visitor<'de> for RowWriter<'_> {
+    type Value = ();
+
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("a row array")
+    }
+
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut cells: A) -> Result<(), A::Error> {
+        self.out.push('{');
+        let mut index = 0;
+        while let Some(raw) = cells.next_element::<&serde_json::value::RawValue>()? {
+            if let Some(key) = self.keys.get(index) {
+                self.out.push_str(key);
+                let kind = self.kinds.get(index).copied().unwrap_or(CellKind::Plain);
+                push_cell(self.out, raw.get(), kind, self.raw_bytes);
+            }
+            index += 1;
+        }
+        self.out.push('}');
+        Ok(())
+    }
+}
+
+struct GridRows {
+    json: String,
+    row_count: u64,
+    truncated: bool,
+}
+
+fn body_rows_json(
+    body: &str,
+    display_columns: &[String],
+    cap: usize,
+) -> Result<Option<GridRows>, String> {
+    use super::json_stream::{preencode_keys, write_columns_header};
+    use serde::de::Deserializer;
+    let mut lines = body.lines().filter(|l| !l.trim().is_empty());
+    let Some(names) = lines
+        .next()
+        .and_then(|first| serde_json::from_str::<Vec<serde_json::Value>>(first).ok())
+    else {
+        return Ok(None);
+    };
+    if names.is_empty() {
+        return Ok(None);
+    }
+    let columns = super::unique_column_names(names.iter().map(text).collect());
+    let kinds: Vec<CellKind> = lines
+        .next()
+        .and_then(|l| serde_json::from_str::<Vec<String>>(l).ok())
+        .unwrap_or_default()
+        .iter()
+        .map(|column_type| cell_kind(column_type))
+        .collect();
+    let raw_bytes = body.as_bytes().contains(&0xF4) && body.chars().any(is_raw_byte);
+    let keys = preencode_keys(&columns);
+    let row_keys: usize = keys.iter().map(String::len).sum::<usize>() + 4;
+    let expected = body.bytes().filter(|b| *b == b'\n').count().min(cap);
+    let mut grid = GridRows {
+        json: String::with_capacity(body.len() + expected * row_keys + 64),
+        row_count: 0,
+        truncated: false,
+    };
+    write_columns_header(
+        &mut grid.json,
+        if display_columns.is_empty() {
+            &columns
+        } else {
+            display_columns
+        },
+    );
+    loop {
+        let rest = lines.clone();
+        let Some(line) = lines.next() else {
+            return Ok(Some(grid));
+        };
+        if grid.row_count >= cap as u64 {
+            grid.truncated = true;
+            return Ok(Some(grid));
+        }
+        if grid.row_count > 0 {
+            grid.json.push(',');
+        }
+        let mut row = serde_json::Deserializer::from_str(line);
+        let written = row
+            .deserialize_seq(RowWriter {
+                out: &mut grid.json,
+                keys: &keys,
+                kinds: &kinds,
+                raw_bytes,
+            })
+            .and_then(|()| row.end());
+        if written.is_err() {
+            return Err(row_error(line, rest));
+        }
+        grid.row_count += 1;
+    }
+}
+
+fn row_error<'a>(line: &'a str, rest: impl Iterator<Item = &'a str>) -> String {
+    explain_exception(
+        rest.map(str::trim)
+            .find(|l| l.starts_with("Code: "))
+            .unwrap_or(line),
+    )
 }
 
 struct Token {
@@ -1082,7 +1257,12 @@ impl DatabaseAdapter for ClickhouseAdapter {
             limit.max(0),
             offset.max(0)
         );
-        let (cols, rows, _) = self.query(&sql).await?;
+        let (body, _) = self.body(&sql).await?;
+        if let Some(mut grid) = body_rows_json(&body, &columns, usize::MAX)? {
+            super::json_stream::write_table_data_footer(&mut grid.json);
+            return Ok(grid.json);
+        }
+        let (cols, rows) = parse_body(&body)?;
         let display = if columns.is_empty() { &cols } else { &columns };
         Ok(super::json_stream::serialize_grid_table_json(
             display, &cols, &rows,
@@ -1137,7 +1317,27 @@ impl DatabaseAdapter for ClickhouseAdapter {
         cap: Option<usize>,
     ) -> Result<super::RawQueryResult, String> {
         let start = std::time::Instant::now();
-        let (mut columns, mut rows, written) = self.query(sql).await?;
+        let (body, written) = match cap {
+            Some(cap) => {
+                super::execution::with_row_limit(cap.saturating_add(1), self.body(sql)).await?
+            }
+            None => self.body(sql).await?,
+        };
+        if let Some(mut grid) = body_rows_json(&body, &[], cap.unwrap_or(usize::MAX))? {
+            super::json_stream::write_query_result_footer(
+                &mut grid.json,
+                None,
+                start.elapsed().as_millis() as u64,
+                grid.truncated,
+            );
+            return Ok(super::RawQueryResult {
+                json: grid.json,
+                row_count: grid.row_count,
+                rows_affected: None,
+                truncated: grid.truncated,
+            });
+        }
+        let (mut columns, mut rows) = parse_body(&body)?;
         let rows_affected = if columns.is_empty() && first_word(sql) == "INSERT" {
             written
         } else {
@@ -1561,6 +1761,10 @@ fn nullable_allowed(data_type: &str) -> bool {
 }
 
 #[cfg(test)]
+#[path = "clickhouse_perf_tests.rs"]
+mod perf_tests;
+
+#[cfg(test)]
 #[path = "clickhouse_merge_context_tests.rs"]
 mod merge_context_tests;
 
@@ -1900,6 +2104,19 @@ mod tests {
         let log = seen.lock().unwrap().clone();
         assert_eq!(log.iter().filter(|l| *l == "QUERY").count(), 1);
         assert_eq!(log.iter().filter(|l| *l == "KILL").count(), 1);
+        let (url, seen) = streaming_server(2_000_000).await;
+        let adapter = ClickhouseAdapter::new(&url, None).unwrap();
+        let started = std::time::Instant::now();
+        let raw = adapter
+            .execute_query_json("SELECT number AS n FROM numbers(2000000)", Some(1000))
+            .await
+            .unwrap();
+        println!("clickhouse capped json query {:?}", started.elapsed());
+        assert_eq!(raw.row_count, 1000);
+        assert!(raw.truncated);
+        let log = seen.lock().unwrap().clone();
+        assert_eq!(log.iter().filter(|l| *l == "KILL").count(), 1);
+        assert!(log.iter().filter(|l| *l == "finished").count() <= 1);
         let (url, seen) = streaming_server(3).await;
         let adapter = ClickhouseAdapter::new(&url, None).unwrap();
         let all = adapter.execute_query("SELECT 1").await.unwrap();
