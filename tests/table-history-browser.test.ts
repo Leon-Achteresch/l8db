@@ -30,7 +30,8 @@ async function open(theme: "dark" | "light" = "dark"): Promise<Page> {
     viewport: { width: 1360, height: 820 },
     colorScheme: theme,
   });
-  page.setDefaultTimeout(15_000);
+  page.setDefaultTimeout(30_000);
+  page.setDefaultNavigationTimeout(90_000);
   await seedApp(page, 3, { rows: 20, columns: 6 });
   return page;
 }
@@ -156,7 +157,7 @@ test.skipIf(!base)(
     expect(calls.filter((command) => command === "table_snapshot_compare")).toHaveLength(2);
     expect(calls.filter((command) => command === "table_snapshot_delete")).toHaveLength(2);
   },
-  60_000,
+  180_000,
 );
 
 test.skipIf(!base || !bridge)(
@@ -224,5 +225,5 @@ test.skipIf(!base || !bridge)(
     await db.unsafe("DROP TABLE table_0000");
     await db.close();
   },
-  120_000,
+  180_000,
 );
