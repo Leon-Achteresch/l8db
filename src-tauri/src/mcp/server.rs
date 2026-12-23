@@ -200,7 +200,12 @@ pub(crate) fn database_arg() -> Value {
     json!({"type": "string"})
 }
 
-pub fn tool_definitions() -> Value {
+pub fn tool_definitions() -> &'static Value {
+    static TOOLS: LazyLock<Value> = LazyLock::new(build_tool_definitions);
+    &TOOLS
+}
+
+fn build_tool_definitions() -> Value {
     json!([
         {
             "name": "connections",

@@ -5,7 +5,7 @@ use serde_json::{json, Map, Value};
 use super::code::rows_json;
 use super::config::McpConfig;
 use super::redact::{Redactor, COLUMN_CHECKS};
-use super::server::format_result;
+use super::server::{format_result, tool_definitions, Server};
 use crate::db::QueryResult;
 
 fn sample<T>(runs: usize, mut run: impl FnMut() -> T) -> (f64, f64) {
@@ -194,4 +194,31 @@ fn results_check_each_column_once_and_borrow_plain_cells() {
         format.0, format.1, rows.0, rows.1
     );
     assert!(format.1 < 2_000.0 && rows.1 < 2_000.0);
+}
+
+#[test]
+fn tool_calls_reuse_the_tool_definitions() {
+    assert!(std::ptr::eq(tool_definitions(), tool_definitions()));
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let mut server = Server {
+        pool: crate::db::pool::create_pool_state(),
+        columns: Default::default(),
+    };
+    let config = McpConfig {
+        enabled: true,
+        ..McpConfig::default()
+    };
+    let call = json!({"name": "connections"});
+    let (median, p95) = sample(200, || {
+        let reply = runtime.block_on(server.call_with_config(&call, &config));
+        assert_ne!(reply["isError"], true);
+    });
+    let bytes = tool_definitions().to_string().len();
+    eprintln!(
+        "perf mcp tool call: 200 calls with {bytes} bytes of tool definitions, median {median:.3} ms, p95 {p95:.3} ms"
+    );
+    assert!(bytes < 64 << 10);
 }
