@@ -6,7 +6,7 @@ use std::time::Duration as StdDuration;
 use chrono::{DateTime, Duration, Timelike, Utc};
 use rusqlite::params;
 use serde::Serialize;
-use tokio::sync::Notify;
+use tokio::sync::{watch, Notify};
 
 use crate::automation::engine;
 use crate::automation::model::{
@@ -35,6 +35,8 @@ pub struct TickReport {
     pub started: Vec<String>,
     pub skipped: Vec<String>,
     pub failed: Vec<String>,
+    #[serde(skip)]
+    pub background: bool,
 }
 
 type Started = Pin<Box<dyn Future<Output = Result<String, StartError>> + Send>>;
@@ -210,9 +212,11 @@ async fn run_due(
         Ok(tasks) => tasks,
         Err(error) => {
             report.failed.push(error);
+            report.background = true;
             return report;
         }
     };
+    report.background = tasks.iter().any(|task| active(task) && task.background);
     let trigger = if background_only {
         TriggerKind::Background
     } else {
@@ -312,17 +316,37 @@ fn start_app_triggers(services: &Services, tasks: Vec<Task>) {
     }
 }
 
+async fn heartbeat(
+    store: std::sync::Arc<Store>,
+    mut needed: watch::Receiver<bool>,
+    every: StdDuration,
+) {
+    loop {
+        let active = *needed.borrow_and_update();
+        if active {
+            if let Err(error) = store.beat(APP_HEARTBEAT).await {
+                log::warn!("Automatisierung: Heartbeat fehlgeschlagen: {error}");
+            }
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(every), if active => {}
+            changed = needed.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+            }
+        }
+    }
+}
+
 pub fn spawn(services: Services) {
     tauri::async_runtime::spawn(async move {
-        let heartbeat = services.clone();
-        tauri::async_runtime::spawn(async move {
-            loop {
-                if let Err(error) = heartbeat.store.beat(APP_HEARTBEAT).await {
-                    log::warn!("Automatisierung: Heartbeat fehlgeschlagen: {error}");
-                }
-                tokio::time::sleep(StdDuration::from_secs(HEARTBEAT_SECONDS)).await;
-            }
-        });
+        let (background, needed) = watch::channel(true);
+        tauri::async_runtime::spawn(heartbeat(
+            services.store.clone(),
+            needed,
+            StdDuration::from_secs(HEARTBEAT_SECONDS),
+        ));
         if let Err(error) = services.store.mark_interrupted().await {
             log::warn!("Automatisierung: {error}");
         }
@@ -330,7 +354,10 @@ pub fn spawn(services: Services) {
             start_app_triggers(&services, tasks);
         }
         loop {
-            run_due(&services, Utc::now(), false, &engine_start).await;
+            let report = run_due(&services, Utc::now(), false, &engine_start).await;
+            background.send_if_modified(|last| {
+                std::mem::replace(last, report.background) != report.background
+            });
             tokio::select! {
                 _ = tokio::time::sleep(next_wake(Utc::now())) => {}
                 _ = WAKE.notified() => {}
@@ -838,6 +865,49 @@ mod tests {
             fx.next("vorne").await.as_deref(),
             Some("2026-10-04T09:00:00.000Z")
         );
+    }
+
+    #[tokio::test]
+    async fn heartbeat_is_only_written_for_active_background_tasks() {
+        let fx = Fixture::new();
+        assert!(!fx.due("2026-10-04T08:00:00Z").await.background);
+        fx.task(
+            json!({ "id": "vorne", "name": "Vorne", "background": false, "schedules": daily() }),
+        )
+        .await;
+        fx.task(json!({ "id": "aus", "name": "Aus", "enabled": false, "schedules": daily() }))
+            .await;
+        assert!(!fx.due("2026-10-04T08:00:00Z").await.background);
+        fx.task(json!({ "schedules": daily() })).await;
+        assert!(fx.due("2026-10-04T08:00:00Z").await.background);
+
+        let store = fx.services.store.clone();
+        let beat = || async { store.beat_at(APP_HEARTBEAT).await.unwrap() };
+        let (sender, receiver) = watch::channel(false);
+        let every = StdDuration::from_millis(20);
+        let task = tokio::spawn(heartbeat(store.clone(), receiver, every));
+        tokio::time::sleep(StdDuration::from_millis(150)).await;
+        assert!(beat().await.is_none());
+        sender.send_replace(true);
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..200 {
+            seen.extend(beat().await);
+            if seen.len() > 2 {
+                break;
+            }
+            tokio::time::sleep(StdDuration::from_millis(10)).await;
+        }
+        assert!(seen.len() > 2, "{seen:?}");
+        sender.send_replace(false);
+        tokio::time::sleep(StdDuration::from_millis(100)).await;
+        let last = beat().await;
+        tokio::time::sleep(StdDuration::from_millis(100)).await;
+        assert_eq!(beat().await, last);
+        drop(sender);
+        tokio::time::timeout(StdDuration::from_secs(5), task)
+            .await
+            .unwrap()
+            .unwrap();
     }
 
     #[tokio::test]
