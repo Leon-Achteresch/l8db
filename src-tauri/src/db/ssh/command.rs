@@ -13,7 +13,8 @@ use super::{SshTunnelInfo, TunnelFailure, TunnelKind, TunnelNotifier};
 pub const PORT_PLACEHOLDER: &str = "{localPort}";
 const DEFAULT_TIMEOUT_SECS: u64 = 20;
 const STDERR_LIMIT: usize = 8 * 1024;
-const POLL_INTERVAL: Duration = Duration::from_millis(150);
+const POLL_INTERVAL: Duration = Duration::from_millis(25);
+const CONNECT_LIMIT: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CommandTunnelRequest {
@@ -185,6 +186,13 @@ fn exit_message(status: std::process::ExitStatus, stderr: &str) -> String {
     }
 }
 
+async fn port_open(port: u16) -> bool {
+    matches!(
+        tokio::time::timeout(CONNECT_LIMIT, TcpStream::connect(("127.0.0.1", port))).await,
+        Ok(Ok(_))
+    )
+}
+
 pub async fn start(
     request: &CommandTunnelRequest,
 ) -> Result<(ProcessGuard, u16, Arc<StdMutex<Vec<u8>>>), String> {
@@ -214,7 +222,7 @@ pub async fn start(
             tokio::time::sleep(Duration::from_millis(50)).await;
             return Err(exit_message(status, &tail(&stderr)));
         }
-        if TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
+        if port_open(port).await {
             return Ok((guard, port, stderr));
         }
         if Instant::now() >= deadline {
@@ -315,6 +323,46 @@ mod tests {
         assert!(validate(&request("cloudflared access tcp", Some(6000), None)).is_ok());
         assert!(validate(&request("x {localPort}", None, None)).is_ok());
         assert!(validate(&request("  ", Some(1), None)).is_err());
+    }
+
+    #[tokio::test]
+    async fn probing_a_closed_port_never_waits_for_connect_retries() {
+        let port = choose_port(None).await.expect("port");
+        for _ in 0..10 {
+            let started = Instant::now();
+            assert!(!port_open(port).await);
+            assert!(started.elapsed() < CONNECT_LIMIT * 10);
+        }
+        let listener = TcpListener::bind(("127.0.0.1", port)).await.expect("bind");
+        assert!(port_open(port).await);
+        drop(listener);
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn detects_an_opened_port_and_an_early_exit_without_a_two_second_stall() {
+        let port = choose_port(None).await.expect("port");
+        let opened = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            let listener = TcpListener::bind(("127.0.0.1", port)).await.expect("bind");
+            let at = Instant::now();
+            let _client = listener.accept().await;
+            at
+        });
+        let waiting = request("ping -n 20 127.0.0.1 >nul", Some(port), Some(10));
+        let (guard, _, _) = start(&waiting).await.expect("tunnel");
+        let detected = Instant::now().duration_since(opened.await.expect("listener"));
+        drop(guard);
+        let started = Instant::now();
+        let error = start(&request("exit 3 & rem {localPort}", None, Some(10)))
+            .await
+            .err()
+            .expect("must fail");
+        let failed = started.elapsed();
+        eprintln!("tunnel command: port detected after {detected:?}, early exit after {failed:?}");
+        assert!(error.contains("Exit-Code 3"), "{error}");
+        assert!(detected < Duration::from_millis(400), "{detected:?}");
+        assert!(failed < Duration::from_millis(1500), "{failed:?}");
     }
 
     #[cfg(unix)]
