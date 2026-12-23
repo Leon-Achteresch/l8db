@@ -3,23 +3,23 @@ mod store;
 
 use super::{execution, map_pg_err, quote_ident, quote_literal, DatabaseKind};
 use crate::branching::vault;
-use diff::{
-    compare, compare_keys, restore_script, target, RestoreScript, SnapshotDiff, OUTPUT_SETTINGS,
-};
+use diff::{compare, restore_script, target, RestoreScript, SnapshotDiff, OUTPUT_SETTINGS};
 use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use store::{
-    clean, clear, commit, delete, list, remove, storage_error, usage, Cells, SnapshotColumn,
-    SnapshotMeta, SnapshotScope, SnapshotUsage, FORMAT,
+    clean, clear, commit, delete, list, remove, storage_error, usage, SnapshotColumn, SnapshotMeta,
+    SnapshotScope, SnapshotUsage, FORMAT,
 };
 use tokio::io::AsyncWriteExt;
-use tokio_postgres::SimpleQueryMessage;
+use tokio_postgres::{SimpleQueryMessage, SimpleQueryRow};
 
 const MAX_ROWS: u64 = 1_000_000;
 
 const MAX_BYTES: u64 = 256 * 1024 * 1024;
+
+const WRITE_BUFFER: usize = 256 * 1024;
 
 const MAX_TOTAL_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
@@ -195,6 +195,33 @@ fn select_sql(scope: &SnapshotScope, layout: &Layout, limit: u64) -> String {
     )
 }
 
+fn cell(row: &SimpleQueryRow, index: usize) -> Result<Option<&str>, String> {
+    row.try_get(index).map_err(map_pg_err)
+}
+
+fn follows(last: &SimpleQueryRow, row: &SimpleQueryRow, keys: &[usize]) -> Result<bool, String> {
+    for &key in keys {
+        let order = cell(last, key)?.cmp(&cell(row, key)?);
+        if order.is_ne() {
+            return Ok(order.is_lt());
+        }
+    }
+    Ok(false)
+}
+
+fn append_row<'a>(
+    buffer: &mut Vec<u8>,
+    columns: usize,
+    cell: impl Fn(usize) -> Result<Option<&'a str>, String>,
+) -> Result<(), String> {
+    for index in 0..columns {
+        buffer.push(if index == 0 { b'[' } else { b',' });
+        serde_json::to_writer(&mut *buffer, &cell(index)?).map_err(|error| error.to_string())?;
+    }
+    buffer.extend_from_slice(b"]\n");
+    Ok(())
+}
+
 async fn write_rows(
     client: &tokio_postgres::Client,
     request: &CaptureRequest,
@@ -216,39 +243,29 @@ async fn write_rows(
     options.write(true).create_new(true);
     #[cfg(unix)]
     options.mode(0o600);
-    let mut file = tokio::io::BufWriter::new(options.open(path).await.map_err(storage_error)?);
+    let mut file = options.open(path).await.map_err(storage_error)?;
     let messages = client
         .simple_query_raw(&select_sql(&request.scope, &layout, limits.rows))
         .await
         .map_err(map_pg_err)?;
     futures_util::pin_mut!(messages);
     let (mut rows, mut bytes) = (0u64, 0u64);
-    let mut previous: Option<Cells> = None;
-    let order: Vec<usize> = (0..layout.keys.len()).collect();
+    let mut previous: Option<SimpleQueryRow> = None;
+    let mut buffer = Vec::with_capacity(WRITE_BUFFER);
     while let Some(message) = messages.try_next().await.map_err(map_pg_err)? {
         let SimpleQueryMessage::Row(row) = message else {
             continue;
         };
-        let cells = (0..layout.columns.len())
-            .map(|index| row.try_get(index))
-            .collect::<Result<Vec<Option<&str>>, _>>()
-            .map_err(map_pg_err)?;
-        let key: Cells = layout
-            .keys
-            .iter()
-            .map(|&index| cells[index].map(str::to_string))
-            .collect();
-        if previous
-            .as_ref()
-            .is_some_and(|last| compare_keys(last, &order, &key, &order).is_ge())
-        {
-            return Err("Der Primärschlüssel lässt sich nicht eindeutig sortieren. Es wurde kein Schnappschuss angelegt.".into());
+        if let Some(last) = &previous {
+            if !follows(last, &row, &layout.keys)? {
+                return Err("Der Primärschlüssel lässt sich nicht eindeutig sortieren. Es wurde kein Schnappschuss angelegt.".into());
+            }
         }
-        previous = Some(key);
-        let mut line = serde_json::to_vec(&cells).map_err(|error| error.to_string())?;
-        line.push(b'\n');
+        let start = buffer.len();
+        append_row(&mut buffer, layout.columns.len(), |index| cell(&row, index))?;
+        previous = Some(row);
         rows += 1;
-        bytes += line.len() as u64;
+        bytes += (buffer.len() - start) as u64;
         if rows > limits.rows {
             return Err(format!(
                 "Die Tabelle hat mehr als {} Zeilen. Es wurde kein Schnappschuss angelegt.",
@@ -261,13 +278,17 @@ async fn write_rows(
                 limits.bytes / (1024 * 1024)
             ));
         }
-        file.write_all(&line).await.map_err(storage_error)?;
+        if buffer.len() >= WRITE_BUFFER {
+            file.write_all(&buffer).await.map_err(storage_error)?;
+            buffer.clear();
+        }
         if rows.is_multiple_of(1000) {
             execution::progress(rows);
         }
     }
+    file.write_all(&buffer).await.map_err(storage_error)?;
     file.flush().await.map_err(storage_error)?;
-    file.get_ref().sync_all().await.map_err(storage_error)?;
+    file.sync_all().await.map_err(storage_error)?;
     execution::progress(rows);
     Ok((layout, rows, bytes))
 }

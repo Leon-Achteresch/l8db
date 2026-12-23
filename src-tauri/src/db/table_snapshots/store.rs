@@ -1,5 +1,6 @@
 use crate::branching::vault;
-use serde::{Deserialize, Serialize};
+use serde::de::{DeserializeSeed, SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
 
@@ -52,8 +53,6 @@ pub struct SnapshotUsage {
     pub count: usize,
     pub bytes: u64,
 }
-
-pub(super) type Cells = Vec<Option<String>>;
 
 pub(super) fn storage_error(error: impl std::fmt::Display) -> String {
     format!("Schnappschuss konnte nicht gespeichert werden: {error}")
@@ -185,7 +184,14 @@ pub(super) fn clear(root: &Path, connection_id: Option<&str>) -> Result<(), Stri
 }
 
 fn is_temporary(path: &Path) -> bool {
-    raw_meta(path).is_some_and(|meta| meta["temporary"] == true)
+    #[derive(Deserialize)]
+    struct Flags {
+        temporary: bool,
+    }
+    vault::read_limited(path, MAX_META_BYTES)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Flags>(&bytes).ok())
+        .is_some_and(|flags| flags.temporary)
 }
 
 pub(super) fn clean(root: &Path) -> Result<(), String> {
@@ -193,21 +199,84 @@ pub(super) fn clean(root: &Path) -> Result<(), String> {
         if path.is_dir() {
             continue;
         }
-        let stale = match path.extension().and_then(|extension| extension.to_str()) {
-            Some("json") => is_temporary(&path),
-            Some("rows") => {
-                let meta = path.with_extension("json");
-                !meta.exists() || is_temporary(&meta)
-            }
-            _ => true,
+        let removed = match path.extension().and_then(|extension| extension.to_str()) {
+            Some("json") if !is_temporary(&path) => continue,
+            Some("json") => remove(&path).and_then(|_| remove(&path.with_extension("rows"))),
+            Some("rows") if path.with_extension("json").exists() => continue,
+            _ => remove(&path),
         };
-        if stale {
-            if let Err(error) = remove(&path) {
-                log::warn!("{error}");
-            }
+        if let Err(error) = removed {
+            log::warn!("{error}");
         }
     }
     Ok(())
+}
+
+#[derive(Default)]
+pub(super) struct Row {
+    text: String,
+    cells: Vec<Option<(usize, usize)>>,
+}
+
+impl Row {
+    pub fn get(&self, index: usize) -> Option<&str> {
+        self.cells[index].map(|(start, end)| &self.text[start..end])
+    }
+
+    fn push(&mut self, cell: Option<&str>) {
+        self.cells.push(cell.map(|cell| {
+            let start = self.text.len();
+            self.text.push_str(cell);
+            (start, self.text.len())
+        }));
+    }
+}
+
+struct EachCell<'a, F>(&'a mut F);
+
+impl<'de, F: FnMut(Option<&str>)> DeserializeSeed<'de> for EachCell<'_, F> {
+    type Value = ();
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        deserializer.deserialize_option(self)
+    }
+}
+
+impl<'de, F: FnMut(Option<&str>)> Visitor<'de> for EachCell<'_, F> {
+    type Value = ();
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str("Text oder null")
+    }
+
+    fn visit_none<E>(self) -> Result<(), E> {
+        (self.0)(None);
+        Ok(())
+    }
+
+    fn visit_some<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        deserializer.deserialize_str(self)
+    }
+
+    fn visit_str<E>(self, text: &str) -> Result<(), E> {
+        (self.0)(Some(text));
+        Ok(())
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut cells: A) -> Result<(), A::Error> {
+        while cells.next_element_seed(EachCell(self.0))?.is_some() {}
+        Ok(())
+    }
+}
+
+fn each_cell(line: &[u8], mut visit: impl FnMut(Option<&str>)) -> serde_json::Result<()> {
+    let mut deserializer = serde_json::Deserializer::from_slice(line);
+    deserializer.deserialize_seq(EachCell(&mut visit))?;
+    deserializer.end()
+}
+
+fn damaged() -> String {
+    "Der Schnappschuss ist beschädigt.".into()
 }
 
 pub(super) struct Reader {
@@ -215,7 +284,9 @@ pub(super) struct Reader {
     pub keys: Vec<usize>,
     lines: std::io::BufReader<std::fs::File>,
     rows: u64,
-    pub current: Option<Cells>,
+    line: Vec<u8>,
+    row: Row,
+    parsed: bool,
 }
 
 impl Reader {
@@ -226,39 +297,65 @@ impl Reader {
             .iter()
             .map(|key| meta.columns.iter().position(|column| column.name == *key))
             .collect::<Option<Vec<_>>>()
-            .ok_or("Der Schnappschuss ist beschädigt.")?;
+            .ok_or_else(damaged)?;
         let file = std::fs::File::open(rows_path(root, id)).map_err(|error| error.to_string())?;
         let mut reader = Self {
             meta,
             keys,
             lines: std::io::BufReader::with_capacity(256 * 1024, file),
             rows: 0,
-            current: None,
+            line: Vec::new(),
+            row: Row::default(),
+            parsed: false,
         };
         reader.advance()?;
+        reader.current()?;
         Ok(reader)
     }
 
-    pub fn advance(&mut self) -> Result<Option<Cells>, String> {
-        let damaged = || "Der Schnappschuss ist beschädigt.".to_string();
-        let mut line = Vec::new();
+    pub fn advance(&mut self) -> Result<(), String> {
+        self.line.clear();
+        self.parsed = false;
         self.lines
-            .read_until(b'\n', &mut line)
+            .read_until(b'\n', &mut self.line)
             .map_err(|error| error.to_string())?;
-        let next = if line.is_empty() {
-            if self.rows != self.meta.rows {
-                return Err(damaged());
-            }
-            None
-        } else {
-            let cells: Cells = serde_json::from_slice(&line).map_err(|_| damaged())?;
-            if cells.len() != self.meta.columns.len() {
-                return Err(damaged());
-            }
+        if !self.line.is_empty() {
             self.rows += 1;
-            Some(cells)
-        };
-        Ok(std::mem::replace(&mut self.current, next))
+        } else if self.rows != self.meta.rows {
+            return Err(damaged());
+        }
+        Ok(())
+    }
+
+    pub fn current(&mut self) -> Result<Option<&Row>, String> {
+        if self.line.is_empty() {
+            return Ok(None);
+        }
+        if !self.parsed {
+            let row = &mut self.row;
+            row.text.clear();
+            row.cells.clear();
+            each_cell(&self.line, |cell| row.push(cell)).map_err(|_| damaged())?;
+            if row.cells.len() != self.meta.columns.len() {
+                return Err(damaged());
+            }
+            self.parsed = true;
+        }
+        Ok(Some(&self.row))
+    }
+
+    pub fn same_line(&self, other: &Self) -> Result<bool, String> {
+        if self.line.is_empty() || self.line != other.line {
+            return Ok(false);
+        }
+        if !self.parsed {
+            let mut cells = 0;
+            each_cell(&self.line, |_| cells += 1).map_err(|_| damaged())?;
+            if cells != self.meta.columns.len() {
+                return Err(damaged());
+            }
+        }
+        Ok(true)
     }
 }
 

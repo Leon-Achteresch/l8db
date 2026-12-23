@@ -179,7 +179,7 @@ fn scripts_escape_values_and_names() {
 fn long_cells_show_the_first_difference() {
     let left = format!("{}alt", "x".repeat(5000));
     let right = format!("{}neu", "x".repeat(5000));
-    let from = difference(&Some(left.clone()), &Some(right.clone()));
+    let from = difference(Some(&left), Some(&right));
     assert_ne!(clip(&left, from), clip(&right, from));
     assert!(clip(&left, from).contains("(5003 Zeichen)"));
 }
@@ -219,6 +219,171 @@ fn large_comparison_is_bounded_and_cancellable() {
     let cancel = CancellationToken::new();
     cancel.cancel();
     assert_eq!(compare(root, &a, &b, &cancel).unwrap_err(), CANCELLED);
+}
+
+#[test]
+fn unchanged_rows_cost_no_allocations() {
+    use crate::db::row_path_perf_tests::thread_allocations;
+    const ROWS: usize = 100_000;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let columns = || {
+        (0..10)
+            .map(|index| column(&format!("c{index}"), "text"))
+            .collect::<Vec<_>>()
+    };
+    let ids: Vec<String> = (0..ROWS).map(|n| format!("{n:07}")).collect();
+    let table = |changed: usize| {
+        ids.iter()
+            .enumerate()
+            .map(|(n, id)| {
+                let mut row = vec![Some("lorem ipsum dolor sit amet"); 10];
+                row[0] = Some(id.as_str());
+                row[3] = None;
+                row[7] = Some(if n % changed == 0 { "neu" } else { "alt" });
+                row
+            })
+            .collect::<Vec<_>>()
+    };
+    let a = store(root, 'a', columns(), &table(usize::MAX));
+    for (id, changed) in [('b', 100), ('c', 1)] {
+        let b = store(root, id, columns(), &table(changed));
+        let mut allocations = u64::MAX;
+        let mut times: Vec<_> = (0..5)
+            .map(|_| {
+                let before = thread_allocations();
+                let start = std::time::Instant::now();
+                let diff = compare(root, &a, &b, &CancellationToken::new()).unwrap();
+                let elapsed = start.elapsed();
+                allocations = allocations.min(thread_allocations() - before);
+                assert_eq!(diff.counts.changed as usize, ROWS.div_ceil(changed) - 1);
+                assert_eq!(
+                    diff.counts.equal as usize,
+                    ROWS - ROWS.div_ceil(changed) + 1
+                );
+                elapsed
+            })
+            .collect();
+        times.sort();
+        println!(
+            "Schnappschuss-Vergleich {ROWS} x 10, 1/{changed} geändert: median {:?}, p95 {:?}, {allocations} Allokationen",
+            times[2], times[4]
+        );
+        assert!(allocations < 60_000, "{allocations}");
+    }
+}
+
+#[test]
+fn rows_are_serialized_into_one_reused_buffer() {
+    use crate::db::row_path_perf_tests::thread_allocations;
+    let cells = [Some("1"), None, Some(""), Some("a\"b\\ä\n\u{1}🐘")];
+    let mut buffer = Vec::with_capacity(WRITE_BUFFER + 1024);
+    let before = thread_allocations();
+    for _ in 0..50_000 {
+        if buffer.len() >= WRITE_BUFFER {
+            buffer.clear();
+        }
+        append_row(&mut buffer, cells.len(), |index| Ok(cells[index])).unwrap();
+    }
+    assert_eq!(thread_allocations() - before, 0);
+    buffer.clear();
+    append_row(&mut buffer, cells.len(), |index| Ok(cells[index])).unwrap();
+    let mut expected = serde_json::to_vec(&cells).unwrap();
+    expected.push(b'\n');
+    assert_eq!(buffer, expected);
+    let error = append_row(&mut buffer, 1, |_| Err("kaputt".into())).unwrap_err();
+    assert_eq!(error, "kaputt");
+}
+
+#[test]
+fn damage_is_found_even_when_both_files_carry_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let good: &[u8] = b"[\"1\",\"a\"]\n[\"2\",\"b\"]\n";
+    let rows = [vec![Some("1"), Some("a")], vec![Some("2"), Some("b")]];
+    let a = store(root, 'a', two(), &rows);
+    let b = store(root, 'b', two(), &rows);
+    let write = |body: &[u8]| {
+        for id in [&a, &b] {
+            let mut meta: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(meta_path(root, id)).unwrap()).unwrap();
+            meta["bytes"] = body.len().into();
+            std::fs::write(meta_path(root, id), meta.to_string()).unwrap();
+            std::fs::write(rows_path(root, id), body).unwrap();
+        }
+        compare(root, &a, &b, &CancellationToken::new())
+    };
+    assert_eq!(write(good).unwrap().counts.equal, 2);
+    for bad in [
+        &b"[\"1\",\"a\"]\n[\"2\"]\n"[..],
+        b"[\"1\",\"a\"]\n[\"2\",\"b\",null]\n",
+        b"[\"1\",\"a\"]\n[\"2\",3]\n",
+        b"[\"1\",\"a\"]\n[\"2\",\"\xff\"]\n",
+        b"[\"1\",\"a\"]\n[\"2\",\"b\"] x\n",
+        b"[\"1\",\"a\"]\n[\"2\",\"b\"\n",
+        b"[\"1\",\"a\"]\n\n",
+        b"[\"1\",\"a\"]\n",
+        b"[\"1\",\"a\"]\n[\"2\",\"b\"]\n[\"3\",\"c\"]\n",
+    ] {
+        let error = write(bad).unwrap_err();
+        assert!(
+            error.contains("beschädigt"),
+            "{error}: {}",
+            String::from_utf8_lossy(bad)
+        );
+    }
+}
+
+#[test]
+fn startup_cleanup_reads_each_meta_file_once() {
+    use crate::db::row_path_perf_tests::thread_allocations;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let columns: Vec<SnapshotColumn> = (0..50)
+        .map(|index| column(&format!("column_{index}"), "character varying(120)"))
+        .collect();
+    let seed = store(root, 'a', columns, &[]);
+    let meta = load(root, &seed).unwrap();
+    for n in 0..500 {
+        let meta = SnapshotMeta {
+            id: format!("{n:032x}"),
+            ..meta.clone()
+        };
+        std::fs::write(rows_path(root, &meta.id), "").unwrap();
+        std::fs::write(
+            meta_path(root, &meta.id),
+            serde_json::to_vec(&meta).unwrap(),
+        )
+        .unwrap();
+    }
+    let scope = scope_of(&meta);
+    let measure = |name: &str, run: &dyn Fn()| {
+        let mut allocations = u64::MAX;
+        let mut times: Vec<_> = (0..5)
+            .map(|_| {
+                let before = thread_allocations();
+                let start = std::time::Instant::now();
+                run();
+                allocations = allocations.min(thread_allocations() - before);
+                start.elapsed()
+            })
+            .collect();
+        times.sort();
+        println!(
+            "{name} 501 Schnappschüsse: median {:?}, p95 {:?}, {allocations} Allokationen",
+            times[2], times[4]
+        );
+        allocations
+    };
+    measure("list", &|| {
+        assert_eq!(list(root, &scope).unwrap().len(), 501);
+    });
+    measure("usage", &|| {
+        assert_eq!(usage(root).unwrap().count, 501);
+    });
+    let allocations = measure("clean", &|| clean(root).unwrap());
+    assert_eq!(load_all(root).unwrap().len(), 501);
+    assert!(allocations < 20_000, "{allocations}");
 }
 
 const LAB: &str = r#"

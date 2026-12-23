@@ -1,4 +1,4 @@
-use super::store::{scope_of, Cells, Reader, SnapshotColumn, SnapshotMeta};
+use super::store::{scope_of, Reader, Row, SnapshotColumn, SnapshotMeta};
 use crate::db::{literal, quote_ident, quote_literal, DatabaseKind};
 use serde::Serialize;
 use std::cmp::Ordering;
@@ -85,15 +85,15 @@ pub(super) fn target(schema: &str, table: &str, partitioned: bool) -> String {
 }
 
 pub(super) fn compare_keys(
-    left: &Cells,
+    left: &Row,
     left_keys: &[usize],
-    right: &Cells,
+    right: &Row,
     right_keys: &[usize],
 ) -> Ordering {
     left_keys
         .iter()
         .zip(right_keys)
-        .map(|(&l, &r)| left[l].cmp(&right[r]))
+        .map(|(&l, &r)| left.get(l).cmp(&right.get(r)))
         .find(|order| order.is_ne())
         .unwrap_or(Ordering::Equal)
 }
@@ -159,32 +159,43 @@ pub(super) fn open_pair(root: &Path, older: &str, newer: &str) -> Result<Pair, S
 pub(super) fn walk(
     pair: &mut Pair,
     cancel: &CancellationToken,
-    mut visit: impl FnMut(Option<Cells>, Option<Cells>) -> Result<(), String>,
-) -> Result<(), String> {
+    mut visit: impl FnMut(Option<&Row>, Option<&Row>) -> Result<(), String>,
+) -> Result<u64, String> {
+    let same_layout = pair.shared.len() == pair.older.meta.columns.len()
+        && pair.shared.len() == pair.newer.meta.columns.len()
+        && pair.shared.iter().all(|(l, r)| l == r);
+    let (older_keys, newer_keys) = (pair.older.keys.clone(), pair.newer.keys.clone());
     let Pair { older, newer, .. } = pair;
+    let mut identical = 0;
     let mut steps = 0u32;
     loop {
         steps = steps.wrapping_add(1);
         if steps.is_multiple_of(1024) && cancel.is_cancelled() {
             return Err(CANCELLED.into());
         }
-        let order = match (&older.current, &newer.current) {
-            (None, None) => return Ok(()),
+        if same_layout && older.same_line(newer)? {
+            identical += 1;
+            older.advance()?;
+            newer.advance()?;
+            continue;
+        }
+        let (left, right) = (older.current()?, newer.current()?);
+        let order = match (left, right) {
+            (None, None) => return Ok(identical),
             (Some(_), None) => Ordering::Less,
             (None, Some(_)) => Ordering::Greater,
-            (Some(left), Some(right)) => compare_keys(left, &older.keys, right, &newer.keys),
+            (Some(left), Some(right)) => compare_keys(left, &older_keys, right, &newer_keys),
         };
-        let left = if order.is_le() {
-            older.advance()?
-        } else {
-            None
-        };
-        let right = if order.is_ge() {
-            newer.advance()?
-        } else {
-            None
-        };
-        visit(left, right)?;
+        visit(
+            left.filter(|_| order.is_le()),
+            right.filter(|_| order.is_ge()),
+        )?;
+        if order.is_le() {
+            older.advance()?;
+        }
+        if order.is_ge() {
+            newer.advance()?;
+        }
     }
 }
 
@@ -201,7 +212,7 @@ pub(super) fn clip(text: &str, from: usize) -> String {
     )
 }
 
-pub(super) fn difference(left: &Option<String>, right: &Option<String>) -> usize {
+pub(super) fn difference(left: Option<&str>, right: Option<&str>) -> usize {
     match (left, right) {
         (Some(left), Some(right)) => left
             .chars()
@@ -214,19 +225,19 @@ pub(super) fn difference(left: &Option<String>, right: &Option<String>) -> usize
 
 pub(super) fn detail(
     pair: &[(usize, usize)],
-    left: Option<&Cells>,
-    right: Option<&Cells>,
+    left: Option<&Row>,
+    right: Option<&Row>,
 ) -> Option<DiffRow> {
-    let shown = |cell: &Option<String>, from| cell.as_deref().map(|text| clip(text, from));
+    let shown = |cell: Option<&str>, from| cell.map(|text| clip(text, from));
     let (Some(old), Some(new)) = (left, right) else {
         let (kind, cells) = match (left, right) {
             (Some(old), _) => (
                 DiffKind::Removed,
-                pair.iter().map(|&(l, _)| shown(&old[l], 0)).collect(),
+                pair.iter().map(|&(l, _)| shown(old.get(l), 0)).collect(),
             ),
             (_, Some(new)) => (
                 DiffKind::Added,
-                pair.iter().map(|&(_, r)| shown(&new[r], 0)).collect(),
+                pair.iter().map(|&(_, r)| shown(new.get(r), 0)).collect(),
             ),
             _ => return None,
         };
@@ -239,13 +250,13 @@ pub(super) fn detail(
     let mut cells = Vec::with_capacity(pair.len());
     let mut before = Vec::new();
     for (index, &(l, r)) in pair.iter().enumerate() {
-        if old[l] == new[r] {
-            cells.push(shown(&new[r], 0));
+        if old.get(l) == new.get(r) {
+            cells.push(shown(new.get(r), 0));
             continue;
         }
-        let from = difference(&old[l], &new[r]);
-        cells.push(shown(&new[r], from));
-        before.push((index, shown(&old[l], from)));
+        let from = difference(old.get(l), new.get(r));
+        cells.push(shown(new.get(r), from));
+        before.push((index, shown(old.get(l), from)));
     }
     Some(DiffRow {
         kind: DiffKind::Changed,
@@ -254,8 +265,8 @@ pub(super) fn detail(
     })
 }
 
-pub(super) fn unchanged(shared: &[(usize, usize)], left: &Cells, right: &Cells) -> bool {
-    shared.iter().all(|&(l, r)| left[l] == right[r])
+pub(super) fn unchanged(shared: &[(usize, usize)], left: &Row, right: &Row) -> bool {
+    shared.iter().all(|&(l, r)| left.get(l) == right.get(r))
 }
 
 pub(super) fn compare(
@@ -281,8 +292,8 @@ pub(super) fn compare(
     let mut rows = Vec::new();
     let mut truncated = false;
     let mut used = [(0usize, 0usize); 3];
-    walk(&mut pair, cancel, |left, right| {
-        let slot = match (&left, &right) {
+    let identical = walk(&mut pair, cancel, |left, right| {
+        let slot = match (left, right) {
             (Some(old), Some(new)) if unchanged(&shared, old, new) => {
                 counts.equal += 1;
                 return Ok(());
@@ -305,7 +316,7 @@ pub(super) fn compare(
             truncated = true;
             return Ok(());
         }
-        if let Some(row) = detail(&shared, left.as_ref(), right.as_ref()) {
+        if let Some(row) = detail(&shared, left, right) {
             *count += 1;
             *bytes += row
                 .cells
@@ -317,6 +328,7 @@ pub(super) fn compare(
         }
         Ok(())
     })?;
+    counts.equal += identical;
     let mut notes = pair.notes;
     if counts.added + counts.removed + counts.changed > 0 {
         notes.extend(side_effects(&pair.newer.meta));
@@ -330,8 +342,8 @@ pub(super) fn compare(
     })
 }
 
-pub(super) fn value(cell: &Option<String>) -> String {
-    cell.as_deref().map_or_else(
+pub(super) fn value(cell: Option<&str>) -> String {
+    cell.map_or_else(
         || "NULL".into(),
         |text| literal(DatabaseKind::Postgres, text),
     )
@@ -348,9 +360,9 @@ fn side_effects(meta: &SnapshotMeta) -> Vec<String> {
     notes
 }
 
-pub(super) fn guard(column: &SnapshotColumn, cell: &Option<String>) -> String {
+pub(super) fn guard(column: &SnapshotColumn, cell: Option<&str>) -> String {
     let name = quote_ident(&column.name);
-    match cell.as_deref() {
+    match cell {
         None => format!("{name} IS NULL"),
         Some(_) if column.data_type.starts_with("reg") => {
             format!(
@@ -398,14 +410,14 @@ pub(super) fn restore_script(
             ""
         }
     );
-    let checked = |row: &Cells| {
+    let checked = |row: &Row| {
         let key: Vec<String> = keys
             .iter()
             .map(|&index| {
                 format!(
                     "{}={}",
                     meta.columns[index].name,
-                    row[index].as_deref().unwrap_or("NULL")
+                    row.get(index).unwrap_or("NULL")
                 )
             })
             .collect();
@@ -420,13 +432,13 @@ pub(super) fn restore_script(
             )
         )
     };
-    let matching = |row: &Cells| -> Vec<String> {
+    let matching = |row: &Row| -> Vec<String> {
         keys.iter()
             .map(|&index| {
                 format!(
                     "{} = {}",
                     quote_ident(&meta.columns[index].name),
-                    value(&row[index])
+                    value(row.get(index))
                 )
             })
             .collect()
@@ -437,9 +449,9 @@ pub(super) fn restore_script(
         match (left, right) {
             (Some(old), Some(new)) => {
                 let mut assignments = Vec::new();
-                let mut conditions = matching(&new);
+                let mut conditions = matching(new);
                 for &(l, r) in &writable {
-                    if old[l] == new[r] {
+                    if old.get(l) == new.get(r) {
                         continue;
                     }
                     if meta.columns[r].identity_always {
@@ -451,9 +463,9 @@ pub(super) fn restore_script(
                     assignments.push(format!(
                         "{} = {}",
                         quote_ident(&meta.columns[r].name),
-                        value(&old[l])
+                        value(old.get(l))
                     ));
-                    conditions.push(guard(&meta.columns[r], &new[r]));
+                    conditions.push(guard(&meta.columns[r], new.get(r)));
                 }
                 if !assignments.is_empty() {
                     let _ = writeln!(
@@ -462,27 +474,28 @@ pub(super) fn restore_script(
                         assignments.join(",\n         "),
                         conditions.join("\n     AND ")
                     );
-                    updates.push_str(&checked(&new));
+                    updates.push_str(&checked(new));
                 }
             }
             (Some(old), None) => {
-                let values: Vec<String> = writable.iter().map(|&(l, _)| value(&old[l])).collect();
+                let values: Vec<String> =
+                    writable.iter().map(|&(l, _)| value(old.get(l))).collect();
                 let _ = writeln!(inserts, "  {insert}{});", values.join(", "));
             }
             (None, Some(new)) => {
-                let mut conditions = matching(&new);
+                let mut conditions = matching(new);
                 conditions.extend(
                     writable
                         .iter()
                         .filter(|(_, r)| !keys.contains(r))
-                        .map(|&(_, r)| guard(&meta.columns[r], &new[r])),
+                        .map(|&(_, r)| guard(&meta.columns[r], new.get(r))),
                 );
                 let _ = writeln!(
                     deletes,
                     "  DELETE FROM {relation}\n   WHERE {};",
                     conditions.join("\n     AND ")
                 );
-                deletes.push_str(&checked(&new));
+                deletes.push_str(&checked(new));
             }
             (None, None) => {}
         }
