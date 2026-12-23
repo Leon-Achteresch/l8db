@@ -1,7 +1,9 @@
+use super::json_stream::json_len;
 use super::pool::PoolState;
 use super::provider::DatabaseKind;
 use super::{create_adapter_from_string, execution, snapshot, TableData};
-use serde::{Deserialize, Serialize};
+use serde::de::{DeserializeSeed, IgnoredAny, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 
@@ -22,20 +24,90 @@ struct Side {
     rows: Vec<Keyed>,
 }
 
-fn keyed(value: Value, keys: &[String]) -> Result<Keyed, String> {
-    let text = serde_json::to_string(&value).map_err(|error| error.to_string())?;
+fn row_key(value: &Value, keys: &[String]) -> Result<Result<String, String>, String> {
     let mut parts = Vec::new();
     for key in keys {
         if value[key].is_null() {
-            return Ok((Err(key.clone()), text.into_boxed_str()));
+            return Ok(Err(key.clone()));
         }
         parts.push(canonical(&value[key]));
     }
-    let key = serde_json::to_string(&parts).map_err(|error| error.to_string())?;
-    Ok((Ok(key), text.into_boxed_str()))
+    serde_json::to_string(&parts)
+        .map(Ok)
+        .map_err(|error| error.to_string())
 }
 
-async fn read_postgres(side: &CompareSide, keys: &[String]) -> Result<Side, String> {
+fn keyed(value: Value, keys: &[String]) -> Result<Keyed, String> {
+    let text = serde_json::to_string(&value).map_err(|error| error.to_string())?;
+    Ok((row_key(&value, keys)?, text.into_boxed_str()))
+}
+
+struct KeyName<'a>(&'a [String]);
+
+impl<'de, 'a> DeserializeSeed<'de> for KeyName<'a> {
+    type Value = Option<&'a String>;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
+        deserializer.deserialize_str(self)
+    }
+}
+
+impl<'a> Visitor<'_> for KeyName<'a> {
+    type Value = Option<&'a String>;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str("Spaltenname")
+    }
+
+    fn visit_str<E>(self, name: &str) -> Result<Self::Value, E> {
+        Ok(self.0.iter().find(|key| *key == name))
+    }
+}
+
+struct KeyColumns<'a>(&'a [String]);
+
+impl<'de> Visitor<'de> for KeyColumns<'_> {
+    type Value = Value;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str("Zeile")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut row: A) -> Result<Value, A::Error> {
+        let mut found = serde_json::Map::new();
+        while let Some(name) = row.next_key_seed(KeyName(self.0))? {
+            if let Some(name) = name {
+                found.insert(name.clone(), row.next_value()?);
+            } else {
+                row.next_value::<IgnoredAny>()?;
+            }
+        }
+        Ok(Value::Object(found))
+    }
+}
+
+fn keyed_text(text: String, keys: &[String]) -> Result<Keyed, String> {
+    let row = serde_json::Deserializer::from_str(&text)
+        .deserialize_map(KeyColumns(keys))
+        .map_err(|error| error.to_string())?;
+    Ok((row_key(&row, keys)?, text.into_boxed_str()))
+}
+
+fn compact_len(json: &str) -> usize {
+    let (mut quoted, mut escaped, mut blanks) = (false, false, 0);
+    for byte in json.bytes() {
+        match byte {
+            _ if escaped => escaped = false,
+            b'\\' => escaped = true,
+            b'"' => quoted = !quoted,
+            b' ' if !quoted => blanks += 1,
+            _ => {}
+        }
+    }
+    json.len() - blanks
+}
+
+async fn read_postgres(side: &CompareSide, keys: &[String], raw: bool) -> Result<Side, String> {
     let request = &side.source;
     let (config, ssl) =
         super::connection::parse_connection(&side.connection_string, side.database.as_deref())?;
@@ -59,8 +131,12 @@ async fn read_postgres(side: &CompareSide, keys: &[String]) -> Result<Side, Stri
             let page = client.query("FETCH FORWARD 1000 FROM l8db_snapshot", &[]).await.map_err(super::map_pg_err)?;
             if page.is_empty() { break; }
             for row in page {
-                let row = keyed(row.get::<_, super::exact_number::ExactJson>(0).0, keys)?;
-                bytes += row.1.len();
+                let row = if raw {
+                    keyed_text(row.get::<_, super::exact_number::ExactJsonRaw>(0).0, keys)?
+                } else {
+                    keyed(row.get::<_, super::exact_number::ExactJson>(0).0, keys)?
+                };
+                bytes += if raw { compact_len(&row.1) } else { row.1.len() };
                 if bytes > 64 * 1024 * 1024 { return Err("Der Lesevorgang überschreitet 64 MiB Rohdaten je Seite. Filter einschränken oder CSV verwenden.".into()); }
                 if rows.len() >= request.max_rows.min(1_048_576) { return Err("Die Daten überschreiten das gewählte Zeilenlimit.".into()); }
                 rows.push(row);
@@ -77,9 +153,14 @@ async fn read_postgres(side: &CompareSide, keys: &[String]) -> Result<Side, Stri
     result
 }
 
-async fn read(side: &CompareSide, pool_state: &PoolState, keys: &[String]) -> Result<Side, String> {
+async fn read(
+    side: &CompareSide,
+    pool_state: &PoolState,
+    keys: &[String],
+    raw: bool,
+) -> Result<Side, String> {
     match side.kind {
-        None | Some(DatabaseKind::Postgres) => read_postgres(side, keys).await,
+        None | Some(DatabaseKind::Postgres) => read_postgres(side, keys, raw).await,
         Some(kind) => {
             let data: TableData = create_adapter_from_string(
                 kind,
@@ -234,9 +315,12 @@ pub async fn compare(
     if request.key_columns.is_empty() {
         return Err("Vergleich benötigt eindeutige Schlüssel.".into());
     }
+    let raw = [&request.left, &request.right]
+        .iter()
+        .all(|side| matches!(side.kind, None | Some(DatabaseKind::Postgres)));
     let (left, right) = tokio::try_join!(
-        read(&request.left, pool_state, &request.key_columns),
-        read(&request.right, pool_state, &request.key_columns)
+        read(&request.left, pool_state, &request.key_columns, raw),
+        read(&request.right, pool_state, &request.key_columns, raw)
     )?;
     let compare_columns = if request.compare_all && request.compare_columns.is_empty() {
         left.columns
@@ -252,69 +336,52 @@ pub async fn compare(
             return Err(format!("Spalte {name} fehlt auf einer Seite."));
         }
     }
-    let left = index(left.rows, &request.key_columns, "links")?;
-    let mut right = index_right(right.rows, &request.key_columns, "rechts")?;
+    let keys = &request.key_columns;
+    let left = index(left.rows, keys, "links")?;
+    let mut right = index_right(right.rows, keys, "rechts")?;
     let mut result = CompareResult {
         rows: vec![],
         counts: Counts::default(),
         details_truncated: false,
     };
     let mut detail_bytes = 0;
+    let cancel = execution::cancellation_token();
     for (key, text) in left {
-        if execution::cancellation_token().is_cancelled() {
+        if cancel.is_cancelled() {
             return Err("Vergleich abgebrochen; kein vollständiges Ergebnis.".into());
         }
-        let other = right.remove(&key);
-        if other.as_deref() == Some(&*text) {
-            result.counts.equal += 1;
-            continue;
-        }
-        if other.is_none() {
+        let Some(other) = right.remove(&key) else {
             result.counts.only_left += 1;
-            if result.details_truncated {
-                continue;
+            if !result.details_truncated {
+                let row = parse(&text)?;
+                let detail = detail(key, keys, "only_left", row, Value::Null, Vec::new());
+                append_detail(&mut result, detail, &mut detail_bytes)?;
             }
-            let row = parse(&text)?;
-            let key_values: serde_json::Map<String, Value> = request
-                .key_columns
-                .iter()
-                .map(|name| (name.clone(), row[name].clone()))
-                .collect();
-            let detail = json!({ "keyText": key, "keyValues": key_values, "category": "only_left", "left": row, "right": null, "differences": [] });
-            append_detail(&mut result, detail, &mut detail_bytes);
             continue;
-        }
-        let row = parse(&text)?;
-        let other = other.as_deref().map(parse).transpose()?;
-        let differences: Vec<Value> = compare_columns
-            .iter()
-            .filter_map(|column| {
-                other.as_ref().and_then(|other| {
-                    let left_val = &row[column];
-                    let right_val = &other[column];
-                    if left_val == right_val {
-                        return None;
-                    }
-                    (canonical(left_val) != canonical(right_val))
-                        .then(|| json!({ "column": column, "left": left_val, "right": right_val }))
-                })
-            })
-            .collect();
-        if differences.is_empty() {
+        };
+        if other == text {
             result.counts.equal += 1;
             continue;
         }
+        let (row, other) = (parse(&text)?, parse(&other)?);
+        let mut changed = compare_columns.iter().filter(|column| {
+            let (left, right) = (&row[*column], &other[*column]);
+            left != right && canonical(left) != canonical(right)
+        });
+        let Some(first) = changed.next() else {
+            result.counts.equal += 1;
+            continue;
+        };
         result.counts.changed += 1;
         if result.details_truncated {
             continue;
         }
-        let key_values: serde_json::Map<String, Value> = request
-            .key_columns
-            .iter()
-            .map(|name| (name.clone(), row[name].clone()))
+        let differences = std::iter::once(first)
+            .chain(changed)
+            .map(|column| json!({ "column": column, "left": row[column], "right": other[column] }))
             .collect();
-        let detail = json!({ "keyText": key, "keyValues": key_values, "category": "changed", "left": row, "right": other, "differences": differences });
-        append_detail(&mut result, detail, &mut detail_bytes);
+        let detail = detail(key, keys, "changed", row, other, differences);
+        append_detail(&mut result, detail, &mut detail_bytes)?;
     }
     if !right.is_empty() {
         result.counts.only_right += right.len();
@@ -326,33 +393,57 @@ pub async fn compare(
                     break;
                 }
                 let row = parse(&text)?;
-                let key_values: serde_json::Map<String, Value> = request
-                    .key_columns
-                    .iter()
-                    .map(|name| (name.clone(), row[name].clone()))
-                    .collect();
-                append_detail(
-                    &mut result,
-                    json!({ "keyText": key, "keyValues": key_values, "category": "only_right", "left": null, "right": row, "differences": [] }),
-                    &mut detail_bytes,
-                );
+                let detail = detail(key, keys, "only_right", Value::Null, row, Vec::new());
+                append_detail(&mut result, detail, &mut detail_bytes)?;
             }
         }
     }
-    if execution::cancellation_token().is_cancelled() {
+    if cancel.is_cancelled() {
         return Err("Vergleich abgebrochen; kein vollständiges Ergebnis.".into());
     }
     Ok(result)
 }
 
-fn append_detail(result: &mut CompareResult, detail: Value, bytes: &mut usize) {
-    let size = detail.to_string().len();
+fn detail(
+    key: String,
+    keys: &[String],
+    category: &str,
+    left: Value,
+    right: Value,
+    differences: Vec<Value>,
+) -> Value {
+    let row = if left.is_null() { &right } else { &left };
+    let key_values = keys
+        .iter()
+        .map(|name| (name.clone(), row[name].clone()))
+        .collect();
+    [
+        ("keyText", Value::String(key)),
+        ("keyValues", Value::Object(key_values)),
+        ("category", category.into()),
+        ("left", left),
+        ("right", right),
+        ("differences", Value::Array(differences)),
+    ]
+    .into_iter()
+    .map(|(name, value)| (name.to_string(), value))
+    .collect::<serde_json::Map<_, _>>()
+    .into()
+}
+
+fn append_detail(
+    result: &mut CompareResult,
+    detail: Value,
+    bytes: &mut usize,
+) -> Result<(), String> {
+    let size = json_len(&detail)?;
     if result.rows.len() >= 10_000 || *bytes + size > 16 * 1024 * 1024 {
         result.details_truncated = true;
-        return;
+        return Ok(());
     }
     *bytes += size;
     result.rows.push(detail);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -413,6 +504,41 @@ mod tests {
         );
     }
 
+    #[test]
+    fn raw_rows_give_the_same_keys_and_sizes_as_parsed_rows() {
+        use crate::db::row_path_perf_tests::thread_allocations;
+        let keys = ["id".to_string(), "k\"2".to_string()];
+        for text in [
+            r#"{"id": 1, "k\"2": "a b", "note": "x, \\\": y", "deep": {"id": [1, 2]}}"#,
+            r#"{"id": "1.50", "k\"2": {"a": 1, "b": [true, null]}, "note": null}"#,
+            r#"{"id": null, "k\"2": 1}"#,
+            r#"{"id": 1}"#,
+        ] {
+            let value = parse(text).unwrap();
+            let (parsed, compact) = keyed(value.clone(), &keys).unwrap();
+            let (raw, stored) = keyed_text(text.into(), &keys).unwrap();
+            assert_eq!(raw, parsed);
+            assert_eq!(compact_len(text), compact.len());
+            assert_eq!(parse(&stored).unwrap(), value);
+        }
+        assert!(keyed_text("{\"id\": 1".into(), &keys).is_err());
+        let text = format!(
+            "{{\"id\": 1, \"k\\\"2\": 2{}}}",
+            (0..30)
+                .map(|n| format!(", \"column_{n}\": \"value {n}\""))
+                .collect::<String>()
+        );
+        let count = |run: &dyn Fn()| {
+            let before = thread_allocations();
+            run();
+            thread_allocations() - before
+        };
+        let parsed = count(&|| drop(keyed(parse(&text).unwrap(), &keys)));
+        let raw = count(&|| drop(keyed_text(text.clone(), &keys)));
+        println!("Zeile mit 32 Spalten: {parsed} Allokationen geparst, {raw} roh");
+        assert!(raw <= 25, "{raw}");
+    }
+
     #[tokio::test]
     #[ignore]
     async fn compare_large_filtered_and_cancelled() {
@@ -471,5 +597,66 @@ mod tests {
             .batch_execute("DROP TABLE compare_left, compare_right")
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn many_changed_rows_only_build_details_up_to_the_limit() {
+        use crate::db::row_path_perf_tests::thread_allocations;
+        const ROWS: usize = 40_000;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("compare.sqlite");
+        let url = path.to_str().unwrap().to_string();
+        let pool = crate::db::pool::create_pool_state();
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch(&format!(
+                "CREATE TABLE a AS WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < {ROWS}) SELECT i AS id, 'name ' || i AS n1, 'lorem ipsum dolor sit amet' AS n2, i * 7 AS n3, i / 8.0 AS n4, NULL AS n5, 'alt' AS n6, 'x' AS n7 FROM s;
+                 CREATE TABLE b AS SELECT * FROM a;
+                 CREATE TABLE c AS SELECT id, n1 || '!' AS n1, n2 || '!' AS n2, n3 + 1 AS n3, n4 + 0.5 AS n4, n5, 'neu' AS n6, n7 FROM a;"
+            ))
+            .unwrap();
+        let side = |table: &str| CompareSide {
+            connection_string: url.clone(),
+            database: None,
+            kind: Some(DatabaseKind::Sqlite),
+            source: snapshot::SnapshotRequest {
+                schema: "main".into(),
+                table: table.into(),
+                filter: None,
+                allow_raw_filter: false,
+                order_by: None,
+                order_desc: false,
+                is_view: false,
+                max_rows: 1_000_000,
+            },
+        };
+        for (other, changed, limit) in [("b", 0, 18), ("c", ROWS, 90)] {
+            let request = CompareRequest {
+                left: side("a"),
+                right: side(other),
+                key_columns: vec!["id".into()],
+                compare_columns: Vec::new(),
+                compare_all: true,
+            };
+            let mut allocations = u64::MAX;
+            let mut times = Vec::new();
+            for _ in 0..5 {
+                let before = thread_allocations();
+                let start = std::time::Instant::now();
+                let result = compare(&request, &pool).await.unwrap();
+                times.push(start.elapsed());
+                allocations = allocations.min(thread_allocations() - before);
+                assert_eq!(result.counts.changed, changed);
+                assert_eq!(result.counts.equal, ROWS - changed);
+                assert_eq!(result.rows.len(), changed.min(10_000));
+                assert_eq!(result.details_truncated, changed > 10_000);
+            }
+            times.sort();
+            println!(
+                "Datenvergleich {ROWS} x 8, {changed} geändert: median {:?}, p95 {:?}, {allocations} Allokationen",
+                times[2], times[4]
+            );
+            assert!(allocations < ROWS as u64 * limit, "{allocations}");
+        }
     }
 }

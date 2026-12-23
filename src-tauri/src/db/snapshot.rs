@@ -1,4 +1,6 @@
-use super::{connection, execution, map_pg_err, quote_ident, where_clause, TableData};
+use super::{
+    connection, execution, json_stream::json_len, map_pg_err, quote_ident, where_clause, TableData,
+};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use tokio_util::sync::CancellationToken;
@@ -40,9 +42,7 @@ impl Collector {
             return Err("Vergleich abgebrochen; kein vollständiges Ergebnis.".into());
         }
         let value = Value::Object(row);
-        self.bytes += serde_json::to_vec(&value)
-            .map_err(|error| error.to_string())?
-            .len();
+        self.bytes += json_len(&value)?;
         if self.bytes > MAX_BYTES {
             return Err("Der Lesevorgang überschreitet 64 MiB Rohdaten je Seite. Filter einschränken oder CSV verwenden.".into());
         }
@@ -117,7 +117,7 @@ pub async fn read(
             if page.is_empty() { break; }
             for row in page {
                 let value: Value = row.get::<_, super::exact_number::ExactJson>(0).0;
-                bytes += serde_json::to_vec(&value).map_err(|error| error.to_string())?.len();
+                bytes += json_len(&value)?;
                 if bytes > 64 * 1024 * 1024 { return Err("Der Lesevorgang überschreitet 64 MiB Rohdaten je Seite. Filter einschränken oder CSV verwenden.".into()); }
                 if rows.len() >= request.max_rows.min(1_048_576) { return Err("Die Daten überschreiten das gewählte Zeilenlimit.".into()); }
                 rows.push(value);
@@ -134,6 +134,34 @@ pub async fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn collecting_rows_measures_bytes_without_serializing_buffers() {
+        use crate::db::row_path_perf_tests::thread_allocations;
+        const ROWS: usize = 20_000;
+        let rows: Vec<Map<String, Value>> = (0..ROWS)
+            .map(|n| {
+                (0..10)
+                    .map(|c| (format!("c{c}"), Value::from(format!("Wert \"{n}\" ä {c}"))))
+                    .collect()
+            })
+            .collect();
+        let expected: usize = rows
+            .iter()
+            .map(|row| serde_json::to_vec(row).unwrap().len())
+            .sum();
+        let mut collector = Collector::new(ROWS);
+        let before = thread_allocations();
+        let start = std::time::Instant::now();
+        for row in rows {
+            collector.push(row).unwrap();
+        }
+        let elapsed = start.elapsed();
+        let allocations = thread_allocations() - before;
+        println!("Collector {ROWS} x 10: {elapsed:?}, {allocations} Allokationen");
+        assert_eq!(collector.bytes, expected);
+        assert!(allocations < 100, "{allocations}");
+    }
 
     #[tokio::test]
     #[ignore]
