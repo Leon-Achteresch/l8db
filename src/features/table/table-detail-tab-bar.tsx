@@ -1,4 +1,5 @@
 import {
+  CameraIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CodeIcon,
@@ -38,6 +39,7 @@ const icons = {
   constraints: ShieldCheckIcon,
   rls: ShieldIcon,
   partitions: NetworkIcon,
+  history: CameraIcon,
   grants: ShieldCheckIcon,
   "used-by": NetworkIcon,
   performance: GaugeIcon,
@@ -59,6 +61,7 @@ export function TableDetailTabBar({
     useHasNewFeatures("table.structure.columns.on-update") && hasColumnUpdateRules;
   const showOracleTextLimitBadge =
     useHasNewFeatures("table.structure.columns.oracle-text-limit") && hasOracleTextLimits;
+  const showHistoryBadge = useHasNewFeatures("table.history");
   const hidden = useSettingsStore((s) => s.hiddenTableDetailTabs);
   const setVisible = useSettingsStore((s) => s.setTableDetailTabVisible);
   const reset = useSettingsStore((s) => s.resetTableDetailTabs);
@@ -152,6 +155,7 @@ export function TableDetailTabBar({
                     <TabsTrigger key={tab.id} value={tab.id} data-tab-id={tab.id}>
                       <Icon className="size-3.5" />
                       {tab.label}
+                      {tab.id === "history" && showHistoryBadge && <NewBadge />}
                       {tab.id === "columns" &&
                         (showColumnUpdateBadge || showOracleTextLimitBadge) && <NewBadge />}
                     </TabsTrigger>

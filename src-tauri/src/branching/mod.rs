@@ -5,7 +5,7 @@ mod mask;
 mod ops;
 mod pg;
 mod pipeline;
-mod vault;
+pub(crate) mod vault;
 
 use std::collections::HashMap;
 use std::sync::Arc;

@@ -9,6 +9,7 @@ export type TableDetailTab =
   | "constraints"
   | "rls"
   | "partitions"
+  | "history"
   | "grants"
   | "used-by"
   | "performance"
@@ -28,6 +29,7 @@ export const TABLE_DETAIL_TABS: {
   { id: "constraints", label: "Einschränkungen", entity: "table", capability: "constraints" },
   { id: "rls", label: "RLS", entity: "table", capability: "rls" },
   { id: "partitions", label: "Partitionen", entity: "table", capability: "partitions" },
+  { id: "history", label: "Zeitreise", entity: "table", capability: "table_snapshots" },
   { id: "grants", label: "Rechte", capability: "object_grants" },
   { id: "used-by", label: "Verwendet von", capability: "used_by" },
   { id: "performance", label: "Leistung" },
