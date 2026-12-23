@@ -234,6 +234,7 @@ fn engine_summary(message: &str) -> Option<&'static str> {
 type Rows = (Vec<String>, Vec<Vec<serde_json::Value>>);
 
 const DEEP_SORT_OFFSET: i64 = 32_768;
+const PAGE_CACHE_KIB: i64 = 16_384;
 
 fn collect(
     stmt: &mut rusqlite::Statement<'_>,
@@ -487,6 +488,8 @@ impl SqliteAdapter {
             })?
         };
         conn.busy_timeout(std::time::Duration::from_secs(5))
+            .map_err(map_err)?;
+        conn.pragma_update(None, "cache_size", -PAGE_CACHE_KIB)
             .map_err(map_err)?;
         Ok(conn)
     }
@@ -1798,6 +1801,10 @@ impl DatabaseAdapter for SqliteAdapter {
 
 #[path = "sqlite_catalog.rs"]
 mod catalog;
+
+#[cfg(test)]
+#[path = "sqlite_perf_tests.rs"]
+mod perf_tests;
 
 #[cfg(test)]
 mod tests {
