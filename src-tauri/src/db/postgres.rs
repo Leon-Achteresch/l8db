@@ -1130,6 +1130,57 @@ async fn run_capped_query(
 const CAP_GRACE: std::time::Duration = std::time::Duration::from_millis(10);
 const CAP_STOP_SQL_BYTES: usize = 64 * 1024;
 
+const CAP_STOP_PROBE: &str = r#"named AS (
+    SELECT c.oid
+    FROM pg_class c, (SELECT lower(sql) AS text, regexp_split_to_array(lower(sql), '[^[:alnum:]_]+') AS words FROM q) s
+    WHERE c.relkind IN ('v', 'r', 'p')
+      AND (lower(c.relname) = ANY(s.words)
+        OR ((c.relname ~ '[^[:alnum:]_]' OR octet_length(c.relname) > 59)
+          AND position(replace(lower(c.relname), '"', '""') IN s.text) > 0))
+), used(class, id) AS (
+    SELECT 'pg_class'::regclass::oid, oid FROM named
+    UNION
+    SELECT d.refclassid, d.refobjid
+    FROM used u
+    CROSS JOIN LATERAL (
+        SELECT 'pg_rewrite'::regclass::oid AS class, r.oid AS id
+        FROM pg_rewrite r JOIN pg_class v ON v.oid = r.ev_class AND v.relkind = 'v'
+        WHERE r.ev_class = u.id AND r.ev_type = '1'
+        UNION ALL
+        SELECT 'pg_policy'::regclass::oid, p.oid FROM pg_policy p WHERE p.polrelid = u.id
+    ) o
+    JOIN pg_depend d ON d.classid = o.class AND d.objid = o.id
+      AND d.refclassid IN ('pg_class'::regclass, 'pg_proc'::regclass)
+    WHERE u.class = 'pg_class'::regclass
+), source AS (
+    SELECT lower(string_agg(part, ' ')) AS text
+    FROM (
+        SELECT sql AS part FROM q
+        UNION ALL
+        SELECT pg_get_viewdef(v.oid) FROM used u JOIN pg_class v ON v.oid = u.id AND v.relkind = 'v'
+        WHERE u.class = 'pg_class'::regclass
+        UNION ALL
+        SELECT pg_get_expr(p.polqual, p.polrelid) FROM used u JOIN pg_policy p ON p.polrelid = u.id
+        WHERE u.class = 'pg_class'::regclass
+    ) parts
+), writers AS (
+    SELECT oid, proname FROM pg_proc WHERE provolatile = 'v'
+)
+SELECT (SELECT count(*) > 0 AND bool_and(backend_xid IS NULL) FROM pg_stat_activity, q
+        WHERE usename = session_user AND state = 'active' AND left(query, 64) = left(q.sql, 64))
+  AND NOT EXISTS (
+    SELECT 1
+    FROM writers f, (SELECT text, regexp_split_to_array(text, '[^[:alnum:]_]+') AS words FROM source) s
+    WHERE lower(f.proname) = ANY(s.words)
+      OR ((f.proname ~ '[^[:alnum:]_]' OR octet_length(f.proname) > 59)
+        AND position(replace(lower(f.proname), '"', '""') IN s.text) > 0)
+      OR position('u&"' IN s.text) > 0)
+  AND NOT EXISTS (
+    SELECT 1 FROM used u JOIN writers f ON f.oid = u.id WHERE u.class = 'pg_proc'::regclass)
+  AND NOT EXISTS (
+    SELECT 1 FROM writers f JOIN pg_operator o ON o.oprcode = f.oid, source s
+    WHERE position(o.oprname IN s.text) > 0)"#;
+
 struct CapStop<'a> {
     config: &'a tokio_postgres::Config,
     ssl: &'a super::connection::PgTls,
@@ -1149,9 +1200,7 @@ impl CapStop<'_> {
             return false;
         };
         let sql = self.sql.replace('\\', "\\\\").replace('\'', "''");
-        let check = format!(
-            r"SELECT (SELECT count(*) > 0 AND bool_and(backend_xid IS NULL) FROM pg_stat_activity WHERE usename = session_user AND state = 'active' AND left(query, 64) = left(q.sql, 64)) AND NOT EXISTS (SELECT 1 FROM pg_proc WHERE provolatile = 'v' AND (lower(proname) = ANY(regexp_split_to_array(lower(q.sql), '[^[:alnum:]_]+')) OR (proname ~ '[^[:alnum:]_]' AND position(lower(proname) IN lower(q.sql)) > 0))) FROM (SELECT E'{sql}'::text AS sql) q"
-        );
+        let check = format!("WITH RECURSIVE q AS (SELECT E'{sql}'::text AS sql), {CAP_STOP_PROBE}");
         let unwritten = probe.simple_query(&check).await.is_ok_and(|messages| {
             messages.iter().any(|message| {
                 matches!(message, SimpleQueryMessage::Row(row) if row.get(0) == Some("t"))
