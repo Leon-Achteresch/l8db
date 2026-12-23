@@ -1,6 +1,10 @@
 import { QueryClient } from "@tanstack/react-query";
 import { isAuthFailure, isInterruptedQuery } from "@/lib/connection-url";
-import { enforceQueryCacheBudget } from "@/lib/query-cache-budget";
+import {
+  enforceQueryCacheBudget,
+  estimatedCatalogBytes,
+  INACTIVE_METADATA_MAX_BYTES,
+} from "@/lib/query-cache-budget";
 
 export const METADATA_QUERY_ROOTS = [
   "databases",
@@ -126,7 +130,7 @@ export function invalidateTableReads(
 const INVALID_INPUT =
   /muss gültiges JSON sein|muss ein JSON-Objekt sein|Filter abgelehnt|ORA-009\d\d|syntax error|Syntaxfehler|Incorrect syntax near| 1064:/i;
 
-export function createAppQueryClient() {
+export function createAppQueryClient(activeConnectionId: () => string | null = () => null) {
   const client = new QueryClient({
     defaultOptions: {
       queries: {
@@ -146,5 +150,12 @@ export function createAppQueryClient() {
   client.setQueryDefaults(["column-search"], { gcTime: 30_000 });
   client.setQueryDefaults(["source-search"], { gcTime: 30_000 });
   enforceQueryCacheBudget(client.getQueryCache());
+  enforceQueryCacheBudget(client.getQueryCache(), {
+    roots: new Set<string>(METADATA_QUERY_ROOTS),
+    maxEntries: Number.POSITIVE_INFINITY,
+    maxBytes: INACTIVE_METADATA_MAX_BYTES,
+    measure: estimatedCatalogBytes,
+    pinned: (query) => query.queryKey[1] === activeConnectionId(),
+  });
   return client;
 }

@@ -6,12 +6,7 @@ export type GridMatch = {
 };
 
 type SearchRow = Record<string, unknown>;
-type CellTexts = {
-  raw: (string | null)[];
-  lower: (string | null)[] | null;
-  folds: boolean[] | null;
-};
-type CellPredicate = (texts: CellTexts, index: number) => boolean;
+type CellPredicate = (value: unknown) => boolean;
 type LastGridSearch = {
   columns: readonly string[];
   needle: string;
@@ -20,11 +15,10 @@ type LastGridSearch = {
 };
 type LastTextFilter = { columns: readonly string[]; term: string; result: SearchRow[] };
 
-const NON_ASCII = /[\u0080-￿]/;
+const NON_ASCII = /[\u0080-\uFFFF]/;
 const UPPER_ASCII = /[A-Z]/;
-const LOWERS_TO_ASCII = /[İK]/;
+const NUMBER_TEXT = /^[\d.+\-einfaty]*$/;
 
-const textCaches = new WeakMap<readonly string[], WeakMap<SearchRow, CellTexts>>();
 const lastGridSearches = new WeakMap<readonly SearchRow[], LastGridSearch>();
 const lastTextFilters = new WeakMap<readonly SearchRow[], LastTextFilter>();
 
@@ -34,64 +28,32 @@ export function gridCellText(value: unknown): string {
   return String(value);
 }
 
-function textCache(columns: readonly string[]): WeakMap<SearchRow, CellTexts> {
-  let cache = textCaches.get(columns);
-  if (!cache) {
-    cache = new WeakMap();
-    textCaches.set(columns, cache);
-  }
-  return cache;
-}
-
-function cellTexts(
-  cache: WeakMap<SearchRow, CellTexts>,
-  row: SearchRow,
-  columns: readonly string[],
-): CellTexts {
-  const cached = cache.get(row);
-  if (cached) return cached;
-  const raw = new Array<string | null>(columns.length);
-  for (let index = 0; index < columns.length; index++) {
-    const value = row[columns[index]];
-    raw[index] = value === null || value === undefined ? null : gridCellText(value);
-  }
-  const texts: CellTexts = { raw, lower: null, folds: null };
-  cache.set(row, texts);
-  return texts;
-}
-
-function lowerTexts(texts: CellTexts): (string | null)[] {
-  texts.lower ??= texts.raw.map((text) => (text === null ? null : text.toLowerCase()));
-  return texts.lower;
-}
-
-function foldsToAscii(texts: CellTexts, index: number): boolean {
-  texts.folds ??= texts.raw.map((text) => text !== null && LOWERS_TO_ASCII.test(text));
-  return texts.folds[index];
-}
-
-function foldedPredicate(needle: string, nullText: string): CellPredicate {
+export function foldedPredicate(needle: string, nullText = ""): CellPredicate {
   const nullHit = nullText.includes(needle);
   if (NON_ASCII.test(needle) || UPPER_ASCII.test(needle)) {
-    return (texts, index) => {
-      const text = lowerTexts(texts)[index];
-      return text === null ? nullHit : text.includes(needle);
-    };
+    return (value) =>
+      value === null || value === undefined
+        ? nullHit
+        : gridCellText(value).toLowerCase().includes(needle);
   }
-  const pattern = new RegExp(escapeRegexLiteral(needle), "i");
-  return (texts, index) => {
-    const text = texts.raw[index];
-    if (text === null) return nullHit;
-    if (pattern.test(text)) return true;
-    return foldsToAscii(texts, index) && text.toLowerCase().includes(needle);
+  const pattern = new RegExp(
+    escapeRegexLiteral(needle).replace(/k/g, "[k\u212A]").replace(/i$/, "[i\u0130]"),
+    "i",
+  );
+  const numberHit = NUMBER_TEXT.test(needle);
+  const trueHit = "true".includes(needle);
+  const falseHit = "false".includes(needle);
+  return (value) => {
+    if (typeof value === "string") return pattern.test(value);
+    if (value === null || value === undefined) return nullHit;
+    if (typeof value === "number") return numberHit && pattern.test(String(value));
+    if (typeof value === "boolean") return value ? trueHit : falseHit;
+    return pattern.test(gridCellText(value));
   };
 }
 
 function containsPredicate(needle: string): CellPredicate {
-  return (texts, index) => {
-    const text = texts.raw[index];
-    return text?.includes(needle) ?? false;
-  };
+  return (value) => gridCellText(value).includes(needle);
 }
 
 function scanCells(
@@ -99,35 +61,14 @@ function scanCells(
   columns: readonly string[],
   predicate: CellPredicate,
 ): GridMatch[] {
-  const cache = textCache(columns);
   const matches: GridMatch[] = [];
-  rows.forEach((row, rowIndex) => {
-    const texts = cellTexts(cache, row, columns);
-    for (let index = 0; index < columns.length; index++) {
-      if (predicate(texts, index)) matches.push({ rowIndex, columnId: columns[index] });
+  for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+    const row = rows[rowIndex];
+    for (const columnId of columns) {
+      if (predicate(row[columnId])) matches.push({ rowIndex, columnId });
     }
-  });
-  return matches;
-}
-
-function narrowCells(
-  rows: SearchRow[],
-  columns: readonly string[],
-  previous: GridMatch[],
-  predicate: CellPredicate,
-): GridMatch[] {
-  const cache = textCache(columns);
-  const positions = new Map(columns.map((column, index) => [column, index]));
-  return previous.filter((match) =>
-    predicate(cellTexts(cache, rows[match.rowIndex], columns), positions.get(match.columnId) ?? -1),
-  );
-}
-
-function rowMatches(texts: CellTexts, columnCount: number, predicate: CellPredicate): boolean {
-  for (let index = 0; index < columnCount; index++) {
-    if (predicate(texts, index)) return true;
   }
-  return false;
+  return matches;
 }
 
 export function rowsContainingText<Row extends Record<string, unknown>>(
@@ -138,12 +79,9 @@ export function rowsContainingText<Row extends Record<string, unknown>>(
   const previous = lastTextFilters.get(rows);
   const reusable = previous && previous.columns === columns && term.includes(previous.term);
   if (reusable && previous.term === term) return previous.result as Row[];
-  const cache = textCache(columns);
   const predicate = foldedPredicate(term, "null");
   const source = reusable ? (previous.result as Row[]) : rows;
-  const result = source.filter((row) =>
-    rowMatches(cellTexts(cache, row, columns), columns.length, predicate),
-  );
+  const result = source.filter((row) => columns.some((column) => predicate(row[column])));
   lastTextFilters.set(rows, { columns, term, result });
   return result;
 }
@@ -177,9 +115,7 @@ export function runGridSearch(
       global: false,
     });
     if (!compiled.ok) return { matches: [], error: compiled.error };
-    const matches = scanCells(rows, columns, (texts, index) =>
-      compiled.regex.test(texts.raw[index] ?? ""),
-    );
+    const matches = scanCells(rows, columns, (value) => compiled.regex.test(gridCellText(value)));
     return { matches, error: null };
   }
 
@@ -192,12 +128,45 @@ export function runGridSearch(
     previous.caseSensitive === caseSensitive &&
     needle.includes(previous.needle);
   if (reusable && previous.needle === needle) return { matches: previous.matches, error: null };
-  const predicate = caseSensitive ? containsPredicate(needle) : foldedPredicate(needle, "");
+  const predicate = caseSensitive ? containsPredicate(needle) : foldedPredicate(needle);
   const matches = reusable
-    ? narrowCells(rows, columns, previous.matches, predicate)
+    ? previous.matches.filter((match) => predicate(rows[match.rowIndex][match.columnId]))
     : scanCells(rows, columns, predicate);
   lastGridSearches.set(rows, { columns, needle, caseSensitive, matches });
   return { matches, error: null };
+}
+
+export function releaseGridSearch(rows: readonly SearchRow[]) {
+  lastGridSearches.delete(rows);
+}
+
+export interface MatchedColumnsByRow {
+  get(rowIndex: number): Set<string> | undefined;
+}
+
+const MATCHED_ROW_CACHE = 512;
+
+export function matchedColumnsByRow(matches: readonly GridMatch[]): MatchedColumnsByRow {
+  const cache = new Map<number, Set<string>>();
+  return {
+    get(rowIndex) {
+      const cached = cache.get(rowIndex);
+      if (cached) return cached;
+      let low = 0;
+      let high = matches.length;
+      while (low < high) {
+        const middle = (low + high) >>> 1;
+        if (matches[middle].rowIndex < rowIndex) low = middle + 1;
+        else high = middle;
+      }
+      if (matches[low]?.rowIndex !== rowIndex) return undefined;
+      const columns = new Set<string>();
+      for (; matches[low]?.rowIndex === rowIndex; low++) columns.add(matches[low].columnId);
+      if (cache.size >= MATCHED_ROW_CACHE) cache.clear();
+      cache.set(rowIndex, columns);
+      return columns;
+    },
+  };
 }
 
 export function findGridMatches(

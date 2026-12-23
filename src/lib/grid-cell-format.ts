@@ -113,6 +113,7 @@ export function isCategorical(values: readonly unknown[], enumType = false): boo
     if (value === null || value === undefined) continue;
     presentCount++;
     if (typeof value !== "string") return false;
+    if (distinct.has(value)) continue;
     if (value.length === 0 || value.length > CATEGORY_MAX_LENGTH || value.includes("\n"))
       return false;
     if (!enumType && !CATEGORY_TOKEN.test(value)) return false;
@@ -135,6 +136,7 @@ export function extractCategoriesFromRows(
     if (value === null || value === undefined) continue;
     presentCount++;
     if (typeof value !== "string") return null;
+    if (distinct.has(value)) continue;
     if (value.length === 0 || value.length > CATEGORY_MAX_LENGTH || value.includes("\n"))
       return null;
     if (!enumType && !CATEGORY_TOKEN.test(value)) return null;
@@ -147,9 +149,12 @@ export function extractCategoriesFromRows(
 
 export function jsonEntries(value: unknown, limit = 3): [string, string][] | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
   const entries: [string, string][] = [];
-  for (const [key, entry] of Object.entries(value)) {
+  for (const key in record) {
+    if (!Object.hasOwn(record, key)) continue;
     if (entries.length === limit) break;
+    const entry = record[key];
     entries.push([
       key,
       entry !== null && typeof entry === "object"

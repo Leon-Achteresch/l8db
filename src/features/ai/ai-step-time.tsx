@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
 import { duration } from "@/lib/ai/duration";
+import { useNow } from "@/lib/automation/use-now";
 
 export function AiStepTime({
   start,
@@ -10,13 +10,8 @@ export function AiStepTime({
   end?: number;
   running: boolean;
 }) {
-  const [now, setNow] = useState(Date.now);
   const ticking = running && start !== undefined && end === undefined;
-  useEffect(() => {
-    if (!ticking) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [ticking]);
+  const now = useNow(1000, ticking);
   if (start === undefined || (end === undefined && !ticking)) return null;
   const ms = Math.max(0, (end ?? now) - start);
   if (ticking && ms < 1000) return null;

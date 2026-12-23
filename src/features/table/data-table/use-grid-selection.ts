@@ -11,7 +11,6 @@ import {
 } from "react";
 import { copyText } from "@/lib/clipboard";
 import {
-  cellsToTsv,
   type GridCellRef,
   selectionRange,
   selectionToTsv,
@@ -21,7 +20,7 @@ import { MasterSelectionContext, useMasterDetail } from "@/lib/master-detail";
 import type { TableRow } from "../data-table-types";
 import {
   type CellSelection,
-  listSelectedCells,
+  cellSelectionToTsv,
   NO_EXTRA_CELLS,
   selectedColumnsByRow,
   selectedRowIndexes,
@@ -143,7 +142,7 @@ export function useGridSelection(
   const copySelection = useCallback(() => {
     if (selectedCount <= 1) return false;
     const tsv = hasExtra
-      ? cellsToTsv(data, listSelectedCells(extraCells, selectedRange), visibleColumnIds)
+      ? cellSelectionToTsv(data, extraCells, selectedRange, visibleColumnIds)
       : selectionToTsv(data, selectedRange);
     if (tsv === "") return false;
     const rows = hasExtra

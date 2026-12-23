@@ -1,17 +1,27 @@
-import { createHighlighterCore } from "shiki/core";
-import bash from "shiki/dist/langs/bash.mjs";
-import diff from "shiki/dist/langs/diff.mjs";
-import json from "shiki/dist/langs/json.mjs";
-import sql from "shiki/dist/langs/sql.mjs";
-import tsx from "shiki/dist/langs/tsx.mjs";
-import typescript from "shiki/dist/langs/typescript.mjs";
+import { createHighlighterCore, type HighlighterCore } from "shiki/core";
 import dark from "shiki/dist/themes/github-dark-high-contrast.mjs";
 import light from "shiki/dist/themes/github-light-high-contrast.mjs";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
+import type { AgentCodeLanguage } from "./shared";
 
-export const createAgentCodeHighlighter = () =>
-  createHighlighterCore({
+const GRAMMARS = {
+  bash: () => import("shiki/dist/langs/bash.mjs"),
+  diff: () => import("shiki/dist/langs/diff.mjs"),
+  json: () => import("shiki/dist/langs/json.mjs"),
+  sql: () => import("shiki/dist/langs/sql.mjs"),
+  tsx: () => import("shiki/dist/langs/tsx.mjs"),
+  typescript: () => import("shiki/dist/langs/typescript.mjs"),
+};
+
+let core: Promise<HighlighterCore> | undefined;
+
+export async function createAgentCodeHighlighter(language: AgentCodeLanguage) {
+  core ??= createHighlighterCore({
     engine: createJavaScriptRegexEngine(),
     themes: [light, dark],
-    langs: [bash, diff, json, tsx, typescript, sql],
+    langs: [],
   });
+  const highlighter = await core;
+  if (language !== "text") await highlighter.loadLanguage(GRAMMARS[language]());
+  return highlighter;
+}

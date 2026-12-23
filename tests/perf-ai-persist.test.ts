@@ -103,6 +103,71 @@ test("AI chats persist per session in IndexedDB with bounded writes", async () =
   }
 }, 60_000);
 
+test("a streamed answer is written at most twice per second and other chats stay prompt", async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const stored = new Map<string, string>();
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => void stored.set(key, value),
+    },
+  });
+  const previous = useAiStore.getState();
+  const put = IDBObjectStore.prototype.put;
+  const written: string[] = [];
+  const text = async (id: string) => (await readAiSessions([id]))[0]?.messages.at(-1)?.text;
+  try {
+    await aiSessionsLoaded;
+    await Bun.sleep(200);
+    IDBObjectStore.prototype.put = function (...args: Parameters<IDBObjectStore["put"]>) {
+      written.push((args[0] as AiSession).id);
+      return put.apply(this, args);
+    };
+    const base = { ...session(91, Date.now()), id: "perf-cadence" };
+    const start = performance.now();
+    let frames = 0;
+    let last = "";
+    let firstWriteMs = 0;
+    while (performance.now() - start < 1_500) {
+      last = `Antwort ${frames++}`;
+      useAiStore.getState().saveSession({
+        ...base,
+        updatedAt: Date.now(),
+        messages: [...base.messages, { id: "live", role: "assistant", text: last }],
+      });
+      await Bun.sleep(16);
+      if (!firstWriteMs && written.length) firstWriteMs = performance.now() - start;
+    }
+    const streamed = written.length;
+    await Bun.sleep(600);
+    expect(await text("perf-cadence")).toBe(last);
+    written.length = 0;
+    useAiStore.getState().saveSession({ ...session(92, Date.now()), id: "perf-prompt" });
+    await Bun.sleep(300);
+    expect(written).toEqual(["perf-prompt"]);
+    written.length = 0;
+    await Bun.sleep(700);
+    expect(written).toEqual([]);
+    await reportScenario("ai-stream-write-cadence", {
+      streamedMs: 1_500,
+      frames,
+      writes: streamed,
+      firstWriteMs: Math.round(firstWriteMs),
+    });
+    expect(frames).toBeGreaterThan(20);
+    expect(streamed).toBeGreaterThan(1);
+    expect(streamed).toBeLessThanOrEqual(3);
+    expect(firstWriteMs).toBeLessThan(400);
+  } finally {
+    IDBObjectStore.prototype.put = put;
+    useAiStore.setState(previous);
+    await Bun.sleep(200);
+    if (descriptor) Object.defineProperty(globalThis, "localStorage", descriptor);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  }
+});
+
 test("AI tool output redaction stays linear for long unbroken output", async () => {
   const blocks = Array.from({ length: 80 }, (_, index) => ({
     type: "tool",

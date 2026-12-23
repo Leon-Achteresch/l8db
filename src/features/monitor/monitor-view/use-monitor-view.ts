@@ -6,8 +6,10 @@ import type {
   HistoryRange,
   MonitorTab,
 } from "@/features/monitor/monitor-view/types";
+import { subscribeSharedNow } from "@/lib/automation/use-now";
 import { useActiveConnection } from "@/lib/connections";
 import { useActiveCapabilities, useActiveDatabase } from "@/lib/db-selection";
+import { useDocumentVisible } from "@/lib/hooks/use-document-visible";
 import { useDatabaseOverviewQuery } from "@/lib/queries";
 import { type QueryHistoryEntry, useQueryHistoryStore } from "@/lib/query-history";
 import {
@@ -24,7 +26,10 @@ export function useMonitorView() {
   const capabilities = useActiveCapabilities();
   const scope = `tool:monitor:${connection?.id ?? ""}`;
   const [tab, setTab] = useTabState<MonitorTab>(tabStateKey(scope, "tab"), "live");
-  const overviewQuery = useDatabaseOverviewQuery(tab === "performance" ? 30_000 : undefined);
+  const visible = useDocumentVisible();
+  const overviewQuery = useDatabaseOverviewQuery(
+    tab === "performance" && visible ? 30_000 : undefined,
+  );
   const historyEntries = useQueryHistoryStore((state) => state.entries);
   const clearHistory = useQueryHistoryStore((state) => state.clearForConnection);
   const serverOutputEnabled = useServerOutputStore((state) =>
@@ -49,7 +54,6 @@ export function useMonitorView() {
   useEffect(() => {
     if (!connection || !capabilities.server_output || !serverOutputEnabled) return;
     const collect = () => {
-      if (document.hidden) return;
       void collectServerOutput(
         connection.kind,
         effectiveConnectionString(connection),
@@ -57,9 +61,8 @@ export function useMonitorView() {
         database ?? undefined,
       ).catch(() => undefined);
     };
-    collect();
-    const timer = window.setInterval(collect, 2500);
-    return () => window.clearInterval(timer);
+    if (!document.hidden) collect();
+    return subscribeSharedNow(2500, collect);
   }, [capabilities.server_output, connection, database, serverOutputEnabled]);
 
   const scopedHistory = useMemo(() => {

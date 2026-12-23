@@ -6,11 +6,37 @@ export const SNAPSHOT_MAX_BYTES = 4_000_000;
 
 const SNAPSHOT_ID_PREFIX = /^\{"connectionId":("(?:[^"\\]|\\.)*"),/;
 
+type DictionaryColumn = { d: unknown[]; i: number[] };
+
 type ColumnarPack = {
   __l8c: 1;
   k: string[];
-  c: unknown[][];
+  c: (unknown[] | DictionaryColumn)[];
 };
+
+function encodeColumn(column: unknown[]): unknown[] | DictionaryColumn {
+  const limit = column.length >> 2;
+  const positions = new Map<unknown, number>();
+  const index = new Array<number>(column.length);
+  for (let row = 0; row < column.length; row++) {
+    const value = column[row];
+    if (typeof value !== "string" && value !== null) return column;
+    let position = positions.get(value);
+    if (position === undefined) {
+      position = positions.size;
+      if (position >= limit) return column;
+      positions.set(value, position);
+    }
+    index[row] = position;
+  }
+  return { d: [...positions.keys()], i: index };
+}
+
+function decodeColumn(column: unknown[] | DictionaryColumn): unknown[] {
+  if (Array.isArray(column)) return column;
+  const { d, i } = column;
+  return i.map((position) => d[position]);
+}
 
 function minimumRowChars(row: unknown) {
   return row && typeof row === "object"
@@ -42,7 +68,7 @@ function packData(data: unknown): unknown {
       cols[k][i] = row[key];
     }
   }
-  return { __l8c: 1, k: keys, c: cols } satisfies ColumnarPack;
+  return { __l8c: 1, k: keys, c: cols.map(encodeColumn) } satisfies ColumnarPack;
 }
 
 function isColumnarPack(value: unknown): value is ColumnarPack {
@@ -58,7 +84,8 @@ function isColumnarPack(value: unknown): value is ColumnarPack {
 
 function unpackData(data: unknown): unknown {
   if (!isColumnarPack(data)) return data;
-  const { k, c } = data;
+  const { k } = data;
+  const c = data.c.map(decodeColumn);
   const keyCount = k.length;
   if (keyCount === 0 || c.length !== keyCount) return [];
   const len = c[0].length;
@@ -130,7 +157,11 @@ const ROOTS = new Set([
   "all-objects",
 ]);
 
-type Snapshot = { connectionId: string; queries: DehydratedState["queries"] };
+type Snapshot = {
+  connectionId: string;
+  packed?: DehydratedState["queries"];
+  queries?: DehydratedState["queries"];
+};
 
 function activeConnectionId() {
   const { connections, activeId } = useConnectionsStore.getState();
@@ -169,14 +200,15 @@ export function restoreConnectionSnapshot(client: QueryClient, storage: Storage 
     storage.removeItem(SNAPSHOT_KEY);
     return 0;
   }
-  if (snapshot.connectionId !== activeConnectionId() || !Array.isArray(snapshot.queries)) return 0;
-  for (const query of snapshot.queries) {
+  const queries = snapshot.packed ?? snapshot.queries;
+  if (snapshot.connectionId !== activeConnectionId() || !Array.isArray(queries)) return 0;
+  for (const query of queries) {
     if (query?.state && isColumnarPack(query.state.data)) {
       query.state.data = unpackData(query.state.data);
     }
   }
-  hydrate(client, { mutations: [], queries: snapshot.queries });
-  return snapshot.queries.length;
+  hydrate(client, { mutations: [], queries });
+  return queries.length;
 }
 
 export function saveConnectionSnapshot(
@@ -192,7 +224,7 @@ export function saveConnectionSnapshot(
       query.queryKey[1] === connectionId &&
       ROOTS.has(String(query.queryKey[0])),
   });
-  const head = `{"connectionId":${JSON.stringify(connectionId)},"queries":[`;
+  const head = `{"connectionId":${JSON.stringify(connectionId)},"packed":[`;
   const parts: string[] = [];
   let bytes = head.length + 2;
   for (const query of queries) {
@@ -220,13 +252,20 @@ export function persistConnectionSnapshots(
   delayMs = 2000,
 ) {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let savedId: string | undefined;
+  const seen = new WeakMap<object, unknown>();
   const unsubscribe = client.getQueryCache().subscribe((event) => {
-    if (event.type !== "updated" || event.action.type !== "success" || timer) return;
+    if (event.type !== "updated" || event.action.type !== "success") return;
     if (!ROOTS.has(String(event.query.queryKey[0]))) return;
+    const { data } = event.query.state;
+    const unchanged = seen.get(event.query) === data && savedId === activeConnectionId();
+    seen.set(event.query, data);
+    if (unchanged || timer) return;
     timer = setTimeout(() => {
       timer = undefined;
+      savedId = undefined;
       try {
-        saveConnectionSnapshot(client, storage);
+        if (saveConnectionSnapshot(client, storage) > 0) savedId = activeConnectionId();
       } catch {}
     }, delayMs);
   });

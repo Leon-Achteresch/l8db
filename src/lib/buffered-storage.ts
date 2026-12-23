@@ -7,6 +7,9 @@ import {
 } from "zustand/middleware";
 import { appRouter } from "@/lib/app-router";
 
+const MAX_WRITE_DELAY_MS = 2000;
+const WRITE_COST_FACTOR = 20;
+
 type KeyValueStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 let storageFailureNotified = false;
@@ -110,15 +113,18 @@ export function createBufferedJsonStorage<S>(
 } {
   const pending = new Map<string, StorageValue<S>>();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let writeCost = 0;
 
   const flush = () => {
     clearTimeout(timer);
     timer = undefined;
+    const started = performance.now();
     for (const [key, value] of pending) {
       const json = JSON.stringify(prepare ? prepare(value) : value);
       if (getStorage().getItem(key) !== json) getStorage().setItem(key, json);
       pending.delete(key);
     }
+    writeCost = performance.now() - started;
     unlisten();
   };
   const flushInBackground = () => {
@@ -159,7 +165,10 @@ export function createBufferedJsonStorage<S>(
     setItem: (key, value) => {
       pending.set(key, value);
       listen();
-      timer ??= setTimeout(flushInBackground, delay);
+      timer ??= setTimeout(
+        flushInBackground,
+        Math.max(delay, Math.min(MAX_WRITE_DELAY_MS, writeCost * WRITE_COST_FACTOR)),
+      );
     },
     removeItem: (key) => {
       pending.delete(key);

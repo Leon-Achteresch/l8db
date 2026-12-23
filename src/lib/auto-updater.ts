@@ -15,10 +15,10 @@ import {
   installUpdateAndRelaunch,
   presentUpdate,
   shouldRunCheck,
+  UPDATE_CHECK_INTERVAL_MS,
 } from "@/lib/updater";
 
 const STARTUP_DELAY_MS = 3000;
-const TICK_MS = 60_000;
 
 let started = false;
 let lastCheck = 0;
@@ -28,17 +28,24 @@ export function initAutoUpdater(): void {
   if (started || import.meta.env.DEV) return;
   started = true;
   window.setTimeout(() => {
-    void maybeCheck(true);
+    void maybeCheck(true).finally(scheduleNextCheck);
   }, STARTUP_DELAY_MS);
-  window.setInterval(() => {
-    void maybeCheck();
-  }, TICK_MS);
   window.addEventListener("focus", () => {
     void maybeCheck();
   });
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) void maybeCheck();
   });
+}
+
+function scheduleNextCheck(): void {
+  const wait = lastCheck + UPDATE_CHECK_INTERVAL_MS - Date.now();
+  window.setTimeout(
+    () => {
+      void maybeCheck().finally(scheduleNextCheck);
+    },
+    Math.min(UPDATE_CHECK_INTERVAL_MS, Math.max(STARTUP_DELAY_MS, wait)),
+  );
 }
 
 async function maybeCheck(force = false): Promise<void> {

@@ -5,6 +5,7 @@ import { featureById } from "@/lib/discovery/catalog";
 import { highlightFeature } from "@/lib/discovery/highlight";
 import { nextTeamTip, useTeamTipsStore } from "@/lib/discovery/team-tips/store";
 import { useSurfaceSlot } from "@/lib/discovery/team-tips/use-surface-slot";
+import { HOUR_MS, useNow } from "@/lib/hooks/use-now";
 import { useTeamStore } from "@/lib/team/store";
 import { activeTeamTips } from "@/lib/team/tips";
 
@@ -13,13 +14,8 @@ export function TeamTipsHost() {
   const exists = useTeamStore((state) => state.exists);
   const seen = useTeamTipsStore((state) => state.seen);
   const markSeen = useTeamTipsStore((state) => state.markSeen);
-  const [now, setNow] = useState(Date.now);
+  const now = useNow(HOUR_MS);
   const [shown, setShown] = useState<string | null>(null);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 60 * 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   const tips = useMemo(() => (exists ? activeTeamTips(rawTips, now) : []), [exists, rawTips, now]);
   const tip = useMemo(

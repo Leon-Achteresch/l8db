@@ -8,7 +8,6 @@ import { useTransactionStore } from "@/lib/transactions";
 export const UPTIME_MIN = 5 * 60_000;
 export const TYPING_QUIET = 30_000;
 export const EDITING_QUIET = 120_000;
-export const CHECK_INTERVAL = 5_000;
 export const INPUT_EVENTS = ["keydown", "pointerdown", "wheel"] as const;
 
 const OVERLAYS =
@@ -64,16 +63,30 @@ export function readQuietSignals(lastInput: number, now = Date.now()): QuietSign
   };
 }
 
+export function quietDelay(signals: QuietSignals): number {
+  const uptime = UPTIME_MIN - signals.uptime;
+  const input = (signals.editing ? EDITING_QUIET : TYPING_QUIET) - signals.sinceInput;
+  return Math.min(UPTIME_MIN, Math.max(0, uptime, input));
+}
+
 export function watchQuiet(onQuiet: () => void): () => void {
   let lastInput = Date.now();
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const check = () => {
+    clearInterval(timer);
+    timer = undefined;
+    const signals = readQuietSignals(lastInput);
+    const wait = quietDelay(signals);
+    if (wait > 0) timer = setInterval(check, wait);
+    else if (isQuiet(signals)) onQuiet();
+  };
   const input = () => {
     lastInput = Date.now();
+    timer ??= setInterval(check, TYPING_QUIET);
   };
   const options = { capture: true, passive: true };
   for (const type of INPUT_EVENTS) document.addEventListener(type, input, options);
-  const timer = setInterval(() => {
-    if (isQuiet(readQuietSignals(lastInput))) onQuiet();
-  }, CHECK_INTERVAL);
+  timer = setInterval(check, TYPING_QUIET);
   return () => {
     clearInterval(timer);
     for (const type of INPUT_EVENTS) document.removeEventListener(type, input, options);

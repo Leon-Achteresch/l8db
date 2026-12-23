@@ -1,18 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
-import { open as openDialog, save } from "@tauri-apps/plugin-dialog";
-import { writeTextFile } from "@tauri-apps/plugin-fs";
-import { CircleCheck, CircleHelp, CircleX, LoaderCircle } from "lucide";
-import { Copy, Download, Pencil, Plus, Settings2, Trash2 } from "lucide-react";
-import { MorphIcon } from "morphicons/react";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { Plus } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { IconButton } from "@/components/icon-button";
 import { NewBadge } from "@/components/new-badge";
-import { SidebarNav } from "@/components/primitives/sidebar-nav";
 import { Button } from "@/components/ui/button";
-import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { aiEnabled, requestAiConsent } from "@/lib/ai/access";
 import { handleAppRequest } from "@/lib/ai/app-companion";
@@ -51,14 +45,13 @@ import { handleChatIssueRequest } from "@/lib/ai/issue";
 import { useAiLimits } from "@/lib/ai/limits";
 import { handleChatNotebookRequest } from "@/lib/ai/notebook";
 import { AI_KNOWLEDGE_PROMPT, AI_RULES_PROMPT } from "@/lib/ai/prompts";
-import { aiFigures, aiThreadMarkdown } from "@/lib/ai/result";
+import { aiFigures } from "@/lib/ai/result";
 import { mergeAiRich, normalizeAiRich } from "@/lib/ai/rich";
 import { useAiSetupNeeded } from "@/lib/ai/setup";
 import { recordAiSpend, settleAiSpend } from "@/lib/ai/spend";
 import { AI_PROVIDERS, type AiSession, aiUploadIds, useAiStore } from "@/lib/ai/store";
 import { aiLatestLeaf, aiThread } from "@/lib/ai/thread";
 import { mergeAiUsage, summarizeAiUsage } from "@/lib/ai/usage";
-import { copyWithToast } from "@/lib/clipboard";
 import { isReadOnlyConnection, type SavedConnection, useConnectionsStore } from "@/lib/connections";
 import {
   type AiAttachment,
@@ -105,6 +98,7 @@ import { AiContextChips } from "./ai-context-chips";
 import { AiDocumentChips } from "./ai-document-chips";
 import { AiEmptyHero } from "./ai-empty-hero";
 import { AiFastToggle } from "./ai-fast-toggle";
+import { AiHistory } from "./ai-history";
 import { AiImageChips } from "./ai-image-chips";
 import { AiIssueIntro } from "./ai-issue-intro";
 import { AiKnowledgeDialog } from "./ai-knowledge-dialog";
@@ -138,8 +132,7 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
   const profile = state.profiles.find((entry) => entry.id === state.profileId) ?? state.profiles[0];
   const connections = useConnectionsStore((value) => value.connections);
   const activeId = useConnectionsStore((value) => value.activeId);
-  const sessions = state.sessions.filter((entry) => !entry.deleted);
-  const session = sessions.find((entry) => entry.id === state.sessionId);
+  const session = state.sessions.find((entry) => entry.id === state.sessionId && !entry.deleted);
   const [cwd, setCwd] = useState("");
   const [prompt, setPrompt] = useState("");
   const [panelView, setView] = useState<"chat" | "settings" | "history">("chat");
@@ -1042,22 +1035,6 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
     setPanelTab("chat");
     input.current?.focus();
   };
-  const exportSession = (id: string) => {
-    const entry = state.sessions.find((item) => item.id === id);
-    if (!entry) return;
-    const name = entry.title.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "gespraech";
-    void save({ defaultPath: `${name}.md`, filters: [{ name: "Markdown", extensions: ["md"] }] })
-      .then(async (path) => {
-        if (!path) return;
-        await writeTextFile(path, aiThreadMarkdown(entry.title, aiThread(entry)));
-        toast.success("Gespräch exportiert");
-      })
-      .catch((error) => toast.error(`Export fehlgeschlagen: ${String(error)}`));
-  };
-  const copySession = (id: string) => {
-    const entry = state.sessions.find((item) => item.id === id);
-    if (entry) void copyWithToast(aiThreadMarkdown(entry.title, aiThread(entry)), "Gespräch");
-  };
   const cancel = () => {
     if (!runId) return;
     liveFrame.flush();
@@ -1125,82 +1102,23 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
     );
     setView("chat");
   };
+  const historyActions = useRef({ pick: pickSession, create: newChat });
+  useLayoutEffect(() => {
+    historyActions.current = { pick: pickSession, create: newChat };
+  });
+  const historyHandlers = useMemo(
+    () => ({
+      onPick: (id: string) => historyActions.current.pick(id),
+      onNew: () => historyActions.current.create(),
+      onSettings: () => setView((current) => (current === "settings" ? "chat" : "settings")),
+    }),
+    [],
+  );
   const history = {
-    label: "Gesprächsverlauf",
-    items: sessions
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-      .map((entry) => {
-        const live = runId && liveSession.current?.id === entry.id;
-        const [icon, label, tone] = live
-          ? approvals.length
-            ? [CircleHelp, "Wartet auf Eingabe", "text-amber-500"]
-            : [LoaderCircle, "Arbeitet", "animate-spin text-primary"]
-          : entry.failed
-            ? [CircleX, "Fehlgeschlagen", "text-destructive"]
-            : [CircleCheck, "Fertig", "text-emerald-500"];
-        return {
-          id: entry.id,
-          label: entry.title,
-          icon: (
-            <span title={label} className="grid shrink-0">
-              {entry.icon && icon === CircleCheck ? (
-                <AiChatIcon name={entry.icon} className="size-3.5 text-muted-foreground" />
-              ) : (
-                <MorphIcon icon={icon} className={`size-3.5 ${tone}`} />
-              )}
-            </span>
-          ),
-        };
-      }),
-    activeId: state.sessionId,
     busy: Boolean(runId),
-    empty: (
-      <p className="px-2 py-1 text-xs text-muted-foreground">Deine Gespräche erscheinen hier.</p>
-    ),
-    onPick: pickSession,
-    onRename: (id: string, title: string) => {
-      const entry = state.sessions.find((session) => session.id === id);
-      if (entry && !runId)
-        actions.saveSession({ ...entry, title: title.slice(0, 70), updatedAt: Date.now() });
-    },
-    menu: (item: { id: string; label: string }, rename: () => void) => (
-      <>
-        <DropdownMenuItem disabled={Boolean(runId)} onSelect={rename}>
-          <Pencil />
-          Umbenennen
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => exportSession(item.id)}>
-          <Download />
-          Als Markdown exportieren
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => copySession(item.id)}>
-          <Copy />
-          Als Markdown kopieren
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          variant="destructive"
-          disabled={Boolean(runId)}
-          aria-label={`${item.label} löschen`}
-          onSelect={() => {
-            const entry = state.sessions.find((session) => session.id === item.id);
-            if (entry)
-              actions.saveSession({
-                ...entry,
-                deleted: true,
-                messages: [],
-                usage: undefined,
-                usageModel: undefined,
-                usageRequestedModel: undefined,
-                updatedAt: Date.now(),
-              });
-          }}
-        >
-          <Trash2 />
-          Löschen
-        </DropdownMenuItem>
-      </>
-    ),
+    liveId: runId ? liveSession.current?.id : undefined,
+    waiting: approvals.length > 0,
+    ...historyHandlers,
   };
   const onboarding = (
     <AiOnboarding
@@ -1236,17 +1154,6 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
       : allowWrites && cap !== "read"
         ? "write"
         : "read";
-  const settingsButton = (
-    <IconButton
-      size="icon"
-      variant={view === "settings" ? "secondary" : "ghost"}
-      aria-label="KI-Einstellungen"
-      disabled={busy}
-      onClick={() => setView(view === "settings" ? "chat" : "settings")}
-    >
-      <Settings2 className="size-4" />
-    </IconButton>
-  );
   const strip = (
     <AiAccessStrip
       level={level}
@@ -1678,7 +1585,7 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
         </div>
       ) : view === "history" ? (
         <div ref={historyFeature.ref} className="min-h-0 flex-1 px-1 pb-1">
-          <SidebarNav {...history} />
+          <AiHistory {...history} />
         </div>
       ) : (
         chat
@@ -1712,13 +1619,7 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
           ) : fullPage ? (
             <>
               <div ref={historyFeature.ref} className="flex bg-sidebar/50">
-                <SidebarNav
-                  {...history}
-                  title="Gespräche"
-                  collapsible
-                  onNew={newChat}
-                  headerActions={settingsButton}
-                />
+                <AiHistory {...history} page settings={view === "settings"} />
               </div>
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">{main}</div>
               <AnimatePresence initial={false}>

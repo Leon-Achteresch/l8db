@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { HighlighterCore } from "shiki/core";
+import { createAgentCodeTokenizer } from "./incremental-tokens";
+import { cachedTokens, cacheTokens } from "./token-cache";
 
 export type AgentCodeLanguage = "bash" | "diff" | "json" | "text" | "tsx" | "typescript" | "sql";
 export interface AgentCodeToken {
@@ -19,67 +21,54 @@ export interface AgentCodeLineProps {
   tokens?: AgentCodeToken[];
   className?: string;
 }
-export const LIGHT_THEME = "github-light-high-contrast";
-export const DARK_THEME = "github-dark-high-contrast";
-export let agentCodeHighlighter: Promise<HighlighterCore> | null = null;
-export const tokenCache = new Map<string, AgentCodeTokenLines>();
-export function getAgentCodeHighlighter() {
-  agentCodeHighlighter ??= import("./highlighter").then((module) =>
-    module.createAgentCodeHighlighter(),
-  );
-  return agentCodeHighlighter;
-}
-export function tokenCacheKey(code: string, language: AgentCodeLanguage) {
-  return `${language}\u0000${code}`;
+const highlighters = new Map<AgentCodeLanguage, HighlighterCore>();
+const loading = new Map<AgentCodeLanguage, Promise<HighlighterCore>>();
+export function getAgentCodeHighlighter(language: AgentCodeLanguage) {
+  let pending = loading.get(language);
+  if (!pending) {
+    pending = import("./highlighter")
+      .then((module) => module.createAgentCodeHighlighter(language))
+      .then((highlighter) => {
+        highlighters.set(language, highlighter);
+        return highlighter;
+      });
+    loading.set(language, pending);
+  }
+  return pending;
 }
 export function useAgentCodeTokens(code: string, language: AgentCodeLanguage) {
-  const key = tokenCacheKey(code, language);
-  const cached = tokenCache.get(key);
-  const [result, setResult] = useState<{
-    key: string;
-    code: string;
-    language: AgentCodeLanguage;
-    lines: AgentCodeTokenLines;
-  } | null>(cached ? { key, code, language, lines: cached } : null);
+  const [, setLoaded] = useState(0);
+  const highlighter = highlighters.get(language);
+  const tokenize = useMemo(
+    () => highlighter && createAgentCodeTokenizer(highlighter, language),
+    [highlighter, language],
+  );
+  const lines = useMemo(
+    () => (tokenize ? (cachedTokens(language, code) ?? tokenize(code)) : null),
+    [tokenize, language, code],
+  );
+  const latest = useRef({ language, code, lines });
   useEffect(() => {
-    if (code.length > 64000 || code.split("\n").length > 2000) return;
-    const current = tokenCache.get(key);
-    if (current) {
-      setResult({ key, code, language, lines: current });
-      return;
-    }
+    latest.current = { language, code, lines };
+  });
+  useEffect(
+    () => () => {
+      const { language, code, lines } = latest.current;
+      if (lines) cacheTokens(language, code, lines);
+    },
+    [],
+  );
+  useEffect(() => {
+    if (highlighter) return;
     let cancelled = false;
-    getAgentCodeHighlighter()
-      .then((highlighter) => {
-        if (cancelled) return;
-        const lines = highlighter
-          .codeToTokensWithThemes(code, {
-            lang: language,
-            themes: {
-              light: LIGHT_THEME,
-              dark: DARK_THEME,
-            },
-          })
-          .map((line) =>
-            line.map((token) => ({
-              content: token.content,
-              offset: token.offset,
-              light: token.variants.light?.color,
-              dark: token.variants.dark?.color,
-            })),
-          );
-        if (tokenCache.size > 80) tokenCache.delete(tokenCache.keys().next().value ?? "");
-        tokenCache.set(key, lines);
-        setResult({ key, code, language, lines });
+    getAgentCodeHighlighter(language)
+      .then(() => {
+        if (!cancelled) setLoaded((value) => value + 1);
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [code, key, language]);
-  if (result?.key === key) return result.lines;
-  if (result?.language === language && code.startsWith(result.code)) {
-    return result.lines;
-  }
-  return null;
+  }, [highlighter, language]);
+  return lines;
 }

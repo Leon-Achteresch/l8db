@@ -1,10 +1,7 @@
-import { useEffect, useState } from "react";
+import { useNow as useSharedNow } from "@/lib/automation/use-now";
 
-export function useNow(interval = 60_000): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), interval);
-    return () => window.clearInterval(timer);
-  }, [interval]);
-  return now;
+export const HOUR_MS = 60 * 60_000;
+
+export function useNow(interval = 60_000, enabled = true): number {
+  return useSharedNow(interval, enabled);
 }

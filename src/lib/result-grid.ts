@@ -1,4 +1,4 @@
-import { gridCellText } from "@/lib/grid-search";
+import { foldedPredicate, gridCellText } from "@/lib/grid-search";
 import {
   type FilterOperatorKey,
   filterOperatorLabel,
@@ -684,11 +684,12 @@ export function filterResultRows(rows: ResultRow[], filters: ResultFilters): Res
     const listSet = operatorNeedsList(operator)
       ? new Set(parseFilterList(filter.value).map((entry) => entry.trim().toLowerCase()))
       : null;
-    return { column, filter, operator, needle, listSet };
+    const contains = operator === "contains" ? foldedPredicate(needle) : null;
+    return { column, filter, operator, needle, listSet, contains };
   });
   return rows.filter((row) => {
     for (let i = 0; i < compiled.length; i++) {
-      const { column, filter, operator, needle, listSet } = compiled[i];
+      const { column, filter, operator, needle, listSet, contains } = compiled[i];
       const value = row[column];
       if (operator === "isNull") {
         if (!isNullValue(value)) return false;
@@ -699,6 +700,10 @@ export function filterResultRows(rows: ResultRow[], filters: ResultFilters): Res
         continue;
       }
       if (isNullValue(value)) return false;
+      if (contains !== null) {
+        if (!contains(value)) return false;
+        continue;
+      }
       const haystack = (typeof value === "string" ? value : resultCellText(value)).toLowerCase();
       if (listSet !== null) {
         const includes = listSet.has(haystack.trim());
@@ -709,8 +714,6 @@ export function filterResultRows(rows: ResultRow[], filters: ResultFilters): Res
         if (haystack.trim() !== needle) return false;
       } else if (operator === "neq") {
         if (haystack.trim() === needle) return false;
-      } else if (operator === "contains") {
-        if (!haystack.includes(needle)) return false;
       } else if (operator === "startsWith") {
         if (!haystack.startsWith(needle)) return false;
       } else if (operator === "endsWith") {

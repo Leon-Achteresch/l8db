@@ -35,14 +35,29 @@ export function useRealtimeSession(reference: string) {
   const current = useRef<string | null>(null);
   const pausedRef = useRef(false);
   const buffer = useRef<RealtimeEntry[]>([]);
+  const skippedBuffer = useRef(0);
   const frame = useRef<number | null>(null);
   const nextId = useRef(0);
 
   const flush = useCallback(() => {
     frame.current = null;
-    const batch = buffer.current.reverse();
+    if (skippedBuffer.current > 0) {
+      const delta = skippedBuffer.current;
+      skippedBuffer.current = 0;
+      setSkipped((count) => count + delta);
+    }
+    if (buffer.current.length === 0) return;
+    const raw = buffer.current;
     buffer.current = [];
-    setMessages((previous) => [...batch, ...previous].slice(0, MAX_REALTIME_MESSAGES));
+    const startIndex = Math.max(0, raw.length - MAX_REALTIME_MESSAGES);
+    const batch: RealtimeEntry[] = new Array(raw.length - startIndex);
+    for (let i = raw.length - 1, out = 0; i >= startIndex; i--, out++) batch[out] = raw[i];
+    setMessages((previous) => {
+      if (batch.length >= MAX_REALTIME_MESSAGES) return batch;
+      const keep = MAX_REALTIME_MESSAGES - batch.length;
+      if (previous.length <= keep) return batch.concat(previous);
+      return batch.concat(previous.slice(0, keep));
+    });
   }, []);
 
   const release = useCallback(() => {
@@ -102,7 +117,8 @@ export function useRealtimeSession(reference: string) {
             }
           }
           if (pausedRef.current) {
-            setSkipped((count) => count + 1);
+            skippedBuffer.current++;
+            frame.current ??= requestAnimationFrame(flush);
             return;
           }
           buffer.current.push({
@@ -111,8 +127,8 @@ export function useRealtimeSession(reference: string) {
             payload: event.payload,
             receivedAt: event.received_at,
           });
-          if (buffer.current.length > MAX_REALTIME_MESSAGES) {
-            buffer.current.splice(0, buffer.current.length - MAX_REALTIME_MESSAGES);
+          if (buffer.current.length > MAX_REALTIME_MESSAGES * 2) {
+            buffer.current = buffer.current.slice(-MAX_REALTIME_MESSAGES);
           }
           frame.current ??= requestAnimationFrame(flush);
         },
@@ -130,11 +146,15 @@ export function useRealtimeSession(reference: string) {
   const setPaused = useCallback((value: boolean) => {
     pausedRef.current = value;
     setPausedState(value);
-    if (!value) setSkipped(0);
+    if (!value) {
+      skippedBuffer.current = 0;
+      setSkipped(0);
+    }
   }, []);
 
   const clear = useCallback(() => {
     buffer.current = [];
+    skippedBuffer.current = 0;
     setMessages([]);
     setSkipped(0);
   }, []);

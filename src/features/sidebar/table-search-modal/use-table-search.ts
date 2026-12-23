@@ -1,13 +1,14 @@
 import { useNavigate } from "@tanstack/react-router";
 import type { SortingState } from "@tanstack/react-table";
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { buildColumnIndex, matchingColumnNames } from "@/features/sidebar/column-index";
 import { useActiveConnection } from "@/lib/connections";
 import { useColumnsQuery, useTablesQuery, useViewsQuery } from "@/lib/queries";
-import { compileSearchPatterns } from "@/lib/regex-search";
+import { compileSearchPatterns, searchMatcher } from "@/lib/regex-search";
 import { useSettingsStore } from "@/lib/settings";
 import { compileFilterConditions } from "@/lib/sql-filter";
 import { useTableTabs } from "@/lib/table-tabs";
-import { emptyCondition, parsePatterns } from "./lib";
+import { emptyCondition } from "./lib";
 import type { Combinator, Condition, FilterMode, MatchedEntity, SearchMode } from "./types";
 
 export function useTableSearch(open: boolean, onOpenChange: (open: boolean) => void) {
@@ -62,22 +63,10 @@ export function useTableSearch(open: boolean, onOpenChange: (open: boolean) => v
     setRegexError(null);
   }, [nameQuery, useRegex]);
 
-  const columnsByTable = useMemo(() => {
-    const map = new Map<string, string[]>();
-    for (const col of tableColumns ?? []) {
-      const key = `table:${col.schema}.${col.table}`;
-      const arr = map.get(key);
-      if (arr) arr.push(col.name);
-      else map.set(key, [col.name]);
-    }
-    for (const col of viewColumns ?? []) {
-      const key = `view:${col.schema}.${col.table}`;
-      const arr = map.get(key);
-      if (arr) arr.push(col.name);
-      else map.set(key, [col.name]);
-    }
-    return map;
-  }, [tableColumns, viewColumns]);
+  const columnIndexes = useMemo(
+    () => ({ table: buildColumnIndex(tableColumns), view: buildColumnIndex(viewColumns) }),
+    [tableColumns, viewColumns],
+  );
 
   const allEntities = useMemo(
     () => [
@@ -86,39 +75,38 @@ export function useTableSearch(open: boolean, onOpenChange: (open: boolean) => v
     ],
     [tables, views],
   );
-  const matchers = useMemo(
-    () => parsePatterns(deferredNameQuery, useRegex),
-    [deferredNameQuery, useRegex],
-  );
   const filteredEntities = useMemo<MatchedEntity[]>(() => {
-    if (matchers.length === 0) {
+    const compiled =
+      useRegex && deferredNameQuery.trim()
+        ? compileSearchPatterns(deferredNameQuery, { global: false })
+        : null;
+    const matches = searchMatcher(deferredNameQuery, compiled);
+    if (!matches) {
       return allEntities.map((e) => ({ ...e, matchingColumns: [] }));
     }
     const results: MatchedEntity[] = [];
     for (const entity of allEntities) {
-      const nameMatches = matchers.some((m) => m(entity.name));
-      const fullMatches = matchers.some((m) => m(`${entity.schema}.${entity.name}`));
+      const nameMatches = matches(entity.name) || matches(`${entity.schema}.${entity.name}`);
       if (!searchIncludeColumns) {
-        if (nameMatches || fullMatches) {
+        if (nameMatches) {
           results.push({ ...entity, matchingColumns: [] });
         }
         continue;
       }
-      const key = `${entity.type}:${entity.schema}.${entity.name}`;
-      const cols = columnsByTable.get(key) ?? [];
-      const matchingColumns = cols.filter((c) => matchers.some((m) => m(c)));
-      if (nameMatches || fullMatches || matchingColumns.length > 0) {
+      const index = columnIndexes[entity.type];
+      const matchingColumns = matchingColumnNames(index, entity, matches, compiled);
+      if (nameMatches || matchingColumns.length > 0) {
         results.push({ ...entity, matchingColumns });
       }
     }
     return results;
-  }, [allEntities, matchers, columnsByTable, searchIncludeColumns]);
+  }, [allEntities, deferredNameQuery, useRegex, columnIndexes, searchIncludeColumns]);
 
   const selectedColumns = useMemo(() => {
     if (!selectedEntity) return [];
-    const key = `${selectedEntity.type}:${selectedEntity.schema}.${selectedEntity.name}`;
-    return columnsByTable.get(key) ?? [];
-  }, [selectedEntity, columnsByTable]);
+    const { type, schema, name } = selectedEntity;
+    return columnIndexes[type].get(`${schema}.${name}`)?.names ?? [];
+  }, [selectedEntity, columnIndexes]);
 
   const selectedColumnDetails = useMemo(() => {
     if (!selectedEntity) return [];

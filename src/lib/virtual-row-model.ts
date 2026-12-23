@@ -6,7 +6,7 @@ import {
   type Table,
 } from "@tanstack/react-table";
 
-export function getVirtualRowModel<T extends RowData>(cacheSize = 512) {
+export function getVirtualRowModel<T extends RowData>(cacheSize = 256) {
   return (table: Table<T>): (() => RowModel<T>) => {
     let source: T[] | undefined;
     let model: RowModel<T>;

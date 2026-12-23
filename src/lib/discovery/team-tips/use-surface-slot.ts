@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef } from "react";
+import { watchQuiet } from "@/lib/blog-suggestions/quiet";
 import {
   releaseSurface,
   requestSurface,
   type SurfaceRequest,
   useActiveSurface,
 } from "@/lib/discovery/coordinator";
-
-export const SLOT_RETRY_MS = 15_000;
 
 export function useSurfaceSlot(request: SurfaceRequest | null) {
   const active = useActiveSurface();
@@ -23,8 +22,7 @@ export function useSurfaceSlot(request: SurfaceRequest | null) {
       if (next && !document.hidden) requestSurface(next);
     };
     attempt();
-    const timer = window.setInterval(attempt, SLOT_RETRY_MS);
-    return () => window.clearInterval(timer);
+    return watchQuiet(attempt);
   }, [key, visible]);
 
   const channel = request?.channel;
