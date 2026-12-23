@@ -3,10 +3,12 @@ import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { secondsSince } from "@/features/monitor/monitor-view/format";
+import { subscribeSharedNow } from "@/lib/automation/use-now";
 import { copyWithToast } from "@/lib/clipboard";
 import { useActiveConnection } from "@/lib/connections";
 import { cancelSession, getLiveMetrics, type SessionInfo, terminateSession } from "@/lib/db";
 import { useActiveCapabilities, useActiveDatabase } from "@/lib/db-selection";
+import { useDocumentVisible } from "@/lib/hooks/use-document-visible";
 import {
   averageOf,
   type LiveInterval,
@@ -72,7 +74,8 @@ export function useLiveMonitor() {
   );
   const [actingPid, setActingPid] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  const pollInterval = paused ? false : interval;
+  const visible = useDocumentVisible();
+  const pollInterval = paused || !visible ? false : interval;
   const sessionsQuery = useSessionsQuery(pollInterval);
   const locksQuery = useLocksQuery(pollInterval);
   const key = connection ? liveKey(connection.id, database) : null;
@@ -82,7 +85,8 @@ export function useLiveMonitor() {
   const live = Boolean(connection && capabilities.live_monitor);
 
   useEffect(() => {
-    if (!connection || !key || !capabilities.live_monitor || paused || metricsDenied) return;
+    if (!connection || !key || !capabilities.live_monitor || paused || metricsDenied || !visible)
+      return;
     let cancelled = false;
     let inFlight = false;
     const poll = async () => {
@@ -122,14 +126,20 @@ export function useLiveMonitor() {
       pollNow.current = null;
       stop();
     };
-  }, [capabilities.live_monitor, connection, database, interval, key, paused, metricsDenied]);
+  }, [
+    capabilities.live_monitor,
+    connection,
+    database,
+    interval,
+    key,
+    paused,
+    metricsDenied,
+    visible,
+  ]);
 
   useEffect(() => {
     if (paused || live) return;
-    const timer = window.setInterval(() => {
-      if (!document.hidden) setNow(Date.now());
-    }, interval);
-    return () => window.clearInterval(timer);
+    return subscribeSharedNow(interval, setNow);
   }, [interval, live, paused]);
 
   const refresh = useCallback(() => {

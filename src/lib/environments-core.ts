@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { type HostGroupRule, matchingHostRule } from "@/lib/connection-groups";
 import type { ConnectionEnvironment, SavedConnection } from "@/lib/connections";
 import { useConnectionsStore } from "@/lib/connections/store";
+import { useNow } from "@/lib/hooks/use-now";
 import { useOrganizationStore } from "@/lib/organization-state";
 import { useSettingsStore } from "@/lib/settings";
 
@@ -124,11 +124,7 @@ export function useConnectionEnvironment(
 
 export function useWriteModeRemaining(id: string | null | undefined): number | null {
   const until = useWriteModeStore((state) => (id ? state.unlockedUntil[id] : undefined));
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!until) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
-    return () => window.clearInterval(timer);
-  }, [until]);
-  return until && until > now ? until - now : null;
+  const remaining = until ? until - Date.now() : 0;
+  useNow(1_000, remaining > 0);
+  return remaining > 0 ? remaining : null;
 }

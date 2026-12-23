@@ -175,6 +175,52 @@ test("5,000 staged changes over a 100k-row table stay fast, bounded and commit i
   expect(retainedBytes).toBeLessThan(8 * 1024 * 1024);
 });
 
+test("editing one row keeps every other staged row object, so only that row renders again", async () => {
+  staged.useStagedEdits.setState({ tables: {}, committing: [] });
+  const target = { connectionId: "dev", database: null, schema: "public", table: "wide" };
+  const key = staged.stagedTableKey(target);
+  const columns = Array.from({ length: 80 }, (_, index) => `c${index}`);
+  const table = Array.from({ length: 10_000 }, (_, row) => ({
+    ...Object.fromEntries(columns.map((column) => [column, `wert ${row}`])),
+    __ctid__: `(0,${row})`,
+  })) as Record<string, unknown>[];
+  for (let index = 0; index < 2_000; index++)
+    staged.stageUpdate(target, `(0,${index * 3})`, { c1: `neu ${index}` }, table[index * 3]);
+  staged.stageInsert(target, { c0: "eingefügt" });
+  staged.stageDelete(target, "(0,1)", table[1]);
+  const entry = () => staged.useStagedEdits.getState().tables[key];
+  let shown = staged.overlayStagedRows(table, entry(), true);
+  const timings: number[] = [];
+  for (let run = 0; run < 21; run++) {
+    staged.stageUpdate(target, "(0,2)", { c2: `lauf ${run}` }, table[2]);
+    const started = performance.now();
+    const next = staged.overlayStagedRows(table, entry(), true);
+    timings.push(performance.now() - started);
+    expect(next.filter((row, index) => row !== shown[index])).toHaveLength(1);
+    expect(next[3]).toMatchObject({ c2: `lauf ${run}`, c0: "wert 2" });
+    shown = next;
+  }
+  const failedId = entry().changes[0].id;
+  staged.useStagedEdits.setState({ tables: { [key]: { ...entry(), failedId } } });
+  const failed = staged.overlayStagedRows(table, entry(), true);
+  expect(staged.stagedMarkOf(failed[1])?.failed).toBe(true);
+  expect(staged.stagedMarkOf(shown[1])?.failed).toBe(false);
+  expect(failed.filter((row, index) => row !== shown[index])).toHaveLength(1);
+  const reloaded = staged.overlayStagedRows([{ ...table[0], c9: "frisch" }], entry(), false);
+  expect(reloaded[0]).toMatchObject({ c1: "neu 0", c9: "frisch" });
+  timings.sort((left, right) => left - right);
+  reportScenario("staged-overlay-identity", {
+    rows: table.length,
+    columns: columns.length,
+    staged: entry().changes.length,
+    newRowObjectsPerEdit: 1,
+    medianMs: timings[10],
+    p95Ms: timings[19],
+  });
+  expect(timings[10]).toBeLessThan(15);
+  staged.discardStagedTable(key);
+});
+
 test("pasting a 1000×20 block in collect mode stages it in one store update", async () => {
   staged.useStagedEdits.setState({ tables: {}, committing: [] });
   useSettingsStore.setState({ collectCellEdits: "always" });

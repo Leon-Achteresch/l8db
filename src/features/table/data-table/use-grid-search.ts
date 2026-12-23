@@ -1,7 +1,11 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { rankCommands } from "@/lib/command-score";
-import { runGridSearch, stepMatchIndex } from "@/lib/grid-search";
-import { cellsByRow } from "@/lib/grid-selection";
+import {
+  matchedColumnsByRow,
+  releaseGridSearch,
+  runGridSearch,
+  stepMatchIndex,
+} from "@/lib/grid-search";
 import { useRegexEnabled, useRegexSearchPrefs } from "@/lib/regex-search-prefs";
 import type { TableRow } from "../data-table-types";
 
@@ -24,8 +28,12 @@ export function useGridSearch(data: TableRow[], searchColumns: string[], resetKe
   );
   const matches = searchResult.matches;
   const searchError = searchResult.error;
-  const matchesByRow = useMemo(() => cellsByRow(matches), [matches]);
+  const matchesByRow = useMemo(() => matchedColumnsByRow(matches), [matches]);
   const activeMatch = matches[matchIndex] ?? null;
+  useEffect(() => {
+    if (!searchOpen) return;
+    return () => releaseGridSearch(data);
+  }, [searchOpen, data]);
 
   const columnMatches = useMemo(() => {
     if (searchMode !== "columns") return [];

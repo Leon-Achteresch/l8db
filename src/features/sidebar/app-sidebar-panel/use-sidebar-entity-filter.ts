@@ -1,4 +1,5 @@
 import { useDeferredValue, useMemo } from "react";
+import { buildColumnIndex, matchingColumnNames } from "@/features/sidebar/column-index";
 import { useColumnsQuery } from "@/lib/queries/schema-queries";
 import { compileSearchPatterns, searchMatcher } from "@/lib/regex-search";
 import { useRegexEnabled, useRegexSearchPrefs } from "@/lib/regex-search-prefs";
@@ -35,20 +36,7 @@ export function useSidebarEntityFilter(
     search.trim().length > 0 && searchIncludeColumns,
   );
 
-  const columnsByTable = useMemo(() => {
-    if (!columns) return new Map<string, string[]>();
-    const map = new Map<string, string[]>();
-    for (const col of columns) {
-      const key = `${col.schema}.${col.table}`;
-      const arr = map.get(key);
-      if (arr) {
-        arr.push(col.name);
-      } else {
-        map.set(key, [col.name]);
-      }
-    }
-    return map;
-  }, [columns]);
+  const columnIndex = useMemo(() => buildColumnIndex(columns), [columns]);
 
   const deferredSearch = useDeferredValue(search);
   const compiled = useMemo(
@@ -70,12 +58,11 @@ export function useSidebarEntityFilter(
         if (nameMatch) result.push(item);
         continue;
       }
-      const cols = columnsByTable.get(`${item.schema}.${item.name}`) ?? [];
-      const matchingColumns = cols.filter(matches);
+      const matchingColumns = matchingColumnNames(columnIndex, item, matches, compiled);
       if (nameMatch || matchingColumns.length > 0) result.push({ ...item, matchingColumns });
     }
     return result;
-  }, [items, deferredSearch, columnsByTable, searchIncludeColumns, compiled]);
+  }, [items, deferredSearch, columnIndex, searchIncludeColumns, compiled]);
 
   return {
     search,

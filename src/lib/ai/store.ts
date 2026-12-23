@@ -308,6 +308,8 @@ const SESSIONS_KEY = "l8db.ai.sessions";
 const PENDING_KEY = "l8db.ai.pending";
 const STORAGE_ERROR =
   "AI-Daten konnten nicht lokal gespeichert werden. Lösche bei vollem Speicher ein altes Gespräch.";
+const SAVE_DELAY = 150;
+const SAVE_GAP = 500;
 const dirty = new Set<string>();
 const writing = new Set<string>();
 let legacySessions = initial.sessions.length > 0;
@@ -317,6 +319,14 @@ let sessionsFailed = false;
 let loadFailed = false;
 let flushing: Promise<void> = Promise.resolve();
 let persistTimer: ReturnType<typeof setTimeout> | undefined;
+const savedAt = new Map<string, number>();
+function schedulePersist() {
+  if (persistTimer) return;
+  const now = Date.now();
+  const waits = [...dirty].map((id) => (savedAt.get(id) ?? 0) + SAVE_GAP - now);
+  const wait = waits.length ? Math.min(SAVE_GAP, ...waits) : 0;
+  persistTimer = setTimeout(persistData, Math.max(SAVE_DELAY, wait));
+}
 function report() {
   const persistenceError = localFailed || sessionsFailed || loadFailed ? STORAGE_ERROR : "";
   if (useAiStore.getState().persistenceError !== persistenceError)
@@ -374,7 +384,10 @@ function flushSessions(): Promise<void> {
   flushing = flushing.then(async () => {
     if (loadFailed) await loadSessions().catch(() => undefined);
     if (dirty.size) {
-      for (const id of dirty) writing.add(id);
+      for (const id of dirty) {
+        writing.add(id);
+        savedAt.set(id, Date.now());
+      }
       dirty.clear();
       let failed: string[];
       try {
@@ -384,7 +397,10 @@ function flushSessions(): Promise<void> {
       } catch {
         failed = [...writing];
       }
-      for (const id of failed) dirty.add(id);
+      for (const id of failed) {
+        dirty.add(id);
+        savedAt.delete(id);
+      }
       const saved = [...writing].filter((id) => !dirty.has(id));
       writing.clear();
       sessionsFailed = failed.length > 0;
@@ -442,7 +458,7 @@ useAiStore.subscribe((state, previous) => {
   }
   if (state.profiles === previous.profiles && state.servers === previous.servers && !dirty.size)
     return;
-  if (!persistTimer) persistTimer = setTimeout(persistData, 150);
+  schedulePersist();
 });
 export const aiSessionsLoaded = loadSessions().catch(() => {
   loadFailed = true;
@@ -481,7 +497,7 @@ syncAcrossWindows(SESSIONS_KEY, (value) => {
         .then(applySessions)
         .catch(() => {
           loadFailed = true;
-          if (!persistTimer) persistTimer = setTimeout(persistData, 150);
+          schedulePersist();
         });
   } catch {
     return;

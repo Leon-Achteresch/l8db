@@ -12,9 +12,9 @@ export interface UpdateBlockers {
 }
 
 const WINDOW_TASKS_PREFIX = "l8db.window-tasks:";
-const WINDOW_TASKS_REFRESH_MS = 10_000;
 const WINDOW_TASKS_COUNT_MS = 1_000;
 const WINDOW_TASKS_STALE_MS = 120_000;
+const WINDOW_TASKS_REFRESH_MS = WINDOW_TASKS_STALE_MS / 3;
 
 const windowTasksKey = `${WINDOW_TASKS_PREFIX}${
   typeof crypto !== "undefined" && "randomUUID" in crypto

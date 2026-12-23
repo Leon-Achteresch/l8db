@@ -17,6 +17,7 @@ import { AttentionDot } from "@/components/attention-dot";
 import { Tooltip } from "@/components/motion/tooltip";
 import { NewBadge } from "@/components/new-badge";
 import { AppHeaderSearch } from "@/features/shell/app-header-search";
+import { AppHeaderWindowTitle } from "@/features/shell/app-header-window-title";
 import { EnvironmentBadge } from "@/features/shell/environment-badge";
 import { ReadOnlyBadge } from "@/features/shell/read-only-badge";
 import { TemporaryConnectionBadge } from "@/features/shell/temporary-connection-badge";
@@ -27,7 +28,6 @@ import { useCliNeedsAction } from "@/lib/cli-path";
 import { useActiveCapabilities } from "@/lib/db-selection";
 import { useRouterSelect } from "@/lib/hooks/use-router-select";
 import { useVisibleUpdate } from "@/lib/hooks/use-visible-update";
-import { useWindowTitle } from "@/lib/hooks/use-window-title";
 import {
   markAllNewFeaturesSeen,
   useHasAnyNewFeatures,
@@ -110,8 +110,6 @@ export function AppHeader() {
   const hasAnyNewFeatures = useHasAnyNewFeatures();
   const holiday = useHoliday();
 
-  useWindowTitle();
-
   useEffect(() => {
     syncWithBackend();
   }, [syncWithBackend]);
@@ -167,6 +165,7 @@ export function AppHeader() {
         USE_CUSTOM_WINDOW_CONTROLS && "pr-[140px]",
       )}
     >
+      <AppHeaderWindowTitle />
       <div ref={leadingRef} className="flex shrink-0 items-center gap-2">
         {navInHeader ? (
           <Suspense fallback={null}>

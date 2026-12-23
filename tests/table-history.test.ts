@@ -5,7 +5,7 @@ import { availableTableDetailTabs } from "../src/lib/table-detail-tabs";
 import {
   connectionServer,
   diffColumnOrder,
-  maskDiffRows,
+  diffRowMask,
   orderSnapshots,
 } from "../src/lib/table-history";
 
@@ -24,10 +24,10 @@ test("Schlüssel und geänderte Spalten stehen vorn", () => {
 });
 
 test("Maskierung verdeckt alten und neuen Wert", () => {
-  const [row] = maskDiffRows(diff, [{ column: "email", mode: "shuffle" }]);
+  const row = diffRowMask(diff, [{ column: "email", mode: "shuffle" }])(diff.rows[0]);
   expect(row.cells).toEqual(["a", "1", "***"]);
   expect(row.before).toEqual([[2, "***"]]);
-  expect(maskDiffRows(diff, [])).toBe(diff.rows);
+  expect(diffRowMask(diff, [])(diff.rows[0])).toBe(diff.rows[0]);
 });
 
 test("der ältere Stand ist immer das Ziel des Zurückdrehens", () => {

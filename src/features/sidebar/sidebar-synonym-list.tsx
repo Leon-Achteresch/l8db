@@ -7,10 +7,10 @@ import { Spinner } from "@/components/ui/spinner";
 import { InvalidMarker } from "@/features/sidebar/invalid-marker";
 import { SidebarQueryError } from "@/features/sidebar/sidebar-query-error";
 import { SidebarWindow } from "@/features/sidebar/sidebar-window";
+import { createSynonymResolver } from "@/features/sidebar/synonym-resolver";
 import type { SynonymInfo } from "@/lib/db/catalog";
 import { isSynonymTargetInvalid } from "@/lib/invalid-objects";
 import { usePaneTabTarget } from "@/lib/pane-tab-target";
-import { resolveSynonym } from "@/lib/synonyms";
 import { normalizeObjectType } from "@/lib/used-by";
 
 interface SidebarSynonymListProps {
@@ -24,6 +24,7 @@ export function SidebarSynonymList({ items, isLoading, isError, error }: Sidebar
   const navigate = useNavigate();
   const paneTarget = usePaneTabTarget();
   const all = useMemo(() => items ?? [], [items]);
+  const resolve = useMemo(() => createSynonymResolver(all), [all]);
 
   if (isLoading) {
     return (
@@ -41,7 +42,7 @@ export function SidebarSynonymList({ items, isLoading, isError, error }: Sidebar
   }
 
   const open = (synonym: SynonymInfo) => {
-    const resolution = resolveSynonym(synonym, all);
+    const resolution = resolve(synonym);
     if (resolution.cycle) {
       toast.error(`Zirkuläre Synonymkette: ${resolution.chain.join(" → ")}`);
       return;
@@ -88,7 +89,7 @@ export function SidebarSynonymList({ items, isLoading, isError, error }: Sidebar
     <SidebarWindow count={all.length}>
       {(index) => {
         const synonym = all[index];
-        const resolution = resolveSynonym(synonym, all);
+        const resolution = resolve(synonym);
         const targetLabel = resolution.cycle
           ? "Zirkel erkannt"
           : `${resolution.target?.owner}.${resolution.target?.name} (${resolution.target?.type})`;

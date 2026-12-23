@@ -111,6 +111,13 @@ const SUITES = {
     "tests/perf-app-storage.test.ts",
     "tests/perf-storage-usage.test.ts",
     "tests/perf-versioning-blame.test.ts",
+    "tests/perf-startup-snapshot.test.ts",
+    "tests/perf-memory-metadata-budget.test.ts",
+    "tests/perf-memory-buffered-storage.test.ts",
+    "tests/perf-sidebar-tree.test.ts",
+    "tests/perf-table-grid-memory.test.ts",
+    "tests/perf-ai-highlight.test.ts",
+    "tests/perf-misc-idle-realtime.test.ts",
   ],
   browser: [
     "tests/perf-browser.test.ts",
@@ -136,6 +143,8 @@ const SUITES = {
     "tests/query-qol-browser.test.ts",
     "tests/perf-ai-stream.test.ts",
     "tests/storage-browser.test.ts",
+    "tests/perf-idle-timers.test.ts",
+    "tests/perf-table-history-diff.test.ts",
   ],
   throttle: ["tests/perf-throttle.test.ts"],
 } as const;
