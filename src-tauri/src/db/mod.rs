@@ -2094,6 +2094,11 @@ pub(crate) fn partially_applied(error: String, applied: usize, total: usize) -> 
     format!("{error}\nTeilweise angewendet: {applied} von {total} Änderungen wurden bereits ausgeführt und nicht zurückgenommen.")
 }
 
+pub(crate) fn mentions_word(sql: &str, words: &[&str]) -> bool {
+    sql.split(|c: char| !c.is_alphanumeric() && c != '_')
+        .any(|found| words.iter().any(|word| found.eq_ignore_ascii_case(word)))
+}
+
 pub(crate) fn quote_literal(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
 }
@@ -3763,7 +3768,7 @@ mod clickhouse_browser_tests;
 mod load_perf_tests;
 
 #[cfg(test)]
-mod row_path_perf_tests;
+pub(crate) mod row_path_perf_tests;
 
 #[cfg(test)]
 mod live_plan_tests;

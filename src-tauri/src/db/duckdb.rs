@@ -204,54 +204,172 @@ fn push_duckdb_value_json(out: &mut String, value: ValueRef<'_>, kind: LogicalTy
         },
         ValueRef::Blob(b) if kind != LogicalTypeId::Bit => push_json_hex_blob(out, b),
         ValueRef::Geometry(b) => push_json_hex_blob(out, b),
+        ValueRef::HugeInt(i) => push_huge_integer(out, i < 0, i.unsigned_abs()),
+        ValueRef::UHugeInt(i) => push_huge_integer(out, false, i),
+        ValueRef::Decimal(d) if d.scale() == 0 => {
+            push_huge_integer(out, d.value() < 0, d.value().unsigned_abs())
+        }
+        ValueRef::Decimal(d) => push_decimal(out, d.value(), usize::from(d.scale())),
+        ValueRef::Float(f) => {
+            let start = out.len();
+            let _ = write!(out, "{f}");
+            let value = out[start..].parse().unwrap_or(f64::from(f));
+            out.truncate(start);
+            push_json_f64(out, value);
+        }
         ValueRef::Date32(days) => {
-            if let Some(date) = chrono::NaiveDate::from_ymd_opt(1970, 1, 1)
+            out.push('"');
+            match chrono::NaiveDate::from_ymd_opt(1970, 1, 1)
                 .and_then(|epoch| epoch.checked_add_signed(chrono::Duration::days(days.into())))
             {
-                out.push('"');
-                let _ = write!(out, "{}", date.format("%Y-%m-%d"));
-                out.push('"');
-            } else {
-                out.push('"');
-                push_i64_digits(out, i64::from(days));
-                out.push('"');
+                Some(date) => push_date(out, date),
+                None => push_i64_digits(out, i64::from(days)),
             }
+            out.push('"');
         }
         ValueRef::Timestamp(unit, t) => {
-            if let Some(dt) = instant(unit, t) {
-                out.push('"');
-                if kind == LogicalTypeId::TimestampTZ {
-                    let _ = write!(out, "{}+00", dt.format("%Y-%m-%d %H:%M:%S%.f"));
-                } else {
-                    let _ = write!(out, "{}", dt.format("%Y-%m-%d %H:%M:%S%.f"));
+            out.push('"');
+            match instant(unit, t) {
+                Some(dt) => {
+                    push_date(out, dt.date());
+                    out.push(' ');
+                    push_time(out, dt.time());
+                    if kind == LogicalTypeId::TimestampTZ {
+                        out.push_str("+00");
+                    }
                 }
-                out.push('"');
-            } else {
-                out.push('"');
-                push_i64_digits(out, t);
-                out.push('"');
+                None => push_i64_digits(out, t),
             }
+            out.push('"');
         }
         ValueRef::Time64(unit, t) => {
-            if let Some(dt) = instant(unit, t) {
-                out.push('"');
-                let _ = write!(out, "{}", dt.time().format("%H:%M:%S%.f"));
-                out.push('"');
-            } else {
-                out.push('"');
-                push_i64_digits(out, t);
-                out.push('"');
+            out.push('"');
+            match instant(unit, t) {
+                Some(dt) => push_time(out, dt.time()),
+                None => push_i64_digits(out, t),
             }
+            out.push('"');
         }
-        other => {
-            let json_val = value_to_json(other, kind);
-            if let Ok(serialized) = serde_json::to_string(&json_val) {
-                out.push_str(&serialized);
-            } else {
-                out.push_str("null");
+        nested @ (ValueRef::List(..)
+        | ValueRef::Array(..)
+        | ValueRef::Struct(..)
+        | ValueRef::Map(..)
+        | ValueRef::Enum(..)) => push_owned_json(out, &duckdb::types::Value::from(nested)),
+        other => super::json_stream::push_json_value(out, &value_to_json(other, kind)),
+    }
+}
+
+fn push_owned_json(out: &mut String, value: &duckdb::types::Value) {
+    use super::json_stream::push_json_string;
+    use duckdb::types::Value as V;
+    match value {
+        V::Enum(text) => push_json_string(out, text),
+        V::Union(inner) => push_owned_json(out, inner),
+        V::List(items) | V::Array(items) => {
+            out.push('[');
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                push_owned_json(out, item);
             }
+            out.push(']');
+        }
+        V::Struct(fields) => {
+            out.push('{');
+            for (index, (key, value)) in fields.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                push_json_string(out, key);
+                out.push(':');
+                push_owned_json(out, value);
+            }
+            out.push('}');
+        }
+        V::Map(entries) => {
+            let mut key_text = String::new();
+            out.push('{');
+            for (index, (key, value)) in entries.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                key_text.clear();
+                push_owned_json(&mut key_text, key);
+                if key_text.starts_with('"') {
+                    out.push_str(&key_text);
+                } else {
+                    push_json_string(out, &key_text);
+                }
+                out.push(':');
+                push_owned_json(out, value);
+            }
+            out.push('}');
+        }
+        scalar => push_duckdb_value_json(out, ValueRef::from(scalar), LogicalTypeId::Struct),
+    }
+}
+
+fn push_huge_integer(out: &mut String, negative: bool, magnitude: u128) {
+    use std::fmt::Write as _;
+    let quote = magnitude > 9_007_199_254_740_991;
+    let sign = if negative { "-" } else { "" };
+    let _ = match quote {
+        true => write!(out, "\"{sign}{magnitude}\""),
+        false => write!(out, "{sign}{magnitude}"),
+    };
+}
+
+fn push_decimal(out: &mut String, value: i128, scale: usize) {
+    use std::fmt::Write as _;
+    let sign = if value < 0 { "-" } else { "" };
+    let magnitude = value.unsigned_abs();
+    let unit = 10_u128.pow(scale as u32);
+    let _ = write!(
+        out,
+        "\"{sign}{}.{:0>scale$}\"",
+        magnitude / unit,
+        magnitude % unit
+    );
+}
+
+fn push_two_digits(out: &mut String, value: u32) {
+    out.push(char::from(b'0' + (value / 10 % 10) as u8));
+    out.push(char::from(b'0' + (value % 10) as u8));
+}
+
+fn push_date(out: &mut String, date: chrono::NaiveDate) {
+    use chrono::Datelike;
+    use std::fmt::Write as _;
+    match u32::try_from(date.year()) {
+        Ok(year) if year <= 9999 => {
+            push_two_digits(out, year / 100);
+            push_two_digits(out, year % 100);
+            out.push('-');
+            push_two_digits(out, date.month());
+            out.push('-');
+            push_two_digits(out, date.day());
+        }
+        _ => {
+            let _ = write!(out, "{}", date.format("%Y-%m-%d"));
         }
     }
+}
+
+fn push_time(out: &mut String, time: chrono::NaiveTime) {
+    use chrono::Timelike;
+    use std::fmt::Write as _;
+    push_two_digits(out, time.hour());
+    out.push(':');
+    push_two_digits(out, time.minute());
+    out.push(':');
+    push_two_digits(out, time.second());
+    let _ = match time.nanosecond() {
+        0 => Ok(()),
+        nanos if nanos % 1_000_000 == 0 => write!(out, ".{:03}", nanos / 1_000_000),
+        nanos if nanos % 1_000 == 0 => write!(out, ".{:06}", nanos / 1_000),
+        nanos => write!(out, ".{nanos:09}"),
+    };
 }
 
 fn value_to_json(value: ValueRef<'_>, kind: LogicalTypeId) -> serde_json::Value {
@@ -352,6 +470,23 @@ fn owned_to_json(value: duckdb::types::Value) -> serde_json::Value {
     }
 }
 
+const STREAM_BLOCKERS: [&str; 6] = ["insert", "update", "delete", "merge", "copy", "nextval"];
+
+fn open_rows<'s>(
+    stmt: &'s mut duckdb::Statement<'_>,
+    streaming: bool,
+) -> Result<duckdb::Rows<'s>, String> {
+    if streaming {
+        drop(stmt.stream_arrow([]).map_err(map_err)?);
+        return Ok(stmt.raw_query());
+    }
+    stmt.query([]).map_err(map_err)
+}
+
+fn release_stream(conn: &Connection) {
+    let _ = conn.execute_batch("SELECT 1");
+}
+
 fn query_json_rows(
     conn: &Connection,
     sql: &str,
@@ -361,8 +496,10 @@ fn query_json_rows(
     pk: &[String],
 ) -> Result<(String, u64, bool), String> {
     use super::json_stream::{preencode_keys, push_json_string, write_columns_header};
+    let streaming = limit < usize::MAX && !super::mentions_word(sql, &STREAM_BLOCKERS);
     let mut stmt = conn.prepare(sql).map_err(map_err)?;
-    let mut result = stmt.query([]).map_err(map_err)?;
+    let mut result = open_rows(&mut stmt, streaming)?;
+    let mut unfinished = false;
     let mut cols: Vec<String> = Vec::new();
     let mut kinds: Vec<LogicalTypeId> = Vec::new();
     let mut encoded_keys: Vec<String> = Vec::new();
@@ -419,9 +556,8 @@ fn query_json_rows(
             header_written = true;
         }
         if (row_count as usize) >= limit {
-            if detect_truncation {
-                truncated = true;
-            }
+            truncated = detect_truncation;
+            unfinished = streaming;
             break;
         }
         if row_count > 0 {
@@ -468,6 +604,11 @@ fn query_json_rows(
         };
         write_columns_header(&mut out, display_columns);
     }
+    drop(result);
+    drop(stmt);
+    if unfinished {
+        release_stream(conn);
+    }
     Ok((out, row_count, truncated))
 }
 
@@ -483,8 +624,9 @@ fn query_limited(
     sql: &str,
     limit: usize,
 ) -> Result<(Vec<String>, Vec<Vec<serde_json::Value>>), String> {
+    let streaming = limit < usize::MAX && !super::mentions_word(sql, &STREAM_BLOCKERS);
     let mut stmt = conn.prepare(sql).map_err(map_err)?;
-    let mut result = stmt.query([]).map_err(map_err)?;
+    let mut result = open_rows(&mut stmt, streaming)?;
     let mut columns: Vec<String> = Vec::new();
     let mut kinds: Vec<LogicalTypeId> = Vec::new();
     let mut rows = Vec::new();
@@ -510,6 +652,11 @@ fn query_limited(
             .as_ref()
             .map(|s| s.column_names())
             .unwrap_or_default();
+    }
+    drop(result);
+    drop(stmt);
+    if streaming && rows.len() >= limit {
+        release_stream(conn);
     }
     Ok((super::unique_column_names(columns), rows))
 }
@@ -1582,6 +1729,10 @@ fn foreign_keys(schema: &str, rows: &[Vec<serde_json::Value>]) -> Vec<ForeignKey
 #[cfg(test)]
 #[path = "duckdb_path_context_tests.rs"]
 mod path_context_tests;
+
+#[cfg(test)]
+#[path = "duckdb_perf_tests.rs"]
+mod perf_tests;
 
 #[cfg(test)]
 mod tests {
