@@ -1,4 +1,5 @@
 use serde_json::{json, Value};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -199,7 +200,12 @@ pub(crate) fn database_arg() -> Value {
     json!({"type": "string"})
 }
 
-pub fn tool_definitions() -> Value {
+pub fn tool_definitions() -> &'static Value {
+    static TOOLS: LazyLock<Value> = LazyLock::new(build_tool_definitions);
+    &TOOLS
+}
+
+fn build_tool_definitions() -> Value {
     json!([
         {
             "name": "connections",
@@ -1683,18 +1689,32 @@ fn cell_chars(args: &Value, config: &McpConfig) -> usize {
         .unwrap_or(config.max_cell_chars)
 }
 
-fn cell_text(value: &Value, max_chars: usize) -> String {
+pub(super) fn cell<'a>(row: &'a Value, column: &str, index: usize) -> &'a Value {
+    match row {
+        Value::Object(map) => map.get(column).unwrap_or(&Value::Null),
+        Value::Array(list) => list.get(index).unwrap_or(&Value::Null),
+        other => other,
+    }
+}
+
+fn push_cell(line: &mut String, value: &Value, max_chars: usize) {
     let text = match value {
-        Value::Null => return "NULL".into(),
-        Value::String(text) => text.clone(),
-        other => other.to_string(),
+        Value::Null => return line.push_str("NULL"),
+        Value::String(text) => Cow::Borrowed(text.as_str()),
+        other => Cow::Owned(other.to_string()),
     };
-    let flat = text.replace(['\t', '\n', '\r'], " ");
-    if flat.chars().count() > max_chars {
-        let cut: String = flat.chars().take(max_chars).collect();
-        format!("{cut}…")
-    } else {
-        flat
+    let end = text
+        .char_indices()
+        .nth(max_chars)
+        .map_or(text.len(), |(at, _)| at);
+    for (index, part) in text[..end].split(['\t', '\n', '\r']).enumerate() {
+        if index > 0 {
+            line.push(' ');
+        }
+        line.push_str(part);
+    }
+    if end < text.len() {
+        line.push('…');
     }
 }
 
@@ -1732,8 +1752,10 @@ pub fn format_result(
     redactor: &Redactor,
     limit: usize,
 ) -> String {
-    let mut lines = vec![result.columns.join("\t")];
-    let mut chars = lines[0].chars().count();
+    let sensitive = redactor.sensitive(&result.columns);
+    let mut text = result.columns.join("\t");
+    let mut chars = text.chars().count();
+    let mut shown = 0;
     let reserve = result_footer(
         result,
         0,
@@ -1747,40 +1769,32 @@ pub fn format_result(
     let mut chars_limited = false;
     for row in result.rows.iter().take(limit) {
         let mut row_redacted = 0;
-        let cells: Vec<String> = result
-            .columns
-            .iter()
-            .enumerate()
-            .map(|(index, column)| {
-                let value = match row {
-                    Value::Object(map) => map.get(column).cloned().unwrap_or(Value::Null),
-                    Value::Array(list) => list.get(index).cloned().unwrap_or(Value::Null),
-                    other => other.clone(),
-                };
-                let masked = redactor.redact_cell(column, &value);
-                if masked != value {
-                    row_redacted += 1;
-                }
-                cell_text(&masked, config.max_cell_chars)
-            })
-            .collect();
-        let line = cells.join("\t");
-        let row_chars = line.chars().count() + 1;
+        let start = text.len();
+        for (index, column) in result.columns.iter().enumerate() {
+            text.push(if index == 0 { '\n' } else { '\t' });
+            let value = cell(row, column, index);
+            let masked = redactor.masked(sensitive[index], value);
+            if matches!(&masked, Cow::Owned(masked) if masked != value) {
+                row_redacted += 1;
+            }
+            push_cell(&mut text, &masked, config.max_cell_chars);
+        }
+        if result.columns.is_empty() {
+            text.push('\n');
+        }
+        let row_chars = text[start..].chars().count();
         if chars.saturating_add(row_chars).saturating_add(reserve) > config.max_chars {
+            text.truncate(start);
             chars_limited = true;
             break;
         }
         chars += row_chars;
         redacted += row_redacted;
-        lines.push(line);
+        shown += 1;
     }
-    lines.push(result_footer(
-        result,
-        lines.len() - 1,
-        redacted,
-        chars_limited,
-    ));
-    cap(lines.join("\n"), config.max_chars)
+    text.push('\n');
+    text.push_str(&result_footer(result, shown, redacted, chars_limited));
+    cap(text, config.max_chars)
 }
 
 static CONNECTION_URL: LazyLock<Option<regex::Regex>> =
@@ -1825,11 +1839,12 @@ pub(super) fn audit(
         config::restrict(&path);
         file.write_all(format!("{entry}\n").as_bytes())
     })();
-    if let Err(error) = written {
-        log::warn!(
+    match written {
+        Ok(()) => super::bell::ring(),
+        Err(error) => log::warn!(
             "MCP-Audit-Log {} nicht geschrieben: {error}",
             path.display()
-        );
+        ),
     }
 }
 

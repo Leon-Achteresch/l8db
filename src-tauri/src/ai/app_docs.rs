@@ -69,13 +69,21 @@ fn parse_index(text: &str) -> Vec<Page> {
         .collect()
 }
 
-async fn fetch(origin: &str, path: &str, limit: usize) -> Result<String, String> {
+fn client() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client);
+    }
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(10))
         .build()
         .map_err(|_| "Doku-Verbindung nicht verfügbar")?;
-    let mut response = client
+    Ok(CLIENT.get_or_init(|| client))
+}
+
+async fn fetch(origin: &str, path: &str, limit: usize) -> Result<String, String> {
+    let mut response = client()?
         .get(format!("{origin}/{path}"))
         .send()
         .await
@@ -242,6 +250,35 @@ mod tests {
             }
         });
         (origin, requests, task)
+    }
+
+    #[tokio::test]
+    async fn docs_and_model_requests_share_one_connection_each() {
+        use std::sync::atomic::Ordering;
+        let (origin, connections) =
+            crate::automation::steps::http::tests::keep_alive_server("{\"data\": []}");
+        for _ in 0..5 {
+            fetch(&origin, "docs/page.md", 1_000).await.unwrap();
+        }
+        assert_eq!(connections.load(Ordering::SeqCst), 1);
+        let (origin, connections) =
+            crate::automation::steps::http::tests::keep_alive_server("{\"data\": []}");
+        let request = |index: usize| {
+            let url = format!("{origin}/models?{index}");
+            async move {
+                let response = super::super::integrations::client()
+                    .unwrap()
+                    .get(url)
+                    .send()
+                    .await
+                    .unwrap();
+                response.bytes().await.unwrap()
+            }
+        };
+        for index in 0..5 {
+            request(index).await;
+        }
+        assert_eq!(connections.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]

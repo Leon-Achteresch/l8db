@@ -7,8 +7,8 @@ use serde_json::{json, Value};
 use sha2::Sha256;
 
 use crate::automation::model::{
-    Action, AutomationSettings, ChannelRef, NotifyWhen, RunDetail, RunStatus, SmtpProfile,
-    SmtpSecurity, Task, TriggerKind, WebhookKind, WebhookTarget,
+    Action, AutomationSettings, ChannelRef, NotifyWhen, RunDetail, RunStatus, RunSummary,
+    SmtpProfile, SmtpSecurity, Task, TriggerKind, WebhookKind, WebhookTarget,
 };
 use crate::automation::runtime::{Services, StepContext, StepOutcome};
 use crate::automation::vars::Vars;
@@ -201,6 +201,14 @@ fn channel_label(channel: &ChannelRef) -> &'static str {
         ChannelRef::Email { .. } => "E-Mail",
         ChannelRef::Webhook { .. } => "Webhook",
     }
+}
+
+pub fn wanted(task: &Task, run: &RunSummary, event: NotifyWhen) -> bool {
+    task.notifications
+        .iter()
+        .any(|rule| rule.enabled && rule_matches(rule.when, event))
+        || (run.trigger != TriggerKind::Manual
+            && matches!(run.status, RunStatus::Failed | RunStatus::Timeout))
 }
 
 pub async fn dispatch(
@@ -870,6 +878,25 @@ mod tests {
             .trim()
             .to_string();
         assert_eq!(header, signature("geheim", timestamp, body).unwrap());
+    }
+
+    #[test]
+    fn runs_are_only_loaded_for_matching_rules() {
+        let mut quiet = task();
+        quiet.notifications.clear();
+        let done = run(RunStatus::Success, None).summary;
+        assert!(!wanted(&quiet, &done, NotifyWhen::Success));
+        let mut failed = run(RunStatus::Failed, Some("kaputt")).summary;
+        failed.trigger = TriggerKind::Schedule;
+        assert!(wanted(&quiet, &failed, NotifyWhen::Failure));
+        failed.trigger = TriggerKind::Manual;
+        assert!(!wanted(&quiet, &failed, NotifyWhen::Failure));
+        assert!(wanted(&task(), &failed, NotifyWhen::Failure));
+        let mut off = task();
+        for rule in &mut off.notifications {
+            rule.enabled = false;
+        }
+        assert!(!wanted(&off, &failed, NotifyWhen::Failure));
     }
 
     #[tokio::test]

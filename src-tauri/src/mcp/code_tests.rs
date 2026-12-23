@@ -148,9 +148,23 @@ impl Fixture {
     }
 }
 
+#[cfg(unix)]
 fn alive(pid: u32) -> bool {
     // SAFETY: kill with signal 0 only checks that the pid exists and sends nothing
     pid != 0 && unsafe { libc::kill(pid as i32, 0) } == 0
+}
+
+#[cfg(not(unix))]
+fn alive(pid: u32) -> bool {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+    let pid = Pid::from_u32(pid);
+    let mut system = System::new().unwrap();
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        true,
+        ProcessRefreshKind::nothing(),
+    );
+    system.process(pid).is_some()
 }
 
 fn gone(pid: u32) -> bool {

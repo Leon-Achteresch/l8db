@@ -1,3 +1,4 @@
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use crate::automation::model::{Action, HttpMethod, LogLevel};
@@ -5,6 +6,7 @@ use crate::automation::runtime::{StepContext, StepOutcome};
 use crate::automation::steps::wrong_action;
 
 const MAX_BODY: usize = 1024 * 1024;
+const KEEP_ALIVE: Duration = Duration::from_secs(4);
 
 pub fn parse_expect(spec: &str) -> Result<Vec<(u16, u16)>, String> {
     let invalid = || format!("Ungültige Statusangabe „{spec}“ (z. B. 200, 200-299, 200,204).");
@@ -25,6 +27,23 @@ pub fn parse_expect(spec: &str) -> Result<Vec<(u16, u16)>, String> {
         return Err(invalid());
     }
     Ok(ranges)
+}
+
+fn client() -> Result<reqwest::Client, String> {
+    static CLIENT: Mutex<Option<(Duration, reqwest::Client)>> = Mutex::new(None);
+    let connect = crate::db::execution::connection_duration();
+    let mut slot = CLIENT.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, client)) = slot.as_ref().filter(|(seen, _)| *seen == connect) {
+        return Ok(client.clone());
+    }
+    let client = reqwest::Client::builder()
+        .connect_timeout(connect)
+        .pool_idle_timeout(KEEP_ALIVE)
+        .user_agent(concat!("l8db/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(|error| format!("HTTP-Client konnte nicht erstellt werden: {error}"))?;
+    *slot = Some((connect, client.clone()));
+    Ok(client)
 }
 
 async fn read_limited(mut response: reqwest::Response) -> Result<(String, bool), String> {
@@ -65,14 +84,6 @@ pub async fn http(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOutc
         .unwrap_or("200-299");
     let expected = parse_expect(expect_text)?;
     let url = ctx.vars.render(url)?;
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(
-            ctx.step.timeout_seconds.unwrap_or(30).max(1),
-        ))
-        .connect_timeout(crate::db::execution::connection_duration())
-        .user_agent(concat!("l8db/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .map_err(|error| format!("HTTP-Client konnte nicht erstellt werden: {error}"))?;
     let verb = match method {
         HttpMethod::Get => reqwest::Method::GET,
         HttpMethod::Post => reqwest::Method::POST,
@@ -80,7 +91,11 @@ pub async fn http(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOutc
         HttpMethod::Patch => reqwest::Method::PATCH,
         HttpMethod::Delete => reqwest::Method::DELETE,
     };
-    let mut request = client.request(verb.clone(), &url);
+    let mut request = client()?
+        .request(verb.clone(), &url)
+        .timeout(Duration::from_secs(
+            ctx.step.timeout_seconds.unwrap_or(30).max(1),
+        ));
     for (name, value) in headers {
         request = request.header(name.as_str(), ctx.vars.render(value)?);
     }
@@ -124,7 +139,7 @@ pub async fn http(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOutc
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::automation::engine::tests::{harness, step};
     use crate::automation::model::RunStatus;
@@ -173,6 +188,69 @@ mod tests {
             }
         });
         (format!("http://{address}"), receiver)
+    }
+
+    pub(crate) fn keep_alive_server(
+        body: &'static str,
+    ) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let connections = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let accepted = connections.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                accepted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                std::thread::spawn(move || {
+                    let mut buffer = [0u8; 16384];
+                    while stream.read(&mut buffer).is_ok_and(|size| size > 0) {
+                        let reply = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                            body.len()
+                        );
+                        if stream.write_all(reply.as_bytes()).is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+        (url, connections)
+    }
+
+    #[tokio::test]
+    async fn repeated_requests_share_one_connection_and_keep_step_timeouts() {
+        let h = harness().await;
+        let (url, connections) = keep_alive_server("{}");
+        let started = std::time::Instant::now();
+        let steps = (0..20)
+            .map(|index| {
+                step(
+                    &format!("s{index}"),
+                    json!({ "type": "http", "method": "get", "url": url }),
+                )
+            })
+            .collect();
+        let run = h.db.run(&h.services, steps).await;
+        assert_eq!(run.status, RunStatus::Success, "{:?}", run.error);
+        eprintln!(
+            "perf http step: 20 requests in {:.1} ms over {} connection(s)",
+            started.elapsed().as_secs_f64() * 1000.0,
+            connections.load(std::sync::atomic::Ordering::SeqCst)
+        );
+        assert_eq!(connections.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+        let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut slow = step(
+            "slow",
+            json!({ "type": "http", "method": "get", "url": format!("http://{}", silent.local_addr().unwrap()) }),
+        );
+        slow.timeout_seconds = Some(1);
+        let started = std::time::Instant::now();
+        let run = h.db.run(&h.services, vec![slow]).await;
+        assert_ne!(run.status, RunStatus::Success);
+        assert!(started.elapsed() < Duration::from_secs(10));
     }
 
     #[test]

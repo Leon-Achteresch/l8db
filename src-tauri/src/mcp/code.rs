@@ -4,7 +4,7 @@ use super::discovery::{glob, mask_hidden, resolve, Found, Missing, Notes, View};
 use super::insight::{cached_source, Excerpt};
 use super::redact::Redactor;
 use super::server::{
-    arg_str, audit, cap, check_read_sql, database_arg, find_connection, format_result,
+    arg_str, audit, cap, cell, check_read_sql, database_arg, find_connection, format_result,
     open_adapter, qualified, run, scrub_error, with_database, Server,
 };
 use crate::db::{self, DatabaseAdapter, DatabaseKind, QueryResult};
@@ -304,32 +304,45 @@ fn column_names(result: &QueryResult) -> Vec<String> {
     names
 }
 
-fn rows_json(result: &QueryResult, redactor: &Redactor, limit: usize) -> (String, usize) {
-    let names = column_names(result);
-    let mut out = String::from("[");
+pub(super) fn rows_json(
+    result: &QueryResult,
+    redactor: &Redactor,
+    limit: usize,
+) -> (String, usize) {
+    let sensitive = redactor.sensitive(&result.columns);
+    let keys: Vec<String> = column_names(result)
+        .into_iter()
+        .enumerate()
+        .map(|(index, name)| {
+            let comma = if index > 0 { "," } else { "" };
+            format!("{comma}{}:", Value::String(name))
+        })
+        .collect();
+    let mut out = vec![b'['];
     let mut shown = 0;
     for row in result.rows.iter().take(limit) {
-        let mut object = Map::new();
-        for (index, column) in result.columns.iter().enumerate() {
-            let value = match row {
-                Value::Object(map) => map.get(column).cloned().unwrap_or(Value::Null),
-                Value::Array(list) => list.get(index).cloned().unwrap_or(Value::Null),
-                other => other.clone(),
-            };
-            object.insert(names[index].clone(), redactor.redact_cell(column, &value));
+        let start = out.len();
+        if shown > 0 {
+            out.push(b',');
         }
-        let text = Value::Object(object).to_string();
-        if out.len() + text.len() + 2 > MAX_REPLY {
+        out.push(b'{');
+        let written = result.columns.iter().enumerate().all(|(index, column)| {
+            out.extend_from_slice(keys[index].as_bytes());
+            let value = redactor.masked(sensitive[index], cell(row, column, index));
+            serde_json::to_writer(&mut out, &*value).is_ok()
+        });
+        out.push(b'}');
+        if !written || out.len() + 2 - usize::from(shown > 0) > MAX_REPLY {
+            out.truncate(start);
             break;
         }
-        if shown > 0 {
-            out.push(',');
-        }
-        out.push_str(&text);
         shown += 1;
     }
-    out.push(']');
-    (out, shown)
+    out.push(b']');
+    match String::from_utf8(out) {
+        Ok(json) => (json, shown),
+        Err(_) => ("[]".into(), 0),
+    }
 }
 
 fn string_literal(kind: DatabaseKind, text: &str) -> Result<String, String> {

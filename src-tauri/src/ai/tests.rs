@@ -956,6 +956,14 @@ async fn local_http_sse_stream_handles_transport_fragmentation() {
 }
 
 #[test]
+fn chat_tool_calls_reuse_the_tool_definitions() {
+    assert!(std::ptr::eq(
+        context::tool_definitions(),
+        context::tool_definitions()
+    ));
+}
+
+#[test]
 fn provider_output_and_model_inputs_are_bounded() {
     let mut result = byok::StreamResult::default();
     assert!(result

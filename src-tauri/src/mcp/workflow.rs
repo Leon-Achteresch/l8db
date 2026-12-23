@@ -2,7 +2,7 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::automation::model::{
     Action, AiActivity, RunDetail, RunFilter, RunStatus, Severity, Step, Task, TriggerKind,
@@ -454,22 +454,15 @@ pub async fn apply(services: &Services, plan: Plan, source: &str) -> Result<Stri
                     "Lauf {run_id} gestartet. Ergebnis mit run_detail abfragen."
                 ));
             }
-            let started = Instant::now();
-            loop {
-                tokio::time::sleep(Duration::from_millis(400)).await;
-                let detail = store.get_run(&run_id).await?;
-                match detail {
-                    Some(detail) if detail.summary.status != RunStatus::Running => {
-                        touched(services, source, "run_finished", &task.id, Vec::new()).await;
-                        return Ok(run_text(&detail));
-                    }
-                    _ if started.elapsed() > RUN_WAIT => {
-                        return Ok(format!(
-                            "Lauf {run_id} läuft noch. Ergebnis später mit run_detail abfragen."
-                        ))
-                    }
-                    _ => {}
+            let _ = tokio::time::timeout(RUN_WAIT, engine::finished(&run_id)).await;
+            match store.get_run(&run_id).await? {
+                Some(detail) if detail.summary.status != RunStatus::Running => {
+                    touched(services, source, "run_finished", &task.id, Vec::new()).await;
+                    Ok(run_text(&detail))
                 }
+                _ => Ok(format!(
+                    "Lauf {run_id} läuft noch. Ergebnis später mit run_detail abfragen."
+                )),
             }
         }
         Plan::Cancel(run) => Ok(if engine::cancel(&run) {
@@ -494,8 +487,13 @@ async fn touched(
         step_ids: steps,
         ..AiActivity::default()
     };
-    if let Err(error) = services.store.record_activity(entry).await {
-        log::warn!("Automatisierung: {error}");
+    match services.store.record_activity(entry).await {
+        Ok(()) => {
+            if let Err(error) = tokio::task::spawn_blocking(super::bell::ring).await {
+                log::warn!("MCP-Klingel: {error}");
+            }
+        }
+        Err(error) => log::warn!("Automatisierung: {error}"),
     }
     services.emit(AutomationEvent::TasksChanged {
         ids: vec![task_id.to_string()],
@@ -912,6 +910,7 @@ fn run_text(detail: &RunDetail) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
 
     fn fixture() -> (tempfile::TempDir, Services) {
         let dir = tempfile::tempdir().unwrap();
@@ -922,6 +921,38 @@ mod tests {
     async fn act(services: &Services, args: Value) -> Result<String, String> {
         let plan = plan(services, &args).await?;
         apply(services, plan, "mcp").await
+    }
+
+    #[tokio::test]
+    async fn waited_runs_answer_at_the_end_of_the_run_with_one_read() {
+        let reads = || crate::automation::store::RUN_READS.with(std::cell::Cell::get);
+        let (_dir, services) = fixture();
+        act(
+            &services,
+            json!({"action": "create", "spec": {"name": "Kurz", "enabled": false, "steps": [
+                {"name": "Hallo", "action": {"type": "log", "message": "start"}}
+            ]}}),
+        )
+        .await
+        .unwrap();
+        let mut times = Vec::new();
+        for _ in 0..5 {
+            let before = reads();
+            let started = Instant::now();
+            let text = act(&services, json!({"action": "run", "task": "Kurz"}))
+                .await
+                .unwrap();
+            times.push(started.elapsed());
+            assert!(text.contains("success"), "{text}");
+            assert_eq!(reads() - before, 1);
+        }
+        times.sort();
+        eprintln!(
+            "perf workflow wait: 5 runs, median {:.1} ms, max {:.1} ms",
+            times[2].as_secs_f64() * 1000.0,
+            times[4].as_secs_f64() * 1000.0
+        );
+        assert!(times[0] < Duration::from_millis(350), "{times:?}");
     }
 
     #[tokio::test]

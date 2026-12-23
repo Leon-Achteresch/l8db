@@ -7,6 +7,11 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use super::config::{Redaction, PHONE_PATTERN};
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static COLUMN_CHECKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 const COMPILED_SLOTS: usize = 8;
 static COMPILED: LazyLock<Mutex<Vec<(String, Redactor)>>> =
     LazyLock::new(|| Mutex::new(Vec::new()));
@@ -163,6 +168,8 @@ impl Redactor {
     }
 
     pub fn column_is_sensitive(&self, name: &str) -> bool {
+        #[cfg(test)]
+        COLUMN_CHECKS.with(|checks| checks.set(checks.get() + 1));
         if self.inner.invalid.is_some() {
             return true;
         }
@@ -238,37 +245,45 @@ impl Redactor {
         if value.is_null() {
             return Value::Null;
         }
-        if self.column_is_sensitive(column) {
-            return Value::String(self.inner.replacement.clone());
+        self.masked(self.column_is_sensitive(column), value)
+            .into_owned()
+    }
+
+    pub fn sensitive(&self, columns: &[String]) -> Vec<bool> {
+        columns
+            .iter()
+            .map(|column| self.column_is_sensitive(column))
+            .collect()
+    }
+
+    pub fn masked<'a>(&self, sensitive: bool, value: &'a Value) -> Cow<'a, Value> {
+        if value.is_null() {
+            return Cow::Borrowed(value);
         }
+        if sensitive {
+            return Cow::Owned(Value::String(self.inner.replacement.clone()));
+        }
+        let keep = |text: &str, redacted: Cow<'_, str>| match redacted {
+            Cow::Owned(redacted) if redacted != text => Cow::Owned(Value::String(redacted)),
+            _ => Cow::Borrowed(value),
+        };
         match value {
-            Value::String(text) => Value::String(self.redact_text(text)),
+            Value::String(text) => keep(text, self.redact_text_cow(text)),
+            Value::Number(_) if self.inner.values.is_empty() => Cow::Borrowed(value),
             Value::Number(number) => {
-                if self.inner.values.is_empty() {
-                    return value.clone();
-                }
                 let mut stack = NumStackBuf::new();
                 if write!(&mut stack, "{number}").is_ok() {
-                    let text = stack.as_str();
-                    match self.redact_text_cow(text) {
-                        Cow::Borrowed(_) => value.clone(),
-                        Cow::Owned(redacted) if redacted == text => value.clone(),
-                        Cow::Owned(redacted) => Value::String(redacted),
-                    }
+                    keep(stack.as_str(), self.redact_text_cow(stack.as_str()))
                 } else {
                     let text = number.to_string();
-                    match self.redact_text_cow(&text) {
-                        Cow::Borrowed(_) => value.clone(),
-                        Cow::Owned(redacted) if redacted == text => value.clone(),
-                        Cow::Owned(redacted) => Value::String(redacted),
-                    }
+                    keep(&text, self.redact_text_cow(&text))
                 }
             }
             Value::Array(_) | Value::Object(_) => {
                 let nested = self.redact_nested(value);
-                Value::String(self.redact_text(&nested.to_string()))
+                Cow::Owned(Value::String(self.redact_text(&nested.to_string())))
             }
-            other => other.clone(),
+            Value::Null | Value::Bool(_) => Cow::Borrowed(value),
         }
     }
 }

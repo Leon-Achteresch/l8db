@@ -230,7 +230,7 @@ pub(crate) async fn call_in(
     name: &str,
     args: Value,
 ) -> Value {
-    let mut args = crate::mcp::server::normalize_args(&tool_definitions(), name, args);
+    let mut args = crate::mcp::server::normalize_args(tool_definitions(), name, args);
     if !args.is_object() {
         return json!({"content": [{"type": "text", "text": "Tool-Argumente müssen ein Objekt sein."}], "isError": true});
     }
@@ -661,10 +661,16 @@ fn text_result(result: Result<String, String>) -> Value {
 }
 
 pub fn published_tools() -> Vec<Value> {
-    crate::mcp::server::published(tool_definitions())
+    crate::mcp::server::published(tool_definitions().to_vec())
 }
 
-pub fn tool_definitions() -> Vec<Value> {
+pub fn tool_definitions() -> &'static [Value] {
+    static TOOLS: std::sync::LazyLock<Vec<Value>> =
+        std::sync::LazyLock::new(build_tool_definitions);
+    &TOOLS
+}
+
+fn build_tool_definitions() -> Vec<Value> {
     let mut tools = crate::mcp::server::tool_definitions()
         .as_array()
         .cloned()

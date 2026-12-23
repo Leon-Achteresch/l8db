@@ -477,6 +477,7 @@ pub fn save(config: &McpConfig) -> Result<(), String> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     restrict(&path);
+    super::bell::ring();
     super::persist::prune(config);
     Ok(())
 }

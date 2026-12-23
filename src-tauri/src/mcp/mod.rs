@@ -1,3 +1,4 @@
+mod bell;
 pub mod benchmark;
 mod catalog;
 pub mod choice;
@@ -14,11 +15,14 @@ mod drilldown;
 pub mod health;
 pub mod inbox;
 pub mod insight;
+mod listener;
 pub mod nosql;
 mod objects;
 pub(crate) use objects::{schema_map, schema_map_supported, SchemaMap};
 pub mod open;
 mod overview;
+#[cfg(test)]
+mod perf_tests;
 mod persist;
 mod pump;
 pub mod redact;

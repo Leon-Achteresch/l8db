@@ -977,12 +977,16 @@ fn write(dashboard: &Value) -> Result<String, String> {
         }
         format!("Dashboard schreiben: {e}")
     })?;
+    super::bell::ring();
     Ok(stamp(&bytes))
 }
 
 pub(super) fn remove_file(id: &str) -> Result<(), String> {
     match std::fs::remove_file(path_of(id)?) {
-        Ok(()) => Ok(()),
+        Ok(()) => {
+            super::bell::ring();
+            Ok(())
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(format!("Dashboard löschen: {e}")),
     }
