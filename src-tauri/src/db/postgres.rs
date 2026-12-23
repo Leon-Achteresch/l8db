@@ -1165,6 +1165,12 @@ const CAP_STOP_PROBE: &str = r#"named AS (
     ) parts
 ), writers AS (
     SELECT oid, proname FROM pg_proc WHERE provolatile = 'v'
+    UNION
+    SELECT g.oid, g.proname
+    FROM pg_aggregate a
+    JOIN pg_proc g ON g.oid = a.aggfnoid
+    JOIN pg_proc s ON s.provolatile = 'v'
+      AND s.oid IN (a.aggtransfn, a.aggfinalfn, a.aggcombinefn, a.aggmtransfn, a.aggminvtransfn, a.aggmfinalfn)
 )
 SELECT (SELECT count(*) > 0 AND bool_and(backend_xid IS NULL) FROM pg_stat_activity, q
         WHERE usename = session_user AND state = 'active' AND left(query, 64) = left(q.sql, 64))
@@ -1179,7 +1185,15 @@ SELECT (SELECT count(*) > 0 AND bool_and(backend_xid IS NULL) FROM pg_stat_activ
     SELECT 1 FROM used u JOIN writers f ON f.oid = u.id WHERE u.class = 'pg_proc'::regclass)
   AND NOT EXISTS (
     SELECT 1 FROM writers f JOIN pg_operator o ON o.oprcode = f.oid, source s
-    WHERE position(o.oprname IN s.text) > 0)"#;
+    WHERE position(o.oprname IN s.text) > 0)
+  AND NOT EXISTS (SELECT 1 FROM pg_cast c JOIN writers f ON f.oid = c.castfunc)
+  AND NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint c
+    JOIN pg_depend d ON d.classid = 'pg_constraint'::regclass AND d.objid = c.oid
+      AND d.refclassid = 'pg_proc'::regclass
+    JOIN writers f ON f.oid = d.refobjid
+    WHERE c.contypid <> 0)"#;
 
 struct CapStop<'a> {
     config: &'a tokio_postgres::Config,
@@ -1257,8 +1271,7 @@ async fn read_messages(
             }
             Ok(None) => return Ok(()),
             Err(error)
-                if stopping
-                    && stop.is_some_and(CapStop::requested)
+                if stop.is_some_and(CapStop::requested)
                     && error.code() == Some(&tokio_postgres::error::SqlState::QUERY_CANCELED) =>
             {
                 return Ok(());

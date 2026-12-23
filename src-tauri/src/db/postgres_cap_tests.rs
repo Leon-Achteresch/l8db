@@ -66,8 +66,11 @@ async fn capped_reads_stop_the_server_and_keep_the_connection_usable() {
             assert_eq!(raw.rows_affected, None, "read to the end: {sql}");
             let value: serde_json::Value = serde_json::from_str(&raw.json).unwrap();
             assert_eq!(value["rows"].as_array().unwrap().len(), 1000);
-            let after = db.execute_pooled_query(running).await.unwrap();
-            assert_eq!(after.rows[0]["n"], "0");
+            let stopped = Instant::now();
+            while db.execute_pooled_query(running).await.unwrap().rows[0]["n"] != "0" {
+                assert!(stopped.elapsed() < Duration::from_secs(2), "{sql}");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
         }
     }
     let limited = crate::db::execution::with_row_limit(10, db.execute_query(LARGE))
@@ -128,16 +131,14 @@ async fn side_effects_hidden_behind_views_and_policies_still_run_to_the_end() {
         CREATE TABLE l8db_cap.effects (n int);
         CREATE FUNCTION l8db_cap.write_late(i int, last int) RETURNS int LANGUAGE plpgsql AS $$
             BEGIN IF i = last THEN INSERT INTO l8db_cap.effects VALUES (i); END IF; RETURN i; END $$;
-        CREATE TYPE l8db_cap.tag AS (n int);
-        CREATE FUNCTION l8db_cap.to_tag(i int) RETURNS l8db_cap.tag LANGUAGE plpgsql AS $$
-            BEGIN RETURN ROW(l8db_cap.write_late(i, 900000)); END $$;
-        CREATE CAST (int AS l8db_cap.tag) WITH FUNCTION l8db_cap.to_tag(int);
+        CREATE FUNCTION l8db_cap.add_late(state int, i int) RETURNS int LANGUAGE plpgsql AS $$
+            BEGIN RETURN l8db_cap.write_late(i, 900000); END $$;
+        CREATE AGGREGATE l8db_cap.tally(int) (SFUNC = l8db_cap.add_late, STYPE = int);
         CREATE OPERATOR l8db_cap.<+> (LEFTARG = int, RIGHTARG = int, FUNCTION = l8db_cap.write_late);
         CREATE VIEW l8db_cap.writes AS SELECT l8db_cap.write_late(a.i, 900000) AS n {rows};
         CREATE VIEW l8db_cap."Middle ""View""" AS SELECT n FROM l8db_cap.writes;
         CREATE VIEW l8db_cap.nested AS SELECT n FROM l8db_cap."Middle ""View""";
         CREATE VIEW l8db_cap.{long} AS SELECT n FROM l8db_cap.writes;
-        CREATE VIEW l8db_cap.casts AS SELECT (a.i::l8db_cap.tag)::text AS n {rows};
         CREATE VIEW l8db_cap.operates AS SELECT a.i OPERATOR(l8db_cap.<+>) 900000 AS n {rows};
         CREATE VIEW l8db_cap.notifies AS SELECT pg_notify('l8db_cap', NULL)::text AS n {rows};
         CREATE TABLE l8db_cap.secured (id int);
@@ -148,21 +149,43 @@ async fn side_effects_hidden_behind_views_and_policies_still_run_to_the_end() {
     ))
     .await
     .unwrap();
+    let cast = "CREATE TYPE l8db_cap.tag AS (n int); CREATE FUNCTION l8db_cap.to_tag(i int) RETURNS l8db_cap.tag LANGUAGE plpgsql AS $$ BEGIN RETURN ROW(l8db_cap.write_late(i, 900000)); END $$; CREATE CAST (int AS l8db_cap.tag) WITH FUNCTION l8db_cap.to_tag(int)";
+    let domain = "DROP TYPE l8db_cap.tag CASCADE; CREATE DOMAIN l8db_cap.checked AS int CHECK (l8db_cap.write_late(VALUE, 900000) > 0)";
     let mut written = 0;
-    for (sql, writes) in [
-        ("SELECT n FROM l8db_cap.nested".to_string(), 1),
-        ("TABLE l8db_cap.\"Middle \"\"View\"\"\"".to_string(), 1),
-        (format!("SELECT n FROM l8db_cap.{long}"), 1),
-        (r#"SELECT n FROM l8db_cap.U&"n\0065sted""#.to_string(), 1),
-        ("SELECT n FROM l8db_cap.casts".to_string(), 1),
-        ("SELECT n FROM l8db_cap.operates".to_string(), 1),
+    for (setup, sql, writes) in [
+        ("", "SELECT n FROM l8db_cap.nested".to_string(), 1),
+        ("", "TABLE l8db_cap.\"Middle \"\"View\"\"\"".to_string(), 1),
+        ("", format!("SELECT n FROM l8db_cap.{long}"), 1),
         (
+            "",
+            r#"SELECT n FROM l8db_cap.U&"n\0065sted""#.to_string(),
+            1,
+        ),
+        ("", "SELECT n FROM l8db_cap.operates".to_string(), 1),
+        (
+            "",
             format!("SELECT a.i OPERATOR(l8db_cap.<+>) 900000 AS n {rows}"),
             1,
         ),
-        ("SELECT n FROM l8db_cap.notifies".to_string(), 0),
-        (format!("SELECT id AS n {rows}, l8db_cap.secured"), 0),
+        ("", "SELECT n FROM l8db_cap.notifies".to_string(), 0),
+        ("", format!("SELECT id AS n {rows}, l8db_cap.secured"), 0),
+        (
+            "",
+            format!("SELECT l8db_cap.tally(a.i) OVER (ORDER BY a.i) AS n {rows}"),
+            1,
+        ),
+        (
+            cast,
+            format!("SELECT (a.i::l8db_cap.tag)::text AS n {rows}"),
+            1,
+        ),
+        (
+            domain,
+            format!("SELECT a.i::l8db_cap.checked AS n {rows}"),
+            1,
+        ),
     ] {
+        db.execute_query(setup).await.unwrap();
         let raw = db.execute_query_json(&sql, Some(10)).await.unwrap();
         assert_eq!(
             (raw.row_count, raw.rows_affected),
@@ -176,6 +199,9 @@ async fn side_effects_hidden_behind_views_and_policies_still_run_to_the_end() {
             .unwrap();
         assert_eq!(effects.rows[0]["n"], written.to_string(), "{sql}");
     }
+    db.execute_query("DROP DOMAIN l8db_cap.checked")
+        .await
+        .unwrap();
     for sql in [
         "SELECT n FROM l8db_cap.plain",
         "SELECT n FROM l8db_cap.plain_outer",

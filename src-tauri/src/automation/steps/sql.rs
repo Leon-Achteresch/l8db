@@ -59,7 +59,8 @@ pub async fn sql(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOutco
                 .map_err(|error| format!("{name}: {error}"))?;
             outcome.rows = Some(result.rows.len() as u64);
             outcome.value = first_cell(&result);
-            if let Some(count) = result.rows_affected {
+            let counted = counted_rows(&result);
+            if let Some(count) = counted {
                 affected += count;
                 any_affected = true;
             }
@@ -68,7 +69,7 @@ pub async fn sql(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOutco
                 format!(
                     "{name}: {} Zeilen, {} betroffen ({} ms)",
                     result.rows.len(),
-                    result.rows_affected.unwrap_or(0),
+                    counted.unwrap_or(0),
                     result.execution_time_ms
                 ),
             );
@@ -102,11 +103,35 @@ pub async fn sql(ctx: &mut StepContext<'_>, config: &Action) -> Result<StepOutco
     Ok(outcome)
 }
 
+fn counted_rows(result: &crate::db::QueryResult) -> Option<u64> {
+    let capped = result.rows.len() >= crate::db::execution::row_limit();
+    result
+        .rows_affected
+        .or(capped.then_some(result.rows.len() as u64))
+}
+
 #[cfg(test)]
 mod tests {
     use crate::automation::engine::tests::{harness, step};
     use crate::automation::model::RunStatus;
     use serde_json::json;
+
+    #[tokio::test]
+    async fn a_select_stopped_at_the_row_limit_still_reports_its_rows() {
+        let result = |rows: usize, rows_affected| crate::db::QueryResult {
+            columns: vec!["n".into()],
+            rows: vec![json!({ "n": 1 }); rows],
+            rows_affected,
+            execution_time_ms: 0,
+            truncated: false,
+        };
+        crate::db::execution::with_row_limit(3, async {
+            assert_eq!(super::counted_rows(&result(3, None)), Some(3));
+            assert_eq!(super::counted_rows(&result(2, None)), None);
+            assert_eq!(super::counted_rows(&result(3, Some(9))), Some(9));
+        })
+        .await;
+    }
 
     #[tokio::test]
     async fn single_statement_returns_rows_and_script_sums_affected() {
