@@ -525,6 +525,11 @@ fn migrate(conn: &mut Connection) -> Result<(), String> {
     tx.commit().map_err(sql_error)
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static RUN_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl Store {
     pub fn open_default() -> Result<Self, String> {
         let path = match std::env::var_os("L8DB_AUTOMATION_DB") {
@@ -1182,6 +1187,8 @@ impl Store {
     }
 
     pub async fn get_run(&self, run_id: &str) -> Result<Option<RunDetail>, String> {
+        #[cfg(test)]
+        RUN_READS.with(|reads| reads.set(reads.get() + 1));
         let run_id = run_id.to_string();
         self.call(move |conn| {
             let row = conn

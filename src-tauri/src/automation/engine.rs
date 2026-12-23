@@ -27,6 +27,7 @@ const MAX_LOG_CHARS: usize = 4_000;
 const DEFAULT_MAX_DELAY: u64 = 3_600;
 const GRACE: Duration = Duration::from_secs(5);
 const HEARTBEAT: Duration = Duration::from_secs(30);
+const RELEASE_WAIT: Duration = Duration::from_millis(400);
 
 type Boxed<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -55,6 +56,8 @@ struct Runner {
     warning: AtomicBool,
     pending: Mutex<Vec<NotifyWhen>>,
     summary: Mutex<RunSummary>,
+    stored: CancellationToken,
+    released: CancellationToken,
 }
 
 enum LevelEnd {
@@ -735,6 +738,8 @@ async fn prepare(services: Services, request: RunRequest) -> Result<Prepared, St
         warning: AtomicBool::new(false),
         pending: Mutex::new(Vec::new()),
         summary: Mutex::new(summary.clone()),
+        stored: CancellationToken::new(),
+        released: CancellationToken::new(),
     });
     if let Ok(vars) = &vars {
         let _ = runner.masker.set(vars.clone());
@@ -866,6 +871,7 @@ async fn finalize(runner: &Arc<Runner>, end: LevelEnd, started: Instant) -> RunS
     }
     runner.flush_logs().await;
     let _ = store.update_run(&summary).await;
+    runner.stored.cancel();
     if let Ok(state) = store.record_finish(&summary).await {
         let limit = task.max_consecutive_failures.filter(|n| *n > 0);
         if let Some(limit) = limit {
@@ -904,7 +910,11 @@ async fn finalize(runner: &Arc<Runner>, end: LevelEnd, started: Instant) -> RunS
         .lock()
         .map(|mut p| std::mem::take(&mut *p))
         .unwrap_or_default();
-    let events: Vec<NotifyWhen> = event.into_iter().chain(pending).collect();
+    let events: Vec<NotifyWhen> = event
+        .into_iter()
+        .chain(pending)
+        .filter(|event| crate::automation::notify::wanted(task, &summary, *event))
+        .collect();
     if !events.is_empty() {
         runner.flush_logs().await;
         if let Ok(Some(detail)) = store.get_run(&summary.id).await {
@@ -939,6 +949,7 @@ async fn finalize(runner: &Arc<Runner>, end: LevelEnd, started: Instant) -> RunS
     if let Ok(mut runs) = registry().lock() {
         runs.remove(&summary.id);
     }
+    runner.released.cancel();
     services.emit(AutomationEvent::RunFinished {
         run: summary.clone(),
     });
@@ -956,6 +967,16 @@ pub async fn start(services: Services, request: RunRequest) -> Result<String, St
 pub async fn execute(services: Services, request: RunRequest) -> Result<RunSummary, StartError> {
     let prepared = prepare(services, request).await?;
     Ok(drive(prepared).await)
+}
+
+pub async fn finished(run_id: &str) {
+    let Some((stored, released)) =
+        runner(run_id).map(|runner| (runner.stored.clone(), runner.released.clone()))
+    else {
+        return;
+    };
+    stored.cancelled().await;
+    let _ = tokio::time::timeout(RELEASE_WAIT, released.cancelled()).await;
 }
 
 pub fn cancel(run_id: &str) -> bool {
