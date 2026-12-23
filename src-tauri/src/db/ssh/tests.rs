@@ -1196,6 +1196,21 @@ async fn terminal_socks5() -> u16 {
     port
 }
 
+#[cfg(windows)]
+#[tokio::test]
+async fn accepted_tunnel_clients_inherit_wide_socket_buffers() {
+    let (listener, port) = super::bind_local().await.unwrap();
+    let client = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    let (accepted, peer) = listener.accept().await.unwrap();
+    assert!(peer.ip().is_loopback());
+    let accepted = tokio::net::TcpSocket::from_std_stream(accepted.into_std().unwrap());
+    assert!(accepted.send_buffer_size().unwrap() >= super::LOCAL_SOCKET_BUFFER);
+    assert!(accepted.recv_buffer_size().unwrap() >= super::LOCAL_SOCKET_BUFFER);
+    drop(client);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn proxy_forwarder_keeps_small_writes_fast_and_bulk_copies_wide() {
     let manager = manager();

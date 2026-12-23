@@ -312,6 +312,8 @@ async fn open_first_stream(
 }
 
 const TUNNEL_BUFFER: usize = 64 * 1024;
+#[cfg(windows)]
+const LOCAL_SOCKET_BUFFER: u32 = 1024 * 1024;
 
 fn no_delay(socket: &TcpStream, side: &str) {
     if let Err(error) = socket.set_nodelay(true) {
@@ -665,8 +667,22 @@ async fn run_proxy_forwarder(
     }
 }
 
+#[cfg(windows)]
+async fn listen_local() -> std::io::Result<TcpListener> {
+    let socket = tokio::net::TcpSocket::new_v4()?;
+    socket.set_recv_buffer_size(LOCAL_SOCKET_BUFFER)?;
+    socket.set_send_buffer_size(LOCAL_SOCKET_BUFFER)?;
+    socket.bind(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))?;
+    socket.listen(1024)
+}
+
+#[cfg(not(windows))]
+async fn listen_local() -> std::io::Result<TcpListener> {
+    TcpListener::bind("127.0.0.1:0").await
+}
+
 async fn bind_local() -> Result<(TcpListener, u16), String> {
-    let listener = TcpListener::bind("127.0.0.1:0")
+    let listener = listen_local()
         .await
         .map_err(|e| format!("Lokaler Tunnel-Port konnte nicht geöffnet werden: {e}"))?;
     let port = listener
