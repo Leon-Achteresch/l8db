@@ -54,6 +54,8 @@ mod versioning;
 mod windows;
 mod workspaces;
 
+pub use process::TrimmingAllocator;
+
 #[cfg(target_os = "windows")]
 fn set_memory_target(window: &tauri::Window, low: bool) {
     use tauri::Manager;
@@ -167,6 +169,7 @@ pub fn run() {
     }
     #[cfg(feature = "odbc")]
     db::configure_odbc();
+    process::start_trimmer();
     if std::env::args().any(|arg| arg == "--mcp") {
         mcp::serve();
         return;
