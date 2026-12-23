@@ -866,6 +866,10 @@ async fn retire_idle(key: &str, worker: &Arc<WorkerSlot>) -> bool {
     true
 }
 
+async fn idle_left(worker: &WorkerSlot) -> Duration {
+    IDLE.saturating_sub(worker.state.lock().await.touched.elapsed())
+}
+
 async fn worker(root: &Path, id: &str) -> Result<Arc<WorkerSlot>, String> {
     let key = worker_key(root, id);
     let mut cache = workers().lock().await;
@@ -885,14 +889,16 @@ async fn worker(root: &Path, id: &str) -> Result<Arc<WorkerSlot>, String> {
     cache.insert(key.clone(), worker.clone());
     let weak = Arc::downgrade(&worker);
     tokio::spawn(async move {
+        let mut wait = IDLE;
         loop {
-            tokio::time::sleep(IDLE).await;
+            tokio::time::sleep(wait).await;
             let Some(worker) = weak.upgrade() else {
                 break;
             };
             if retire_idle(&key, &worker).await {
                 break;
             }
+            wait = idle_left(&worker).await;
         }
     });
     Ok(worker)
@@ -1318,6 +1324,29 @@ impl DatabaseAdapter for JdbcAdapter {
         params: &[Option<String>],
     ) -> Result<QueryResult, String> {
         self.query(sql, params).await
+    }
+}
+
+#[cfg(test)]
+mod idle_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn idle_processes_are_checked_again_exactly_when_the_limit_is_reached() {
+        let slot = WorkerSlot {
+            state: Mutex::new(Worker {
+                bridge: None,
+                touched: Instant::now(),
+            }),
+            cancel: tokio_util::sync::CancellationToken::new(),
+        };
+        let fresh = idle_left(&slot).await;
+        assert!(fresh <= IDLE && fresh > IDLE - Duration::from_secs(5));
+        slot.state.lock().await.touched = Instant::now() - IDLE / 2;
+        let half = idle_left(&slot).await;
+        assert!(half <= IDLE / 2 && half > IDLE / 2 - Duration::from_secs(5));
+        slot.state.lock().await.touched = Instant::now() - IDLE * 2;
+        assert!(idle_left(&slot).await.is_zero());
     }
 }
 
