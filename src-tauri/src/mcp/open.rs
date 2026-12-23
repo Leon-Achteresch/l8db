@@ -80,7 +80,9 @@ pub(super) fn push(request: Value) -> Result<(), String> {
         .append(true)
         .open(path)
         .map_err(|e| e.to_string())?;
-    writeln!(file, "{request}").map_err(|e| e.to_string())
+    writeln!(file, "{request}").map_err(|e| e.to_string())?;
+    super::bell::ring();
+    Ok(())
 }
 
 pub(super) fn pending() -> bool {

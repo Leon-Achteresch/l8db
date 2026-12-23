@@ -487,8 +487,13 @@ async fn touched(
         step_ids: steps,
         ..AiActivity::default()
     };
-    if let Err(error) = services.store.record_activity(entry).await {
-        log::warn!("Automatisierung: {error}");
+    match services.store.record_activity(entry).await {
+        Ok(()) => {
+            if let Err(error) = tokio::task::spawn_blocking(super::bell::ring).await {
+                log::warn!("MCP-Klingel: {error}");
+            }
+        }
+        Err(error) => log::warn!("Automatisierung: {error}"),
     }
     services.emit(AutomationEvent::TasksChanged {
         ids: vec![task_id.to_string()],
@@ -905,12 +910,12 @@ fn run_text(detail: &RunDetail) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
 
     fn fixture() -> (tempfile::TempDir, Services) {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("automation.db")).unwrap();
         (dir, Services::new(store, Arc::new(|_| {}), true))
-    use std::time::Instant;
     }
 
     async fn act(services: &Services, args: Value) -> Result<String, String> {
@@ -918,11 +923,6 @@ mod tests {
         apply(services, plan, "mcp").await
     }
 
-    #[tokio::test]
-    async fn builds_edits_and_records_activity() {
-        let (_dir, services) = fixture();
-        act(
-            &services,
     #[tokio::test]
     async fn waited_runs_answer_at_the_end_of_the_run_with_one_read() {
         let reads = || crate::automation::store::RUN_READS.with(std::cell::Cell::get);
@@ -955,6 +955,11 @@ mod tests {
         assert!(times[0] < Duration::from_millis(350), "{times:?}");
     }
 
+    #[tokio::test]
+    async fn builds_edits_and_records_activity() {
+        let (_dir, services) = fixture();
+        act(
+            &services,
             json!({"action": "create", "spec": {"name": "Nightly", "enabled": false, "steps": [
                 {"name": "Hallo", "action": {"type": "log", "message": "start"}}
             ]}}),

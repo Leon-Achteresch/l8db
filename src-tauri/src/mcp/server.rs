@@ -1784,12 +1784,12 @@ pub fn format_result(
         }
         let row_chars = text[start..].chars().count();
         if chars.saturating_add(row_chars).saturating_add(reserve) > config.max_chars {
+            text.truncate(start);
             chars_limited = true;
             break;
         }
         chars += row_chars;
         redacted += row_redacted;
-            text.truncate(start);
         shown += 1;
     }
     text.push('\n');
@@ -1839,11 +1839,12 @@ pub(super) fn audit(
         config::restrict(&path);
         file.write_all(format!("{entry}\n").as_bytes())
     })();
-    if let Err(error) = written {
-        log::warn!(
+    match written {
+        Ok(()) => super::bell::ring(),
+        Err(error) => log::warn!(
             "MCP-Audit-Log {} nicht geschrieben: {error}",
             path.display()
-        );
+        ),
     }
 }
 
