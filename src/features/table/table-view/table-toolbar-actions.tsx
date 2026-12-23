@@ -9,6 +9,7 @@ import { PasteRowsDialog } from "@/features/table/paste-rows-dialog";
 import { RedisKeyActions } from "@/features/table/redis-key-actions";
 import { RowWatchMenuItem } from "@/features/table/row-watch-menu-item";
 import { TableExtensionActions } from "@/features/table/table-extension-actions";
+import { TableHistoryMenuItem } from "@/features/table/table-history-menu-item";
 import { TimestampDisplayMenu } from "@/features/table/timestamp-display-menu";
 import { useReadOnlyConnection } from "@/lib/connections";
 import { useElementSize } from "@/lib/hooks/use-element-size";
@@ -26,6 +27,8 @@ import type { useTableViewModel } from "./use-table-view-model";
 type Props = Pick<
   ReturnType<typeof useTableViewModel>,
   | "connection"
+  | "openHistory"
+  | "canOpenHistory"
   | "database"
   | "stateKey"
   | "caps"
@@ -51,6 +54,8 @@ type Props = Pick<
 export function TableToolbarActions({
   extensionActions,
   connection,
+  openHistory,
+  canOpenHistory,
   database,
   stateKey,
   caps,
@@ -103,7 +108,9 @@ export function TableToolbarActions({
           onCommitted={() => void refetch()}
         />
       )}
-      <ObjectAdminMenu schema={schema} name={table} objectType="table" />
+      <ObjectAdminMenu schema={schema} name={table} objectType="table">
+        {canOpenHistory && <TableHistoryMenuItem onOpen={openHistory} />}
+      </ObjectAdminMenu>
       {isData && caps.query_language === "redis" && (
         <RedisKeyActions key={`${connection?.id}:${database}`} />
       )}

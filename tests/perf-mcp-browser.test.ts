@@ -27,7 +27,7 @@ const ACTIVITY_MS = Number(process.env.L8DB_MCP_ACTIVITY_MS ?? 2600);
 const BEAMS = ".mcp-flow .mcp-surge";
 const GUIDE_OPEN_P95_MS = Number(process.env.L8DB_MCP_GUIDE_OPEN_P95 ?? 300);
 
-type McpLog = { calls: string[]; saves: number; modified: number };
+type McpLog = { calls: string[]; saves: number };
 
 function percentiles(samples: number[]) {
   const sorted = [...samples].sort((a, b) => a - b);
@@ -143,7 +143,8 @@ async function seedMcp(page: Page) {
         ok: true,
         ms: index,
       }));
-      const log: McpLog = { calls: [], saves: 0, modified: 1 };
+      const log: McpLog = { calls: [], saves: 0 };
+      let auditHandler = 0;
       const internals = (
         window as unknown as {
           __TAURI_INTERNALS__: { invoke: (command: string, args?: unknown) => Promise<unknown> };
@@ -164,7 +165,11 @@ async function seedMcp(page: Page) {
             ok: true,
             ms: 1,
           });
-          log.modified = Date.now();
+          (window as unknown as Record<string, (event: unknown) => void>)[`_${auditHandler}`]({
+            event: "mcp-audit-changed",
+            id: 1,
+            payload: null,
+          });
         },
       });
       internals.invoke = async (command, args) => {
@@ -186,8 +191,11 @@ async function seedMcp(page: Page) {
             return "l8db mcp";
           case "mcp_audit_tail":
             return audit;
-          case "mcp_audit_modified":
-            return log.modified;
+          case "plugin:event|listen": {
+            const listener = args as { event: string; handler: number };
+            if (listener.event === "mcp-audit-changed") auditHandler = listener.handler;
+            return listener.handler;
+          }
           default:
             return inner(command, args);
         }
@@ -278,8 +286,8 @@ test.skipIf(!process.env.L8DB_PERF_BROWSER)(
       expect(animationSettleMs).toBeLessThan(SETTLE_MS);
       const idlePolls = (await readLog(page)).calls
         .slice(idleBefore)
-        .filter((call) => call === "mcp_audit_modified").length;
-      expect(idlePolls).toBeLessThanOrEqual(2);
+        .filter((call) => call.startsWith("mcp_"));
+      expect(idlePolls).toEqual([]);
       expect(await page.locator(BEAMS).count()).toBe(0);
 
       const tailsBefore = (await readLog(page)).calls.filter(

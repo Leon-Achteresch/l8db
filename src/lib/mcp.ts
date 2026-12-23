@@ -167,8 +167,20 @@ export function mcpAuditTail(lines = 50): Promise<McpAuditEntry[]> {
   return invoke("mcp_audit_tail", { lines });
 }
 
-export function mcpAuditModified(): Promise<number> {
-  return invoke("mcp_audit_modified");
+export function onMcpAuditChanged(changed: () => void): () => void {
+  let stopped = false;
+  let unlisten: (() => void) | undefined;
+  void import("@tauri-apps/api/event")
+    .then(({ listen }) => listen("mcp-audit-changed", changed))
+    .then((stop) => {
+      if (stopped) stop();
+      else unlisten = stop;
+    })
+    .catch(() => undefined);
+  return () => {
+    stopped = true;
+    unlisten?.();
+  };
 }
 
 export function clearMcpAudit(): Promise<void> {

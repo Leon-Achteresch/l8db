@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { StorageAreaRow } from "@/features/settings/storage-area-row";
 import { StorageConnectionRow } from "@/features/settings/storage-connection-row";
+import { StorageSnapshotsSection } from "@/features/settings/storage-snapshots-section";
 import { usesIndexedDb } from "@/lib/app-storage";
 import { useConnectionsStore } from "@/lib/connections";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
@@ -62,6 +63,8 @@ export function SettingsStorageTab() {
           </div>
         ) : null}
       </div>
+
+      <StorageSnapshotsSection />
 
       <section aria-labelledby="storage-connections-heading">
         <h3 id="storage-connections-heading" className="px-2 text-sm font-medium">

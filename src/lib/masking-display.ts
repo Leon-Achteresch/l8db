@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { create } from "zustand";
 import { useActiveConnection } from "@/lib/connections";
-import { DEFAULT_MASK_TEXT, type MaskRule, resolveMasks } from "@/lib/masking";
+import { type ColumnMask, DEFAULT_MASK_TEXT, type MaskRule, resolveMasks } from "@/lib/masking";
 import { loadMcpConfig, type McpConfig } from "@/lib/mcp";
 import { useMaskingLocked } from "@/lib/organization-state";
 
@@ -42,6 +42,15 @@ export function connectionMaskRules(
   };
 }
 
+export function aiMasks(
+  columns: string[],
+  masks: ColumnMask[],
+  configLoaded: boolean,
+): ColumnMask[] {
+  if (configLoaded) return masks;
+  return columns.map((column) => ({ column, mode: "text", text: DEFAULT_MASK_TEXT }));
+}
+
 export function useActiveMasks(columns: string[]) {
   const connection = useActiveConnection();
   const enabled = useMaskingDisplay((state) =>
@@ -60,5 +69,9 @@ export function useActiveMasks(columns: string[]) {
     return resolveMasks(key ? key.split("\u0001") : [], rules, replacement);
   }, [connection, config, key]);
   const active = enabled ? masks : EMPTY_MASKS;
-  return { enabled, masks, active, ai: locked ? masks : active };
+  const lockedMasks = useMemo(
+    () => aiMasks(key ? key.split("\u0001") : [], masks, Boolean(config)),
+    [key, masks, config],
+  );
+  return { enabled, masks, active, ai: locked ? lockedMasks : active };
 }

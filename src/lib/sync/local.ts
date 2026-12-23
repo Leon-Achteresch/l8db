@@ -1,6 +1,7 @@
 import type { HostGroupRule } from "@/lib/connection-groups";
 import type { SavedConnection } from "@/lib/connections";
 import { persistedConnectionString, useConnectionsStore } from "@/lib/connections/store";
+import { clearTableSnapshots } from "@/lib/db/table-snapshots";
 import { isMaskingLocked } from "@/lib/organization-state";
 import {
   applyPortableWorkspace,
@@ -212,6 +213,7 @@ export function applyLocal(
       );
     }
   }
+  const before = useConnectionsStore.getState().connections;
   if (include.has("connections") || include.has("hostGroupRules") || include.has("connectionPrefs"))
     useConnectionsStore.setState((state) => {
       const connections = include.has("connections")
@@ -234,6 +236,9 @@ export function applyLocal(
           : state.serverOrder,
       };
     });
+  const kept = new Set(useConnectionsStore.getState().connections.map((entry) => entry.id));
+  for (const { id } of before)
+    if (!kept.has(id)) void clearTableSnapshots(id).catch(() => undefined);
   if (include.has("savedQueries"))
     useSavedQueriesStore.setState({
       queries: byCreatedAt(collections.savedQueries.map((item) => item.data as SavedQuery)),

@@ -74,6 +74,7 @@ export const POSTGRES_CAPABILITIES: Capabilities = {
   schema_snapshot: true,
   full_table_export: true,
   data_compare: true,
+  table_snapshots: true,
   procedures: true,
   compile_objects: true,
   invalid_objects: false,

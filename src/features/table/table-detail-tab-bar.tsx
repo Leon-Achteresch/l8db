@@ -1,4 +1,5 @@
 import {
+  CameraIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CodeIcon,
@@ -27,7 +28,7 @@ import { TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useHasNewFeatures } from "@/lib/new-features";
 import { scrollBehavior } from "@/lib/scroll-behavior";
 import { useSettingsStore } from "@/lib/settings";
-import type { TABLE_DETAIL_TABS } from "@/lib/table-detail-tabs";
+import { type TABLE_DETAIL_TABS, visibleTableDetailTabs } from "@/lib/table-detail-tabs";
 
 const icons = {
   data: TableIcon,
@@ -38,6 +39,7 @@ const icons = {
   constraints: ShieldCheckIcon,
   rls: ShieldIcon,
   partitions: NetworkIcon,
+  history: CameraIcon,
   grants: ShieldCheckIcon,
   "used-by": NetworkIcon,
   performance: GaugeIcon,
@@ -62,7 +64,7 @@ export function TableDetailTabBar({
   const hidden = useSettingsStore((s) => s.hiddenTableDetailTabs);
   const setVisible = useSettingsStore((s) => s.setTableDetailTabVisible);
   const reset = useSettingsStore((s) => s.resetTableDetailTabs);
-  const visible = tabs.filter((tab) => !hidden.includes(tab.id));
+  const visible = visibleTableDetailTabs(tabs, hidden, activeTab);
   const scrollRef = useRef<HTMLElement>(null);
   const [scrollState, setScrollState] = useState({ overflow: false, left: false, right: false });
 
@@ -167,16 +169,18 @@ export function TableDetailTabBar({
         </ContextMenuTrigger>
         <ContextMenuContent>
           <ContextMenuLabel>Sichtbare Tabs · global</ContextMenuLabel>
-          {tabs.map((tab) => (
-            <ContextMenuCheckboxItem
-              key={tab.id}
-              checked={!hidden.includes(tab.id)}
-              onCheckedChange={(checked) => setVisible(tab.id, checked)}
-              onSelect={(event) => event.preventDefault()}
-            >
-              {tab.label}
-            </ContextMenuCheckboxItem>
-          ))}
+          {tabs
+            .filter((tab) => !tab.onDemand)
+            .map((tab) => (
+              <ContextMenuCheckboxItem
+                key={tab.id}
+                checked={!hidden.includes(tab.id)}
+                onCheckedChange={(checked) => setVisible(tab.id, checked)}
+                onSelect={(event) => event.preventDefault()}
+              >
+                {tab.label}
+              </ContextMenuCheckboxItem>
+            ))}
           <ContextMenuSeparator />
           <ContextMenuItem onSelect={reset}>Alle Tabs einblenden</ContextMenuItem>
         </ContextMenuContent>

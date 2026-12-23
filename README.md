@@ -23,6 +23,7 @@ Features depend on the selected database family and installed driver. The list b
 - **Views** — list and edit view definitions
 - **Materialized views** — list, create, refresh (standard and concurrent), and drop
 - **Row Level Security** — enable/force RLS per table, manage policies (roles, USING / WITH CHECK)
+- **Data time travel** — save local snapshots of PostgreSQL tables, compare them with each other or the current state, and open SQL that reverts the differences
 - **Partitioning** — inspect partitioned tables, attach and detach partitions
 - **Logical replication** — manage publications (per-table or FOR ALL TABLES) and subscriptions
 - **Sessions & locks** — live `pg_stat_activity` with cancel/terminate, plus lock monitor

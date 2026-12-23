@@ -45,7 +45,7 @@ function toSample({ name, value, unit, attributes }: MetricSample, live: boolean
 
 export async function telemetryExample(): Promise<TelemetrySample[]> {
   const stats = recentProcessStats() ?? (await processStats().catch(() => null));
-  const footprint = stats ? stats.footprintBytes !== null : /Mac/i.test(navigator.platform);
+  const footprint = stats?.footprintBytes !== null;
   const measured = new Map(
     (stats ? processSamples(stats) : []).map((sample) => [sample.name, sample] as const),
   );

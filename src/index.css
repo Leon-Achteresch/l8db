@@ -122,7 +122,9 @@
     background-position: var(--bg-size, 300%) 0;
     }
   }
-  --animate-seasonal-twinkle: seasonal-twinkle 2.6s ease-in-out infinite alternate;
+  --animate-ping: ping 1s cubic-bezier(0, 0, 0.2, 1) 3;
+  --animate-bounce: bounce 1s 3;
+  --animate-seasonal-twinkle: seasonal-twinkle 2.6s ease-in-out 4 alternate-reverse;
   @keyframes seasonal-twinkle {
     from {
       opacity: 0.12;
@@ -869,9 +871,18 @@ body[data-onboarding-active]
   animation: tour-pulse 1.4s ease-in-out infinite;
 }
 
+:root[data-user-idle],
+.monaco-editor :is(.native-edit-context, .inputarea),
+.cm-editor .cm-content {
+  caret-animation: manual;
+}
+
+:root[data-user-idle] :is(.animate-seasonal-twinkle, .cm-editor .cm-cursorLayer) {
+  animation: none !important;
+}
+
 :root[data-user-idle]
   :is(
-    .animate-seasonal-twinkle,
     .idle-pause,
     .tour-mascot-body,
     .tour-mascot-shadow,

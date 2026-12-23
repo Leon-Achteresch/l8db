@@ -37,7 +37,7 @@ export const QUERY_WORKSPACE_DEFAULTS: QueryWorkspaceOptions = {
   insertSpaces: true,
   autoClosing: true,
   cursorStyle: "line",
-  cursorBlinking: "smooth",
+  cursorBlinking: "blink",
   highlightLine: true,
   scrollBeyondLastLine: false,
   resultView: "table",
@@ -98,11 +98,12 @@ export const useQueryWorkspace = create<
     {
       name: "l8db.query-workspace",
       storage: createSafeJsonStorage(),
-      version: 1,
+      version: 2,
       migrate: (persisted, version) => {
         const state = sanitizeWorkspace(persisted);
         if (version < 1 && state.runTarget === "selection-or-all")
           state.runTarget = "selection-or-statement";
+        if (version < 2 && state.cursorBlinking === "smooth") state.cursorBlinking = "blink";
         return state;
       },
       partialize: (state) => sanitizeWorkspace(state),

@@ -410,6 +410,12 @@
       "file": "src/automation/steps/output.rs",
       "reason": "zip, cleanup and metadata run inside spawn_blocking in finish; plan_target only creates the parent directory once before a step writes",
       "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2026-12-22T18:01:03Z",
+      "file": "src/process_stats.rs",
+      "reason": "footprint reads smaps_rollup only inside sample(), which process_stats runs via spawn_blocking",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
     }
   ]
 }

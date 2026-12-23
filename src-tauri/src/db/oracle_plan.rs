@@ -181,7 +181,7 @@ pub(super) fn analyzable(statement: &str) -> bool {
         )
 }
 
-pub(super) fn analyze(c: &mut Connection, statement: &str) -> Result<Value, String> {
+pub(super) fn analyze(c: &Connection, statement: &str) -> Result<Value, String> {
     if !analyzable(statement) {
         return Err(ANALYZE_ONLY_DML.to_string());
     }
@@ -199,7 +199,6 @@ pub(super) fn analyze(c: &mut Connection, statement: &str) -> Result<Value, Stri
     }
     c.execute("ALTER SESSION SET STATISTICS_LEVEL = ALL", &[])
         .map_err(map_err)?;
-    c.set_autocommit(false);
     let result = run_measured(c, statement);
     let _ = c.rollback();
     result

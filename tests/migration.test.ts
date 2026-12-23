@@ -13,7 +13,13 @@ import {
   startAddresses,
   switchFile,
 } from "../src/lib/migration/addresses";
-import { readMigrationExport, saveMigration, suggestProduction } from "../src/lib/migration/import";
+import {
+  addNewSuggestions,
+  migrationEntry,
+  readMigrationExport,
+  saveMigration,
+  suggestProduction,
+} from "../src/lib/migration/import";
 
 const descriptor = (host: string, service: string) =>
   `(DESCRIPTION=(ADDRESS=(PROTOCOL=TCP)(HOST=${host})(PORT=1521))(CONNECT_DATA=(SERVICE_NAME=${service})))`;
@@ -225,4 +231,33 @@ test("the same name for another database is imported under its own name", () => 
   expect(other.entries.map(({ profile }) => profile.name)).toEqual([
     "Test (b.example.com:1521/ORCL)",
   ]);
+});
+
+test("an address entered later adds its production suggestion and keeps manual choices", () => {
+  const { entries } = readMigrationExport(
+    toad([
+      ["SCOTT", "ERP"],
+      ["SCOTT", "OTHER"],
+    ]),
+    [],
+  );
+  const start = startAddresses(["ERP", "OTHER"], []);
+  const before = suggestProduction(entries, start);
+  expect(before.size).toBe(0);
+  const after = suggestProduction(entries, enterAddress(start, "ERP", "erp-prod.example.com/ORCL"));
+  expect(addNewSuggestions(new Set([entries[1].id]), before, after)).toEqual(
+    new Set([entries[1].id, entries[0].id]),
+  );
+  expect(addNewSuggestions(new Set(), after, after).size).toBe(0);
+});
+
+test("a SID counts as the database of an address", () => {
+  const entry = migrationEntry({
+    id: "sid",
+    name: "ERP",
+    kind: "oracle",
+    connectionString: "oracle://SCOTT@db.example.com:1522/?sid=PROD",
+  } as Parameters<typeof migrationEntry>[0]);
+  expect(entry.address).toBe("db.example.com:1522/PROD");
+  expect(suggestProduction([entry], startAddresses([], [])).size).toBe(1);
 });

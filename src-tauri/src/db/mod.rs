@@ -74,6 +74,7 @@ pub(crate) mod sqlite;
 mod sqlite_http;
 pub mod ssh;
 pub mod table_copy;
+pub mod table_snapshots;
 pub mod transaction;
 pub mod transfer;
 mod view_ddl;

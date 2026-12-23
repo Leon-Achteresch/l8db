@@ -72,6 +72,7 @@ pub struct Capabilities {
     pub schema_snapshot: bool,
     pub full_table_export: bool,
     pub data_compare: bool,
+    pub table_snapshots: bool,
     pub schema_object_copy: bool,
     pub table_script: bool,
     pub migration_script: bool,
@@ -398,6 +399,7 @@ const NONE: Capabilities = Capabilities {
     schema_snapshot: false,
     full_table_export: false,
     data_compare: false,
+    table_snapshots: false,
     schema_object_copy: false,
     table_script: false,
     migration_script: false,
@@ -1414,6 +1416,7 @@ fn product_capabilities(id: &str, mut caps: Capabilities) -> Capabilities {
     if id == "mariadb" {
         caps.sequences = true;
     }
+    caps.table_snapshots = matches!(id, "postgres" | "supabase" | "neon" | "cloud-postgres");
     if id == "cockroachdb" {
         caps.replication = false;
         caps.proxy_user = false;

@@ -41,6 +41,7 @@ import {
   availableTableDetailTabs,
   resolveTableDetailTab,
   type TableDetailTab,
+  visibleTableDetailTabs,
 } from "@/lib/table-detail-tabs";
 import { useTableTabs } from "@/lib/table-tabs";
 import { detailTabFor, tableViewStateKey, useTableViewStateStore } from "@/lib/table-view-state";
@@ -117,13 +118,18 @@ export function useTableViewModel({
     if (stateKey) useTableViewStateStore.getState().patch(stateKey, { detailTab: "data" });
     else setLocalTab("data");
   }, [stateKey]);
+  const openHistory = useCallback(() => {
+    if (stateKey) useTableViewStateStore.getState().patch(stateKey, { detailTab: "history" });
+    else setLocalTab("history");
+  }, [stateKey]);
   const caps = useActiveCapabilities();
   const hiddenTabs = useSettingsStore((s) => s.hiddenTableDetailTabs);
   const easyMode = useSettingsStore((s) => s.easyMode);
   const availableTabs = availableTableDetailTabs(isView, caps, easyMode);
-  const visibleTabs = availableTabs.filter((tab) => !hiddenTabs.includes(tab.id));
+  const visibleTabs = visibleTableDetailTabs(availableTabs, hiddenTabs, selectedTab);
   const viewTab = resolveTableDetailTab(selectedTab, visibleTabs);
   const tableTab = resolveTableDetailTab(selectedTab, visibleTabs);
+  const canOpenHistory = availableTabs.some((tab) => tab.id === "history");
 
   const [filter, setFilter] = useTableViewState(stateKey, "filter", "");
   const [filterRaw, setFilterRaw] = useTableViewState(stateKey, "filterRaw", false);
@@ -509,6 +515,8 @@ export function useTableViewModel({
     fullExportSource,
     handleExport,
     setDetailTab,
+    openHistory,
+    canOpenHistory,
     filter,
     filterRaw,
     sorting,

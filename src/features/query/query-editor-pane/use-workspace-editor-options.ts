@@ -15,7 +15,6 @@ export function useWorkspaceEditorOptions(
       showFoldingControls: "always",
       stickyScroll: { enabled: workspace.stickyScroll, defaultModel: "foldingProviderModel" },
       cursorStyle: workspace.cursorStyle,
-      cursorBlinking: workspace.cursorBlinking,
       renderLineHighlight: workspace.highlightLine ? "line" : "none",
       scrollBeyondLastLine: workspace.scrollBeyondLastLine,
       autoClosingBrackets: workspace.autoClosing ? "languageDefined" : "never",
@@ -23,4 +22,17 @@ export function useWorkspaceEditorOptions(
     });
     editor.getModel()?.updateOptions({ insertSpaces: workspace.insertSpaces });
   }, [workspace]);
+
+  const { cursorBlinking } = workspace;
+  useEffect(() => {
+    const root = document.documentElement;
+    const apply = () =>
+      editorRef.current?.updateOptions({
+        cursorBlinking: root.hasAttribute("data-user-idle") ? "solid" : cursorBlinking,
+      });
+    apply();
+    const observer = new MutationObserver(apply);
+    observer.observe(root, { attributes: true, attributeFilter: ["data-user-idle"] });
+    return () => observer.disconnect();
+  }, [cursorBlinking, editorRef]);
 }
