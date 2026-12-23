@@ -371,11 +371,15 @@ async fn sweep_idle<T: Send + 'static>(idle: Weak<SharedIdle<T>>, keep_idle: Dur
         let Some(idle) = idle.upgrade() else {
             break;
         };
+        let swept = idle.clone();
         let closing = tokio::task::spawn_blocking(move || close_expired(&idle, keep_idle));
         wait = match closing.await {
             Ok(next) => next,
             Err(error) => {
                 log::warn!("idle connections not closed: {error}");
+                if let Ok(mut idle) = swept.lock() {
+                    idle.sweeping = false;
+                }
                 None
             }
         };
@@ -726,7 +730,7 @@ mod tests {
                 .parse()
                 .unwrap();
         let manager = PoolManager {
-            pool_idle: Duration::from_millis(400),
+            pool_idle: Duration::from_secs(2),
             ..PoolManager::new()
         };
         let open = |key: String, pool_use| {

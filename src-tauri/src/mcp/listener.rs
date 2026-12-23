@@ -2,7 +2,8 @@ use std::net::Ipv4Addr;
 use std::path::Path;
 use std::time::Duration;
 
-const SETTLE: Duration = Duration::from_millis(25);
+const SETTLE: Duration = Duration::from_millis(100);
+const MAX_SIGNALS: usize = 1_024;
 
 pub(super) struct Bell(tokio::net::UdpSocket);
 
@@ -24,7 +25,11 @@ impl Bell {
             return std::future::pending().await;
         }
         tokio::time::sleep(SETTLE).await;
-        while self.0.try_recv_from(&mut signal).is_ok() {}
+        for _ in 0..MAX_SIGNALS {
+            if self.0.try_recv_from(&mut signal).is_err() {
+                break;
+            }
+        }
     }
 }
 

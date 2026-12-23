@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use super::*;
 use crate::db::pool::create_pool_state;
 
+#[cfg(unix)]
 fn peak_rss_mb() -> f64 {
     // SAFETY: rusage is plain data and getrusage only writes into the given struct
     let usage = unsafe {
@@ -10,7 +11,12 @@ fn peak_rss_mb() -> f64 {
         libc::getrusage(libc::RUSAGE_SELF, &mut usage);
         usage
     };
-    usage.ru_maxrss as f64 / 1_048_576.0
+    let unit = if cfg!(target_os = "macos") {
+        1_048_576.0
+    } else {
+        1_024.0
+    };
+    usage.ru_maxrss as f64 / unit
 }
 
 fn percentiles(mut samples: Vec<Duration>) -> (Duration, Duration) {
@@ -187,6 +193,7 @@ fn stopping_early_keeps_transactions_and_writes_complete() {
     assert_eq!(json_rows(&conn, "SELECT 1 AS n", Some(10)).0[0]["n"], 1);
 }
 
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
 async fn perf_duckdb_capped_query() {

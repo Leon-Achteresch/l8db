@@ -670,8 +670,12 @@ async fn run_proxy_forwarder(
 #[cfg(windows)]
 async fn listen_local() -> std::io::Result<TcpListener> {
     let socket = tokio::net::TcpSocket::new_v4()?;
-    socket.set_recv_buffer_size(LOCAL_SOCKET_BUFFER)?;
-    socket.set_send_buffer_size(LOCAL_SOCKET_BUFFER)?;
+    if let Err(error) = socket
+        .set_recv_buffer_size(LOCAL_SOCKET_BUFFER)
+        .and_then(|()| socket.set_send_buffer_size(LOCAL_SOCKET_BUFFER))
+    {
+        log::warn!("Tunnel-Puffer nicht vergrößert: {error}");
+    }
     socket.bind(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))?;
     socket.listen(1024)
 }

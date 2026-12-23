@@ -484,7 +484,9 @@ fn open_rows<'s>(
 }
 
 fn release_stream(conn: &Connection) {
-    let _ = conn.execute_batch("SELECT 1");
+    if let Err(error) = conn.execute_batch("SELECT 1") {
+        log::warn!("DuckDB-Stream nicht freigegeben: {error}");
+    }
 }
 
 fn query_json_rows(
