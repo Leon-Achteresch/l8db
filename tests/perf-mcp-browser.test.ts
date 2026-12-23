@@ -428,7 +428,7 @@ test.skipIf(!process.env.L8DB_PERF_BROWSER)(
       await setup.click();
       expect(await dialog.locator(TILE).count()).toBe(PAGE_SIZE);
       expect(await clientReads()).toBe(1);
-      await dialog.getByRole("button", { name: "Weiter" }).click();
+      await dialog.getByRole("button", { name: "Weiter", exact: true }).click();
       await dialog.getByRole("heading", { name: "Einmal in DeutschlandGPT erlauben" }).waitFor();
       const calls = (await readLog(page)).calls;
       expect(calls.filter((call) => call === "mcp_register").length).toBe(1);
