@@ -811,6 +811,8 @@ function nestedReason(text: string, dialect?: string, options?: SafetyOptions): 
 
 const READ_WORDS = new Set(["SELECT", "SHOW", "EXPLAIN", "DESCRIBE", "DESC", "VALUES", "TABLE"]);
 const MODIFYING_WORDS = new Set(["INSERT", "UPDATE", "DELETE", "MERGE", "INTO"]);
+const MODIFYING_HINT_RE = /insert|update|delete|merge|into/i;
+const EXPLAIN_HINT_RE = /explain/i;
 const MONGO_READ_COMMANDS = new Set([
   "find",
   "aggregate",
@@ -980,14 +982,18 @@ export function writesData(sql: string, dialect?: string): boolean {
       .some((word) => word && !REDIS_READ.has(word));
   const plain = skippedCommentReading(text, dialect);
   if (plain !== null && writesData(plain, dialect)) return true;
+  const isMssql = dialect === "mssql";
+  const mayModify = isMssql || MODIFYING_HINT_RE.test(text);
   const checkSingle = (stmtText: string) => {
-    const words = sqlTokens(stmtText, dialect);
-    const explained = explainedStatement(stmtText, dialect, words);
-    if (explained !== null) return !explained || writesData(explained, dialect);
-    const first = words[0]?.word;
+    const first = firstWord(stmtText, dialect);
     if (!first) return false;
+    if (first === "EXPLAIN") {
+      const explained = explainedStatement(stmtText, dialect);
+      if (explained !== null) return !explained || writesData(explained, dialect);
+    }
     if (first === "WITH" || first === "SELECT") {
-      const isMssql = dialect === "mssql";
+      if (!mayModify || (!isMssql && !MODIFYING_HINT_RE.test(stmtText))) return false;
+      const words = sqlTokens(stmtText, dialect);
       for (let i = 0; i < words.length; i++) {
         const token = words[i];
         if (MODIFYING_WORDS.has(token.word)) return true;
@@ -1028,12 +1034,13 @@ const EXPLAINABLE_WORDS = new Set([
   "CALL",
 ]);
 
-function explainedStatement(
-  text: string,
-  dialect?: string,
-  words = sqlTokens(text, dialect),
-): string | null {
-  if (words[0]?.word !== "EXPLAIN") return null;
+function firstWord(text: string, dialect?: string): string | undefined {
+  return sqlTokens(text, dialect, undefined, undefined, 1)[0]?.word;
+}
+
+function explainedStatement(text: string, dialect?: string): string | null {
+  if (firstWord(text, dialect) !== "EXPLAIN") return null;
+  const words = sqlTokens(text, dialect);
   const index = words.findIndex(
     (token, position) => position > 0 && token.depth === 0 && EXPLAINABLE_WORDS.has(token.word),
   );
@@ -1043,7 +1050,7 @@ function explainedStatement(
 }
 
 export function analyzedSql(sql: string, dialect?: string): string {
-  if (dialect === "redis" || dialect === "mongodb") return sql;
+  if (dialect === "redis" || dialect === "mongodb" || !EXPLAIN_HINT_RE.test(sql)) return sql;
   const { statements } = splitSqlStatements(sql, dialect);
   if (!statements.some((statement) => explainedStatement(statement.text, dialect))) return sql;
   return statements
@@ -1123,7 +1130,7 @@ function definesRoutine(words: Token[]): boolean {
   const first = words[0]?.word;
   if (first !== "CREATE" && first !== "ALTER") return false;
   let definer = false;
-  for (let i = 1; i < Math.min(words.length, 12); i++) {
+  for (let i = 1; i < Math.min(words.length, ROUTINE_HEAD_TOKENS); i++) {
     const word = words[i].word;
     if (ROUTINE_WORDS.has(word)) return true;
     if (word === "DEFINER") definer = true;
@@ -1168,6 +1175,29 @@ function commitsImplicitly(words: Token[], dialect: string): boolean {
   return IMPLICIT_COMMIT_WORDS[dialect]?.has(first) ?? false;
 }
 
+const BATCH_TRANSACTION_HINT_RE = /commit|rollback|begin/i;
+const ROUTINE_HEAD_TOKENS = 12;
+
+function policyTokens(text: string, dialect: string, managed: boolean): Token[] {
+  if (dialect === "mssql") {
+    const scanAll = managed && BATCH_TRANSACTION_HINT_RE.test(text);
+    return sqlTokens(
+      text,
+      dialect,
+      undefined,
+      undefined,
+      scanAll ? undefined : ROUTINE_HEAD_TOKENS,
+    );
+  }
+  const head = sqlTokens(text, dialect, undefined, undefined, 2);
+  const first = head[0]?.word;
+  const scanAll =
+    managed &&
+    ((dialect === "oracle" && (first === "BEGIN" || first === "DECLARE")) ||
+      (dialect === "mysql" && first === "SET"));
+  return scanAll ? sqlTokens(text, dialect) : head;
+}
+
 function transactionIssue(
   sql: string,
   dialect: string,
@@ -1179,13 +1209,13 @@ function transactionIssue(
       let routine = false;
       for (const [index, batch] of statement.text.split(GO_LINE).entries()) {
         if (index > 0) routine = false;
-        const words = sqlTokens(batch, dialect);
+        const words = policyTokens(batch, dialect, managed);
         routine ||= definesRoutine(words);
         if (!routine && controlsTransaction(words, dialect, managed)) return "control";
       }
       continue;
     }
-    const words = sqlTokens(statement.text, dialect);
+    const words = policyTokens(statement.text, dialect, managed);
     if (controlsTransaction(words, dialect, managed)) return "control";
     if (managed && commitsImplicitly(words, dialect)) return "implicit";
   }

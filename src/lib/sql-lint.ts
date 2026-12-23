@@ -7,6 +7,7 @@ export interface SqlLint {
 }
 
 const REF_PATTERN = /(?:FROM|JOIN)\s+([A-Za-z_][\w$]*|"[^"]+")(?:\.([A-Za-z_][\w$]*|"[^"]+"))?/gi;
+const CALL_PAREN = /\s*\(/y;
 const CTE_PATTERN = /(?:WITH|,)\s+([A-Za-z_][\w$]*)\s+AS\s*\(/gi;
 const ORACLE_DICTIONARY = /^(?:dual|(?:all|user|dba|cdb)_\w+|g?v\$\w+)$/;
 
@@ -52,21 +53,26 @@ function catalogIndex(tables: TableInfo[]): CatalogIndex {
   return index;
 }
 
-export function lintUnknownTables(sql: string, tables: TableInfo[], oracle = false): SqlLint[] {
+export function lintUnknownTables(
+  sql: string,
+  tables: TableInfo[],
+  oracle = false,
+  limit = Number.POSITIVE_INFINITY,
+): SqlLint[] {
   if (!tables || tables.length === 0) return [];
   const { known, knownSchemas } = catalogIndex(tables);
   const ctes = collectCtes(sql);
   const findings: SqlLint[] = [];
   REF_PATTERN.lastIndex = 0;
   let match: RegExpExecArray | null;
-  while ((match = REF_PATTERN.exec(sql)) !== null) {
+  while (findings.length < limit && (match = REF_PATTERN.exec(sql)) !== null) {
     const first = unquote(match[1]);
     const second = match[2] ? unquote(match[2]) : null;
     const tableName = (second ?? first).toLowerCase();
     const schemaName = second ? first.toLowerCase() : null;
     if (ctes.has(tableName)) continue;
-    const after = sql.slice(match.index + match[0].length).trimStart();
-    if (after.startsWith("(")) continue;
+    CALL_PAREN.lastIndex = REF_PATTERN.lastIndex;
+    if (CALL_PAREN.test(sql)) continue;
     const schemas = known.get(tableName);
     if (!schemas) {
       if (schemaName ? !knownSchemas.has(schemaName) : oracle && ORACLE_DICTIONARY.test(tableName))

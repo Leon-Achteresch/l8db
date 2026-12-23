@@ -14,7 +14,6 @@ export function createSubstitutionState(): SubstitutionState {
   return { defines: {}, marker: "&", escape: null, concat: "." };
 }
 
-const NAME_CHAR = /[A-Za-z0-9_$#]/;
 const Q_CLOSE: Record<string, string> = { "[": "]", "{": "}", "(": ")", "<": ">" };
 
 function isNameCode(code: number): boolean {
@@ -154,24 +153,31 @@ export function substitute(
   return { text: out, missing };
 }
 
+function isLetterCode(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+}
+
 export function bindNames(text: string): string[] {
   const names: string[] = [];
+  if (text.indexOf(":") < 0) return names;
+  const length = text.length;
   let index = 0;
-  while (index < text.length) {
-    const comment = commentEnd(text, index);
-    if (comment > index) {
-      index = comment;
+  while (index < length) {
+    const code = text.charCodeAt(index);
+    if (code === 45 || code === 47) {
+      index = Math.max(index + 1, commentEnd(text, index));
       continue;
     }
-    const quoted = quoteEnd(text, index);
-    if (quoted) {
-      const end = text.indexOf(quoted.close, quoted.open);
-      index = end < 0 ? text.length : end + quoted.close.length;
-      continue;
-    }
-    if (text[index] === ":" && /[A-Za-z]/.test(text[index + 1] ?? "")) {
+    if (code === 39 || code === 34 || code === 113 || code === 81 || code === 110 || code === 78) {
+      const quoted = quoteEnd(text, index);
+      if (quoted) {
+        const end = text.indexOf(quoted.close, quoted.open);
+        index = end < 0 ? length : end + quoted.close.length;
+        continue;
+      }
+    } else if (code === 58 && isLetterCode(text.charCodeAt(index + 1))) {
       let end = index + 1;
-      while (end < text.length && NAME_CHAR.test(text[end])) end += 1;
+      while (end < length && isNameCode(text.charCodeAt(end))) end += 1;
       const name = text.slice(index + 1, end).toUpperCase();
       if (!names.includes(name)) names.push(name);
       index = end;

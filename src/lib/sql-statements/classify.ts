@@ -6,12 +6,33 @@ export interface StatementSummary {
   preview: string;
 }
 
-const STATEMENT_LEAD_PATTERN = /^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/|\(\s*)*([A-Za-z]+)/;
+const LEAD_WORD = /[A-Za-z]+/y;
+
+function leadIndex(text: string): number {
+  let index = 0;
+  while (index < text.length) {
+    const char = text[index];
+    if (char === "(" || char.trim() === "") {
+      index += 1;
+      continue;
+    }
+    const close = text.startsWith("--", index) ? "\n" : text.startsWith("/*", index) ? "*/" : null;
+    if (!close) return index;
+    const end = text.indexOf(close, index + 2);
+    if (end < 0) return index;
+    index = end + close.length;
+  }
+  return index;
+}
+
+function leadWord(text: string): string | null {
+  LEAD_WORD.lastIndex = leadIndex(text);
+  return LEAD_WORD.exec(text)?.[0] ?? null;
+}
 
 export function summarizeStatement(text: string): StatementSummary {
   const trimmed = text.trim();
-  const match = STATEMENT_LEAD_PATTERN.exec(trimmed);
-  const kind = match ? match[1].toUpperCase() : "SQL";
+  const kind = leadWord(trimmed)?.toUpperCase() ?? "SQL";
   const preview = sqlPreviewLine(trimmed, 80) || "Leeres Statement";
   return { kind, preview };
 }
@@ -21,7 +42,7 @@ const DML_PATTERN = /^(INSERT|UPDATE|DELETE|MERGE|CALL|EXEC|EXECUTE)\b/i;
 const PLSQL_BLOCK_PATTERN = /^(BEGIN|DECLARE)\b/i;
 
 const OUTPUT_ONLY_BLOCK_PATTERN =
-  /^BEGIN\s+(?:(?:DBMS_OUTPUT\s*\.\s*[A-Z_]+\s*(?:\((?:[^'()]|'(?:[^']|'')*')*\))?|NULL)\s*;\s*)+END\s*;?\s*\/?$/i;
+  /^BEGIN\s+(?:(?:DBMS_OUTPUT\s*\.\s*[A-Z_]+\s*(?:\((?:[^'()]|'[^']*')*\))?|NULL)\s*;\s*)+END\s*;?\s*\/?$/i;
 
 const DDL_PATTERN = /^(CREATE|ALTER|DROP|TRUNCATE|GRANT|REVOKE)\b/i;
 
@@ -45,8 +66,7 @@ function someStatement(sql: string, kind: string | undefined, test: (text: strin
 
 function leadText(sql: string): string {
   const trimmed = sql.trim();
-  const lead = STATEMENT_LEAD_PATTERN.exec(trimmed);
-  return lead ? trimmed.slice(lead[0].length - lead[1].length) : trimmed;
+  return leadWord(trimmed) === null ? trimmed : trimmed.slice(leadIndex(trimmed));
 }
 
 function changesData(text: string, kind?: string): boolean {

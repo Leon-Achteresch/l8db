@@ -44,8 +44,10 @@ test("outline retention is bounded while oversized scripts remain fully availabl
 test("3000-statement navigator reuses its bounded outline across repeated tab switches", async () => {
   const sql = Array.from({ length: 3000 }, (_, index) => `SELECT ${index} AS value;`).join("\n");
   const cache = new QueryStatementOutlineCache();
+  let revision = 0;
   const baseline = await measureScenario(() => {
-    const visible = new QueryStatementOutlineCache().read(sql, "postgres").slice(0, 40);
+    const fresh = `${sql}\n-- ${revision++}`;
+    const visible = new QueryStatementOutlineCache().read(fresh, "postgres").slice(0, 40);
     for (const entry of visible) entry.summary;
   });
   const entries = cache.read(sql, "postgres");
