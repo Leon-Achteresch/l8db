@@ -187,6 +187,7 @@ export const NEW_FEATURES = {
   "mcp.sandbox": "0.20.0",
   "mcp.auto-issues": "0.21.0",
   "mcp.auto-improvements": "0.22.0",
+  "mcp.clients.deutschlandgpt": NEXT_FEATURE_VERSION,
   "health.advisor": "0.10.0",
   "health.advisor.index-observation": "0.19.0",
   "monitor.live": "0.14.0",

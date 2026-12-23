@@ -16,6 +16,7 @@ import { McpAutoIssuesSection } from "@/features/mcp/mcp-auto-issues-section";
 import { McpClientsSection } from "@/features/mcp/mcp-clients-section";
 import { McpConnectionsSection } from "@/features/mcp/mcp-connections-section";
 import { McpFlow } from "@/features/mcp/mcp-flow";
+import { McpGuideDialog } from "@/features/mcp/mcp-guide-dialog";
 import { McpHeader } from "@/features/mcp/mcp-header";
 import { McpLimitsSection } from "@/features/mcp/mcp-limits-section";
 import { McpRedactionSection } from "@/features/mcp/mcp-redaction-section";
@@ -38,6 +39,7 @@ import {
   saveMcpConfig,
   syncMcpConfig,
 } from "@/lib/mcp";
+import { GUIDED_CLIENT } from "@/lib/mcp-guide";
 import { useHasNewFeatures } from "@/lib/new-features";
 import { useOrganizationStore } from "@/lib/organization-state";
 
@@ -50,6 +52,8 @@ export function McpView() {
   const [command, setCommand] = useState("");
   const [audit, setAudit] = useState<McpAuditEntry[]>([]);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const clientsIsNew = useHasNewFeatures("mcp.clients");
   const sandboxIsNew = useHasNewFeatures("mcp.sandbox");
   const workflowsIsNew = useHasNewFeatures("mcp.workflows");
   const autoIssueReportsIsNew = useHasNewFeatures("mcp.auto-issues");
@@ -69,6 +73,12 @@ export function McpView() {
     void mcpAuditTail(50)
       .then(setAudit)
       .catch(() => setAudit([]));
+  }, []);
+
+  const refreshClients = useCallback(() => {
+    void listMcpClients()
+      .then(setClients)
+      .catch(() => undefined);
   }, []);
 
   const loadConfig = useCallback(() => {
@@ -183,6 +193,18 @@ export function McpView() {
     }
   };
 
+  const connectGuided = async () => {
+    update((current) => ({ ...current, enabled: true }));
+    if (clients?.some((client) => client.id === GUIDED_CLIENT && client.registered)) return true;
+    try {
+      setClients(await registerMcpClient(GUIDED_CLIENT, true));
+      return true;
+    } catch (error) {
+      toast.error(String(error));
+      return false;
+    }
+  };
+
   if (!config || !clients) {
     return (
       <main className="h-full min-h-0 w-full overflow-y-auto p-6 sm:p-8">
@@ -204,6 +226,7 @@ export function McpView() {
     );
   }
 
+  const guided = clients.find((client) => client.id === GUIDED_CLIENT);
   const exposedCount = config.connections.filter((entry) => entry.exposed).length;
   const registeredClientsCount = clients.filter((c) => c.registered).length;
   const activeRulesCount =
@@ -224,6 +247,7 @@ export function McpView() {
       icon: Terminal,
       count: `${registeredClientsCount}/${clients.length}`,
       attention: registeredClientsCount === 0,
+      isNew: clientsIsNew,
     },
     { id: "security", label: "Datenschutz", icon: ShieldCheck, count: String(activeRulesCount) },
     { id: "limits", label: "Limits", icon: SlidersHorizontal },
@@ -285,6 +309,7 @@ export function McpView() {
                   clients={clients}
                   command={command}
                   onToggleClient={toggleClient}
+                  onGuide={() => setGuideOpen(true)}
                 />
               )}
               {active === "security" && (
@@ -328,6 +353,16 @@ export function McpView() {
           </div>
         </div>
       </div>
+      {guideOpen && guided ? (
+        <McpGuideDialog
+          client={guided}
+          config={config}
+          onClose={() => setGuideOpen(false)}
+          onConnect={connectGuided}
+          onRefresh={refreshClients}
+          onUpdateConnection={updateConnection}
+        />
+      ) : null}
     </main>
   );
 }

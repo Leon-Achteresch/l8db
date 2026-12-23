@@ -52,6 +52,7 @@ export interface McpClient {
   configPath: string;
   installed: boolean;
   registered: boolean;
+  lastSeen: number | null;
 }
 
 export interface McpAuditEntry {

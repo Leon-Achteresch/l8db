@@ -19,7 +19,17 @@ struct ClientSpec {
     format: Format,
 }
 
+const DEUTSCHLANDGPT_DATA: &str = "de.deutschlandgpt.desktop";
+
 const CLIENTS: &[ClientSpec] = &[
+    ClientSpec {
+        id: "deutschlandgpt",
+        name: "DeutschlandGPT",
+        marker: ".deutschlandgpt",
+        config: ".deutschlandgpt/mcp.json",
+        app_support: false,
+        format: Format::Json("mcpServers"),
+    },
     ClientSpec {
         id: "claude-code",
         name: "Claude Code",
@@ -102,17 +112,24 @@ pub struct McpClient {
     pub config_path: String,
     pub installed: bool,
     pub registered: bool,
+    pub last_seen: Option<u64>,
 }
 
 pub struct Paths {
     pub home: PathBuf,
     pub app_support: PathBuf,
+    pub seen: PathBuf,
 }
 
 impl Paths {
     pub fn system() -> Self {
-        let home = std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
+        let (first, second) = if cfg!(target_os = "windows") {
+            ("USERPROFILE", "HOME")
+        } else {
+            ("HOME", "USERPROFILE")
+        };
+        let home = std::env::var_os(first)
+            .or_else(|| std::env::var_os(second))
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("."));
         let app_support = if cfg!(target_os = "macos") {
@@ -126,7 +143,11 @@ impl Paths {
                 .map(PathBuf::from)
                 .unwrap_or_else(|| home.join(".config"))
         };
-        Self { home, app_support }
+        Self {
+            home,
+            app_support,
+            seen: super::config::config_path().with_file_name("mcp-seen"),
+        }
     }
 
     fn base(&self, spec: &ClientSpec) -> &Path {
@@ -135,6 +156,42 @@ impl Paths {
         } else {
             &self.home
         }
+    }
+
+    fn installed(&self, spec: &ClientSpec) -> bool {
+        self.base(spec).join(spec.marker).exists()
+            || self.base(spec).join(spec.config).exists()
+            || (spec.id == "deutschlandgpt" && self.app_support.join(DEUTSCHLANDGPT_DATA).exists())
+    }
+
+    fn last_seen(&self, spec: &ClientSpec) -> Option<u64> {
+        std::fs::read_to_string(self.seen.join(spec.id))
+            .ok()?
+            .parse()
+            .ok()
+    }
+}
+
+pub fn note_seen(paths: &Paths, client: &str) {
+    let Some(spec) = CLIENTS.iter().find(|spec| client.starts_with(spec.name)) else {
+        return;
+    };
+    let now = chrono::Utc::now().timestamp_millis().to_string();
+    let path = paths.seen.join(spec.id);
+    if let Err(error) =
+        std::fs::create_dir_all(&paths.seen).and_then(|()| std::fs::write(&path, now))
+    {
+        log::warn!("{} nicht geschrieben: {error}", path.display());
+    }
+}
+
+fn forget_seen(paths: &Paths, spec: &ClientSpec) -> Result<(), String> {
+    let path = paths.seen.join(spec.id);
+    match std::fs::remove_file(&path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            Err(format!("{}: {e}", path.display()))
+        }
+        _ => Ok(()),
     }
 }
 
@@ -178,8 +235,9 @@ pub fn list(paths: &Paths) -> Vec<McpClient> {
                 id: spec.id.into(),
                 name: spec.name.into(),
                 config_path: config.display().to_string(),
-                installed: base.join(spec.marker).exists() || config.exists(),
+                installed: paths.installed(spec),
                 registered: is_registered(spec, &config),
+                last_seen: paths.last_seen(spec),
             }
         })
         .collect()
@@ -203,6 +261,7 @@ pub fn register(paths: &Paths, id: &str, on: bool, exe: &Path) -> Result<(), Str
     let spec = spec(id)?;
     let path = paths.base(spec).join(spec.config);
     let command = exe.display().to_string();
+    forget_seen(paths, spec)?;
     match spec.format {
         Format::Json(key) => {
             let mut root = read_json(&path)?;
@@ -299,6 +358,7 @@ mod tests {
         Paths {
             home: root.join("home"),
             app_support: root.join("support"),
+            seen: root.join("seen"),
         }
     }
 
@@ -391,6 +451,41 @@ mod tests {
         );
         register(&paths, "cursor", true, Path::new("/x")).unwrap();
         assert!(paths.home.join(".cursor/mcp.json").exists());
+    }
+
+    #[test]
+    fn deutschlandgpt_is_detected_registered_and_confirmed_by_its_connection() {
+        let paths = temp_paths();
+        let client = |paths: &Paths| {
+            list(paths)
+                .into_iter()
+                .find(|c| c.id == "deutschlandgpt")
+                .unwrap()
+        };
+        assert!(!client(&paths).installed);
+        std::fs::create_dir_all(paths.app_support.join(DEUTSCHLANDGPT_DATA)).unwrap();
+        assert!(client(&paths).installed);
+
+        register(&paths, "deutschlandgpt", true, Path::new("/opt/l8db")).unwrap();
+        let root: Value = serde_json::from_str(
+            &std::fs::read_to_string(paths.home.join(".deutschlandgpt/mcp.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            root,
+            json!({"mcpServers": {"l8db": {"command": "/opt/l8db", "args": ["--mcp"]}}})
+        );
+        assert!(client(&paths).registered);
+        assert_eq!(client(&paths).last_seen, None);
+
+        note_seen(&paths, "claude-code");
+        assert_eq!(client(&paths).last_seen, None);
+        note_seen(&paths, "DeutschlandGPT Desktop");
+        assert!(client(&paths).last_seen.is_some_and(|at| at > 0));
+
+        register(&paths, "deutschlandgpt", false, Path::new("/opt/l8db")).unwrap();
+        assert!(!client(&paths).registered);
+        assert_eq!(client(&paths).last_seen, None);
     }
 
     #[test]
