@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from "react";
-import { CHECK_INTERVAL } from "@/lib/blog-suggestions/quiet";
+import { watchQuiet } from "@/lib/blog-suggestions/quiet";
 import { FEATURE_CATALOG, featureAvailable } from "@/lib/discovery/catalog";
 import { requestSurface } from "@/lib/discovery/coordinator";
 import { decideSpotlight } from "@/lib/discovery/spotlight/model";
@@ -22,7 +22,7 @@ export function SpotlightHost() {
 
   useEffect(() => {
     let alive = true;
-    let timer: ReturnType<typeof setInterval> | undefined;
+    let stop: (() => void) | undefined;
     const store = useSpotlightStore;
     store.getState().touch();
     const lastActive = store.getState().previousActive ?? null;
@@ -52,7 +52,7 @@ export function SpotlightHost() {
         const decision = decide();
         if (decision.action === "remember") store.getState().markSeen(decision.version);
         if (decision.action !== "show") {
-          clearInterval(timer);
+          stop?.();
           return;
         }
         if (
@@ -63,17 +63,17 @@ export function SpotlightHost() {
           })
         )
           return;
-        clearInterval(timer);
+        stop?.();
         store.getState().markSeen(decision.version);
         store.getState().show(decision.content, false);
       };
-      if (decide().action === "show") timer = setInterval(attempt, CHECK_INTERVAL);
+      if (decide().action === "show") stop = watchQuiet(attempt);
       attempt();
     });
 
     return () => {
       alive = false;
-      clearInterval(timer);
+      stop?.();
       window.removeEventListener("focus", touch);
     };
   }, []);

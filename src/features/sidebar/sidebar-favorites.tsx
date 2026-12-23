@@ -57,15 +57,18 @@ export function SidebarFavorites() {
   const { data: objects } = useAllSchemaObjectsQuery(scoped.length > 0);
   const { data: matviews } = useMaterializedViewsQuery(undefined, scoped.length > 0);
 
-  const known = useMemo(() => {
-    const set = new Set<string>();
-    for (const item of objects?.tables ?? []) set.add(`table:${item.schema}.${item.name}`);
-    for (const item of objects?.views ?? []) set.add(`view:${item.schema}.${item.name}`);
-    for (const item of matviews ?? []) set.add(`matview:${item.schema}.${item.name}`);
-    return set;
-  }, [objects, matviews]);
-
-  const hasLists = Boolean(objects);
+  const missingIds = useMemo(() => {
+    if (!objects) return new Set<string>();
+    const lists = { table: objects.tables, view: objects.views, matview: matviews ?? [] };
+    return new Set(
+      scoped
+        .filter(
+          ({ type, schema, name }) =>
+            !lists[type].some((item) => item.name === name && item.schema === schema),
+        )
+        .map(favoriteId),
+    );
+  }, [scoped, objects, matviews]);
 
   if (!connection || scoped.length === 0) return null;
 
@@ -77,8 +80,7 @@ export function SidebarFavorites() {
           {scoped.map((favorite, index) => {
             const id = favoriteId(favorite);
             const icon = iconFor(favorite.type);
-            const missing =
-              hasLists && !known.has(`${favorite.type}:${favorite.schema}.${favorite.name}`);
+            const missing = missingIds.has(id);
             const open = () => {
               if (favorite.type === "view") {
                 openViewEditorTab({ schema: favorite.schema, view: favorite.name });

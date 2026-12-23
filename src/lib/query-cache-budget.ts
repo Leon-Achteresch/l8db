@@ -2,9 +2,34 @@ import type { Query, QueryCache } from "@tanstack/react-query";
 
 export const INACTIVE_QUERY_MAX_ENTRIES = 20;
 export const INACTIVE_QUERY_MAX_BYTES = 16 * 1024 * 1024;
+export const INACTIVE_METADATA_MAX_BYTES = 32 * 1024 * 1024;
 const MAX_VALUES = 16_384;
 const MAX_DEPTH = 32;
-const BUDGETED_ROOTS = new Set(["rows", "query-result-rows", "column-search", "source-search"]);
+const CATALOG_SAMPLE = 64;
+const RESULT_ROOTS: ReadonlySet<string> = new Set([
+  "rows",
+  "query-result-rows",
+  "column-search",
+  "source-search",
+]);
+
+export function estimatedCatalogBytes(data: unknown, sample = CATALOG_SAMPLE): number {
+  if (typeof data === "string") return 16 + data.length;
+  if (data === null || typeof data !== "object") return 8;
+  if (Array.isArray(data)) {
+    const step = Math.max(1, Math.floor(data.length / sample));
+    let bytes = 0;
+    let count = 0;
+    for (let index = 0; index < data.length; index += step) {
+      bytes += estimatedCatalogBytes(data[index], Math.max(1, sample >> 3));
+      count++;
+    }
+    return 16 + data.length * 8 + (count > 0 ? (bytes / count) * data.length : 0);
+  }
+  let bytes = 16;
+  for (const value of Object.values(data)) bytes += 8 + estimatedCatalogBytes(value, sample);
+  return bytes;
+}
 
 export function retainedDataBytes(data: unknown, limit = INACTIVE_QUERY_MAX_BYTES): number {
   let bytes = 0;
@@ -50,7 +75,13 @@ export function retainedDataBytes(data: unknown, limit = INACTIVE_QUERY_MAX_BYTE
 
 export function enforceQueryCacheBudget(
   cache: QueryCache,
-  { maxEntries = INACTIVE_QUERY_MAX_ENTRIES, maxBytes = INACTIVE_QUERY_MAX_BYTES } = {},
+  {
+    roots = RESULT_ROOTS,
+    maxEntries = INACTIVE_QUERY_MAX_ENTRIES,
+    maxBytes = INACTIVE_QUERY_MAX_BYTES,
+    measure = (data: unknown) => retainedDataBytes(data, maxBytes),
+    pinned = (_query: Query): boolean => false,
+  } = {},
 ) {
   const inactive = new Map<Query, number>();
   const sizes = new WeakMap<object, number>();
@@ -63,7 +94,7 @@ export function enforceQueryCacheBudget(
   };
   const unsubscribe = cache.subscribe((event) => {
     const query = event.query;
-    if (!BUDGETED_ROOTS.has(String(query.queryKey[0]))) return;
+    if (!roots.has(String(query.queryKey[0]))) return;
     if (event.type === "removed") {
       forget(query);
       return;
@@ -85,18 +116,19 @@ export function enforceQueryCacheBudget(
     const data = query.state.data;
     const size =
       data !== null && typeof data === "object"
-        ? (sizes.get(data) ?? retainedDataBytes(data, maxBytes))
-        : retainedDataBytes(data, maxBytes);
+        ? (sizes.get(data) ?? measure(data))
+        : measure(data);
     if (data !== null && typeof data === "object") sizes.set(data, size);
-    if (size > maxBytes) {
+    if (size > maxBytes && !pinned(query)) {
       cache.remove(query);
       return;
     }
     inactive.set(query, size);
     bytes += size;
-    while (inactive.size > maxEntries || bytes > maxBytes) {
-      const oldest = inactive.keys().next().value;
-      if (!oldest) break;
+    if (inactive.size <= maxEntries && bytes <= maxBytes) return;
+    for (const oldest of inactive.keys()) {
+      if (inactive.size <= maxEntries && bytes <= maxBytes) break;
+      if (pinned(oldest)) continue;
       forget(oldest);
       cache.remove(oldest);
     }

@@ -5,29 +5,42 @@ import { finishManagedTransaction } from "@/lib/managed-transactions";
 import { useSettingsStore } from "@/lib/settings";
 import { useTransactionStore } from "@/lib/transactions";
 
-export function useWriteModeExpiry() {
-  const unlocked = useWriteModeStore((state) => Object.keys(state.unlockedUntil).length > 0);
+export const EXPIRY_RECHECK_MS = 60_000;
 
-  useEffect(() => {
-    if (!unlocked) return;
-    const timer = window.setInterval(() => {
-      const now = Date.now();
-      for (const [connectionId, until] of Object.entries(
-        useWriteModeStore.getState().unlockedUntil,
-      )) {
-        if (until > now) continue;
-        useWriteModeStore.getState().lock(connectionId);
-        toast.info("Schreibmodus für Produktion beendet.");
-        if (!useSettingsStore.getState().productionAutoRollback) continue;
-        for (const tx of useTransactionStore
-          .getState()
-          .transactions.filter((entry) => entry.connectionId === connectionId)) {
-          void finishManagedTransaction(tx.txId, false)
-            .then(() => toast.warning("Offene Produktions-Transaktion automatisch zurückgerollt."))
-            .catch((error) => toast.error(String(error)));
-        }
-      }
-    }, 1_000);
-    return () => window.clearInterval(timer);
-  }, [unlocked]);
+function endWriteMode(connectionId: string) {
+  if (!(connectionId in useWriteModeStore.getState().unlockedUntil)) return;
+  useWriteModeStore.getState().lock(connectionId);
+  toast.info("Schreibmodus für Produktion beendet.");
+  if (!useSettingsStore.getState().productionAutoRollback) return;
+  for (const tx of useTransactionStore
+    .getState()
+    .transactions.filter((entry) => entry.connectionId === connectionId)) {
+    void finishManagedTransaction(tx.txId, false)
+      .then(() => toast.warning("Offene Produktions-Transaktion automatisch zurückgerollt."))
+      .catch((error) => toast.error(String(error)));
+  }
+}
+
+export function scheduleWriteModeExpiry(
+  unlockedUntil: Record<string, number>,
+  expire: (connectionId: string) => void,
+): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const check = () => {
+    const now = Date.now();
+    let next = Number.POSITIVE_INFINITY;
+    for (const [connectionId, until] of Object.entries(unlockedUntil)) {
+      if (until <= now) expire(connectionId);
+      else next = Math.min(next, until - now);
+    }
+    if (next !== Number.POSITIVE_INFINITY)
+      timer = setTimeout(check, Math.min(next, EXPIRY_RECHECK_MS));
+  };
+  check();
+  return () => clearTimeout(timer);
+}
+
+export function useWriteModeExpiry() {
+  const unlockedUntil = useWriteModeStore((state) => state.unlockedUntil);
+  useEffect(() => scheduleWriteModeExpiry(unlockedUntil, endWriteMode), [unlockedUntil]);
 }

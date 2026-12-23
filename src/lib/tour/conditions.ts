@@ -23,6 +23,49 @@ export function prevTourPosition(chapterIndex: number, stepIndex: number) {
   return null;
 }
 
+const LAYOUT_CHECK_MS = 200;
+const LAYOUT_ATTRIBUTES = [
+  "class",
+  "style",
+  "hidden",
+  "open",
+  "data-state",
+  "data-tour",
+  "aria-hidden",
+];
+const LAYOUT_EVENTS = ["transitionend", "animationend", "load"] as const;
+
+function insideTourUi(node: Node) {
+  const element = node.nodeType === 1 ? (node as Element) : node.parentElement;
+  return Boolean(element?.closest("[data-tour-ui]"));
+}
+
+export function watchLayout(onChange: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const schedule = () => {
+    timer ??= setTimeout(() => {
+      timer = undefined;
+      onChange();
+    }, LAYOUT_CHECK_MS);
+  };
+  const observer = new MutationObserver((records) => {
+    if (timer === undefined && records.some((record) => !insideTourUi(record.target))) schedule();
+  });
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: LAYOUT_ATTRIBUTES,
+  });
+  for (const type of LAYOUT_EVENTS) document.addEventListener(type, schedule, true);
+  return () => {
+    clearTimeout(timer);
+    observer.disconnect();
+    for (const type of LAYOUT_EVENTS) document.removeEventListener(type, schedule, true);
+  };
+}
+
 export function selectorExists(selector: string) {
   if (typeof document === "undefined") return false;
   return Boolean(visibleElement(selector));

@@ -80,7 +80,7 @@ const unsubscribeViewRendered = router.subscribe("onRendered", finishViewLoad);
 if (import.meta.hot) import.meta.hot.dispose(unsubscribeViewLoad);
 if (import.meta.hot) import.meta.hot.dispose(unsubscribeViewRendered);
 
-const queryClient = createAppQueryClient();
+const queryClient = createAppQueryClient(() => useConnectionsStore.getState().activeId);
 const extensionHost = createExtensionHost();
 
 for (const match of router.matchRoutes(router.state.location))

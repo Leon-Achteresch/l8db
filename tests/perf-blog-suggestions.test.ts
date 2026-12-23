@@ -16,7 +16,7 @@ if (!hadStorage)
     configurable: true,
   });
 
-const { CHECK_INTERVAL, INPUT_EVENTS, isQuiet, readQuietSignals, watchQuiet } = await import(
+const { INPUT_EVENTS, isQuiet, readQuietSignals, watchQuiet } = await import(
   "../src/lib/blog-suggestions/quiet"
 );
 const { FETCH_INTERVAL, MAX_FEED_BYTES, parseBlogFeed } = await import(
@@ -160,6 +160,7 @@ test("quiet watcher keeps timers and listeners constant", async () => {
   let intervals = 0;
   let peakListeners = 0;
   let peakIntervals = 0;
+  let fire = () => {};
   const previous = {
     document: globalThis.document,
     setInterval: globalThis.setInterval,
@@ -178,12 +179,13 @@ test("quiet watcher keeps timers and listeners constant", async () => {
         listeners--;
       },
     },
-    setInterval: () => {
+    setInterval: (callback: () => void) => {
+      fire = callback;
       peakIntervals = Math.max(peakIntervals, ++intervals);
       return 1;
     },
-    clearInterval: () => {
-      intervals--;
+    clearInterval: (timer?: number) => {
+      if (timer !== undefined) intervals--;
     },
   });
   try {
@@ -192,6 +194,12 @@ test("quiet watcher keeps timers and listeners constant", async () => {
     const retainedBytes = heap() - before;
     const stop = watchQuiet(() => {});
     const active = { listeners, intervals };
+    let checksUntilIdle = 0;
+    while (intervals > 0 && checksUntilIdle < 100) {
+      setSystemTime(performance.timeOrigin + ++checksUntilIdle * 10 * 60_000);
+      fire();
+    }
+    setSystemTime(now);
     stop();
     const tick = await measureScenario(() => {
       isQuiet(readQuietSignals(now - 60_000));
@@ -202,11 +210,12 @@ test("quiet watcher keeps timers and listeners constant", async () => {
       peakListeners,
       peakIntervals,
       afterStop: { listeners, intervals },
-      checksPerHourWhileWatching: 3_600_000 / CHECK_INTERVAL,
+      checksUntilIdle,
       tick,
       retainedBytes,
     });
     expect(active).toEqual({ listeners: INPUT_EVENTS.length, intervals: 1 });
+    expect(checksUntilIdle).toBe(1);
     expect(peakListeners).toBe(INPUT_EVENTS.length);
     expect(peakIntervals).toBe(1);
     expect({ listeners, intervals }).toEqual({ listeners: 0, intervals: 0 });

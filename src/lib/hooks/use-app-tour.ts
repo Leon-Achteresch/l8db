@@ -13,6 +13,7 @@ import {
   shouldSkipStep,
   visibleElement,
   waitForSelector,
+  watchLayout,
 } from "@/lib/tour/conditions";
 import { destroySpotlight, showSpotlight } from "@/lib/tour/spotlight";
 import { useTourStore } from "@/lib/tour/store";
@@ -120,9 +121,13 @@ export function useAppTour() {
       await goToStepRoute(step, navigate);
       if (cancelled || generation.current !== token) return;
       const baseline = useConnectionsStore.getState().connections.length;
+      const waitCondition = step.wait;
       const alreadyMet =
-        Boolean(step.wait) && isWaitMet(step.wait!, baseline, false, window.location.pathname);
-      const waitingNow = Boolean(step.wait) && !alreadyMet;
+        Boolean(waitCondition) &&
+        Boolean(
+          waitCondition && isWaitMet(waitCondition, baseline, false, window.location.pathname),
+        );
+      const waitingNow = Boolean(waitCondition) && !alreadyMet;
       showSpotlight(step, waitingNow);
       if (step.target) await waitForSelector(step.target, 900);
       if (cancelled || generation.current !== token) return;
@@ -155,24 +160,29 @@ export function useAppTour() {
   useEffect(() => {
     if (!active || !waiting || minimized || detour) return;
     const { step } = currentTour();
-    if (!step?.wait) return;
+    const waitCondition = step?.wait;
+    if (!waitCondition) return;
     const baseline = useTourStore.getState().waitBaseline;
     const tick = () => {
-      const clickDone = useTourStore.getState().clickDone;
+      const tour = useTourStore.getState();
       const path = window.location.pathname;
-      if (!isWaitMet(step.wait!, baseline, clickDone, path)) return;
+      if (!tour.waiting || !isWaitMet(waitCondition, baseline, tour.clickDone, path)) return;
       useTourStore.getState().setWaiting(false, null);
       showSpotlight(step, false);
       if (useTourStore.getState().autoPilot) {
         window.setTimeout(() => advanceTour(), 400);
       }
     };
-    const unsub = useConnectionsStore.subscribe(tick);
-    const timer = window.setInterval(tick, 200);
+    const stops = [
+      useConnectionsStore.subscribe(tick),
+      useTourStore.subscribe((state, previous) => {
+        if (state.clickDone && !previous.clickDone) tick();
+      }),
+    ];
+    if (waitCondition.type === "element") stops.push(watchLayout(tick));
     tick();
     return () => {
-      unsub();
-      window.clearInterval(timer);
+      for (const stop of stops) stop();
     };
   }, [active, minimized, waiting, chapterIndex, stepIndex, pathname, detour]);
 

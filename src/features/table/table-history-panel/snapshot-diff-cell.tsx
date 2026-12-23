@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { TableDiffKind } from "@/lib/db";
 import { cn } from "@/lib/utils";
 
@@ -6,18 +7,28 @@ interface Props {
   value: string | null;
   before?: string | null;
   changed: boolean;
+  left: number;
+  width: number;
 }
 
 const NULL = <span className="italic opacity-60">NULL</span>;
 
-export function SnapshotDiffCell({ kind, value, before, changed }: Props) {
+export const SnapshotDiffCell = memo(function SnapshotDiffCell({
+  kind,
+  value,
+  before,
+  changed,
+  left,
+  width,
+}: Props) {
   return (
     <div
       className={cn(
-        "flex h-full min-w-0 flex-col justify-center px-2.5 font-mono text-xs",
+        "absolute top-0 flex h-full min-w-0 flex-col justify-center px-2.5 font-mono text-xs",
         kind === "changed" && !changed && "text-muted-foreground",
         changed && "bg-amber-500/12",
       )}
+      style={{ left, width }}
     >
       {changed ? (
         <del
@@ -41,4 +52,4 @@ export function SnapshotDiffCell({ kind, value, before, changed }: Props) {
       )}
     </div>
   );
-}
+});

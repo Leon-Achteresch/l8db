@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { Check, PanelsTopLeft, Plus, Search, Settings, Unplug, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import {
@@ -35,6 +36,10 @@ import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility"
 import { compileSearchPatterns, searchMatcher } from "@/lib/regex-search";
 import { useRegexEnabled } from "@/lib/regex-search-prefs";
 import { cn } from "@/lib/utils";
+
+const ROW_HEIGHT = 44;
+const HEADING_HEIGHT = 27;
+const LIST_PADDING = 4;
 
 interface PickerRow {
   id: string;
@@ -165,6 +170,22 @@ export function SidebarConnectionPickerPanel({
       });
   }, [activeId, baasRows, query, regexEnabled, rows]);
 
+  const groupOf = (row: PickerRow) =>
+    row.id === activeId ? "Aktuell" : row.favorite ? "Favoriten" : "Weitere";
+  const headingOf = (index: number) => {
+    const group = groupOf(visible[index]);
+    return query || (index > 0 && group === groupOf(visible[index - 1])) ? null : group;
+  };
+  const virtualizer = useVirtualizer({
+    count: visible.length,
+    getScrollElement: () => listRef.current,
+    estimateSize: (index) => (headingOf(index) ? HEADING_HEIGHT : 0) + ROW_HEIGHT,
+    getItemKey: (index) => visible[index].id,
+    overscan: 8,
+    paddingStart: LIST_PADDING,
+    paddingEnd: LIST_PADDING,
+  });
+
   useLayoutEffect(() => {
     const panel = panelRef.current;
     if (!panel) return;
@@ -181,13 +202,8 @@ export function SidebarConnectionPickerPanel({
   }, []);
 
   useEffect(() => {
-    if (!visible.length) return;
-    listRef.current
-      ?.querySelector<HTMLElement>(
-        `[data-connection-index="${Math.min(highlighted, visible.length - 1)}"]`,
-      )
-      ?.scrollIntoView({ block: "nearest" });
-  }, [highlighted, visible.length]);
+    if (visible.length) virtualizer.scrollToIndex(Math.min(highlighted, visible.length - 1));
+  }, [highlighted, visible.length, virtualizer]);
 
   function select(row: PickerRow) {
     if (isSwitching) return;
@@ -282,7 +298,7 @@ export function SidebarConnectionPickerPanel({
         ref={listRef}
         role="listbox"
         aria-label="Gespeicherte Verbindungen"
-        className="max-h-[min(40rem,calc(100dvh-12.5rem))] min-h-12 overflow-y-auto overscroll-contain py-1"
+        className="max-h-[min(40rem,calc(100dvh-12.5rem))] min-h-12 overflow-y-auto overscroll-contain"
       >
         {connections.length === 0 && baasRows.length === 0 ? (
           <FeatureEmptyState
@@ -302,84 +318,87 @@ export function SidebarConnectionPickerPanel({
         ) : visible.length === 0 ? (
           <p className="px-3 py-5 text-center text-xs text-muted-foreground">Keine Treffer</p>
         ) : (
-          visible.map((row, index) => {
-            const active = row.id === activeId;
-            const previous = visible[index - 1];
-            const group = active ? "Aktuell" : row.favorite ? "Favoriten" : "Weitere";
-            const previousGroup = previous
-              ? previous.id === activeId
-                ? "Aktuell"
-                : previous.favorite
-                  ? "Favoriten"
-                  : "Weitere"
-              : null;
-            return (
-              <div key={row.id}>
-                {!query && group !== previousGroup && (
-                  <div className="px-3 pb-1 pt-2 text-[10px] font-medium text-muted-foreground">
-                    {group}
-                  </div>
-                )}
-                <button
-                  id={`${listId}-${index}`}
-                  data-connection-index={index}
-                  type="button"
-                  role="option"
-                  aria-selected={active}
-                  disabled={isSwitching}
-                  onMouseEnter={() => setHighlighted(index)}
-                  onClick={() => select(row)}
-                  className={cn(
-                    "flex h-11 w-full min-w-0 items-center gap-2 px-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50",
-                    index === highlighted
-                      ? "bg-primary/9"
-                      : active
-                        ? "bg-primary/[0.06]"
-                        : "hover:bg-muted/60",
-                  )}
+          <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
+            {virtualizer.getVirtualItems().map(({ index, key, start }) => {
+              const row = visible[index];
+              const active = row.id === activeId;
+              const heading = headingOf(index);
+              return (
+                <div
+                  key={key}
+                  ref={virtualizer.measureElement}
+                  data-index={index}
+                  className="absolute inset-x-0 top-0"
+                  style={{ transform: `translateY(${start}px)` }}
                 >
-                  <span className="relative grid size-7 shrink-0 place-items-center rounded-md bg-muted/60">
-                    <ProviderLogo
-                      providerId={row.providerId}
-                      kind={row.connection?.kind}
-                      className="size-4"
-                    />
-                    {row.connection && (
-                      <ConnectionStatusIndicator
-                        connectionId={row.connection.id}
-                        className="absolute -bottom-0.5 -right-0.5 rounded-full bg-background"
-                      />
+                  {heading && (
+                    <div className="px-3 pb-1 pt-2 text-[10px] font-medium text-muted-foreground">
+                      {heading}
+                    </div>
+                  )}
+                  <button
+                    id={`${listId}-${index}`}
+                    data-connection-index={index}
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    aria-posinset={index + 1}
+                    aria-setsize={visible.length}
+                    disabled={isSwitching}
+                    onMouseEnter={() => setHighlighted(index)}
+                    onClick={() => select(row)}
+                    className={cn(
+                      "flex h-11 w-full min-w-0 items-center gap-2 px-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50",
+                      index === highlighted
+                        ? "bg-primary/9"
+                        : active
+                          ? "bg-primary/[0.06]"
+                          : "hover:bg-muted/60",
                     )}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex min-w-0 items-center gap-1">
-                      <span className="truncate text-xs font-medium">{row.name}</span>
-                      {row.connection?.tags?.[0] && (
-                        <span
-                          className="max-w-16 shrink-0 truncate rounded px-1 font-mono text-[10px] text-white"
-                          style={{ backgroundColor: row.connection.tags[0].color }}
-                        >
-                          {row.connection.tags[0].name}
-                        </span>
+                  >
+                    <span className="relative grid size-7 shrink-0 place-items-center rounded-md bg-muted/60">
+                      <ProviderLogo
+                        providerId={row.providerId}
+                        kind={row.connection?.kind}
+                        className="size-4"
+                      />
+                      {row.connection && (
+                        <ConnectionStatusIndicator
+                          connectionId={row.connection.id}
+                          className="absolute -bottom-0.5 -right-0.5 rounded-full bg-background"
+                        />
                       )}
                     </span>
-                    <span className="block truncate font-mono text-[10px] text-muted-foreground">
-                      {row.detail || row.groupLabel}
+                    <span className="min-w-0 flex-1">
+                      <span className="flex min-w-0 items-center gap-1">
+                        <span className="truncate text-xs font-medium">{row.name}</span>
+                        {row.connection?.tags?.[0] && (
+                          <span
+                            className="max-w-16 shrink-0 truncate rounded px-1 font-mono text-[10px] text-white"
+                            style={{ backgroundColor: row.connection.tags[0].color }}
+                          >
+                            {row.connection.tags[0].name}
+                          </span>
+                        )}
+                      </span>
+                      <span className="block truncate font-mono text-[10px] text-muted-foreground">
+                        {row.detail || row.groupLabel}
+                      </span>
                     </span>
-                  </span>
-                  {busyId === row.id ? (
-                    <Spinner className="size-3.5 shrink-0" />
-                  ) : index < 3 ? (
-                    <kbd className="shrink-0 rounded border px-1 font-mono text-[10px] text-muted-foreground">
-                      {index + 1}
-                    </kbd>
-                  ) : active ? (
-                    <Check className="size-3.5 shrink-0 text-primary" />
-                  ) : null}
-                </button>
-              </div>
-            );
-          })
+                    {busyId === row.id ? (
+                      <Spinner className="size-3.5 shrink-0" />
+                    ) : index < 3 ? (
+                      <kbd className="shrink-0 rounded border px-1 font-mono text-[10px] text-muted-foreground">
+                        {index + 1}
+                      </kbd>
+                    ) : active ? (
+                      <Check className="size-3.5 shrink-0 text-primary" />
+                    ) : null}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
         )}
       </div>
       <div className="border-t border-border/70 px-1 py-1">

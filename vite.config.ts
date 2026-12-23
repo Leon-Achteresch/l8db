@@ -15,6 +15,7 @@ const RADIX_BARREL = /radix-ui[\\/]dist[\\/]index\.mjs$/;
 const RADIX_PKG = /@radix-ui[\\/+]react-([a-z0-9-]+)(?:@|[\\/])/;
 const REACT_CORE =
   /node_modules[\\/](?:\.bun[\\/][^\\/]+[\\/]node_modules[\\/])?(?:react|react-dom|scheduler|@tanstack[\\/][^\\/]+|zustand|use-sync-external-store)[\\/]/;
+const TAILWIND_SIBLINGS = /:where\(((?:\\.|[^(),\\])+)>:not\(:last-child\)\)/g;
 const startupModules = new Set<string>();
 const backgroundModules = new Set<string>();
 
@@ -57,6 +58,20 @@ export default defineConfig(async () => ({
           if (scoped === css)
             throw new Error(`Tailwind property fallback not found in ${asset.fileName}`);
           asset.source = scoped;
+        }
+      },
+    } satisfies Plugin,
+    {
+      name: "tailwind-sibling-selectors",
+      apply: "build",
+      enforce: "post",
+      generateBundle(_, bundle) {
+        for (const asset of Object.values(bundle)) {
+          if (asset.type !== "asset" || !asset.fileName.endsWith(".css")) continue;
+          asset.source = String(asset.source).replace(
+            TAILWIND_SIBLINGS,
+            ":where($1)>:where(:not(:last-child))",
+          );
         }
       },
     } satisfies Plugin,

@@ -1,7 +1,11 @@
-import type { CSSProperties } from "react";
+import { type CSSProperties, memo } from "react";
 import type { AgentCodeLineProps } from "./shared";
 
-export function AgentCodeLine({ code, tokens, className }: AgentCodeLineProps) {
+export const AgentCodeLine = memo(function AgentCodeLine({
+  code,
+  tokens,
+  className,
+}: AgentCodeLineProps) {
   return (
     <span className={className}>
       {tokens
@@ -22,4 +26,4 @@ export function AgentCodeLine({ code, tokens, className }: AgentCodeLineProps) {
         : code}
     </span>
   );
-}
+});

@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
-import { visibleElement } from "@/lib/tour/conditions";
+import { visibleElement, watchLayout } from "@/lib/tour/conditions";
 import type { Rect } from "@/lib/tour/placement";
-
-export const TOUR_TARGET_POLL_MS = 400;
 
 function same(previous: Rect | null, next: DOMRect) {
   return (
@@ -63,12 +61,10 @@ export function useTourTarget(selector: string | null): Rect | null {
     measure();
     window.addEventListener("resize", schedule);
     document.addEventListener("scroll", schedule, { capture: true, passive: true });
-    const timer = window.setInterval(() => {
-      if (!document.hidden) schedule();
-    }, TOUR_TARGET_POLL_MS);
+    const stopLayout = watchLayout(schedule);
     return () => {
       if (frame) window.cancelAnimationFrame(frame);
-      window.clearInterval(timer);
+      stopLayout();
       resize?.disconnect();
       window.removeEventListener("resize", schedule);
       document.removeEventListener("scroll", schedule, { capture: true });

@@ -7,6 +7,7 @@ import { recapYear } from "@/lib/discovery/recap/model";
 import { recordRecapActivity, useRecapStore } from "@/lib/discovery/recap/store";
 import { useSurfaceSlot } from "@/lib/discovery/team-tips/use-surface-slot";
 import { onFeatureUsed } from "@/lib/discovery/usage";
+import { HOUR_MS, useNow } from "@/lib/hooks/use-now";
 import { useSettingsStore } from "@/lib/settings";
 
 export function RecapHost() {
@@ -14,13 +15,8 @@ export function RecapHost() {
   const statsEnabled = useSettingsStore((state) => state.localUsageStats);
   const offeredYear = useRecapStore((state) => state.offeredYear);
   const markOffered = useRecapStore((state) => state.markOffered);
-  const [year, setYear] = useState(() => recapYear());
+  const year = recapYear(new Date(useNow(HOUR_MS)));
   const [showing, setShowing] = useState(false);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setYear(recapYear()), 60 * 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   useEffect(() => {
     if (!statsEnabled) return;

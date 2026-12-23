@@ -334,6 +334,35 @@ interface StagedIndex {
 
 const indexes = new WeakMap<StagedTable, StagedIndex>();
 
+interface StagedOverlay {
+  source: Record<string, unknown> | null;
+  failed: boolean;
+  row: Record<string, unknown>;
+}
+
+const overlays = new WeakMap<StagedChange, StagedOverlay>();
+
+function overlayRow(
+  change: StagedChange,
+  source: Record<string, unknown> | null,
+  failed: boolean,
+): Record<string, unknown> {
+  const cached = overlays.get(change);
+  if (cached && cached.source === source && cached.failed === failed) return cached.row;
+  const values =
+    change.type === "update" ? change.updates : change.type === "insert" ? change.values : null;
+  const row: Record<string, unknown> = { ...source, ...values };
+  if (change.type === "insert") row.__ctid__ = `${STAGED_ROW_PREFIX}${change.id}`;
+  marks.set(row, {
+    type: change.type,
+    changeId: change.id,
+    columns: values && new Set(Object.keys(values)),
+    failed,
+  });
+  overlays.set(change, { source, failed, row });
+  return row;
+}
+
 function indexOf(entry: StagedTable): StagedIndex {
   let index = indexes.get(entry);
   if (index) return index;
@@ -344,14 +373,7 @@ function indexOf(entry: StagedTable): StagedIndex {
       byCtid.set(change.ctid, change);
       continue;
     }
-    const row = { ...change.values, __ctid__: `${STAGED_ROW_PREFIX}${change.id}` };
-    marks.set(row, {
-      type: "insert",
-      changeId: change.id,
-      columns: new Set(Object.keys(change.values)),
-      failed: entry.failedId === change.id,
-    });
-    inserts.push(row);
+    inserts.push(overlayRow(change, null, entry.failedId === change.id));
   }
   index = { byCtid, inserts };
   indexes.set(entry, index);
@@ -371,14 +393,7 @@ export function overlayStagedRows(
     const change = byCtid.size ? byCtid.get(row.__ctid__ as string) : undefined;
     if (!change || change.type === "insert") continue;
     out ??= rows.slice();
-    const next = change.type === "update" ? { ...row, ...change.updates } : { ...row };
-    marks.set(next, {
-      type: change.type,
-      changeId: change.id,
-      columns: change.type === "update" ? new Set(Object.keys(change.updates)) : null,
-      failed: entry.failedId === change.id,
-    });
-    out[i] = next;
+    out[i] = overlayRow(change, row, entry.failedId === change.id);
   }
   if (withInserts && inserts.length) return [...inserts, ...(out ?? rows)];
   return out ?? rows;

@@ -118,3 +118,19 @@ test.skipIf(!process.env.L8DB_PERF_BROWSER)(
     );
   },
 );
+
+test.skipIf(!process.env.L8DB_PERF_BROWSER)(
+  "Tailwind sibling utilities can be rejected by ancestor instead of matching every element",
+  async () => {
+    const assets = resolve(import.meta.dir, "../dist/assets");
+    const files = (await readdir(assets)).filter((name) => name.endsWith(".css"));
+    let siblings = 0;
+    for (const name of files) {
+      const css = await readFile(resolve(assets, name), "utf8");
+      expect(css.match(/:where\([^()]*>:not\(:last-child\)\)/g) ?? []).toEqual([]);
+      siblings += css.split(">:where(:not(:last-child))").length - 1;
+    }
+    expect(siblings).toBeGreaterThan(20);
+    console.log(`${siblings} sibling utilities with an ancestor key`);
+  },
+);

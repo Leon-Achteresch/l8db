@@ -1,6 +1,6 @@
 import { ChevronRight, CircleStop, ListChecks, LoaderCircle } from "lucide-react";
-import { useEffect, useState } from "react";
 import { duration } from "@/lib/ai/duration";
+import { useNow } from "@/lib/automation/use-now";
 import { cn } from "@/lib/utils";
 import { ThinkingShimmer } from "./beui/agents/loading-states";
 
@@ -21,12 +21,7 @@ export function AiTurnHeader({
   open?: boolean;
   onToggle?: () => void;
 }) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!streaming) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [streaming]);
+  const now = useNow(1000, streaming);
   const elapsed = startedAt ? Math.floor((now - startedAt) / 1000) * 1000 : 0;
   const count = steps === 1 ? "1 Schritt" : `${steps} Schritte`;
   const label = streaming

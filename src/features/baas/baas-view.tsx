@@ -1,13 +1,24 @@
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { scrollBehavior } from "@/lib/scroll-behavior";
-import { AppwriteView } from "./appwrite-view";
-import { ConvexView } from "./convex-view";
-import { FirebaseView } from "./firebase-view";
-import { PocketBaseView } from "./pocketbase-view";
-import { SupabaseView } from "./supabase-view";
+
+const AppwriteView = lazy(() =>
+  import("./appwrite-view").then((module) => ({ default: module.AppwriteView })),
+);
+const ConvexView = lazy(() =>
+  import("./convex-view").then((module) => ({ default: module.ConvexView })),
+);
+const FirebaseView = lazy(() =>
+  import("./firebase-view").then((module) => ({ default: module.FirebaseView })),
+);
+const PocketBaseView = lazy(() =>
+  import("./pocketbase-view").then((module) => ({ default: module.PocketBaseView })),
+);
+const SupabaseView = lazy(() =>
+  import("./supabase-view").then((module) => ({ default: module.SupabaseView })),
+);
 
 const route = getRouteApi("/baas");
 
@@ -35,17 +46,19 @@ export function BaasView() {
           </Link>
         </Button>
       </div>
-      {provider === "supabase" ? (
-        <SupabaseView key={id} initialId={id} />
-      ) : provider === "appwrite" ? (
-        <AppwriteView key={id} initialId={id} />
-      ) : provider === "pocketbase" ? (
-        <PocketBaseView key={id} initialId={id} />
-      ) : provider === "convex" ? (
-        <ConvexView key={id} initialId={id} />
-      ) : (
-        <FirebaseView key={id} initialId={id} />
-      )}
+      <Suspense fallback={null}>
+        {provider === "supabase" ? (
+          <SupabaseView key={id} initialId={id} />
+        ) : provider === "appwrite" ? (
+          <AppwriteView key={id} initialId={id} />
+        ) : provider === "pocketbase" ? (
+          <PocketBaseView key={id} initialId={id} />
+        ) : provider === "convex" ? (
+          <ConvexView key={id} initialId={id} />
+        ) : (
+          <FirebaseView key={id} initialId={id} />
+        )}
+      </Suspense>
     </main>
   );
 }

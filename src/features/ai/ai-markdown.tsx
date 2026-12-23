@@ -1,7 +1,10 @@
-import { Markdown } from "@/components/markdown";
+import { memo } from "react";
+import { Markdown as MarkdownText } from "@/components/markdown";
 import { parseAiMarkdownTables } from "@/lib/ai/markdown-tables";
 
-export function AiMarkdown({ source }: { source: string }) {
+const Markdown = memo(MarkdownText);
+
+export const AiMarkdown = memo(function AiMarkdown({ source }: { source: string }) {
   return parseAiMarkdownTables(source).map((block) =>
     block.type === "markdown" ? (
       <Markdown key={block.id} source={block.text} className="text-sm text-foreground" />
@@ -41,4 +44,4 @@ export function AiMarkdown({ source }: { source: string }) {
       </div>
     ),
   );
-}
+});

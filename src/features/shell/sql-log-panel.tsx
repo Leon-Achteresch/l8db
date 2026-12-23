@@ -4,6 +4,7 @@ import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { subscribeSharedNow } from "@/lib/automation/use-now";
 import { copyText } from "@/lib/clipboard";
 import { clearSqlLog, configureSqlLog, readSqlLog, type SqlLogEntry } from "@/lib/db/sql-log";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
@@ -18,6 +19,22 @@ const asText = (entry: SqlLogEntry) =>
     entry.rows === null ? "" : ` ${entry.rows} ${entry.rows === 1 ? "Zeile" : "Zeilen"}`
   }${entry.error ? ` FEHLER: ${entry.error.split("\n")[0]}` : ""}\n${entry.sql};`;
 
+export function newestMatches(entries: SqlLogEntry[], filter: string): SqlLogEntry[] {
+  const needle = filter.trim().toLowerCase();
+  const matches: SqlLogEntry[] = [];
+  for (let index = entries.length - 1; index >= 0 && matches.length < SHOWN; index--) {
+    const entry = entries[index];
+    if (
+      !needle ||
+      entry.sql.toLowerCase().includes(needle) ||
+      entry.source.toLowerCase().includes(needle) ||
+      (entry.error ?? "").toLowerCase().includes(needle)
+    )
+      matches.push(entry);
+  }
+  return matches;
+}
+
 export function SqlLogPanel() {
   const [enabled, setEnabled] = useState(false);
   const [entries, setEntries] = useState<SqlLogEntry[]>([]);
@@ -28,7 +45,6 @@ export function SqlLogPanel() {
   useEffect(() => {
     let alive = true;
     const poll = async () => {
-      if (document.hidden) return;
       const page = await readSqlLog(last.current).catch(() => null);
       if (!alive || !page) return;
       setEnabled(page.enabled);
@@ -37,29 +53,27 @@ export function SqlLogPanel() {
       setEntries((current) => [...current, ...page.entries].slice(-KEEP));
     };
     void poll();
-    const timer = setInterval(() => void poll(), 1000);
+    const refresh = () => void poll();
+    if (enabled) {
+      const stop = subscribeSharedNow(1000, refresh);
+      return () => {
+        alive = false;
+        stop();
+      };
+    }
+    window.addEventListener("focus", refresh);
     return () => {
       alive = false;
-      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
     };
-  }, []);
+  }, [enabled]);
 
-  const matching = useMemo(() => {
-    const needle = filter.trim().toLowerCase();
-    const list = needle
-      ? entries.filter(
-          (e) =>
-            e.sql.toLowerCase().includes(needle) ||
-            e.source.toLowerCase().includes(needle) ||
-            (e.error ?? "").toLowerCase().includes(needle),
-        )
-      : entries;
-    return list.slice(-SHOWN).reverse();
-  }, [entries, filter]);
+  const matching = useMemo(() => newestMatches(entries, filter), [entries, filter]);
 
   const toggle = (value: boolean) => {
-    setEnabled(value);
-    configureSqlLog(value).catch((error) => toast.error(String(error)));
+    configureSqlLog(value)
+      .then(() => setEnabled(value))
+      .catch((error) => toast.error(String(error)));
   };
 
   const clear = () => {

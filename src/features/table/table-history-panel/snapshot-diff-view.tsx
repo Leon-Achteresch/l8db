@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/select";
 import type { TableDiffKind, TableSnapshotMeta } from "@/lib/db";
 import { useActiveMasks } from "@/lib/masking-display";
-import { CURRENT_STATE, maskDiffRows, snapshotTime } from "@/lib/table-history";
+import { CURRENT_STATE, diffRowMask, snapshotTime } from "@/lib/table-history";
 import { cn } from "@/lib/utils";
 import { SnapshotDiffGrid } from "./snapshot-diff-grid";
 import type { TableComparison } from "./use-table-history";
@@ -36,10 +36,11 @@ export function SnapshotDiffView({ base, snapshots, comparison, onCompare, onOpe
   const [opening, setOpening] = useState(false);
   const names = useMemo(() => diff.columns.map((column) => column.name), [diff]);
   const { active: masks } = useActiveMasks(names);
-  const rows = useMemo(() => {
-    const masked = maskDiffRows(diff, masks);
-    return filter ? masked.filter((row) => row.kind === filter) : masked;
-  }, [diff, masks, filter]);
+  const maskRow = useMemo(() => diffRowMask(diff, masks), [diff, masks]);
+  const rows = useMemo(
+    () => (filter ? diff.rows.filter((row) => row.kind === filter) : diff.rows),
+    [diff, filter],
+  );
   const total = diff.counts.added + diff.counts.changed + diff.counts.removed;
   const format = (value: number) => value.toLocaleString("de-DE");
   const matching = filter ? diff.counts[filter] : total;
@@ -127,7 +128,7 @@ export function SnapshotDiffView({ base, snapshots, comparison, onCompare, onOpe
         </ul>
       ) : null}
       {rows.length ? (
-        <SnapshotDiffGrid key={filter ?? "all"} diff={diff} rows={rows} />
+        <SnapshotDiffGrid key={filter ?? "all"} diff={diff} rows={rows} maskRow={maskRow} />
       ) : (
         <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
           Keine Unterschiede
