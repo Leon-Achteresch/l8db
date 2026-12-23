@@ -974,3 +974,63 @@ async fn workspace_get_numeric_ids_keep_their_text_and_offsets_still_paginate() 
     assert_eq!(page["items"][0]["connectionId"], id);
     assert_eq!(page["more"], false);
 }
+
+#[tokio::test]
+async fn workspace_query_rows_are_moved_into_the_response() {
+    use crate::db::row_path_perf_tests::thread_allocations;
+    let lab = Lab::start(true).await;
+    let id = lab.connection(false).await;
+    let columns = (0..20)
+        .map(|n| format!("'value {n} ' || i AS column_{n}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let sql = format!("WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i + 1 FROM s WHERE i < 1000) SELECT {columns} FROM s");
+    let commits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    {
+        let counter = commits.clone();
+        let mut db = lab.state.db.lock().unwrap();
+        db.execute_batch("WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i + 1 FROM s WHERE i < 50000) INSERT INTO logs(actor,action,outcome,created) SELECT 'admin@example.test','query.execute','ok',i FROM s").unwrap();
+        db.commit_hook(Some(move || {
+            counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            false
+        }))
+        .unwrap();
+    }
+    let mut allocations = u64::MAX;
+    let mut times = Vec::new();
+    for _ in 0..5 {
+        let before = thread_allocations();
+        let started = Instant::now();
+        let result = lab
+            .request(
+                &lab.admin,
+                "POST",
+                &format!("connections/{id}/query"),
+                json!({"sql":sql,"maxRows":1000}),
+            )
+            .await
+            .unwrap();
+        times.push(started.elapsed());
+        allocations = allocations.min(thread_allocations() - before);
+        assert_eq!(result["rows"].as_array().unwrap().len(), 1000);
+        assert_eq!(result["rows"][999]["column_19"], "value 19 1000");
+        assert_eq!(result["truncated"], false);
+    }
+    times.sort();
+    println!(
+        "Workspace-Abfrage 1000 x 20: median {:?}, p95 {:?}, {allocations} Allokationen",
+        times[2], times[4]
+    );
+    let kept: i64 = lab
+        .state
+        .db
+        .lock()
+        .unwrap()
+        .query_row("SELECT count(*) FROM logs", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(kept, 50_000);
+    let commits = commits.load(std::sync::atomic::Ordering::Relaxed);
+    println!("Commits für 5 protokollierte Abfragen: {commits}");
+    assert_eq!(commits, 5);
+    assert!(allocations < 75_000, "{allocations}");
+}

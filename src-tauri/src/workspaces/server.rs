@@ -2,6 +2,7 @@ use super::{crypto, login::LoginLimits, model::*};
 use crate::db::{
     self,
     execution::{self, ExecutionOptions},
+    json_stream::json_len,
     pool::{create_pool_state, PoolState},
     DatabaseKind,
 };
@@ -253,15 +254,17 @@ impl ServerState {
         connection: Option<&str>,
         outcome: &str,
     ) -> Result<(), ApiError> {
-        let db = self.locked()?;
-        db.execute(
+        let mut db = self.locked()?;
+        let tx = db.transaction()?;
+        tx.execute(
             "INSERT INTO logs(actor,action,connection_id,outcome,created) VALUES(?1,?2,?3,?4,?5)",
             params![user.email, action, connection, outcome, now()],
         )?;
-        db.execute(
+        tx.execute(
             "DELETE FROM logs WHERE id <= (SELECT COALESCE(MAX(id),0)-?1 FROM logs)",
             [MAX_LOG_ROWS],
         )?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -1240,8 +1243,10 @@ async fn execute_query(
         result.rows.truncate(maximum);
         result.truncated = true;
     }
-    let value = serde_json::to_value(result).map_err(|_| denied())?;
-    if serde_json::to_vec(&value).map_err(|_| denied())?.len() > MAX_RESULT_BYTES {
+    let rows = std::mem::take(&mut result.rows);
+    let mut value = serde_json::to_value(result).map_err(|_| denied())?;
+    value["rows"] = Value::Array(rows);
+    if json_len(&value).map_err(|_| denied())? > MAX_RESULT_BYTES {
         return Err(
             "Ergebnis überschreitet 4 MB. Bitte Spalten und Zeilen in SQL einschränken."
                 .to_string()
@@ -1339,7 +1344,7 @@ async fn metadata(
             ),
             _ => return Err("Unbekannte Metadatenoperation.".to_string()),
         };
-        if serde_json::to_vec(&value).map_err(|e| e.to_string())?.len() > MAX_RESULT_BYTES {
+        if json_len(&value)? > MAX_RESULT_BYTES {
             return Err(
                 "Metadaten überschreiten 4 MB. Bitte Schema oder Tabelle eingrenzen.".into(),
             );
