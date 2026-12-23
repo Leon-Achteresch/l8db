@@ -1,7 +1,7 @@
 use std::any::Any;
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
 
 use bb8::Pool;
 use bb8_postgres::PostgresConnectionManager;
@@ -24,11 +24,14 @@ struct PoolSlot {
     warmup: Mutex<()>,
 }
 
+type PoolKey = (String, PoolUse, u64, u16);
 type PoolEntry = Arc<PoolSlot>;
+type PoolMap = HashMap<PoolKey, PoolEntry>;
 type SharedEntry = Arc<OnceCell<Arc<dyn Any + Send + Sync>>>;
 
 pub struct PoolManager {
-    pools: RwLock<HashMap<(String, PoolUse, u64, u16), PoolEntry>>,
+    pools: Arc<RwLock<PoolMap>>,
+    pool_idle: Duration,
     shared: RwLock<HashMap<String, SharedEntry>>,
     ports: std::sync::Mutex<HashMap<u16, HashSet<String>>>,
     sources: std::sync::Mutex<HashMap<String, HashSet<String>>>,
@@ -57,6 +60,35 @@ fn remember(index: &std::sync::Mutex<HashMap<String, HashSet<String>>>, at: Stri
     }
 }
 
+async fn retire_when_empty(
+    pools: Weak<RwLock<PoolMap>>,
+    key: PoolKey,
+    slot: Weak<PoolSlot>,
+    idle: Duration,
+) {
+    loop {
+        tokio::time::sleep(idle).await;
+        let (Some(pools), Some(slot)) = (pools.upgrade(), slot.upgrade()) else {
+            break;
+        };
+        let mut pools = pools.write().await;
+        let empty = slot
+            .pool
+            .get()
+            .is_some_and(|pool| pool.state().connections == 0);
+        let only_cached = Arc::strong_count(&slot) == 2;
+        if empty
+            && only_cached
+            && pools
+                .get(&key)
+                .is_some_and(|entry| Arc::ptr_eq(entry, &slot))
+        {
+            pools.remove(&key);
+            break;
+        }
+    }
+}
+
 impl Default for PoolManager {
     fn default() -> Self {
         Self::new()
@@ -66,7 +98,8 @@ impl Default for PoolManager {
 impl PoolManager {
     pub fn new() -> Self {
         Self {
-            pools: RwLock::new(HashMap::new()),
+            pools: Arc::default(),
+            pool_idle: POOL_IDLE,
             shared: RwLock::new(HashMap::new()),
             ports: std::sync::Mutex::new(HashMap::new()),
             sources: std::sync::Mutex::new(HashMap::new()),
@@ -142,7 +175,7 @@ impl PoolManager {
                 pools.retain(|(key, _, entry_secs, entry_port), _| {
                     key != connection_key || (*entry_secs == secs && *entry_port == transport_port)
                 });
-                pools.entry(lookup).or_default().clone()
+                pools.entry(lookup.clone()).or_default().clone()
             }
         };
         let pool = entry
@@ -153,10 +186,19 @@ impl PoolManager {
                     .max_size(if pool_use == PoolUse::Query { 8 } else { 4 })
                     .min_idle(Some(0))
                     .connection_timeout(timeout)
-                    .idle_timeout(Some(Duration::from_secs(60)))
+                    .idle_timeout(Some(self.pool_idle))
+                    .reaper_rate(self.pool_idle / 2)
                     .build(manager)
                     .await
                     .map_err(|e| format!("Connection Pool konnte nicht erstellt werden: {e}"))
+                    .inspect(|_| {
+                        tokio::spawn(retire_when_empty(
+                            Arc::downgrade(&self.pools),
+                            lookup,
+                            Arc::downgrade(&entry),
+                            self.pool_idle,
+                        ));
+                    })
             })
             .await?
             .clone();
@@ -281,18 +323,74 @@ impl PoolManager {
     }
 }
 
+const POOL_IDLE: Duration = Duration::from_secs(60);
 pub const IDLE_CHECK_AFTER: Duration = Duration::from_secs(30);
+const BLOCKING_IDLE: Duration = Duration::from_secs(300);
+
+struct IdleConnections<T> {
+    connections: Vec<(T, Instant)>,
+    sweeping: bool,
+}
 
 pub struct BlockingPool<T> {
     permits: tokio::sync::Semaphore,
-    idle: std::sync::Mutex<Vec<(T, std::time::Instant)>>,
+    idle: Arc<SharedIdle<T>>,
+    keep_idle: Duration,
+}
+
+impl<T> IdleConnections<T> {
+    fn take_expired(&mut self, keep_idle: Duration) -> (Vec<(T, Instant)>, Option<Duration>) {
+        let surplus = self.connections.len().saturating_sub(1);
+        let count = self.connections[..surplus]
+            .iter()
+            .take_while(|(_, last_used)| last_used.elapsed() >= keep_idle)
+            .count();
+        let expired = self.connections.drain(..count).collect();
+        let next = (self.connections.len() > 1)
+            .then(|| keep_idle.saturating_sub(self.connections[0].1.elapsed()));
+        self.sweeping = next.is_some();
+        (expired, next)
+    }
+}
+
+type SharedIdle<T> = std::sync::Mutex<IdleConnections<T>>;
+
+fn close_expired<T>(idle: &SharedIdle<T>, keep_idle: Duration) -> Option<Duration> {
+    let (expired, next) = idle
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .take_expired(keep_idle);
+    drop(expired);
+    next
+}
+
+async fn sweep_idle<T: Send + 'static>(idle: Weak<SharedIdle<T>>, keep_idle: Duration) {
+    let mut wait = Some(keep_idle);
+    while let Some(left) = wait {
+        tokio::time::sleep(left).await;
+        let Some(idle) = idle.upgrade() else {
+            break;
+        };
+        let closing = tokio::task::spawn_blocking(move || close_expired(&idle, keep_idle));
+        wait = match closing.await {
+            Ok(next) => next,
+            Err(error) => {
+                log::warn!("idle connections not closed: {error}");
+                None
+            }
+        };
+    }
 }
 
 impl<T: Send + 'static> BlockingPool<T> {
     pub fn new(capacity: usize) -> Self {
         Self {
             permits: tokio::sync::Semaphore::new(capacity),
-            idle: std::sync::Mutex::new(Vec::with_capacity(capacity)),
+            idle: Arc::new(std::sync::Mutex::new(IdleConnections {
+                connections: Vec::with_capacity(capacity),
+                sweeping: false,
+            })),
+            keep_idle: BLOCKING_IDLE,
         }
     }
 
@@ -313,6 +411,7 @@ impl<T: Send + 'static> BlockingPool<T> {
             .idle
             .lock()
             .map_err(|_| "Verbindungspool blockiert".to_string())?
+            .connections
             .pop();
         let idle = match idle {
             Some((conn, last_used)) if last_used.elapsed() > IDLE_CHECK_AFTER => {
@@ -335,7 +434,11 @@ impl<T: Send + 'static> BlockingPool<T> {
         .map_err(|e| format!("Datenbank-Task fehlgeschlagen: {e}"))?;
         if result.is_ok() {
             if let Ok(mut idle) = self.idle.lock() {
-                idle.push((conn, std::time::Instant::now()));
+                idle.connections.push((conn, Instant::now()));
+                if idle.connections.len() > 1 && !idle.sweeping {
+                    idle.sweeping = true;
+                    tokio::spawn(sweep_idle(Arc::downgrade(&self.idle), self.keep_idle));
+                }
             }
         }
         result
@@ -448,7 +551,7 @@ mod tests {
         let key = super::super::connection::connection_key(&urls[0], None);
         let mut hot = Vec::new();
         for _ in 0..200 {
-            let started = std::time::Instant::now();
+            let started = Instant::now();
             for _ in 0..100 {
                 pools.track(&urls[0], &key);
             }
@@ -457,7 +560,7 @@ mod tests {
         assert_eq!(pools.ports.lock().unwrap().len(), 500);
         let mut closes = Vec::new();
         for port in 40_000..40_500u16 {
-            let started = std::time::Instant::now();
+            let started = Instant::now();
             pools.remove_port(port).await;
             closes.push(started.elapsed().as_secs_f64() * 1000.0);
         }
@@ -520,7 +623,7 @@ mod tests {
             .await
             .unwrap();
         if let Ok(mut idle) = pool.idle.lock() {
-            idle[0].1 = std::time::Instant::now() - IDLE_CHECK_AFTER * 2;
+            idle.connections[0].1 = Instant::now() - IDLE_CHECK_AFTER * 2;
         }
         let seen = pool
             .run(|| async { Ok(2) }, |_| false, |c| Ok::<usize, String>(*c))
@@ -534,6 +637,153 @@ mod tests {
         assert_eq!(reused, 2);
     }
 
+    async fn wait_until(limit: Duration, mut done: impl FnMut() -> bool) {
+        let started = Instant::now();
+        while !done() {
+            assert!(started.elapsed() < limit, "condition not reached");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn blocking_pool_closes_surplus_idle_connections_and_keeps_one_warm() {
+        struct Session(Arc<AtomicUsize>);
+        impl Drop for Session {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        const SESSIONS: usize = 3;
+        let pool = Arc::new(BlockingPool::<Session> {
+            keep_idle: Duration::from_millis(300),
+            ..BlockingPool::new(SESSIONS)
+        });
+        let opened = Arc::new(AtomicUsize::new(0));
+        let closed = Arc::new(AtomicUsize::new(0));
+        let query = |millis: u64| {
+            let (pool, opened, closed) = (pool.clone(), opened.clone(), closed.clone());
+            async move {
+                pool.run(
+                    || async {
+                        opened.fetch_add(1, Ordering::SeqCst);
+                        Ok(Session(closed))
+                    },
+                    |_| true,
+                    move |_| {
+                        std::thread::sleep(Duration::from_millis(millis));
+                        Ok(())
+                    },
+                )
+                .await
+            }
+        };
+        let idle_tasks = || {
+            tokio::runtime::Handle::current()
+                .metrics()
+                .num_alive_tasks()
+        };
+        let (a, b, c) = tokio::join!(query(50), query(50), query(50));
+        a.and(b).and(c).unwrap();
+        assert_eq!(opened.load(Ordering::SeqCst), SESSIONS);
+        assert_eq!(closed.load(Ordering::SeqCst), 0);
+        assert_eq!(idle_tasks(), 1);
+        wait_until(Duration::from_secs(5), || idle_tasks() == 0).await;
+        assert_eq!(closed.load(Ordering::SeqCst), SESSIONS - 1);
+        assert_eq!(pool.idle.lock().unwrap().connections.len(), 1);
+        query(0).await.unwrap();
+        assert_eq!(opened.load(Ordering::SeqCst), SESSIONS);
+        assert_eq!(idle_tasks(), 0);
+        assert_eq!(BlockingPool::<Session>::new(1).keep_idle, BLOCKING_IDLE);
+    }
+
+    async fn handshake_server() -> u16 {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut client, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut buffer = [0u8; 1024];
+                    let mut reply: &[u8] = b"R\0\0\0\x08\0\0\0\0Z\0\0\0\x05I";
+                    while matches!(client.read(&mut buffer).await, Ok(1..)) {
+                        if buffer[0] == b'X' || client.write_all(reply).await.is_err() {
+                            break;
+                        }
+                        reply = b"I\0\0\0\x04Z\0\0\0\x05I";
+                    }
+                });
+            }
+        });
+        port
+    }
+
+    #[tokio::test]
+    async fn unused_pools_leave_no_timers_behind_and_used_ones_stay() {
+        const CONNECTIONS: usize = 20;
+        let port = handshake_server().await;
+        let config: tokio_postgres::Config =
+            format!("host=127.0.0.1 port={port} user=x dbname=x sslmode=disable")
+                .parse()
+                .unwrap();
+        let manager = PoolManager {
+            pool_idle: Duration::from_millis(400),
+            ..PoolManager::new()
+        };
+        let open = |key: String, pool_use| {
+            let (manager, config) = (&manager, config.clone());
+            async move {
+                manager
+                    .get_pool(&key, config, &Default::default(), pool_use)
+                    .await
+                    .unwrap()
+            }
+        };
+        let idle_tasks = || {
+            tokio::runtime::Handle::current()
+                .metrics()
+                .num_alive_tasks()
+        };
+        let before = idle_tasks();
+        for index in 0..CONNECTIONS {
+            for pool_use in [PoolUse::Query, PoolUse::Metadata] {
+                open(format!("key-{index}"), pool_use).await;
+            }
+        }
+        let used = open("used".into(), PoolUse::Query).await;
+        let client = used.get_owned().await.unwrap();
+        assert_eq!(manager.pools.read().await.len(), 2 * CONNECTIONS + 1);
+        let busy = idle_tasks();
+        assert!(busy >= before + 4 * CONNECTIONS, "{before} -> {busy}");
+        let pools = manager.pools.clone();
+        wait_until(Duration::from_secs(10), || {
+            pools.try_read().is_ok_and(|pools| pools.len() == 1)
+        })
+        .await;
+        client.simple_query("").await.unwrap();
+        assert_eq!(
+            open("used".into(), PoolUse::Query)
+                .await
+                .state()
+                .connections,
+            1
+        );
+        drop((client, used));
+        wait_until(Duration::from_secs(10), || idle_tasks() == before).await;
+        assert!(manager.pools.read().await.is_empty());
+        assert_eq!(
+            open("key-0".into(), PoolUse::Query)
+                .await
+                .state()
+                .connections,
+            1
+        );
+        eprintln!(
+            "pool timers: {busy} tasks for {} pools, {before} after idle",
+            2 * CONNECTIONS + 1
+        );
+        assert_eq!(PoolManager::new().pool_idle, POOL_IDLE);
+    }
+
     #[tokio::test]
     async fn get_pool_reports_the_connect_error_instead_of_a_pool_timeout() {
         let manager = PoolManager::new();
@@ -541,7 +791,7 @@ mod tests {
             "host=127.0.0.1 port=1 user=x dbname=x connect_timeout=2"
                 .parse()
                 .expect("config");
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         let error = match manager
             .get_pool("key", config, &Default::default(), PoolUse::Query)
             .await
