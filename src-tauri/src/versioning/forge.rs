@@ -419,7 +419,7 @@ struct Client {
     remote: Remote,
     kind: Kind,
     token: Zeroizing<String>,
-    http: reqwest::Client,
+    http: &'static reqwest::Client,
 }
 
 fn api_error(status: StatusCode, body: &[u8]) -> String {
@@ -453,22 +453,30 @@ fn api_error(status: StatusCode, body: &[u8]) -> String {
     }
 }
 
+fn http() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client);
+    }
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(20))
+        .user_agent("l8db")
+        .build()
+        .map_err(|error| error.to_string())?;
+    Ok(CLIENT.get_or_init(|| client))
+}
+
 impl Client {
     fn new(remote: Remote, kind: Kind, token: Zeroizing<String>) -> Result<Self, String> {
         if remote.kind.is_some_and(|detected| detected != kind) {
             return Err("Die Plattform passt nicht zur Remote-Adresse.".into());
         }
-        let http = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(20))
-            .user_agent("l8db")
-            .build()
-            .map_err(|error| error.to_string())?;
         Ok(Self {
             remote,
             kind,
             token,
-            http,
+            http: http()?,
         })
     }
 
@@ -2542,6 +2550,17 @@ mod tests {
             github_checks(&json!({}), &json!({"total_count": 0})),
             "none"
         );
+    }
+
+    #[tokio::test]
+    async fn separate_actions_share_one_connection() {
+        let (base, connections) =
+            crate::automation::steps::http::tests::keep_alive_server("{\"login\": \"alice\"}");
+        for _ in 0..5 {
+            let client = client(&base, "acme/shop.git", Kind::Github);
+            assert_eq!(client.account().await.unwrap().1, "alice");
+        }
+        assert_eq!(connections.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     #[test]
