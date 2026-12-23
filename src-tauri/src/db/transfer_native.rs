@@ -1,8 +1,7 @@
 use std::collections::HashMap;
 
 use rquickjs::{CatchResultExt, Context, Function, Runtime};
-use serde::Deserialize;
-use serde_json::json;
+use serde::{Deserialize, Serialize};
 
 use super::{Statement, TransferPlan};
 use crate::db::schema_catalog::CatalogObject;
@@ -79,23 +78,15 @@ pub(super) async fn types(kind: DatabaseKind) -> Result<Vec<String>, String> {
     serde_json::from_str(&call("nativeTypes", kind_name(kind)).await?).map_err(|e| e.to_string())
 }
 
-fn script_input(
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ScriptInput<'a> {
     kind: DatabaseKind,
-    source_schema: &str,
-    target_schema: &str,
-    objects: &[CatalogObject],
-    tables: Option<&[String]>,
-    picked: &[String],
-) -> String {
-    json!({
-        "kind": kind_name(kind),
-        "sourceSchema": source_schema,
-        "targetSchema": target_schema,
-        "objects": objects,
-        "tables": tables,
-        "picked": picked,
-    })
-    .to_string()
+    source_schema: &'a str,
+    target_schema: &'a str,
+    objects: &'a [CatalogObject],
+    tables: Option<&'a [String]>,
+    picked: &'a [String],
 }
 
 pub(super) async fn structure(
@@ -146,14 +137,15 @@ pub(super) async fn structure(
             .unwrap_or_default();
         inputs.push((
             "nativeStructure",
-            script_input(
+            serde_json::to_string(&ScriptInput {
                 kind,
-                &pair.source,
-                &pair.target,
-                &objects,
-                tables.as_deref(),
-                extra,
-            ),
+                source_schema: &pair.source,
+                target_schema: &pair.target,
+                objects: &objects,
+                tables: tables.as_deref(),
+                picked: extra,
+            })
+            .map_err(|error| error.to_string())?,
         ));
     }
     for raw in call_batch(inputs).await? {
@@ -163,4 +155,59 @@ pub(super) async fn structure(
         plan.warnings.extend(script.warnings);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalogs_are_serialized_without_a_value_tree() {
+        use crate::db::row_path_perf_tests::thread_allocations;
+        let objects: Vec<CatalogObject> = (0..5_000)
+            .map(|n| {
+                CatalogObject::new(
+                    "index",
+                    format!("ix_{n}"),
+                    Some("orders".into()),
+                    "x".repeat(400),
+                )
+                .attr("columns", "id, note")
+                .attr("unique", "YES")
+            })
+            .collect();
+        let input = ScriptInput {
+            kind: DatabaseKind::Postgres,
+            source_schema: "a",
+            target_schema: "b",
+            objects: &objects,
+            tables: Some(&[]),
+            picked: &[],
+        };
+        let before = thread_allocations();
+        let start = std::time::Instant::now();
+        let tree = serde_json::json!({
+            "kind": "postgres",
+            "sourceSchema": "a",
+            "targetSchema": "b",
+            "objects": objects,
+            "tables": [],
+            "picked": [],
+        });
+        let expected = tree.to_string();
+        let (tree_time, tree_allocations) = (start.elapsed(), thread_allocations() - before);
+        let before = thread_allocations();
+        let start = std::time::Instant::now();
+        let json = serde_json::to_string(&input).unwrap();
+        let (time, allocations) = (start.elapsed(), thread_allocations() - before);
+        println!(
+            "Katalog mit 5000 Objekten: Wertebaum {tree_time:?}, {tree_allocations} Allokationen; direkt {time:?}, {allocations} Allokationen"
+        );
+        assert_eq!(expected.len(), json.len());
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&json).unwrap(),
+            tree
+        );
+        assert!(allocations < 40, "{allocations}");
+    }
 }
