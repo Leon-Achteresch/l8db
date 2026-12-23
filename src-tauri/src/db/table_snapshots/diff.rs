@@ -1,4 +1,4 @@
-use super::store::{scope_of, Cells, Reader, SnapshotColumn};
+use super::store::{scope_of, Cells, Reader, SnapshotColumn, SnapshotMeta};
 use crate::db::{literal, quote_ident, quote_literal, DatabaseKind};
 use serde::Serialize;
 use std::cmp::Ordering;
@@ -16,13 +16,15 @@ pub(super) const CELL_CHARS: usize = 400;
 
 pub(super) const CONTEXT_CHARS: usize = 40;
 
-pub(super) const OUTPUT_SETTINGS: [(&str, &str); 6] = [
+pub(super) const OUTPUT_SETTINGS: [(&str, &str); 8] = [
     ("DateStyle", "ISO, MDY"),
     ("TimeZone", "UTC"),
     ("IntervalStyle", "postgres"),
     ("bytea_output", "hex"),
     ("extra_float_digits", "1"),
     ("lc_monetary", "C"),
+    ("array_nulls", "on"),
+    ("xmloption", "content"),
 ];
 
 pub(super) const CANCELLED: &str = "Vergleich abgebrochen; kein vollständiges Ergebnis.";
@@ -107,6 +109,9 @@ pub(super) fn open_pair(root: &Path, older: &str, newer: &str) -> Result<Pair, S
     let (older, newer) = (Reader::open(root, older)?, Reader::open(root, newer)?);
     if scope_of(&older.meta) != scope_of(&newer.meta) {
         return Err("Die Schnappschüsse gehören zu verschiedenen Tabellen.".into());
+    }
+    if older.meta.server != newer.meta.server {
+        return Err("Die beiden Stände stammen von verschiedenen Servern. Die Verbindung wurde seit dem Schnappschuss geändert.".into());
     }
     if older.meta.key_columns != newer.meta.key_columns {
         return Err("Der Primärschlüssel wurde zwischen den beiden Ständen geändert. Ein Vergleich ist nicht möglich.".into());
@@ -312,12 +317,16 @@ pub(super) fn compare(
         }
         Ok(())
     })?;
+    let mut notes = pair.notes;
+    if counts.added + counts.removed + counts.changed > 0 {
+        notes.extend(side_effects(&pair.newer.meta));
+    }
     Ok(SnapshotDiff {
         columns,
         counts,
         rows,
         truncated,
-        notes: pair.notes,
+        notes,
     })
 }
 
@@ -328,12 +337,27 @@ pub(super) fn value(cell: &Option<String>) -> String {
     )
 }
 
+fn side_effects(meta: &SnapshotMeta) -> Vec<String> {
+    let mut notes = Vec::new();
+    if meta.has_triggers {
+        notes.push("Die Tabelle hat Trigger. Sie laufen beim Zurückdrehen mit und können Werte zusätzlich ändern.".to_string());
+    }
+    if meta.cascades {
+        notes.push("Andere Tabellen hängen per Fremdschlüssel mit CASCADE oder SET NULL daran. Zurückdrehen kann auch dort Zeilen ändern oder löschen.".to_string());
+    }
+    notes
+}
+
 pub(super) fn guard(column: &SnapshotColumn, cell: &Option<String>) -> String {
     let name = quote_ident(&column.name);
     match cell.as_deref() {
         None => format!("{name} IS NULL"),
         Some(_) if column.data_type.starts_with("reg") => {
-            format!("{name} IS NOT DISTINCT FROM {}", value(cell))
+            format!(
+                "{name} IS NOT DISTINCT FROM {}::{}",
+                value(cell),
+                column.data_type
+            )
         }
         Some("") => format!("{name} IS NOT NULL AND format('%s', {name}) = ''"),
         Some(_) => format!("format('%s', {name}) = {}", value(cell)),
@@ -473,6 +497,7 @@ pub(super) fn restore_script(
             meta.columns[index].name
         ));
     }
+    notes.extend(side_effects(&meta));
     let statements = format!("{deletes}{updates}{inserts}");
     if statements.is_empty() {
         return Err("Es gibt keine Unterschiede, die sich zurückdrehen lassen.".into());
@@ -495,10 +520,27 @@ pub(super) fn restore_script(
             .collect();
         let _ = writeln!(sql, "-- {line}");
     }
-    let _ = writeln!(sql, "DO {tag}\nBEGIN");
+    let current: Vec<String> = OUTPUT_SETTINGS
+        .iter()
+        .map(|(name, _)| format!("current_setting({})", quote_literal(name)))
+        .collect();
+    let _ = writeln!(
+        sql,
+        "DO {tag}\n#variable_conflict use_column\nDECLARE\n  l8db_settings text[] := ARRAY[{}];\nBEGIN",
+        current.join(", ")
+    );
     for (name, setting) in OUTPUT_SETTINGS {
         let _ = writeln!(sql, "  SET LOCAL {name} = {};", quote_literal(setting));
     }
-    let _ = writeln!(sql, "{statements}END\n{tag};");
+    sql.push_str(&statements);
+    for (index, (name, _)) in OUTPUT_SETTINGS.iter().enumerate() {
+        let _ = writeln!(
+            sql,
+            "  PERFORM set_config({}, l8db_settings[{}], true);",
+            quote_literal(name),
+            index + 1
+        );
+    }
+    let _ = writeln!(sql, "END\n{tag};");
     Ok(RestoreScript { sql, notes })
 }

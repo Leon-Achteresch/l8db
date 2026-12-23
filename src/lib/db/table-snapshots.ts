@@ -70,7 +70,7 @@ export async function listTableSnapshots(scope: TableSnapshotScope): Promise<Tab
 export async function createTableSnapshot(
   kind: DatabaseKind,
   connectionString: string,
-  request: { scope: TableSnapshotScope; name: string; temporary: boolean },
+  request: { scope: TableSnapshotScope; name: string; temporary: boolean; server: string },
   options: JobOptions,
 ): Promise<TableSnapshotMeta> {
   return invoke("table_snapshot_create", {

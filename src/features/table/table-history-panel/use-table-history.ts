@@ -19,7 +19,7 @@ import {
 import { useActiveDatabase } from "@/lib/db-selection";
 import { errorMessageOf } from "@/lib/error-details";
 import { effectiveConnectionString } from "@/lib/ssh";
-import { CURRENT_STATE, orderSnapshots } from "@/lib/table-history";
+import { CURRENT_STATE, connectionServer, orderSnapshots } from "@/lib/table-history";
 import { useTableTabs } from "@/lib/table-tabs";
 
 interface Job {
@@ -116,14 +116,18 @@ export function useTableHistory(schema: string, table: string) {
     return createTableSnapshot(
       connection.kind,
       effectiveConnectionString(connection),
-      { scope, name, temporary: isTemporary },
+      { scope, name, temporary: isTemporary, server: connectionServer(connection) },
       { jobId: state.id },
     );
   };
 
   const create = (name: string, onDone: () => void) =>
     run("create", async (state) => {
-      await capture(state, name, false);
+      const saved = await capture(state, name, false);
+      if (state.cancelled) {
+        await deleteTableSnapshot(saved.id);
+        return;
+      }
       onDone();
       await queryClient.invalidateQueries({ queryKey });
     });

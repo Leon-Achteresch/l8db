@@ -33,6 +33,9 @@ pub struct SnapshotMeta {
     pub rows: u64,
     pub bytes: u64,
     pub temporary: bool,
+    pub server: String,
+    pub has_triggers: bool,
+    pub cascades: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -150,32 +153,46 @@ pub(super) fn usage(root: &Path) -> Result<SnapshotUsage, String> {
     Ok(usage)
 }
 
+fn raw_meta(path: &Path) -> Option<serde_json::Value> {
+    let bytes = vault::read_limited(path, MAX_META_BYTES).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
 pub(super) fn clear(root: &Path, connection_id: Option<&str>) -> Result<(), String> {
-    if let Some(connection_id) = connection_id {
-        for meta in load_all(root)? {
-            if meta.connection_id == connection_id {
-                delete(root, &meta.id)?;
-            }
-        }
-        return Ok(());
-    }
     for path in files(root)? {
-        if path.extension().is_none_or(|extension| extension != "part") {
+        let selected = match (
+            path.extension().and_then(|extension| extension.to_str()),
+            connection_id,
+        ) {
+            (Some("part"), _) => false,
+            (_, None) => !path.is_dir(),
+            (Some("json"), Some(id)) => {
+                raw_meta(&path).is_some_and(|meta| meta["connectionId"] == id)
+            }
+            _ => false,
+        };
+        if selected {
+            if path
+                .extension()
+                .is_some_and(|extension| extension == "json")
+            {
+                remove(&path.with_extension("rows"))?;
+            }
             remove(&path)?;
         }
     }
     Ok(())
 }
 
-pub(super) fn is_temporary(path: &Path) -> bool {
-    vault::read_limited(path, MAX_META_BYTES)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
-        .is_some_and(|meta| meta["temporary"] == true)
+fn is_temporary(path: &Path) -> bool {
+    raw_meta(path).is_some_and(|meta| meta["temporary"] == true)
 }
 
 pub(super) fn clean(root: &Path) -> Result<(), String> {
     for path in files(root)? {
+        if path.is_dir() {
+            continue;
+        }
         let stale = match path.extension().and_then(|extension| extension.to_str()) {
             Some("json") => is_temporary(&path),
             Some("rows") => {
@@ -185,7 +202,9 @@ pub(super) fn clean(root: &Path) -> Result<(), String> {
             _ => true,
         };
         if stale {
-            remove(&path)?;
+            if let Err(error) = remove(&path) {
+                log::warn!("{error}");
+            }
         }
     }
     Ok(())

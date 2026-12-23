@@ -40,6 +40,9 @@ fn store(
         rows: rows.len() as u64,
         bytes: body.len() as u64,
         temporary: false,
+        server: "db|1".into(),
+        has_triggers: false,
+        cascades: false,
     };
     std::fs::write(meta_path(root, &id), serde_json::to_vec(&meta).unwrap()).unwrap();
     id
@@ -150,7 +153,9 @@ fn cleanup_removes_leftovers_and_keeps_saved_snapshots() {
     assert!(delete(root, "../../etc/passwd").is_err());
     clear(root, Some("other")).unwrap();
     assert_eq!(load_all(root).unwrap().len(), 1);
+    std::fs::write(rows_path(root, &kept), "abgeschnitten").unwrap();
     clear(root, Some("c")).unwrap();
+    assert!(!rows_path(root, &kept).exists() && !meta_path(root, &kept).exists());
     assert!(load_all(root).unwrap().is_empty());
     clear(root, None).unwrap();
     assert_eq!(usage(root).unwrap().bytes, 0);
@@ -281,6 +286,7 @@ impl Lab {
             },
             name: "Stand".into(),
             temporary: false,
+            server: "lab".into(),
         };
         capture(
             self.dir.path(),
@@ -314,7 +320,7 @@ async fn live_restore_is_exact_for_every_type() {
         assert_eq!(mode(&meta_path(root, &before.id)), 0o600);
     }
     lab.run(r#"
-        SET TimeZone = 'Asia/Tokyo'; SET DateStyle = 'German'; SET IntervalStyle = 'sql_standard'; SET bytea_output = 'escape'; SET extra_float_digits = -3;
+        SET TimeZone = 'Asia/Tokyo'; SET DateStyle = 'German'; SET IntervalStyle = 'sql_standard'; SET bytea_output = 'escape'; SET extra_float_digits = -3; SET array_nulls = off;
         UPDATE "zeit reise"."Alle ""Typen""" SET n = n + 0.000000000000000000001, f = 0.3, r = 7, b = NOT b, c = 'zz', v = NULL, t = 'neu \ ''x''', d = '2026-01-01', ts = now(), tz = tz + interval '1 microsecond',
           tm = '01:00', ttz = '01:00+01', iv = '1 mon -1 day', j = '{"b":2}', jb = '{"z":1.1}', raw = '\x5c27', u = gen_random_uuid(), ip = '::1', arr = '{}', txt = NULL, m = 'gut', p = NULL, rng = 'empty', cash = -1, x = '<b/>', dom = '', rel = 'pg_type', bits = B'', pt = '(0,0)'
         WHERE id <= 20;
@@ -334,6 +340,13 @@ async fn live_restore_is_exact_for_every_type() {
     let diff = compare(root, &before.id, &restored.id, &CancellationToken::new()).unwrap();
     assert_eq!(diff.counts.equal, 42, "{:?}", diff.rows);
     assert!(diff.rows.is_empty(), "{:?}", diff.rows);
+    let zone: String = lab
+        .client
+        .query_one("SELECT current_setting('TimeZone')", &[])
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(zone, "Asia/Tokyo");
     let again = lab.client.batch_execute(&script.sql).await.unwrap_err();
     assert!(map_pg_err(again).contains("seit dem Vergleich geändert"));
     lab.run("DROP SCHEMA \"zeit reise\" CASCADE").await;
@@ -396,6 +409,64 @@ async fn live_rejects_what_would_be_incomplete() {
     assert!(files(reader.dir.path()).unwrap().is_empty());
     lab.run("DROP SCHEMA zeit_grenzen CASCADE; DROP ROLE zeit_leser")
         .await;
+}
+
+#[test]
+fn different_servers_are_never_compared() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let a = store(root, 'a', two(), &[vec![Some("1"), None]]);
+    let b = store(root, 'b', two(), &[]);
+    let mut meta = load(root, &b).unwrap();
+    meta.server = "prod|2".into();
+    std::fs::write(meta_path(root, &b), serde_json::to_vec(&meta).unwrap()).unwrap();
+    assert!(restore_script(root, &a, &b)
+        .unwrap_err()
+        .contains("verschiedenen Servern"));
+}
+
+#[tokio::test]
+#[ignore]
+async fn live_side_effects_and_concurrent_rewrites() {
+    let lab = Lab::new().await;
+    let root = lab.dir.path();
+    lab.run("DROP TABLE IF EXISTS zeit_kind, zeit_umbau, zeit_erbe CASCADE; CREATE TABLE zeit_umbau (id int PRIMARY KEY, found int, note varchar(9)); INSERT INTO zeit_umbau SELECT g, g, 'a' FROM generate_series(1, 1000) g; CREATE TABLE zeit_kind (id int REFERENCES zeit_umbau ON DELETE CASCADE)").await;
+    let other = Lab::new().await;
+    other
+        .run("BEGIN; ALTER TABLE zeit_umbau ALTER COLUMN note TYPE int USING 7")
+        .await;
+    let release = async {
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        other.run("COMMIT").await;
+    };
+    let (before, ()) = tokio::join!(lab.take("public", "zeit_umbau", 5000), release);
+    let before = before.unwrap();
+    assert_eq!(before.rows, 1000);
+    lab.run("UPDATE zeit_umbau SET found = 0 WHERE id = 1; INSERT INTO zeit_umbau VALUES (2000, 5, 5); BEGIN").await;
+    let after = lab.take("public", "zeit_umbau", 5000).await.unwrap();
+    let script = restore_script(root, &before.id, &after.id).unwrap();
+    assert!(script.notes.iter().any(|note| note.contains("CASCADE")));
+    lab.run("SET TimeZone = 'Asia/Tokyo'").await;
+    lab.run(&script.sql).await;
+    let zone: String = lab
+        .client
+        .query_one("SELECT current_setting('TimeZone')", &[])
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(zone, "Asia/Tokyo");
+    lab.run("COMMIT").await;
+    let restored = lab.take("public", "zeit_umbau", 5000).await.unwrap();
+    let diff = compare(root, &before.id, &restored.id, &CancellationToken::new()).unwrap();
+    assert_eq!(
+        (diff.counts.equal, diff.rows.len(), diff.notes.len()),
+        (1000, 0, 0)
+    );
+    lab.run("CREATE TABLE zeit_erbe () INHERITS (zeit_umbau)")
+        .await;
+    let error = lab.take("public", "zeit_umbau", 5000).await.unwrap_err();
+    assert!(error.contains("erben"), "{error}");
+    lab.run("DROP TABLE zeit_kind, zeit_erbe, zeit_umbau").await;
 }
 
 #[tokio::test]

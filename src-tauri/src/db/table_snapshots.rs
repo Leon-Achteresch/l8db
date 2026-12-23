@@ -29,6 +29,7 @@ pub struct CaptureRequest {
     pub scope: SnapshotScope,
     pub name: String,
     pub temporary: bool,
+    pub server: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -48,6 +49,9 @@ struct Layout {
     columns: Vec<SnapshotColumn>,
     keys: Vec<usize>,
     partitioned: bool,
+    server: Option<String>,
+    has_triggers: bool,
+    cascades: bool,
 }
 
 async fn blocking<T: Send + 'static>(
@@ -88,7 +92,7 @@ pub fn spawn_cleanup(app: tauri::AppHandle) {
 async fn layout(client: &tokio_postgres::Client, scope: &SnapshotScope) -> Result<Layout, String> {
     let server = client
         .query_one(
-            "SELECT version(), current_setting('server_version_num')::int",
+            "SELECT version(), current_setting('server_version_num')::int, has_function_privilege('pg_control_system()', 'execute')",
             &[],
         )
         .await
@@ -103,9 +107,24 @@ async fn layout(client: &tokio_postgres::Client, scope: &SnapshotScope) -> Resul
     {
         return Err("Schnappschüsse sind nur für PostgreSQL ab Version 12 freigegeben.".into());
     }
+    let identity = if server.get(2) {
+        let row = client
+            .query_one(
+                "SELECT system_identifier::text FROM pg_control_system()",
+                &[],
+            )
+            .await
+            .map_err(map_pg_err)?;
+        Some(row.get(0))
+    } else {
+        None
+    };
     let rows = client
         .query(
-            "SELECT a.attname::text, format_type(a.atttypid, a.atttypmod), a.attgenerated <> '', a.attidentity = 'a', c.relkind = 'p', k.position, row_security_active(c.oid)
+            "SELECT a.attname::text, format_type(a.atttypid, a.atttypmod), a.attgenerated <> '', a.attidentity = 'a', c.relkind = 'p', k.position, row_security_active(c.oid),
+                    c.relkind = 'r' AND EXISTS (SELECT 1 FROM pg_inherits h WHERE h.inhparent = c.oid),
+                    EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = c.oid AND NOT t.tgisinternal AND t.tgenabled <> 'D'),
+                    EXISTS (SELECT 1 FROM pg_constraint f WHERE f.confrelid = c.oid AND f.contype = 'f' AND (f.confdeltype IN ('c', 'n', 'd') OR f.confupdtype IN ('c', 'n', 'd')))
              FROM pg_attribute a
              JOIN pg_class c ON c.oid = a.attrelid
              JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -123,6 +142,9 @@ async fn layout(client: &tokio_postgres::Client, scope: &SnapshotScope) -> Resul
     if rows.first().is_some_and(|row| row.get(6)) {
         return Err("Für diese Tabelle blendet Row-Level Security Zeilen aus. Der Schnappschuss wäre unvollständig und wurde nicht angelegt.".into());
     }
+    if rows.first().is_some_and(|row| row.get(7)) {
+        return Err("Von dieser Tabelle erben andere Tabellen. Solche Tabellen werden nicht unterstützt, weil Zeilen fehlen würden.".into());
+    }
     let mut keys: Vec<(i64, usize)> = rows
         .iter()
         .enumerate()
@@ -137,6 +159,9 @@ async fn layout(client: &tokio_postgres::Client, scope: &SnapshotScope) -> Resul
     }
     Ok(Layout {
         partitioned: rows.first().is_some_and(|row| row.get(4)),
+        has_triggers: rows.first().is_some_and(|row| row.get(8)),
+        cascades: rows.first().is_some_and(|row| row.get(9)),
+        server: identity,
         columns: rows
             .iter()
             .map(|row| SnapshotColumn {
@@ -180,6 +205,11 @@ async fn write_rows(
     for (name, value) in OUTPUT_SETTINGS {
         let _ = write!(settings, " SET LOCAL {name} = {};", quote_literal(value));
     }
+    let _ = write!(
+        settings,
+        " LOCK TABLE {} IN ACCESS SHARE MODE;",
+        target(&request.scope.schema, &request.scope.table, true)
+    );
     client.batch_execute(&settings).await.map_err(map_pg_err)?;
     let layout = layout(client, &request.scope).await?;
     let mut options = tokio::fs::OpenOptions::new();
@@ -318,6 +348,9 @@ async fn capture(
             rows,
             bytes,
             temporary: request.temporary,
+            server: format!("{}|{}", request.server, layout.server.unwrap_or_default()),
+            has_triggers: layout.has_triggers,
+            cascades: layout.cascades,
             id,
         };
         commit(&folder, &part, &meta)?;
@@ -351,24 +384,23 @@ pub async fn table_snapshot_create(
     if kind != DatabaseKind::Postgres {
         return Err("Schnappschüsse sind nur für PostgreSQL verfügbar.".into());
     }
-    let root = ready(&app).await?;
     let job_id = options.as_ref().and_then(|options| options.job_id.clone());
     let limits = Limits {
         rows: MAX_ROWS,
         bytes: MAX_BYTES,
     };
+    let emitter = app.clone();
     execution::with_progress(
         move |rows| {
-            let _ = app.emit(
+            let _ = emitter.emit(
                 "table-snapshot-progress",
                 serde_json::json!({ "jobId": job_id, "rows": rows }),
             );
         },
-        execution::run(
-            options,
-            true,
-            capture(&root, &connection_string, request, limits),
-        ),
+        execution::run(options, true, async {
+            let root = ready(&app).await?;
+            capture(&root, &connection_string, request, limits).await
+        }),
     )
     .await
 }

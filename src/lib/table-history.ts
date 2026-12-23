@@ -1,7 +1,15 @@
+import type { SavedConnection } from "@/lib/connections";
 import type { TableDiffRow, TableSnapshotDiff, TableSnapshotMeta } from "@/lib/db";
 import { type ColumnMask, DEFAULT_MASK_TEXT, maskValue } from "@/lib/masking";
 
 export const CURRENT_STATE = "current";
+
+export function connectionServer(
+  connection: Pick<SavedConnection, "connectionString" | "ssh" | "proxy">,
+): string {
+  const host = URL.parse(connection.connectionString)?.host ?? "";
+  return [host, connection.ssh?.host ?? "", connection.proxy?.host ?? ""].join("|");
+}
 
 export function orderSnapshots(
   a: TableSnapshotMeta,
