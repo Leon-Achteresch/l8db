@@ -44,6 +44,7 @@ mod process_stats;
 mod query_notification;
 #[cfg(debug_assertions)]
 mod routine_result_development;
+mod shared_http;
 mod supabase;
 mod supabase_studio;
 mod sync;

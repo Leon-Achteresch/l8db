@@ -419,7 +419,7 @@ struct Client {
     remote: Remote,
     kind: Kind,
     token: Zeroizing<String>,
-    http: &'static reqwest::Client,
+    http: reqwest::Client,
 }
 
 fn api_error(status: StatusCode, body: &[u8]) -> String {
@@ -453,18 +453,16 @@ fn api_error(status: StatusCode, body: &[u8]) -> String {
     }
 }
 
-fn http() -> Result<&'static reqwest::Client, String> {
-    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    if let Some(client) = CLIENT.get() {
-        return Ok(client);
-    }
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(20))
-        .user_agent("l8db")
-        .build()
-        .map_err(|error| error.to_string())?;
-    Ok(CLIENT.get_or_init(|| client))
+fn http() -> Result<reqwest::Client, String> {
+    static CLIENT: crate::shared_http::SharedClient = crate::shared_http::SharedClient::new();
+    CLIENT
+        .get((), |builder| {
+            builder
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(Duration::from_secs(20))
+                .user_agent("l8db")
+        })
+        .map_err(|error| error.to_string())
 }
 
 impl Client {

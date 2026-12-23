@@ -1,12 +1,11 @@
-use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use crate::automation::model::{Action, HttpMethod, LogLevel};
 use crate::automation::runtime::{StepContext, StepOutcome};
 use crate::automation::steps::wrong_action;
+use crate::shared_http::SharedClient;
 
 const MAX_BODY: usize = 1024 * 1024;
-const KEEP_ALIVE: Duration = Duration::from_secs(4);
 
 pub fn parse_expect(spec: &str) -> Result<Vec<(u16, u16)>, String> {
     let invalid = || format!("Ungültige Statusangabe „{spec}“ (z. B. 200, 200-299, 200,204).");
@@ -30,20 +29,15 @@ pub fn parse_expect(spec: &str) -> Result<Vec<(u16, u16)>, String> {
 }
 
 fn client() -> Result<reqwest::Client, String> {
-    static CLIENT: Mutex<Option<(Duration, reqwest::Client)>> = Mutex::new(None);
+    static CLIENT: SharedClient<Duration> = SharedClient::new();
     let connect = crate::db::execution::connection_duration();
-    let mut slot = CLIENT.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((_, client)) = slot.as_ref().filter(|(seen, _)| *seen == connect) {
-        return Ok(client.clone());
-    }
-    let client = reqwest::Client::builder()
-        .connect_timeout(connect)
-        .pool_idle_timeout(KEEP_ALIVE)
-        .user_agent(concat!("l8db/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .map_err(|error| format!("HTTP-Client konnte nicht erstellt werden: {error}"))?;
-    *slot = Some((connect, client.clone()));
-    Ok(client)
+    CLIENT
+        .get(connect, |builder| {
+            builder
+                .connect_timeout(connect)
+                .user_agent(concat!("l8db/", env!("CARGO_PKG_VERSION")))
+        })
+        .map_err(|error| format!("HTTP-Client konnte nicht erstellt werden: {error}"))
 }
 
 async fn read_limited(mut response: reqwest::Response) -> Result<(String, bool), String> {

@@ -23,25 +23,23 @@ pub fn endpoint(raw: &str) -> Result<url::Url, String> {
     Ok(url)
 }
 
-pub fn client() -> Result<&'static reqwest::Client, String> {
-    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    if let Some(client) = CLIENT.get() {
-        return Ok(client);
-    }
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(660))
-        .build()
-        .map_err(|_| "HTTP-Client nicht verfügbar")?;
-    Ok(CLIENT.get_or_init(|| client))
+pub fn client() -> Result<reqwest::Client, String> {
+    static CLIENT: crate::shared_http::SharedClient = crate::shared_http::SharedClient::new();
+    CLIENT
+        .get((), |builder| {
+            builder
+                .redirect(reqwest::redirect::Policy::none())
+                .connect_timeout(Duration::from_secs(10))
+                .timeout(Duration::from_secs(660))
+        })
+        .map_err(|_| "HTTP-Client nicht verfügbar".into())
 }
 
 enum Transport {
     Stdio(Rpc),
     Http {
         url: String,
-        client: &'static reqwest::Client,
+        client: reqwest::Client,
         session: Option<String>,
         key: Option<String>,
     },

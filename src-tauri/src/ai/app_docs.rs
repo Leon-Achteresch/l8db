@@ -69,17 +69,15 @@ fn parse_index(text: &str) -> Vec<Page> {
         .collect()
 }
 
-fn client() -> Result<&'static reqwest::Client, String> {
-    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    if let Some(client) = CLIENT.get() {
-        return Ok(client);
-    }
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(10))
-        .build()
-        .map_err(|_| "Doku-Verbindung nicht verfügbar")?;
-    Ok(CLIENT.get_or_init(|| client))
+fn client() -> Result<reqwest::Client, String> {
+    static CLIENT: crate::shared_http::SharedClient = crate::shared_http::SharedClient::new();
+    CLIENT
+        .get((), |builder| {
+            builder
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(Duration::from_secs(10))
+        })
+        .map_err(|_| "Doku-Verbindung nicht verfügbar".into())
 }
 
 async fn fetch(origin: &str, path: &str, limit: usize) -> Result<String, String> {
