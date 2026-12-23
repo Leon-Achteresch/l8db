@@ -21,6 +21,8 @@ pub mod open;
 mod overview;
 mod persist;
 mod pump;
+#[cfg(test)]
+mod perf_tests;
 pub mod redact;
 pub(crate) mod sandbox;
 mod script;
