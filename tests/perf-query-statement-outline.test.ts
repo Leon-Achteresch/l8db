@@ -212,18 +212,21 @@ test("the blank-line option keeps statement-at-cursor latency on a 5000-statemen
   const { statementAtOffset } = await import("../src/lib/sql-statements");
   const sql = oracleScript(5000);
   const offset = Math.floor(sql.length / 2);
+  let revision = 0;
+  const fresh = (text: string) => `-- ${String(revision++).padStart(6, "0")}\n${text}`;
+  const shift = fresh("").length;
   const plain = await measureScenario(() => {
-    statementAtOffset(sql, offset, "oracle");
+    statementAtOffset(fresh(sql), offset + shift, "oracle");
   });
   const blank = await measureScenario(() => {
-    statementAtOffset(sql, offset, "oracle", { blankLines: true });
+    statementAtOffset(fresh(sql), offset + shift, "oracle", { blankLines: true });
   });
   const outline = await measureScenario(() => {
-    new QueryStatementOutlineCache().read(sql, "oracle", true);
+    new QueryStatementOutlineCache().read(fresh(sql), "oracle", true);
   });
   const closed = `${sql}${"\n/\n".repeat(2000)}`;
   const trailing = await measureScenario(() => {
-    statementAtOffset(closed, closed.length, "oracle");
+    statementAtOffset(fresh(closed), closed.length + shift, "oracle");
   });
   const cache = new QueryStatementOutlineCache();
   const entries = cache.read(sql, "oracle", true);
