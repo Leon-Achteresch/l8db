@@ -6,6 +6,7 @@ import { SidebarMenuItem } from "@/components/ui/sidebar";
 import { ObjectRenameInput } from "@/features/object-admin/object-rename-input";
 import { SidebarWindow } from "@/features/sidebar/sidebar-window";
 import { copyNameActions } from "@/lib/clipboard";
+import { useActiveConnection } from "@/lib/connections";
 import type { SchemaCopyObjectType } from "@/lib/db/admin";
 import { useActiveSchema } from "@/lib/db-selection";
 import { menuKeyHandler } from "@/lib/hotkeys";
@@ -13,6 +14,8 @@ import { buildInvalidSet, isViewInvalid } from "@/lib/invalid-objects";
 import { middleClick } from "@/lib/middle-click";
 import { TABLE_TYPES, VIEW_TYPES } from "@/lib/object-times";
 import { useInvalidObjectsQuery } from "@/lib/queries/routine-queries";
+import { useSidebarExpansion } from "@/lib/sidebar-expansion";
+import { EntityColumns } from "./entity-columns";
 import { EntityConfirmDialog } from "./entity-confirm-dialog";
 import { EntityMatchingColumns } from "./entity-matching-columns";
 import { EntityMenuItems } from "./entity-menu-items";
@@ -63,7 +66,34 @@ export const SidebarEntityResults = memo(function SidebarEntityResults({
   const activeSchema = useActiveSchema();
   const { data: invalidObjects } = useInvalidObjectsQuery();
   const invalidSet = useMemo(() => buildInvalidSet(invalidObjects), [invalidObjects]);
-  const measured = useMemo(() => matchingColumnsWindow(filtered), [filtered]);
+  const connectionId = useActiveConnection()?.id;
+  const expandable = caps.query_language !== "redis" && !caps.object_storage;
+  const expanded = useSidebarExpansion((state) => state.open);
+  const toggleExpanded = useSidebarExpansion((state) => state.toggle);
+  const keyPrefix = `${connectionId}:${activeDatabase}:`;
+  const expansionKey = (item: { schema: string; name: string }) =>
+    `${keyPrefix}${item.schema}.${item.name}`;
+  const isExpanded = (item: { schema: string; name: string }) =>
+    expandable && expanded.has(expansionKey(item));
+  const measured = useMemo(
+    () =>
+      matchingColumnsWindow(filtered, (item) =>
+        expanded.has(`${keyPrefix}${item.schema}.${item.name}`),
+      ),
+    [filtered, expanded, keyPrefix],
+  );
+  const expandByKey = (item: { schema: string; name: string }) => {
+    toggleExpanded(expansionKey(item));
+    const refocus = () => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      document
+        .querySelector<HTMLElement>(
+          `[data-sidebar=menu-button][data-schema="${CSS.escape(item.schema)}"][data-name="${CSS.escape(item.name)}"]`,
+        )
+        ?.focus({ preventScroll: true });
+    };
+    requestAnimationFrame(refocus);
+  };
   const isOpen = (item: { schema: string; name: string }) => {
     const params = router.state.matches.at(-1)?.params as
       | { schema?: string; table?: string; view?: string }
@@ -121,6 +151,14 @@ export const SidebarEntityResults = memo(function SidebarEntityResults({
                 ? undefined
                 : () => setConfirmAction({ kind: "drop", schema: item.schema, name: item.name });
 
+            const onMenuKey = menuKeyHandler({
+              openInNewTab: () => actions.openInNewTab(item.schema, item.name),
+              newQuery: () => actions.handleOpenInEditor(item.schema, item.name),
+              ...copyNameActions(item.name, actions.qualifiedName(item.schema, item.name)),
+              rename,
+              drop,
+            });
+
             return (
               <SidebarMenuItem key={`${item.schema}.${item.name}`}>
                 {renameTarget?.schema === item.schema && renameTarget.name === item.name ? (
@@ -154,20 +192,23 @@ export const SidebarEntityResults = memo(function SidebarEntityResults({
                         first={index === 0 && type === "table"}
                         pinned={Boolean(item.pinned)}
                         schemaLabel={item.schema === activeSchema ? undefined : item.schema}
+                        expanded={isExpanded(item)}
+                        onToggleExpanded={
+                          expandable ? () => toggleExpanded(expansionKey(item)) : undefined
+                        }
                         onTogglePin={() => actions.toggleFavoriteObject(item.schema, item.name)}
                         invalid={
                           type === "view" && isViewInvalid(invalidSet, item.schema, item.name)
                         }
-                        onKeyDown={menuKeyHandler({
-                          openInNewTab: () => actions.openInNewTab(item.schema, item.name),
-                          newQuery: () => actions.handleOpenInEditor(item.schema, item.name),
-                          ...copyNameActions(
-                            item.name,
-                            actions.qualifiedName(item.schema, item.name),
-                          ),
-                          rename,
-                          drop,
-                        })}
+                        onKeyDown={(event) => {
+                          if (
+                            expandable &&
+                            event.key === (isExpanded(item) ? "ArrowLeft" : "ArrowRight")
+                          ) {
+                            event.preventDefault();
+                            expandByKey(item);
+                          } else onMenuKey(event);
+                        }}
                         onOpenView={() => openView(item.schema, item.name)}
                         {...middleClick(() => actions.openInNewTab(item.schema, item.name))}
                       />
@@ -195,11 +236,15 @@ export const SidebarEntityResults = memo(function SidebarEntityResults({
                     </ContextMenuContent>
                   </ContextMenu>
                 )}
-                <EntityMatchingColumns
-                  item={item}
-                  type={type}
-                  onOpenView={() => openView(item.schema, item.name)}
-                />
+                {isExpanded(item) ? (
+                  <EntityColumns schema={item.schema} name={item.name} entity={type} />
+                ) : (
+                  <EntityMatchingColumns
+                    item={item}
+                    type={type}
+                    onOpenView={() => openView(item.schema, item.name)}
+                  />
+                )}
               </SidebarMenuItem>
             );
           }}

@@ -10,7 +10,7 @@ import { useTablesQuery, useViewsQuery } from "@/lib/queries/schema-queries";
 import { useSequencesQuery } from "@/lib/queries/table-meta-queries";
 import type { SidebarTabValue } from "./sidebar-tab";
 
-export function useSidebarObjectQueries(selectedTab: SidebarTabValue) {
+export function useSidebarObjectQueries(active: (tab: SidebarTabValue) => boolean) {
   const caps = useActiveCapabilities();
   const {
     data: tables,
@@ -23,48 +23,46 @@ export function useSidebarObjectQueries(selectedTab: SidebarTabValue) {
     isLoading: viewsLoading,
     isError: viewsError,
     error: viewsErrorValue,
-  } = useViewsQuery(selectedTab === "views");
+  } = useViewsQuery(active("views"));
   const {
     data: functions,
     isLoading: functionsLoading,
     isError: functionsError,
     error: functionsErrorValue,
-  } = useFunctionsQuery(
-    selectedTab === "functions" || selectedTab === "packages" || caps.compile_objects,
-  );
+  } = useFunctionsQuery(active("functions") || active("packages") || caps.compile_objects);
   const {
     data: procedures,
     isLoading: proceduresLoading,
     isError: proceduresError,
     error: proceduresErrorValue,
-  } = useProceduresQuery(selectedTab === "procedures");
+  } = useProceduresQuery(active("procedures"));
   const {
     data: synonyms,
     isLoading: synonymsLoading,
     isError: synonymsError,
     error: synonymsErrorValue,
-  } = useSynonymsQuery(undefined, selectedTab === "synonyms");
+  } = useSynonymsQuery(undefined, active("synonyms"));
   const {
     data: extensions,
     isLoading: extensionsLoading,
     isError: extensionsError,
     error: extensionsErrorValue,
-  } = useExtensionsQuery(selectedTab === "extensions");
+  } = useExtensionsQuery(active("extensions"));
   const {
     data: roles,
     isLoading: rolesLoading,
     isError: rolesError,
     error: rolesErrorValue,
-  } = useRolesQuery(selectedTab === "roles");
+  } = useRolesQuery(active("roles"));
 
   const {
     data: sequences,
     isLoading: sequencesLoading,
     isError: sequencesError,
     error: sequencesErrorValue,
-  } = useSequencesQuery(selectedTab === "sequences");
+  } = useSequencesQuery(active("sequences"));
 
-  const { data: matviews } = useMaterializedViewsQuery(undefined, selectedTab === "views");
+  const { data: matviews } = useMaterializedViewsQuery(undefined, active("views"));
 
   return {
     tables,

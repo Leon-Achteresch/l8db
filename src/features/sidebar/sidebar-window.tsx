@@ -15,8 +15,9 @@ export function SidebarWindow({
 }: {
   count: number;
   measured?: {
-    estimateSize: (index: number) => number;
+    estimateSize: (index: number, rowSize: number) => number;
     getItemKey: (index: number) => string;
+    keepScroll?: boolean;
   };
   className?: string;
   children: (index: number) => ReactNode;
@@ -24,7 +25,8 @@ export function SidebarWindow({
   const listRef = useRef<HTMLUListElement>(null);
   const pitchRef = useRef(ESTIMATED_PITCH);
   const frameRef = useRef(0);
-  const windowed = !measured && count > MIN_COUNT;
+  const isMeasured = Boolean(measured);
+  const windowed = !isMeasured && count > MIN_COUNT;
   const [range, setRange] = useState({
     start: 0,
     end: Math.min(count, MIN_COUNT, Math.ceil(window.innerHeight / 24)),
@@ -64,6 +66,7 @@ export function SidebarWindow({
   }, [count]);
 
   useEffect(() => {
+    if (isMeasured) return;
     if (!windowed) {
       setRange((previous) =>
         previous.start === 0 && previous.end === count
@@ -81,7 +84,7 @@ export function SidebarWindow({
         update();
       });
     };
-    schedule();
+    update();
     scroller.addEventListener("scroll", schedule, { passive: true });
     const observer = new ResizeObserver(schedule);
     observer.observe(scroller);
@@ -91,12 +94,18 @@ export function SidebarWindow({
       scroller.removeEventListener("scroll", schedule);
       observer.disconnect();
     };
-  }, [windowed, count, update]);
+  }, [windowed, isMeasured, count, update]);
 
   if (measured)
     return (
       <SidebarMeasuredWindow
         count={count}
+        pitch={pitchRef.current}
+        initialOffset={() =>
+          (measured.keepScroll &&
+            listRef.current?.closest<HTMLElement>("[data-slot=sidebar-content]")?.scrollTop) ||
+          0
+        }
         estimateSize={measured.estimateSize}
         getItemKey={measured.getItemKey}
         className={className}

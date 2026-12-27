@@ -35,7 +35,7 @@ export function PaneSidebarPanel({ index }: { index: number }) {
   const caps = useActiveCapabilities();
   const scope = useSidebarScope(NO_CONNECTIONS, connection);
   const [selectedTab, setSelectedTab] = useState<SidebarTabValue>("tables");
-  const q = useSidebarObjectQueries(selectedTab);
+  const q = useSidebarObjectQueries((tab) => tab === selectedTab);
   const packages = q.functions?.filter((f) => f.return_type === "PACKAGE");
   const plainFunctions = q.functions?.filter((f) => f.return_type !== "PACKAGE");
   const tabs = useSidebarTabs(Boolean(packages?.length)).filter((tab) => tab.value !== "queries");

@@ -1,5 +1,6 @@
 import { useDeferredValue, useMemo } from "react";
 import { buildColumnIndex, matchingColumnNames } from "@/features/sidebar/column-index";
+import { useInSidebarTree } from "@/features/sidebar/sidebar-tree-context";
 import { useColumnsQuery } from "@/lib/queries/schema-queries";
 import { compileSearchPatterns, searchMatcher } from "@/lib/regex-search";
 import { useRegexEnabled, useRegexSearchPrefs } from "@/lib/regex-search-prefs";
@@ -13,11 +14,18 @@ export interface SidebarEntityMatch {
   pinned?: boolean;
 }
 
-export function matchingColumnsWindow(filtered: SidebarEntityMatch[]) {
-  if (!filtered.some((item) => Boolean(item.matchingColumns?.length))) return undefined;
-  const columns = (index: number) => filtered[index].matchingColumns?.length ?? 0;
+export function matchingColumnsWindow(
+  filtered: SidebarEntityMatch[],
+  isOpen?: (item: SidebarEntityMatch) => boolean,
+) {
+  const matching = filtered.some((item) => Boolean(item.matchingColumns?.length));
+  if (!matching && !(isOpen && filtered.some(isOpen))) return undefined;
+  const columns = (index: number) =>
+    isOpen?.(filtered[index]) ? 8 : (filtered[index].matchingColumns?.length ?? 0);
   return {
-    estimateSize: (index: number) => (columns(index) ? 35 + 25 * columns(index) : 32),
+    keepScroll: !matching,
+    estimateSize: (index: number, rowSize: number) =>
+      columns(index) ? rowSize + 3 + 25 * columns(index) : rowSize,
     getItemKey: (index: number) =>
       `${filtered[index].schema}.${filtered[index].name}:${columns(index)}`,
   };
@@ -27,7 +35,9 @@ export function useSidebarEntityFilter(
   items: SidebarEntityMatch[] | undefined,
   type: "table" | "view",
 ) {
-  const [search, setSearch] = useSidebarSearch(type === "table" ? "tables" : "views");
+  const [search, setSearch] = useSidebarSearch(
+    useInSidebarTree() ? "tree" : type === "table" ? "tables" : "views",
+  );
   const searchIncludeColumns = useSettingsStore((state) => state.searchIncludeColumns);
   const setSearchIncludeColumns = useSettingsStore((state) => state.setSearchIncludeColumns);
   const regexEnabled = useRegexEnabled("sidebar");

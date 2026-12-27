@@ -2,6 +2,7 @@ import { heapSize } from "bun:jsc";
 import { expect, test } from "bun:test";
 import { arch, cpus, platform, release, totalmem } from "node:os";
 import { measureScenario, reportScenario } from "../scripts/performance-report";
+import { matchingColumnsWindow } from "../src/features/sidebar/app-sidebar-panel/use-sidebar-entity-filter";
 import { buildColumnIndex, matchingColumnNames } from "../src/features/sidebar/column-index";
 import { createSynonymResolver } from "../src/features/sidebar/synonym-resolver";
 import type { SynonymInfo } from "../src/lib/db/catalog";
@@ -146,4 +147,34 @@ test("column search over 240,000 columns skips tables without a match", async ()
   expect(none.p95Ms).toBeLessThan(80);
   expect(broad.p95Ms).toBeLessThan(200);
   expect(retainedBytes).toBeLessThan(32 * 1024 * 1024);
+});
+
+test("expanded tables keep the row window cheap with 12,000 tables", async () => {
+  const items = Array.from({ length: OBJECTS }, (_, index) => ({
+    schema: "SCOTT",
+    name: `ORDERS_${index}`,
+  }));
+  const expanded = new Set(Array.from({ length: 50 }, (_, index) => `SCOTT.ORDERS_${index * 200}`));
+  const isOpen = (item: { schema: string; name: string }) =>
+    expanded.has(`${item.schema}.${item.name}`);
+  expect(matchingColumnsWindow(items, () => false)).toBeUndefined();
+  const measured = matchingColumnsWindow(items, isOpen);
+  expect(measured?.estimateSize(0, 28)).toBeGreaterThan(measured?.estimateSize(1, 28) ?? 0);
+
+  const collapsed = await measureScenario(() => {
+    matchingColumnsWindow(items, (item) => item.name === "");
+  }, 40);
+  const sizes = await measureScenario(() => {
+    const window = matchingColumnsWindow(items, isOpen);
+    for (let index = 0; index < OBJECTS; index++) window?.estimateSize(index, 28);
+  }, 40);
+  await reportScenario("sidebar-expanded-tables", {
+    ...environment,
+    tables: OBJECTS,
+    expanded: expanded.size,
+    collapsed,
+    sizes,
+  });
+  expect(collapsed.p95Ms).toBeLessThan(10);
+  expect(sizes.p95Ms).toBeLessThan(20);
 });

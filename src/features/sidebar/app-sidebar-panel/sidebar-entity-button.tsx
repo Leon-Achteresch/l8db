@@ -4,6 +4,8 @@ import type { ComponentProps, MouseEvent } from "react";
 import { SidebarMenuButton } from "@/components/ui/sidebar";
 import { InvalidMarker } from "@/features/sidebar/invalid-marker";
 import { useRouteActive } from "@/lib/hooks/use-route-active";
+import { cn } from "@/lib/utils";
+import { EntityExpandButton } from "./entity-expand-button";
 import { EntityStarButton } from "./entity-star-button";
 
 export function SidebarEntityButton({
@@ -14,6 +16,8 @@ export function SidebarEntityButton({
   invalid,
   pinned,
   schemaLabel,
+  expanded,
+  onToggleExpanded,
   onTogglePin,
   onOpenView,
   onClick,
@@ -26,6 +30,8 @@ export function SidebarEntityButton({
   invalid: boolean;
   pinned: boolean;
   schemaLabel?: string;
+  expanded?: boolean;
+  onToggleExpanded?: () => void;
   onTogglePin: () => void;
   onOpenView: () => void;
 }) {
@@ -36,6 +42,9 @@ export function SidebarEntityButton({
     entity === "view" ? { schema, view: name } : { schema, table: name },
   );
 
+  const expander = onToggleExpanded ? (
+    <EntityExpandButton name={name} open={Boolean(expanded)} onToggle={onToggleExpanded} />
+  ) : null;
   const label = schemaLabel ? (
     <span className="ml-auto max-w-1/2 shrink-0 truncate text-xs text-muted-foreground">
       {schemaLabel}
@@ -45,10 +54,14 @@ export function SidebarEntityButton({
   if (entity === "view") {
     return (
       <div className="relative">
+        {expander}
         <SidebarMenuButton
           {...props}
           isActive={isActive}
-          className="pr-8"
+          className={cn("pr-8", expander && "pl-6.5")}
+          data-schema={schema}
+          data-name={name}
+          aria-expanded={expander ? Boolean(expanded) : undefined}
           onClick={(event: MouseEvent<HTMLButtonElement>) => {
             onClick?.(event);
             onOpenView();
@@ -66,7 +79,14 @@ export function SidebarEntityButton({
 
   return (
     <div className="relative">
-      <SidebarMenuButton {...props} onClick={onClick} asChild isActive={isActive} className="pr-8">
+      {expander}
+      <SidebarMenuButton
+        {...props}
+        onClick={onClick}
+        asChild
+        isActive={isActive}
+        className={cn("pr-8", expander && "pl-6.5")}
+      >
         <Link
           to="/tables/$schema/$table"
           preload="intent"
@@ -76,6 +96,7 @@ export function SidebarEntityButton({
           data-tour={first ? "sidebar-table" : undefined}
           data-schema={schema}
           data-name={name}
+          aria-expanded={expander ? Boolean(expanded) : undefined}
         >
           <TableIcon className="text-muted-foreground" />
           <span className="truncate">{name}</span>

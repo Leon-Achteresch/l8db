@@ -1,4 +1,5 @@
 import { useDeferredValue, useMemo } from "react";
+import { useInSidebarTree } from "@/features/sidebar/sidebar-tree-context";
 import { usePackageMembersQuery } from "@/lib/queries/routine-queries";
 import { compileSearchPatterns } from "@/lib/regex-search";
 import { useRegexEnabled, useRegexSearchPrefs } from "@/lib/regex-search-prefs";
@@ -7,7 +8,7 @@ import { useSidebarSearch } from "@/lib/sidebar-search";
 import { filterPackages, groupPackageMembers, matchingMembersWindow } from "./filter-packages";
 
 export function usePackageFilter(items: { schema: string; name: string }[] | undefined) {
-  const [search, setSearch] = useSidebarSearch("packages");
+  const [search, setSearch] = useSidebarSearch(useInSidebarTree() ? "tree" : "packages");
   const deferredSearch = useDeferredValue(search);
   const searchIncludePackageMembers = useSettingsStore(
     (state) => state.searchIncludePackageMembers,

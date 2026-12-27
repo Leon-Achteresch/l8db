@@ -17,6 +17,7 @@ import {
 import { type DmlPreviewMode, normalizeDmlPreviewMode } from "@/lib/dml-preview/mode";
 import { type FilterBarStyle, normalizeFilterBarStyle } from "@/lib/filter-bar-style";
 import { applyOrganizationSettings, withOrganizationSettings } from "@/lib/organization-state";
+import { normalizeSidebarLayout, type SidebarLayout } from "@/lib/sidebar-layout";
 import type { TableDetailTab } from "@/lib/table-detail-tabs";
 import { normalizeTableStyle, type TableStyle } from "@/lib/table-style";
 import { syncAcrossWindows } from "@/lib/window-sync";
@@ -132,6 +133,7 @@ export interface SettingsState {
   uiDensity: UiDensity;
   uiScale: number;
   sidebarExtraCompact: boolean;
+  sidebarLayout: SidebarLayout;
   navInHeader: boolean;
   dynamicIsland: boolean;
   shortcutHints: boolean;
@@ -216,6 +218,7 @@ export interface SettingsState {
   setUiScale: (v: number) => void;
   resetAppearance: () => void;
   setSidebarExtraCompact: (value: boolean) => void;
+  setSidebarLayout: (value: SidebarLayout) => void;
   setNavInHeader: (value: boolean) => void;
   setDynamicIsland: (value: boolean) => void;
   setShortcutHints: (value: boolean) => void;
@@ -242,6 +245,7 @@ export const LAYOUT_APPEARANCE_DEFAULTS = {
   uiScale: 100,
   uiDensity: "normal",
   sidebarExtraCompact: false,
+  sidebarLayout: "list",
   navInHeader: false,
   dynamicIsland: true,
   seasonalAccents: true,
@@ -361,6 +365,7 @@ export const DEFAULT_SETTINGS = {
   uiDensity: "normal" as UiDensity,
   uiScale: 100,
   sidebarExtraCompact: false,
+  sidebarLayout: "list" as SidebarLayout,
   navInHeader: false,
   dynamicIsland: true,
   shortcutHints: true,
@@ -490,6 +495,7 @@ export const useSettingsStore = create<SettingsState>()(
       setUiDensity: (uiDensity) => set({ uiDensity: normalizeUiDensity(uiDensity) }),
       setUiScale: (uiScale) => set({ uiScale: normalizeUiScale(uiScale) }),
       setSidebarExtraCompact: (sidebarExtraCompact) => set({ sidebarExtraCompact }),
+      setSidebarLayout: (sidebarLayout) => set({ sidebarLayout }),
       setNavInHeader: (navInHeader) => set({ navInHeader }),
       setDynamicIsland: (dynamicIsland) => set({ dynamicIsland }),
       setShortcutHints: (shortcutHints) => set({ shortcutHints }),
@@ -575,6 +581,7 @@ export const useSettingsStore = create<SettingsState>()(
           uiDensity: normalizeUiDensity(saved?.uiDensity),
           sidebarExtraCompact: saved?.sidebarExtraCompact === true,
           sidebarObjectNav: saved?.sidebarObjectNav === "select" ? "select" : "tabs",
+          sidebarLayout: normalizeSidebarLayout(saved?.sidebarLayout),
           navInHeader: saved?.navInHeader === true,
           dynamicIsland: saved?.dynamicIsland !== false,
           shortcutHints: saved?.shortcutHints !== false,

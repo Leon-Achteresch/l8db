@@ -109,6 +109,14 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     key: "hideOwnSchemaSelect",
   },
   {
+    id: "sidebar-layout",
+    tabId: "appearance",
+    title: "Seitenleiste",
+    description: "Tabellen und Views klappen in beiden Ansichten ihre Spalten auf.",
+    keywords: ["sidebar", "seitenleiste", "baum", "tree", "liste", "spalten", "objekte", "toad"],
+    key: "sidebarLayout",
+  },
+  {
     id: "sidebar-object-nav",
     tabId: "appearance",
     title: "Objekttypen in der Seitenleiste",

@@ -4,6 +4,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Toggle } from "@/components/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { SidebarQueryError } from "@/features/sidebar/sidebar-query-error";
+import { useInSidebarTree } from "@/features/sidebar/sidebar-tree-context";
 import { useActiveCapabilities } from "@/lib/db-selection";
 import { usePaneTabTarget } from "@/lib/pane-tab-target";
 import { SidebarEntityResults } from "./sidebar-entity-results";
@@ -28,6 +29,7 @@ export function SidebarEntityList({
   emptyMessage,
   type,
 }: SidebarEntityListProps) {
+  const inTree = useInSidebarTree();
   const items = usePinnedFavorites(schemaItems, type);
   const target = usePaneTabTarget();
   const { terms } = useActiveCapabilities();
@@ -57,44 +59,46 @@ export function SidebarEntityList({
 
   return (
     <div className="flex flex-col gap-2">
-      <div
-        className="sticky top-0 z-10 flex items-center gap-1 bg-sidebar py-1"
-        data-tour="sidebar-search"
-      >
-        <SidebarSearchInput
-          placeholder={
-            searchIncludeColumns
-              ? type === "table"
-                ? `${terms.tables} & ${terms.columns}…`
-                : `Views & ${terms.columns}…`
-              : type === "table"
-                ? `${terms.tables}…`
-                : "Views…"
-          }
-          value={search}
-          onChange={setSearch}
-          regexEnabled={regexEnabled}
-          onRegexEnabledChange={(enabled) => setRegexEnabled("sidebar", enabled)}
-          regexError={regexError}
-        />
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Toggle
-              size="sm"
-              variant="outline"
-              pressed={searchIncludeColumns}
-              onPressedChange={setSearchIncludeColumns}
-              aria-label="Spalten in Suche einbeziehen"
-              className="h-7 shrink-0 px-1.5"
-            >
-              <Columns2Icon className="size-3.5" />
-            </Toggle>
-          </TooltipTrigger>
-          <TooltipContent side="top">
-            {searchIncludeColumns ? "Spaltensuche deaktivieren" : "Spaltensuche aktivieren"}
-          </TooltipContent>
-        </Tooltip>
-      </div>
+      {inTree ? null : (
+        <div
+          className="sticky top-0 z-10 flex items-center gap-1 bg-sidebar py-1"
+          data-tour="sidebar-search"
+        >
+          <SidebarSearchInput
+            placeholder={
+              searchIncludeColumns
+                ? type === "table"
+                  ? `${terms.tables} & ${terms.columns}…`
+                  : `Views & ${terms.columns}…`
+                : type === "table"
+                  ? `${terms.tables}…`
+                  : "Views…"
+            }
+            value={search}
+            onChange={setSearch}
+            regexEnabled={regexEnabled}
+            onRegexEnabledChange={(enabled) => setRegexEnabled("sidebar", enabled)}
+            regexError={regexError}
+          />
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Toggle
+                size="sm"
+                variant="outline"
+                pressed={searchIncludeColumns}
+                onPressedChange={setSearchIncludeColumns}
+                aria-label="Spalten in Suche einbeziehen"
+                className="h-7 shrink-0 px-1.5"
+              >
+                <Columns2Icon className="size-3.5" />
+              </Toggle>
+            </TooltipTrigger>
+            <TooltipContent side="top">
+              {searchIncludeColumns ? "Spaltensuche deaktivieren" : "Spaltensuche aktivieren"}
+            </TooltipContent>
+          </Tooltip>
+        </div>
+      )}
       {target ? (
         <SidebarPickResults
           filtered={filtered ?? []}

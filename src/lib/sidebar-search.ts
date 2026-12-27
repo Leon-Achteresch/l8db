@@ -33,3 +33,5 @@ export function useSidebarSearch(tab: string): [string, (value: string) => void]
   const setSearch = useSidebarSearchStore((state) => state.setSearch);
   return [value, (next: string) => setSearch(key, next)];
 }
+
+export const isTreeSearch = (search: string) => search.trim().length > 1;

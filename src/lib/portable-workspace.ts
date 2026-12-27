@@ -93,6 +93,7 @@ const settingEnums: Record<string, string[]> = {
   editorAcceptSuggestionOnEnter: ["on", "smart", "off"],
   editorTabCompletion: ["on", "off", "onlySnippets"],
   uiDensity: ["compact", "normal", "spacious"],
+  sidebarLayout: ["list", "tree"],
   tableStyle: ["classic", "compact", "semantic", "profile"],
   filterBarStyle: ["classic", "omnibar", "pills"],
   tableFilterMode: ["simple", "sql"],

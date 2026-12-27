@@ -7,6 +7,7 @@ import { SettingsDynamicIsland } from "@/features/settings/settings-dynamic-isla
 import { SettingsGroup } from "@/features/settings/settings-group";
 import { SettingsRow } from "@/features/settings/settings-row";
 import { SettingsSeasonal } from "@/features/settings/settings-seasonal";
+import { SidebarLayoutPicker } from "@/features/settings/sidebar-layout-picker";
 import { useSettingsStore } from "@/lib/settings";
 
 export function SettingsAppearanceTab() {
@@ -16,6 +17,8 @@ export function SettingsAppearanceTab() {
   const setHideOwnSchemaSelect = useSettingsStore((state) => state.setHideOwnSchemaSelect);
   const sidebarObjectNav = useSettingsStore((state) => state.sidebarObjectNav);
   const setSidebarObjectNav = useSettingsStore((state) => state.setSidebarObjectNav);
+  const sidebarLayout = useSettingsStore((state) => state.sidebarLayout);
+  const setSidebarLayout = useSettingsStore((state) => state.setSidebarLayout);
   return (
     <div className="@container space-y-6">
       <h2 className="text-base font-semibold tracking-tight">Darstellung</h2>
@@ -36,16 +39,25 @@ export function SettingsAppearanceTab() {
       </SettingsGroup>
       <SettingsGroup title="Größe & Navigation">
         <SettingsAppearance />
+        <SettingsRow
+          settingId="sidebar-layout"
+          featureId="settings.appearance.sidebar-layout"
+          stacked
+        >
+          <SidebarLayoutPicker value={sidebarLayout} onChange={setSidebarLayout} />
+        </SettingsRow>
         <SettingsRow settingId="sidebar-object-nav" featureId="settings.general.sidebar-object-nav">
-          <SegmentedControl
-            value={sidebarObjectNav}
-            onChange={setSidebarObjectNav}
-            label="Objekttypen in der Seitenleiste"
-            options={[
-              { value: "tabs", label: "Tabbar" },
-              { value: "select", label: "Auswahl" },
-            ]}
-          />
+          <div inert={sidebarLayout === "tree"} className="transition-opacity inert:opacity-40">
+            <SegmentedControl
+              value={sidebarObjectNav}
+              onChange={setSidebarObjectNav}
+              label="Objekttypen in der Seitenleiste"
+              options={[
+                { value: "tabs", label: "Tabbar" },
+                { value: "select", label: "Auswahl" },
+              ]}
+            />
+          </div>
         </SettingsRow>
         <SettingsRow settingId="hide-own-schema" featureId="settings.general.hide-own-schema">
           <Switch

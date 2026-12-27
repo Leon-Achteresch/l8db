@@ -86,7 +86,26 @@ test.skipIf(!process.env.L8DB_SIDEBAR_BROWSER)(
         };
       });
 
+      const toggled = await page.evaluate(async () => {
+        const scroller = document.querySelector<HTMLElement>("[data-slot=sidebar-content]")!;
+        const state = () => ({
+          rows: scroller.querySelectorAll("li").length,
+          top: scroller.querySelector("button[data-index='60']")?.getBoundingClientRect().top,
+        });
+        const states = [state()];
+        for (let click = 0; click < 2; click++) {
+          scroller.querySelector<HTMLElement>("button[data-index='60']")!.click();
+          await new Promise((done) => setTimeout(done, 300));
+          states.push(state());
+        }
+        return states;
+      });
+
       expect(errors).toEqual([]);
+      for (const { rows, top } of toggled) {
+        expect(rows).toBeLessThan(4 * (VIEWPORT / PITCH));
+        expect(Math.abs((top ?? Number.NaN) - (toggled[0].top ?? 0))).toBeLessThan(PITCH);
+      }
       expect(result.height).toBeGreaterThan(COUNT * PITCH * 0.95);
       expect(result.maxItems).toBeLessThan(4 * (VIEWPORT / PITCH));
       expect(result.rendered).toBe(result.last - result.first + 1);

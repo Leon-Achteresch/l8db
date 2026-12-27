@@ -16,6 +16,7 @@ import {
 import { SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
 import { useCompileObject } from "@/features/functions/use-compile-object";
+import { useInSidebarTree } from "@/features/sidebar/sidebar-tree-context";
 
 const CopyToSchemaDialog = lazy(() =>
   import("@/features/schema-copy/copy-to-schema-dialog").then((m) => ({
@@ -57,7 +58,8 @@ export function SidebarFunctionList({
   isError,
   error,
 }: SidebarFunctionListProps) {
-  const [search, setSearch] = useSidebarSearch("functions");
+  const inTree = useInSidebarTree();
+  const [search, setSearch] = useSidebarSearch(useInSidebarTree() ? "tree" : "functions");
   const deferredSearch = useDeferredValue(search);
   const regexEnabled = useRegexEnabled("sidebar");
   const setRegexEnabled = useRegexSearchPrefs((state) => state.setRegexEnabled);
@@ -141,16 +143,18 @@ export function SidebarFunctionList({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="sticky top-0 z-10 flex items-center bg-sidebar py-1">
-        <SidebarSearchInput
-          placeholder="Funktionen…"
-          value={search}
-          onChange={setSearch}
-          regexEnabled={regexEnabled}
-          onRegexEnabledChange={(enabled) => setRegexEnabled("sidebar", enabled)}
-          regexError={regexError}
-        />
-      </div>
+      {inTree ? null : (
+        <div className="sticky top-0 z-10 flex items-center bg-sidebar py-1">
+          <SidebarSearchInput
+            placeholder="Funktionen…"
+            value={search}
+            onChange={setSearch}
+            regexEnabled={regexEnabled}
+            onRegexEnabledChange={(enabled) => setRegexEnabled("sidebar", enabled)}
+            regexError={regexError}
+          />
+        </div>
+      )}
       {filtered && filtered.length === 0 ? (
         <p className="py-1 text-sm text-muted-foreground">Keine Treffer.</p>
       ) : (

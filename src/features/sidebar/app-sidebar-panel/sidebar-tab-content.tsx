@@ -1,4 +1,5 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useContext } from "react";
+import { SidebarTreeContext } from "@/features/sidebar/sidebar-tree-context";
 import { useActiveCapabilities } from "@/lib/db-selection";
 import { SidebarEntityList } from "./sidebar-entity-list";
 import type { SidebarTabValue } from "./sidebar-tab";
@@ -78,6 +79,7 @@ export function SidebarTabContent({
   plainFunctions,
 }: SidebarTabContentProps) {
   const { principals, materialized_views } = useActiveCapabilities();
+  const searching = useContext(SidebarTreeContext) === "search";
   return (
     <>
       {!hasConnection ? (
@@ -105,7 +107,7 @@ export function SidebarTabContent({
             emptyMessage="Keine Views gefunden."
             type="view"
           />
-          {materialized_views && (
+          {materialized_views && !(searching && q.matviews?.length === 0) && (
             <Suspense fallback={null}>
               <SidebarMatviewList items={q.matviews} />
             </Suspense>

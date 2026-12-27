@@ -4,13 +4,17 @@ import { SidebarMenu } from "@/components/ui/sidebar";
 
 export function SidebarMeasuredWindow({
   count,
+  pitch,
+  initialOffset,
   estimateSize,
   getItemKey,
   className,
   children,
 }: {
   count: number;
-  estimateSize: (index: number) => number;
+  pitch: number;
+  initialOffset: () => number;
+  estimateSize: (index: number, rowSize: number) => number;
   getItemKey: (index: number) => string;
   className?: string;
   children: (index: number) => ReactNode;
@@ -50,10 +54,11 @@ export function SidebarMeasuredWindow({
   const virtualizer = useVirtualizer({
     count,
     getScrollElement: () => layout.scroller,
-    estimateSize,
+    estimateSize: (index) => estimateSize(index, pitch - layout.gap),
     getItemKey,
     gap: layout.gap,
     scrollMargin: layout.margin,
+    initialOffset,
     overscan: 6,
     initialRect: { width: 0, height: 900 },
     useFlushSync: false,

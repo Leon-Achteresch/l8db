@@ -14,11 +14,14 @@ import {
 import { ExtensionSidebarViews } from "@/features/extensions/extension-sidebar-views";
 import { SidebarObjectSelect } from "@/features/sidebar/sidebar-object-select";
 import { SidebarObjectTabs } from "@/features/sidebar/sidebar-object-tabs";
+import { SidebarTreeContext } from "@/features/sidebar/sidebar-tree-context";
 import { siblingConnections } from "@/lib/connection-groups";
 import { useActiveConnection, useConnectionsStore } from "@/lib/connections";
 import { useActiveCapabilities } from "@/lib/db-selection";
 import { INVALID_GROUP_TYPES } from "@/lib/invalid-objects";
 import { useSettingsStore } from "@/lib/settings";
+import { useSidebarExpansion } from "@/lib/sidebar-expansion";
+import { isTreeSearch, useSidebarSearch } from "@/lib/sidebar-search";
 import { activateConnectionWithToast, useConnectionSwitch } from "@/lib/ssh";
 
 import { SidebarConnectionPicker } from "./app-sidebar-panel/sidebar-connection-picker";
@@ -26,6 +29,7 @@ import { SidebarFooterActions } from "./app-sidebar-panel/sidebar-footer-actions
 import { SidebarScopeSelects } from "./app-sidebar-panel/sidebar-scope-selects";
 import { type SidebarTabValue, sidebarTabLabel } from "./app-sidebar-panel/sidebar-tab";
 import { SidebarTabContent } from "./app-sidebar-panel/sidebar-tab-content";
+import { SidebarTree } from "./app-sidebar-panel/sidebar-tree";
 import { useSidebarObjectQueries } from "./app-sidebar-panel/use-sidebar-object-queries";
 import { useSidebarScope } from "./app-sidebar-panel/use-sidebar-scope";
 import { useSidebarTabs } from "./app-sidebar-panel/use-sidebar-tabs";
@@ -64,9 +68,16 @@ export function AppSidebarPanel() {
   const navigate = useNavigate();
   const scope = useSidebarScope(siblings, activeConnection);
   const [selectedTab, setSidebarTab] = useState<SidebarTabValue>("tables");
-  const q = useSidebarObjectQueries(selectedTab);
-
+  const objectNav = useSettingsStore((state) => state.sidebarObjectNav);
   const caps = useActiveCapabilities();
+  const layout = useSettingsStore((state) => state.sidebarLayout);
+  const tree = layout === "tree" && !caps.object_storage;
+  const searching = isTreeSearch(useSidebarSearch("tree")[0]);
+  const openFolders = useSidebarExpansion((state) => state.open);
+  const q = useSidebarObjectQueries((tab) =>
+    tree ? searching || openFolders.has(`folder:${tab}`) : tab === selectedTab,
+  );
+
   const { packages, plainFunctions } = useMemo(() => {
     if (!q.functions) return { packages: undefined, plainFunctions: undefined };
     const pkgs: typeof q.functions = [];
@@ -93,12 +104,18 @@ export function AppSidebarPanel() {
   const [schemaDialogOpen, setSchemaDialogOpen] = useState(false);
   const [searchModalOpen, setSearchModalOpen] = useState(false);
   const [searchModalMounted, setSearchModalMounted] = useState(false);
-  const objectNav = useSettingsStore((state) => state.sidebarObjectNav);
   const contentRef = useRef<HTMLDivElement>(null);
   const changeTab = (value: string) => {
     if (contentRef.current) contentRef.current.scrollTop = 0;
     startTransition(() => setSidebarTab(value as typeof sidebarTab));
   };
+
+  const openSearch = () =>
+    startTransition(() => {
+      setSearchModalMounted(true);
+      setSearchModalOpen(true);
+    });
+  const canSearch = caps.query_language !== "redis" && !caps.object_storage;
 
   return (
     <Sidebar
@@ -134,72 +151,79 @@ export function AppSidebarPanel() {
         <Suspense fallback={null}>
           <BaasWorkspaceTabs
             connection={activeConnection}
-            className={objectNav === "tabs" ? "pt-2" : "border-b py-2"}
+            className={objectNav === "tabs" && !tree ? "pt-2" : "border-b py-2"}
           />
         </Suspense>
       ) : null}
-      {activeConnection && objectNav === "tabs" ? (
+      {activeConnection && objectNav === "tabs" && !tree ? (
         <div className="shrink-0 border-b px-2 py-2" data-tour="sidebar-tabs">
           <SidebarObjectTabs tabs={sidebarTabs} value={sidebarTab} onValueChange={changeTab} />
         </div>
       ) : null}
       <SidebarContent ref={contentRef}>
-        <SidebarGroup>
-          <div
-            className={
-              sidebarTab === "views" ? "flex items-center gap-1 pr-7" : "flex items-center gap-1"
-            }
-          >
-            {activeConnection && objectNav === "select" ? (
-              <div className="flex min-w-0 flex-1" data-tour="sidebar-tabs">
-                <SidebarObjectSelect
-                  tabs={sidebarTabs}
-                  value={sidebarTab}
-                  onValueChange={changeTab}
-                />
-              </div>
-            ) : (
-              <SidebarGroupLabel className="flex-1">
-                {sidebarTabLabel(sidebarTab, caps.terms)}
-              </SidebarGroupLabel>
-            )}
-            {caps.invalid_objects &&
-            (sidebarTab === "functions" ||
-              sidebarTab === "procedures" ||
-              sidebarTab === "packages" ||
-              sidebarTab === "views") ? (
-              <Suspense fallback={null}>
-                <CompileInvalidButton types={INVALID_GROUP_TYPES[sidebarTab] ?? []} />
-              </Suspense>
-            ) : null}
-          </div>
-          {caps.query_language !== "redis" &&
-          !caps.object_storage &&
-          (sidebarTab === "tables" || sidebarTab === "views") ? (
-            <SidebarGroupAction
-              onClick={() => {
-                startTransition(() => {
-                  setSearchModalMounted(true);
-                  setSearchModalOpen(true);
-                });
-              }}
-              aria-label="Erweiterte Suche"
-              title="Erweiterte Suche mit Regex & SQL WHERE"
+        {tree && activeConnection ? (
+          <SidebarGroup className="pt-0">
+            <SidebarTreeContext value={searching ? "search" : "browse"}>
+              <SidebarTree
+                tabs={sidebarTabs}
+                q={q}
+                packages={packages}
+                plainFunctions={plainFunctions}
+                onSearch={canSearch ? openSearch : undefined}
+              />
+            </SidebarTreeContext>
+          </SidebarGroup>
+        ) : (
+          <SidebarGroup>
+            <div
+              className={
+                sidebarTab === "views" ? "flex items-center gap-1 pr-7" : "flex items-center gap-1"
+              }
             >
-              <FilterIcon />
-            </SidebarGroupAction>
-          ) : null}
-          <SidebarGroupContent>
-            <SidebarTabContent
-              hasConnection={Boolean(activeConnection)}
-              objectStorage={caps.object_storage}
-              sidebarTab={sidebarTab}
-              q={q}
-              packages={packages}
-              plainFunctions={plainFunctions}
-            />
-          </SidebarGroupContent>
-        </SidebarGroup>
+              {activeConnection && objectNav === "select" ? (
+                <div className="flex min-w-0 flex-1" data-tour="sidebar-tabs">
+                  <SidebarObjectSelect
+                    tabs={sidebarTabs}
+                    value={sidebarTab}
+                    onValueChange={changeTab}
+                  />
+                </div>
+              ) : (
+                <SidebarGroupLabel className="flex-1">
+                  {sidebarTabLabel(sidebarTab, caps.terms)}
+                </SidebarGroupLabel>
+              )}
+              {caps.invalid_objects &&
+              (sidebarTab === "functions" ||
+                sidebarTab === "procedures" ||
+                sidebarTab === "packages" ||
+                sidebarTab === "views") ? (
+                <Suspense fallback={null}>
+                  <CompileInvalidButton types={INVALID_GROUP_TYPES[sidebarTab] ?? []} />
+                </Suspense>
+              ) : null}
+            </div>
+            {canSearch && (sidebarTab === "tables" || sidebarTab === "views") ? (
+              <SidebarGroupAction
+                onClick={openSearch}
+                aria-label="Erweiterte Suche"
+                title="Erweiterte Suche mit Regex & SQL WHERE"
+              >
+                <FilterIcon />
+              </SidebarGroupAction>
+            ) : null}
+            <SidebarGroupContent>
+              <SidebarTabContent
+                hasConnection={Boolean(activeConnection)}
+                objectStorage={caps.object_storage}
+                sidebarTab={sidebarTab}
+                q={q}
+                packages={packages}
+                plainFunctions={plainFunctions}
+              />
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
         <ExtensionSidebarViews />
         {searchModalMounted && (
           <Suspense fallback={null}>

@@ -19,6 +19,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Toggle } from "@/components/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCompileObject } from "@/features/functions/use-compile-object";
+import { useInSidebarTree } from "@/features/sidebar/sidebar-tree-context";
 
 const CopyToSchemaDialog = lazy(() =>
   import("@/features/schema-copy/copy-to-schema-dialog").then((m) => ({
@@ -57,6 +58,7 @@ interface DropTarget {
 }
 
 export function SidebarPackageList({ items, isLoading, isError, error }: SidebarPackageListProps) {
+  const inTree = useInSidebarTree();
   const {
     search,
     setSearch,
@@ -179,39 +181,41 @@ export function SidebarPackageList({ items, isLoading, isError, error }: Sidebar
   }
   return (
     <div className="flex flex-col gap-2">
-      <div className="sticky top-0 z-10 flex items-center gap-1 bg-sidebar py-1">
-        <SidebarSearchInput
-          placeholder={searchIncludePackageMembers ? "Packages & Funktionen…" : "Packages…"}
-          value={search}
-          onChange={setSearch}
-          regexEnabled={regexEnabled}
-          onRegexEnabledChange={(enabled) => setRegexEnabled("sidebar", enabled)}
-          regexError={regexError}
-        />
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Toggle
-              ref={feature.ref}
-              size="sm"
-              variant="outline"
-              pressed={searchIncludePackageMembers}
-              onPressedChange={setSearchIncludePackageMembers}
-              aria-label="Funktionen und Prozeduren in Suche einbeziehen"
-              className="relative h-7 shrink-0 px-1.5"
-            >
-              <BracesIcon className="size-3.5" />
-              {feature.isNew ? (
-                <NewBadge className="absolute -right-1 -top-2 px-1 text-[8px]" />
-              ) : null}
-            </Toggle>
-          </TooltipTrigger>
-          <TooltipContent side="top">
-            {searchIncludePackageMembers
-              ? "Funktionssuche deaktivieren"
-              : "Funktionssuche aktivieren"}
-          </TooltipContent>
-        </Tooltip>
-      </div>
+      {inTree ? null : (
+        <div className="sticky top-0 z-10 flex items-center gap-1 bg-sidebar py-1">
+          <SidebarSearchInput
+            placeholder={searchIncludePackageMembers ? "Packages & Funktionen…" : "Packages…"}
+            value={search}
+            onChange={setSearch}
+            regexEnabled={regexEnabled}
+            onRegexEnabledChange={(enabled) => setRegexEnabled("sidebar", enabled)}
+            regexError={regexError}
+          />
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Toggle
+                ref={feature.ref}
+                size="sm"
+                variant="outline"
+                pressed={searchIncludePackageMembers}
+                onPressedChange={setSearchIncludePackageMembers}
+                aria-label="Funktionen und Prozeduren in Suche einbeziehen"
+                className="relative h-7 shrink-0 px-1.5"
+              >
+                <BracesIcon className="size-3.5" />
+                {feature.isNew ? (
+                  <NewBadge className="absolute -right-1 -top-2 px-1 text-[8px]" />
+                ) : null}
+              </Toggle>
+            </TooltipTrigger>
+            <TooltipContent side="top">
+              {searchIncludePackageMembers
+                ? "Funktionssuche deaktivieren"
+                : "Funktionssuche aktivieren"}
+            </TooltipContent>
+          </Tooltip>
+        </div>
+      )}
       {isMembersLoading ? (
         <div className="flex items-center gap-2 py-1 text-sm text-muted-foreground">
           <Spinner />

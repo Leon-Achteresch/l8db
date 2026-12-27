@@ -20,6 +20,7 @@ import {
   splitEmail,
   timestampDisplay,
 } from "../src/lib/grid-cell-format";
+import { normalizeSidebarLayout } from "../src/lib/sidebar-layout";
 import { normalizeTableStyle, tableCellPadding, tableRowHeight } from "../src/lib/table-style";
 
 const NOW = new Date("2026-10-08T12:00:00+02:00");
@@ -29,6 +30,12 @@ test("unknown table styles fall back to classic", () => {
   expect(normalizeTableStyle("profile")).toBe("profile");
   expect(normalizeTableStyle("fancy")).toBe("classic");
   expect(normalizeTableStyle(undefined)).toBe("classic");
+});
+
+test("unknown sidebar layouts fall back to the list", () => {
+  expect(normalizeSidebarLayout("tree")).toBe("tree");
+  expect(normalizeSidebarLayout("details")).toBe("list");
+  expect(normalizeSidebarLayout(undefined)).toBe("list");
 });
 
 test("classic row heights match the previous density heights", () => {

@@ -6,6 +6,7 @@ import { version as appVersion } from "../../package.json";
 export const NEXT_FEATURE_VERSION = "0.25.0";
 
 export const NEW_FEATURES = {
+  "settings.appearance.sidebar-layout": NEXT_FEATURE_VERSION,
   "table.history": NEXT_FEATURE_VERSION,
   "settings.hotkeys.profile": NEXT_FEATURE_VERSION,
   "sidebar.connection.studio": NEXT_FEATURE_VERSION,
