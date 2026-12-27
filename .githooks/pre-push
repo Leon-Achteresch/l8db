@@ -13,5 +13,6 @@ if [ -n "$web" ]; then
   bunx tsc -p tsconfig.app.json --noEmit
 fi
 if grep -qE '^src-tauri/.*\.rs$' <<<"$changed"; then
-  (cd src-tauri && cargo fmt --check && cargo check --quiet)
+  (cd src-tauri && cargo fmt --check)
+  bun scripts/cargo.ts check --quiet
 fi

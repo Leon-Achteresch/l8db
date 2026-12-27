@@ -22,6 +22,7 @@
     "build:transfer-native": "bun scripts/build-transfer-native.ts",
     "preview": "vite preview",
     "tauri": "tauri",
+    "cargo": "bun scripts/cargo.ts",
     "build:macos:signed": "tauri build --bundles app,dmg --config src-tauri/tauri.signing.conf.json -- --locked",
     "lint": "biome lint ./src",
     "format": "biome format --write ./src",
