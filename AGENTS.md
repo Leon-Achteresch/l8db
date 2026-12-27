@@ -69,6 +69,7 @@ Keep checks fast: run only what the change can break, once at the end, not after
 - Vite runs on port **1420** with `strictPort: true`. If that port is occupied, `tauri dev` fails.
 - **Windows:** run cargo as `bun run cargo <args>` (for example `bun run cargo check`). It provides the Perl that the vendored OpenSSL build needs and skips incomplete Visual Studio installs; plain `cargo` fails on cold builds without them. Paths are relative to `src-tauri/`, so leave out `--manifest-path`. `bun run tauri` still calls plain `cargo`.
 - Dev and test builds carry only line tables. Set `CARGO_PROFILE_DEV_DEBUG=full` to inspect variables in a debugger.
+- A local release build with the Stable profile takes 40 minutes from scratch (i9-12900). When only the running app matters, not its speed or size, set `CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16` (16 minutes).
 
 ## Routing (TanStack Router)
 
