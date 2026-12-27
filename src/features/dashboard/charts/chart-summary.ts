@@ -58,6 +58,14 @@ export function timeKind(rows: Row[], shape: DatasetShape): DimKind {
   return dimKind(rows.slice(0, 400).map((row) => toLabel(row[shape.dimension as string])));
 }
 
+const ZONED_TIME = /[T ][\d:.]+(?!\+00:?00$)[+-]\d{2}(?::?\d{2})?$/;
+
+export function headlineFollowsTime(rows: Row[], shape: DatasetShape): boolean {
+  const dim = shape.dimension;
+  if (!dim || timeKind(rows, shape) === "category") return false;
+  return !rows.slice(0, 400).some((row) => ZONED_TIME.test(String(row[dim])));
+}
+
 export function resolveHeadline(
   kind: ChartKind,
   options: WidgetOptions,
@@ -160,7 +168,7 @@ export function summarize({
   const keys = focusKeys(kind, shape, options);
   if (!keys.length) return empty;
   const funnel = kind === "funnel" && options.headline === "auto";
-  const mode = resolveHeadline(kind, options, time);
+  const mode = resolveHeadline(kind, options, headlineFollowsTime(current.rows, shape));
   const measure = (source: SummarySource) =>
     funnel ? conversion(source, keys[0]) : aggregate(source, keys, mode, aggOf);
   const value = measure(current);

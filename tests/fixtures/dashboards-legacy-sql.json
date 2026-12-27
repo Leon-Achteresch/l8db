@@ -1,0 +1,22 @@
+[
+  "SELECT date_trunc('month', \"created_at\") AS \"dim\", SUM(\"total\") AS \"m0\"\nFROM \"public\".\"orders\"\nWHERE \"created_at\" >= '2026-01-01' AND \"created_at\" < '2026-04-01'\nGROUP BY date_trunc('month', \"created_at\")\nORDER BY \"dim\" ASC\nLIMIT 50",
+  "SELECT date_trunc('month', \"created_at\") AS \"dim\", SUM(\"total\") AS \"m0\", COUNT(*) AS \"m1\"\nFROM \"public\".\"orders\"\nWHERE \"created_at\" >= '2026-01-01' AND \"created_at\" < '2026-04-01'\nGROUP BY date_trunc('month', \"created_at\")\nORDER BY \"dim\" ASC\nLIMIT 50",
+  "SELECT date_trunc('month', \"created_at\") AS \"dim\", SUM(\"total\") AS \"m0\"\nFROM \"public\".\"orders\"\nWHERE \"created_at\" >= '2026-01-01' AND \"created_at\" < '2026-04-01'\nGROUP BY date_trunc('month', \"created_at\")\nORDER BY \"dim\" ASC\nLIMIT 50",
+  "SELECT date_trunc('month', \"created_at\") AS \"dim\", \"category\" AS \"dim2\", SUM(\"total\") AS \"m0\"\nFROM \"public\".\"orders\"\nWHERE \"created_at\" >= '2026-01-01' AND \"created_at\" < '2026-04-01'\nGROUP BY date_trunc('month', \"created_at\"), \"category\"\nORDER BY \"dim\" ASC\nLIMIT 50",
+  "SELECT \"category\" AS \"dim\", SUM(\"total\") AS \"m0\"\nFROM \"public\".\"orders\"\nWHERE \"created_at\" >= '2026-01-01' AND \"created_at\" < '2026-04-01'\nGROUP BY \"category\"\nORDER BY \"m0\" DESC\nLIMIT 50",
+  "SELECT \"category\" AS \"dim\", COUNT(*) AS \"m0\"\nFROM \"public\".\"orders\"\nWHERE \"created_at\" >= '2026-01-01' AND \"created_at\" < '2026-04-01'\nGROUP BY \"category\"\nORDER BY \"m0\" DESC\nLIMIT 50",
+  "SELECT \"category\" AS \"dim\", SUM(\"total\") AS \"m0\"\nFROM \"public\".\"orders\"\nWHERE \"created_at\" >= '2026-01-01' AND \"created_at\" < '2026-04-01'\nGROUP BY \"category\"\nORDER BY \"dim\" ASC\nLIMIT 50",
+  "SELECT \"category\" AS \"dim\", SUM(\"total\") AS \"m0\"\nFROM \"public\".\"orders\"\nWHERE \"created_at\" >= '2026-01-01' AND \"created_at\" < '2026-04-01'\nGROUP BY \"category\"\nORDER BY \"dim\" ASC\nLIMIT 50",
+  "SELECT \"category\" AS \"dim\", SUM(\"total\") AS \"m0\", COUNT(*) AS \"m1\"\nFROM \"public\".\"orders\"\nWHERE \"created_at\" >= '2026-01-01' AND \"created_at\" < '2026-04-01'\nGROUP BY \"category\"\nORDER BY \"dim\" ASC\nLIMIT 50",
+  "SELECT \"category\" AS \"dim\", COUNT(*) AS \"m0\", AVG(\"total\") AS \"m1\"\nFROM \"public\".\"orders\"\nWHERE \"created_at\" >= '2026-01-01' AND \"created_at\" < '2026-04-01'\nGROUP BY \"category\"\nORDER BY \"dim\" ASC\nLIMIT 50",
+  "select c.segment, o.category, sum(o.total) as umsatz from public.orders o join public.customers c on c.id = o.customer_id group by 1, 2 order by 1, 2",
+  "select category, count(*) as ist, 8000 as soll from public.orders group by 1 order by 1",
+  "select sum(total) as umsatz, 20000000 as ziel from public.orders",
+  "SELECT \"category\" AS \"dim\", SUM(\"total\") AS \"m0\"\nFROM \"public\".\"orders\"\nWHERE \"created_at\" >= '2026-01-01' AND \"created_at\" < '2026-04-01'\nGROUP BY \"category\"\nORDER BY \"dim\" ASC\nLIMIT 50",
+  "SELECT t2.\"country\" AS \"dim\", t1.\"category\" AS \"dim2\", SUM(t1.\"total\") AS \"m0\"\nFROM \"public\".\"orders\" AS t1\nLEFT JOIN \"public\".\"customers\" AS t2 ON t2.\"id\" = t1.\"customer_id\"\nWHERE t1.\"created_at\" >= '2026-01-01' AND t1.\"created_at\" < '2026-04-01'\nGROUP BY t2.\"country\", t1.\"category\"\nORDER BY \"dim\" ASC\nLIMIT 50",
+  "SELECT t2.\"segment\" AS \"dim\", SUM(t1.\"total\") AS \"m0\", COUNT(*) AS \"m1\", AVG(t1.\"total\") AS \"m2\"\nFROM \"public\".\"orders\" AS t1\nLEFT JOIN \"public\".\"customers\" AS t2 ON t2.\"id\" = t1.\"customer_id\"\nWHERE t1.\"created_at\" >= '2026-01-01' AND t1.\"created_at\" < '2026-04-01'\nGROUP BY t2.\"segment\"\nORDER BY \"dim\" ASC\nLIMIT 50",
+  "SELECT \"category\" AS \"dim\", \"customer_id\" AS \"dim2\", COUNT(*) AS \"m0\"\nFROM \"public\".\"orders\"\nWHERE \"created_at\" >= '2026-01-01' AND \"created_at\" < '2026-04-01'\nGROUP BY \"category\", \"customer_id\"\nORDER BY \"dim\" ASC\nLIMIT 50",
+  "SELECT AVG(\"total\") AS \"m0\"\nFROM \"public\".\"orders\"\nWHERE \"created_at\" >= '2026-01-01' AND \"created_at\" < '2026-04-01'\nLIMIT 50",
+  "SELECT \"category\" AS \"dim\", SUM(\"total\") AS \"m0\"\nFROM \"public\".\"orders\"\nWHERE \"created_at\" >= '2026-01-01' AND \"created_at\" < '2026-04-01'\nGROUP BY \"category\"\nORDER BY \"dim\" ASC\nLIMIT 50",
+  "SELECT SUM(\"total\") AS \"m0\", COUNT(*) AS \"m1\"\nFROM \"public\".\"orders\"\nWHERE \"created_at\" >= '2026-01-01' AND \"created_at\" < '2026-04-01'\nLIMIT 50"
+]

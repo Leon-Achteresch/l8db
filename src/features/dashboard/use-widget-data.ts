@@ -30,6 +30,7 @@ import {
 import type { QueryResult } from "@/lib/db";
 import {
   buildComparison,
+  headlineFollowsTime,
   legendFor,
   resolveHeadline,
   summarize,
@@ -113,7 +114,11 @@ export function useWidgetData({
     [comparable, period, options.compare],
   );
   const time = shape ? timeKind(rows, shape) : "category";
-  const mode = resolveHeadline(widget.chart, options, time !== "category");
+  const mode = resolveHeadline(
+    widget.chart,
+    options,
+    shape !== null && headlineFollowsTime(rows, shape),
+  );
   const totals =
     !merged && dataset && options.showValue && mode === "total" && query.isSuccess
       ? needsTotals(dataset, rawRows.length)
