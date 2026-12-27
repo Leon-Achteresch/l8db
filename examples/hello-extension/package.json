@@ -12,6 +12,6 @@
   "devDependencies": {
     "@l8db/extension-api": "file:../../packages/extension-api",
     "@l8db/extension-sdk": "file:../../packages/extension-sdk",
-    "typescript": "~6.0.3"
+    "typescript": "~7.1.2"
   }
 }
