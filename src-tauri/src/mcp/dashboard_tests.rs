@@ -3341,6 +3341,30 @@ fn app_samples_never_carry_redacted_values() {
 }
 
 #[test]
+fn app_checks_get_the_whole_result_up_to_a_limit() {
+    let mut lab = lab();
+    let report = json!({"errors": [], "warnings": [], "text": "ok", "elements": 9, "height": 100});
+    let (stop, window) = app_window(report);
+    let rows = |count: usize| {
+        format!("WITH RECURSIVE n AS (SELECT 1 AS i UNION ALL SELECT i + 1 FROM n WHERE i < {count}) SELECT i FROM n")
+    };
+    let started = std::time::Instant::now();
+    let text = lab.ok(
+        json!({"action": "create", "connection": "Shop", "name": "Viele", "charts": [{
+            "type": "react", "title": "Liste", "code": "export default () => <main>ok</main>",
+            "data": {"umsatz": rows(1200), "alles": rows(6000)}
+        }]}),
+    );
+    let elapsed = started.elapsed();
+    assert!(text.contains("✓ App in l8db gerendert"), "{text}");
+    stop.store(true, Ordering::Relaxed);
+    let requests = window.join().unwrap();
+    let sent = |name: &str| requests[0]["data"][name]["rows"].as_array().unwrap().len();
+    assert_eq!((sent("umsatz"), sent("alles")), (1200, 5000));
+    assert!(elapsed < std::time::Duration::from_secs(5), "{elapsed:?}");
+}
+
+#[test]
 fn app_mistakes_are_explained_before_anything_is_saved() {
     let mut lab = lab();
     let app = |extra: Value| {

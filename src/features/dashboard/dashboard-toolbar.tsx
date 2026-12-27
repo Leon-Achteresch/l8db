@@ -107,16 +107,25 @@ export function DashboardToolbar({
   const setPaletteMode = useDashboardPalette((s) => s.setMode);
   const { fetching, updatedAt } = useUpdatedAt();
   const inOutline = outline && "@[960px]/dashboard:hidden!";
+  const inMenu = editing ? "@max-5xl/toolbar:hidden" : "@max-2xl/toolbar:hidden";
 
   return (
     <div className="dashboard-toolbar @container/toolbar flex h-11 min-w-0 shrink-0 items-center gap-2 overflow-hidden px-3">
-      <div className="flex min-w-0 items-center gap-0.5">
+      <div
+        className={cn(
+          "flex min-w-36 items-center gap-0.5",
+          !(editing && !compact) && "max-w-[35%] shrink-0",
+        )}
+      >
         <AnimatePresence initial={false}>
           {database && !compact && (
             <motion.span
               key="presence"
               {...appear("rise")}
-              className="mr-1 hidden max-w-40 shrink-0 items-center gap-2 truncate text-sm text-muted-foreground @2xl/toolbar:flex"
+              className={cn(
+                "mr-1 hidden max-w-40 shrink-0 items-center gap-2 truncate text-sm text-muted-foreground",
+                editing ? "@7xl/toolbar:flex" : "@4xl/toolbar:flex",
+              )}
             >
               <span className="truncate">{database}</span>
               <span className="text-muted-foreground/50">/</span>
@@ -141,8 +150,8 @@ export function DashboardToolbar({
               size="sm"
               aria-label="Dashboard auswählen"
               className={cn(
-                "h-7 min-w-0 gap-1 px-1.5 text-sm font-semibold",
-                editing && !compact && "w-7 px-0",
+                "h-7 min-w-0 shrink gap-1 px-1.5 text-sm font-semibold",
+                editing && !compact && "w-7 shrink-0 px-0",
               )}
             >
               <AnimatePresence initial={false}>
@@ -199,7 +208,7 @@ export function DashboardToolbar({
               key="presence"
               {...appear("fade")}
               title="Über den l8db-MCP von einem KI-Assistenten angelegt. Änderungen werden in beide Richtungen synchronisiert."
-              className="ml-1 rounded border border-primary/40 px-1.5 py-0.5 text-[10px] font-medium text-primary"
+              className="ml-1 shrink-0 rounded border border-primary/40 px-1.5 py-0.5 text-[10px] font-medium text-primary"
             >
               MCP
             </motion.span>
@@ -209,7 +218,12 @@ export function DashboardToolbar({
       {!compact && (
         <>
           <span className="mx-1 h-5 w-px shrink-0 bg-border" />
-          <PeriodPicker value={period} onChange={onPeriod} perWidget />
+          <PeriodPicker
+            value={period}
+            onChange={onPeriod}
+            perWidget
+            className="min-w-14 overflow-hidden"
+          />
           <div className="ml-auto flex shrink-0 items-center gap-1.5">
             {editing && (
               <UndoRedoControls
@@ -234,6 +248,7 @@ export function DashboardToolbar({
                 onChange={(refreshSec) => onUpdate({ refreshSec })}
                 className={cn(
                   "gap-1 border-transparent bg-transparent px-1.5 shadow-none hover:bg-muted dark:bg-transparent",
+                  inMenu,
                   inOutline,
                 )}
               />
@@ -255,6 +270,7 @@ export function DashboardToolbar({
             <IconButton
               variant="ghost"
               size="icon-sm"
+              className={inMenu}
               aria-label="Gespeicherte Charts"
               onClick={() => onDrawer("charts")}
             >
@@ -265,12 +281,19 @@ export function DashboardToolbar({
               ref={presentFeature.ref}
               variant="ghost"
               size="sm"
-              className={cn("h-7", inOutline)}
+              className={cn("h-7", inMenu, inOutline)}
               aria-label="Präsentieren"
               onClick={onPresent}
             >
               <PresentationIcon />
-              <span className="hidden @[1000px]/toolbar:inline">Präsentieren</span>
+              <span
+                className={cn(
+                  "hidden",
+                  editing ? "@7xl/toolbar:inline" : "@[1000px]/toolbar:inline",
+                )}
+              >
+                Präsentieren
+              </span>
               {presentFeature.isNew && <NewBadge />}
             </Button>
             <Button
@@ -294,7 +317,7 @@ export function DashboardToolbar({
                   onClick={() => onUpdate({ locked: true })}
                 >
                   <CheckIcon />
-                  <span className="hidden @[700px]/toolbar:inline">Fertig</span>
+                  <span className="hidden @[860px]/toolbar:inline">Fertig</span>
                 </Button>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -336,10 +359,12 @@ export function DashboardToolbar({
                 <Button
                   size="sm"
                   className="h-7"
+                  aria-label="Chart erstellen"
                   onClick={onNewChart}
                   data-feature="dashboard.new-chart"
                 >
-                  <PlusIcon /> Chart erstellen
+                  <PlusIcon /> Chart
+                  <span className="hidden @[860px]/toolbar:inline">erstellen</span>
                   {hasNew && <NewBadge />}
                 </Button>
               </>
@@ -379,6 +404,11 @@ export function DashboardToolbar({
                   <IconMenuRadioItem icon={<RainbowIcon />} label="Farben: Bunt" value="vivid" />
                 </DropdownMenuRadioGroup>
                 <IconMenuSeparator />
+                <IconMenuItem
+                  icon={<PresentationIcon />}
+                  label="Präsentieren"
+                  onSelect={onPresent}
+                />
                 <IconMenuItem
                   icon={<FolderOpenIcon />}
                   label="Dashboards verwalten"

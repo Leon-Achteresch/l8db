@@ -44,6 +44,33 @@ test.skipIf(!process.env.L8DB_DASH_E2E)(
       expect(digits(await chosen.getAttribute("title"))).toBe(Math.round(Number(part)));
       await shot("3-industrie");
 
+      const toolbar = page.locator(".dashboard-toolbar");
+      const overlaps = () =>
+        toolbar.evaluate((bar) => {
+          const boxes = [...bar.querySelectorAll("button,input")]
+            .map((node) => node.getBoundingClientRect())
+            .filter((box) => box.width > 2)
+            .sort((a, b) => a.left - b.left);
+          return (
+            boxes.some((box, index) => index > 0 && boxes[index - 1].right - box.left > 1) ||
+            boxes[boxes.length - 1].right > bar.getBoundingClientRect().right
+          );
+        });
+      for (const mode of ["Dashboard bearbeiten", "Fertig"]) {
+        for (const width of [1400, 1000, 780, 640]) {
+          await toolbar.evaluate((bar, value) => {
+            bar.style.width = `${value}px`;
+          }, width);
+          await page.waitForTimeout(150);
+          expect([mode, width, await overlaps()]).toEqual([mode, width, false]);
+        }
+        await toolbar.evaluate((bar) => {
+          bar.style.width = "";
+        });
+        await toolbar.getByRole("button", { name: mode, exact: true }).click();
+        await page.waitForTimeout(400);
+      }
+
       await page.evaluate(() => document.documentElement.classList.add("dark"));
       await page.waitForTimeout(600);
       await shot("4-dunkel");

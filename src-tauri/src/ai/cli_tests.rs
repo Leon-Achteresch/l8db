@@ -3,6 +3,20 @@ use std::sync::{Arc, Mutex};
 use tauri::ipc::{Channel, InvokeResponseBody};
 
 #[test]
+fn provider_errors_name_the_reason_without_connection_urls() {
+    let text = "Codex meldet einen Fehler.";
+    assert_eq!(with_reason(text, &Value::Null), text);
+    assert_eq!(with_reason(text, &json!("  ")), text);
+    assert_eq!(
+        with_reason(text, &json!("The 'gpt-x' model is not supported.")),
+        "Codex meldet einen Fehler.\nThe 'gpt-x' model is not supported."
+    );
+    let secret = with_reason(text, &json!("postgres://scott:tiger@db.example.com/orcl"));
+    assert!(!secret.contains("tiger"), "{secret}");
+    assert!(with_reason(text, &json!("ä".repeat(900))).chars().count() < 340);
+}
+
+#[test]
 fn acp_config_catalog_supports_grouped_models_and_current_modes() {
     let session = json!({"configOptions": [
         {"id":"model", "category":"model", "options":[{"group":"native", "options":[{"value":"native/model", "name":"Configured model"}]}]},

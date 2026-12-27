@@ -9,7 +9,7 @@ pub(super) const GUIDE: &str = include_str!("dashboard_app.md");
 const MAX_CODE: usize = 256 * 1024;
 const MAX_DATA: usize = 12;
 const MAX_DATA_NAME: usize = 40;
-const SAMPLE_ROWS: usize = 200;
+const SAMPLE_CELLS: usize = 100_000;
 const MANY_ROWS: usize = 5000;
 const SHOWN_TEXT: usize = 600;
 const PICKUP: Duration = Duration::from_millis(2500);
@@ -379,7 +379,7 @@ fn verdict(report: &Value) -> (bool, String) {
     (
         true,
         format!(
-            "✓ App in l8db gerendert (Musterdaten, 1280 px breit): {elements} Elemente, {} px hoch.{notes} Sichtbarer Text: {}",
+            "✓ App in l8db gerendert (1280 px breit): {elements} Elemente, {} px hoch.{notes} Sichtbarer Text: {}",
             report["height"].as_u64().unwrap_or(0),
             clip(text, SHOWN_TEXT)
         ),
@@ -497,7 +497,7 @@ impl Server {
         let rows: Vec<Value> = result
             .rows
             .iter()
-            .take(SAMPLE_ROWS)
+            .take(MANY_ROWS.min(SAMPLE_CELLS / result.columns.len().max(1)))
             .map(|row| {
                 Value::Object(
                     result

@@ -4,7 +4,7 @@ Spec: {"type": "app", "title": "Cockpit", "code": "...", "data": {"umsatz": {"sq
 - Alone on a page with w 12 the app fills the whole page (own scrolling); otherwise it sits in the grid like a chart (w, h; variant card adds a card).
 - data: up to 12 named queries (sql or builder, optional connection). Aggregate in SQL, keep results under 5000 rows. {{variable}} works as in charts and re-runs the query when the filter changes. dateColumn makes the dashboard period apply.
 - update_chart changes only what you send: edits [{"find": "...", "replace": "..."}] patches the code, data merges by name. get with chart=<id> returns the code.
-- Saving renders the app once with redacted sample rows and reports errors, visible text and overflow. Fix every ✗ before you finish.
+- Saving renders the app once with its query results (sensitive columns redacted) and reports errors, visible text and overflow. Fix every ✗ before you finish.
 
 React (preferred, TypeScript allowed): one file, export default the component. Available imports, nothing else, no network, no localStorage:
 - react (all hooks), react-dom (createPortal)

@@ -9,16 +9,14 @@ export function DashboardAiButton({
   ...props
 }: { dashboardName?: string } & Omit<ComponentProps<typeof Button>, "onClick">) {
   if (!useAiEnabled()) return null;
-  const target = dashboardName ? `im Dashboard „${dashboardName}“ ` : "ein neues Dashboard mit ";
+  const target = dashboardName
+    ? `im Dashboard „${dashboardName}“ eine moderne, interaktive App`
+    : "ein neues Dashboard mit einer modernen, interaktiven App";
   return (
     <Button
       variant="outline"
       {...props}
-      onClick={() =>
-        useAiStore
-          .getState()
-          .draft(`Baue ${target}eine moderne, interaktive App (React). Sie soll zeigen: `)
-      }
+      onClick={() => useAiStore.getState().draft(`Baue ${target} (React). Sie soll zeigen: `)}
     >
       <SparklesIcon /> Mit KI bauen
     </Button>

@@ -674,18 +674,31 @@ async fn codex(
         native_event(&rpc, &event, run).await?;
         if event["method"] == "turn/completed" {
             if event["params"]["turn"]["status"] == "failed" {
-                return Err(
-                    "Codex konnte die Anfrage nicht abschließen. Anmeldung und Kontingent prüfen."
-                        .into(),
-                );
+                return Err(with_reason(
+                    "Codex konnte die Anfrage nicht abschließen. Anmeldung und Kontingent prüfen.",
+                    &event["params"]["turn"]["error"]["message"],
+                ));
             }
             return Ok(());
         }
         if event["method"] == "error" && event["params"]["willRetry"] != true {
-            return Err(
-                "Codex meldet einen Fehler. Modell, Anmeldung und Kontingent prüfen.".into(),
-            );
+            return Err(with_reason(
+                "Codex meldet einen Fehler. Modell, Anmeldung und Kontingent prüfen.",
+                &event["params"]["error"]["message"],
+            ));
         }
+    }
+}
+
+fn with_reason(text: &str, reason: &Value) -> String {
+    let reason: String = crate::mcp::server::scrub_error(reason.as_str().unwrap_or("").trim())
+        .chars()
+        .take(300)
+        .collect();
+    if reason.is_empty() {
+        text.into()
+    } else {
+        format!("{text}\n{reason}")
     }
 }
 
@@ -1102,7 +1115,10 @@ async fn claude(
             "result" => {
                 run.emit("usage", json!({"usage": event["usage"], "modelUsage": event["modelUsage"], "total_cost_usd": event["total_cost_usd"]}));
                 if event["is_error"] == true {
-                    return Err("Claude Code konnte die Anfrage nicht abschließen. Anmeldung und Kontingent prüfen.".into());
+                    return Err(with_reason(
+                        "Claude Code konnte die Anfrage nicht abschließen. Anmeldung und Kontingent prüfen.",
+                        &event["result"],
+                    ));
                 }
                 return Ok(());
             }

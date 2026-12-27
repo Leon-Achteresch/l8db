@@ -300,8 +300,13 @@ pub(crate) async fn call_in(
         if run.plan_only {
             return json!({"content": [{"type": "text", "text": "Dashboard-Änderungen sind im Plan-Modus gesperrt."}], "isError": true});
         }
+        let title = match args["action"].as_str() {
+            Some("create") => "Dashboard anlegen",
+            Some("delete") => "Dashboard löschen",
+            _ => "Dashboard ändern",
+        };
         if !run
-            .approve_tool(true, "Dashboard ändern", args.clone())
+            .approve_tool(true, title, args.clone())
             .await
             .unwrap_or(false)
         {
