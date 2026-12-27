@@ -4,6 +4,7 @@
     ".": {
       "entry": [
         "src/bootstrap.tsx",
+        "src/lib/dashboard-app/runtime/{index.tsx,icons.ts,dashboards.ts}",
         "src/lib/transfer/native-bundle.ts",
         "src/routes/**/*.tsx",
         "scripts/**/*.{ts,mjs}",
