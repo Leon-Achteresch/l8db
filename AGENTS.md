@@ -60,6 +60,7 @@ Keep checks fast: run only what the change can break, once at the end, not after
 - Start: under the lock, verify `development`, fetch, then pull `--ff-only` with autostash disabled when safe. If updating needs a clean checkout, preserve pending changes and defer the update. Divergence requires a merge.
 - Finish: run scoped required checks; under one lock verify branch and empty index, stage only owned paths (`git add -- <paths>`), review staged diff, commit, fetch, push. If remote advanced or rejects the push, merge `origin/development` with a clean checkout, then retry. Resolve conflicts preserving both features; never choose entire files with ours/theirs. Recheck only affected behavior.
 - Separate clones: fetch/merge/retry handles competing pushes. Same development-only and preservation rules apply.
+- macOS: seed a fresh clone or a second target folder instead of building cold: `cp -Rcp <main checkout>/src-tauri/target src-tauri/target` (APFS copy, takes seconds and no extra space). The first test build then takes 2 minutes instead of 10. Do not copy while a build runs there.
 - Complete only after verifying your commit is reachable from fetched `origin/development` and its feature survives integration. Report commit and checks; leave other agents' pending changes intact. Read only relevant diffs, batch independent reads, and avoid repeating checks or instructions.
 
 ## Toolchain
