@@ -20,6 +20,7 @@ const registered = [
   "compare-password",
   "data-compare",
   "schema-compare-tabs",
+  "split-log",
   "split-transaction",
   "transaction-commit",
   "temporal-cell-helpers",
