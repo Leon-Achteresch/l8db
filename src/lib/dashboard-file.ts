@@ -2,8 +2,9 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { readTextFile, stat, writeTextFile } from "@tauri-apps/plugin-fs";
 import { useConnectionsStore } from "@/lib/connections";
 import { validateDashboardDesign } from "@/lib/dashboard-design";
+import { validAppBlock } from "@/lib/dashboards/app";
 import { CHARTS } from "@/lib/dashboards/charts";
-import type { Dashboard, DashboardPage, DatasetSource } from "@/lib/dashboards/model";
+import type { Dashboard, DashboardPage, DatasetSource, WidgetBlock } from "@/lib/dashboards/model";
 import { MAX_SOURCES } from "@/lib/dashboards/sources";
 import { sanitizeTheme } from "@/lib/dashboards/theme";
 
@@ -49,11 +50,12 @@ function hasId(value: unknown): value is { id: string } {
 
 function validWidget(value: unknown): boolean {
   if (!hasId(value)) return false;
-  const { chart, options, x, y, w, h } = value as Record<string, unknown>;
+  const { chart, options, block, x, y, w, h } = value as Record<string, unknown>;
   return (
     typeof chart === "string" &&
     Object.hasOwn(CHARTS, chart) &&
     (options == null || (typeof options === "object" && !Array.isArray(options))) &&
+    (block == null || (typeof block === "object" && validAppBlock(block as WidgetBlock))) &&
     [x, y, w, h].every(Number.isFinite)
   );
 }
@@ -144,7 +146,8 @@ export function dashboardSqlParts(dashboard: Pick<Dashboard, "datasets" | "varia
 export function confirmExpertSql(dashboard: DashboardFile): boolean {
   const queries = dashboardSqlParts(dashboard);
   const sources = dashboardSourceParts(dashboard);
-  if (!queries.length && !sources.length) return true;
+  const apps = dashboard.widgets.filter((widget) => widget.block?.type === "app").length;
+  if (!queries.length && !sources.length && !apps) return true;
   const parts = [
     ...(queries.length
       ? [
@@ -153,6 +156,11 @@ export function confirmExpertSql(dashboard: DashboardFile): boolean {
       : []),
     ...(sources.length
       ? [`Das Dashboard liest aus weiteren Verbindungen:\n\n${sources.join("\n")}`]
+      : []),
+    ...(apps
+      ? [
+          `Das Dashboard enthält ${apps} App(s) mit eigenem Programmcode. Der Code läuft abgeschottet ohne Netzwerk und sieht nur die Daten dieses Dashboards.`,
+        ]
       : []),
   ];
   return window.confirm(`${parts.join("\n\n")}\n\nFortfahren?`);

@@ -6,10 +6,12 @@ export function SqlEditor({
   value,
   onChange,
   className,
+  language = "sql",
 }: {
   value: string;
   onChange: (value: string) => void;
   className?: string;
+  language?: string;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -17,13 +19,13 @@ export function SqlEditor({
   onChangeRef.current = onChange;
   const { resolvedTheme } = useTheme();
   const theme = resolvedTheme === "dark" ? "l8db-dark" : "l8db-light";
-  const initial = useRef({ value, theme });
+  const initial = useRef({ value, theme, language });
 
   useEffect(() => {
     if (!containerRef.current) return;
     const editor = monaco.editor.create(containerRef.current, {
       value: initial.current.value,
-      language: "sql",
+      language: initial.current.language,
       theme: initial.current.theme,
       automaticLayout: true,
       minimap: { enabled: false },

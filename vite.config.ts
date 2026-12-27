@@ -4,6 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, normalizePath, type Plugin } from "vite";
+import { dashboardApp } from "./scripts/dashboard-app-plugin";
 
 const host = process.env.TAURI_DEV_HOST;
 const root = import.meta.dirname;
@@ -172,6 +173,7 @@ export default defineConfig(async () => ({
     }),
     react(),
     tailwindcss(),
+    dashboardApp(),
   ],
 
   resolve: {

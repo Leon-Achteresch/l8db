@@ -277,7 +277,7 @@ export interface Dataset {
   sources?: DatasetSource[];
 }
 
-export type BlockKind = "text" | "image" | "link" | "divider";
+export type BlockKind = "text" | "image" | "link" | "divider" | "app";
 
 export interface WidgetBlock {
   type: BlockKind;
@@ -288,6 +288,8 @@ export interface WidgetBlock {
   page?: string;
   align?: "left" | "center" | "right";
   variant?: "plain" | "card" | "accent";
+  code?: string;
+  data?: Record<string, string>;
 }
 
 export interface DashboardPage {
@@ -374,6 +376,7 @@ export const BLOCK_SIZE: Record<BlockKind, { w: number; h: number; minW: number;
   image: { w: 3, h: 3, minW: 1, minH: 1 },
   link: { w: 3, h: 1, minW: 1, minH: 1 },
   divider: { w: 12, h: 1, minW: 2, minH: 1 },
+  app: { w: 12, h: 14, minW: 2, minH: 2 },
 };
 
 export function widgetMinSize(widget: Pick<Widget, "chart" | "block">): {

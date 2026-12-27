@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const readJson = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -16,15 +16,17 @@ assert(
   "Inline scripts must remain hash restricted",
 );
 assert(!/(?:https?:|\*)/.test(csp["script-src"]), "Remote scripts must remain blocked");
-const sandboxFrame = readFileSync(
-  new URL("../src/lib/extensions/sandbox-frame.js", import.meta.url),
-  "utf8",
-).replace(/\r\n?/g, "\n");
-const sandboxHash = createHash("sha256").update(sandboxFrame).digest("base64");
-assert(
-  csp["script-src"].split(/\s+/).includes(`'sha256-${sandboxHash}'`),
-  "Production CSP must allow the current extension sandbox bootstrap hash",
-);
+for (const [path, label] of [
+  ["../src/lib/extensions/sandbox-frame.js", "extension sandbox"],
+  ["../src/lib/dashboard-app/frame.js", "dashboard app"],
+]) {
+  const source = readFileSync(new URL(path, import.meta.url), "utf8").replace(/\r\n?/g, "\n");
+  const hash = createHash("sha256").update(source).digest("base64");
+  assert(
+    csp["script-src"].split(/\s+/).includes(`'sha256-${hash}'`),
+    `Production CSP must allow the current ${label} bootstrap hash 'sha256-${hash}'`,
+  );
+}
 const bootScripts = [
   ...readFileSync(new URL("../index.html", import.meta.url), "utf8")
     .replace(/\r\n?/g, "\n")

@@ -1,3 +1,4 @@
+import { APP_STARTER } from "./app";
 import {
   BLOCK_SIZE,
   type BlockKind,
@@ -17,6 +18,7 @@ export const BLOCK_LABEL: Record<BlockKind, string> = {
   image: "Bild oder Logo",
   link: "Button",
   divider: "Abschnitt",
+  app: "App (React oder HTML)",
 };
 
 export const BLOCK_HINT: Record<BlockKind, string> = {
@@ -24,6 +26,7 @@ export const BLOCK_HINT: Record<BlockKind, string> = {
   image: "Logo, Foto oder Grafik hochladen",
   link: "Zu einer Seite oder Webadresse springen",
   divider: "Trennlinie mit optionalem Abschnittstitel",
+  app: "Frei gestaltete Oberfläche, geschrieben von dir oder deiner KI",
 };
 
 export const MAX_BLOCK_TEXT = 20_000;
@@ -37,6 +40,7 @@ const DEFAULT_BLOCK: Record<BlockKind, WidgetBlock> = {
   image: { type: "image", fit: "contain" },
   link: { type: "link", text: "Mehr erfahren", variant: "accent", align: "left" },
   divider: { type: "divider", text: "Abschnitt" },
+  app: { type: "app", code: APP_STARTER, data: {} },
 };
 
 export function isBlock(widget: Pick<Widget, "block">): boolean {

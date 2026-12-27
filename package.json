@@ -118,6 +118,7 @@
     "shiki": "^4.6.1",
     "sonner": "^2.0.8",
     "sql-formatter": "^15.10.1",
+    "sucrase": "3.35.1",
     "tailwind-merge": "^3.7.3",
     "thesvg": "^3.3.8",
     "tw-animate-css": "^1.5.0",

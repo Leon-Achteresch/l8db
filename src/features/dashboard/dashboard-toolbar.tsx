@@ -101,6 +101,7 @@ export function DashboardToolbar({
 }) {
   const hasNewDesign = useHasNewFeatures("dashboard.design");
   const blocksFeature = useNewFeatureVisibility<HTMLButtonElement>("dashboard.blocks");
+  const appFeature = useNewFeatureVisibility<HTMLDivElement>("dashboard.blocks.app");
   const presentFeature = useNewFeatureVisibility<HTMLButtonElement>("dashboard.present");
   const paletteMode = useDashboardPalette((s) => s.mode);
   const setPaletteMode = useDashboardPalette((s) => s.setMode);
@@ -314,9 +315,16 @@ export function DashboardToolbar({
                       Inhalte für diese Seite
                     </DropdownMenuLabel>
                     {(Object.keys(BLOCK_LABEL) as BlockKind[]).map((type) => (
-                      <DropdownMenuItem key={type} onSelect={() => onAddBlock(type)}>
+                      <DropdownMenuItem
+                        key={type}
+                        ref={type === "app" ? appFeature.ref : undefined}
+                        onSelect={() => onAddBlock(type)}
+                      >
                         <div className="grid">
-                          <span>{BLOCK_LABEL[type]}</span>
+                          <span className="flex items-center gap-2">
+                            {BLOCK_LABEL[type]}
+                            {type === "app" && appFeature.isNew && <NewBadge />}
+                          </span>
                           <span className="text-[11px] text-muted-foreground">
                             {BLOCK_HINT[type]}
                           </span>

@@ -29,7 +29,7 @@
     "security": {
       "csp": {
         "default-src": "'self'",
-        "script-src": "'self' 'unsafe-eval' 'sha256-szkJT1v5wX5zI0mECJRp869oafUGTckDj0XDj+IFsz4=' 'sha256-ndJXZnvYzCepGL9ZymCFaJciatmAFGA333ikAf2e/bA='",
+        "script-src": "'self' 'unsafe-eval' 'sha256-szkJT1v5wX5zI0mECJRp869oafUGTckDj0XDj+IFsz4=' 'sha256-ndJXZnvYzCepGL9ZymCFaJciatmAFGA333ikAf2e/bA=' 'sha256-RtDuu58jjyRZHt8SOPzAdFWi1sXjQvPMqzqO/Cr0lAM='",
         "style-src": "'self'",
         "style-src-elem": "'self' 'unsafe-inline'",
         "style-src-attr": "'unsafe-inline'",

@@ -3,6 +3,7 @@ import { useAutoRefreshStore } from "@/lib/auto-refresh";
 import { useAiFlashStore } from "@/lib/automation/ai-activity";
 import type { SavedConnection } from "@/lib/connections";
 import { useConnectionsStore } from "@/lib/connections/store";
+import { answerCheck, isAppCheck } from "@/lib/dashboard-app/check";
 import {
   type DashboardChoiceRequest,
   declineChoice,
@@ -210,6 +211,10 @@ function takeOpenRequests(): void {
       for (const request of requests) {
         if (isChoiceClosed(request)) {
           useDashboardChoiceStore.getState().close(request.id);
+          continue;
+        }
+        if (isAppCheck(request)) {
+          void answerCheck(request).catch(() => undefined);
           continue;
         }
         queue = queue

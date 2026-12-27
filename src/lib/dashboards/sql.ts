@@ -16,6 +16,7 @@ import {
   type CustomPeriod,
   type Dataset,
   type DatasetMetric,
+  PERIOD_LABEL,
   type Period,
   type PresetPeriod,
   type SimpleDataset,
@@ -247,6 +248,13 @@ export function periodProgress(period: Period, now = new Date()): number | null 
 export interface DateRange {
   start: string | null;
   end: string | null;
+}
+
+export function isPeriod(value: unknown): value is Period {
+  return (
+    typeof value === "string" &&
+    (Object.hasOwn(PERIOD_LABEL, value) || parseCustomPeriod(value as Period) !== null)
+  );
 }
 
 export function periodRange(period: Period, now = new Date()): DateRange {

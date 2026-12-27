@@ -3175,3 +3175,253 @@ fn theme_accepts_quiet_cards_timeline_and_outline() {
     assert_eq!(merged, json!({"card": "plain", "outline": false}));
     assert!(ignored.is_empty());
 }
+
+const APP_CODE: &str = "import { useData, useFilter } from \"l8db\";\nexport default function App() {\n  const { rows } = useData(\"umsatz\");\n  const [region] = useFilter(\"region\");\n  return <h1>{region}{rows.length}</h1>;\n}\n";
+const APP_SQL: &str = "SELECT region, SUM(amount) AS umsatz FROM orders WHERE region = {{region}} OR {{region}} = '' GROUP BY region";
+
+fn app_dashboard(lab: &mut Lab) -> String {
+    lab.ok(json!({"action": "create", "connection": "Shop", "name": "Cockpit",
+        "variables": [{"name": "region", "type": "text"}],
+        "charts": [{"type": "react", "title": "Start", "code": APP_CODE, "data": {"umsatz": APP_SQL}}]}))
+}
+
+fn answer_check(id: &str, report: Value) -> Result<(), String> {
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(mcp_answer_app_check(id.to_string(), report))
+}
+
+fn app_window(
+    report: Value,
+) -> (
+    std::sync::Arc<std::sync::atomic::AtomicBool>,
+    std::thread::JoinHandle<Vec<Value>>,
+) {
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let done = stop.clone();
+    let thread = std::thread::spawn(move || {
+        let mut seen = Vec::new();
+        while !done.load(Ordering::Relaxed) {
+            for request in crate::mcp::open::mcp_take_open_requests() {
+                answer_check(request["id"].as_str().unwrap(), report.clone()).unwrap();
+                seen.push(request);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        seen
+    });
+    (stop, thread)
+}
+
+#[test]
+fn apps_are_built_patched_described_and_removed_with_their_data() {
+    let mut lab = lab();
+    let fine =
+        json!({"errors": [], "warnings": [], "text": "Umsatz\n42", "elements": 7, "height": 640});
+    let (stop, window) = app_window(fine);
+    let text = app_dashboard(&mut lab);
+    assert!(text.contains("füllt die ganze Seite"), "{text}");
+    assert!(
+        text.contains("✓ App in l8db gerendert") && text.contains("Umsatz | 42"),
+        "{text}"
+    );
+    let saved = lab.only();
+    let app = widget(&saved, "Start").clone();
+    assert_eq!(app["block"]["type"], "app");
+    assert_eq!(app["block"]["code"], APP_CODE);
+    assert_eq!((app["w"].as_i64(), app["h"].as_i64()), (Some(12), Some(14)));
+    assert!(app["datasetId"].is_null());
+    let first = app["block"]["data"]["umsatz"].clone();
+    assert_eq!(saved["datasets"][0]["id"], first);
+
+    lab.ok(
+        json!({"action": "update_chart", "dashboard": "Cockpit", "chart": "Start", "spec": {
+            "edits": [{"find": "<h1>", "replace": "<h1 className=\"text-5xl\">"}],
+            "data": {"monate": {"sql": "SELECT created_at, amount FROM orders", "dateColumn": "created_at"}}
+        }}),
+    );
+    let saved = lab.only();
+    let app = widget(&saved, "Start");
+    assert!(app["block"]["code"].as_str().unwrap().contains("text-5xl"));
+    assert_eq!(app["block"]["data"]["umsatz"], first);
+    assert_eq!(saved["datasets"].as_array().unwrap().len(), 2);
+
+    let shown: Value =
+        serde_json::from_str(&lab.ok(json!({"action": "get", "dashboard": "Cockpit"}))).unwrap();
+    let chart = &shown["charts"][0];
+    assert_eq!(chart["type"], "app");
+    assert_eq!(chart["data"]["monate"]["dateColumn"], "created_at");
+    assert_eq!(chart["data"]["umsatz"]["sql"], APP_SQL);
+    assert!(chart["code"].as_str().unwrap().contains("action=get"));
+    let code = lab.ok(json!({"action": "get", "dashboard": "Cockpit", "chart": "Start"}));
+    assert!(code.starts_with("import") && code.contains("text-5xl"));
+
+    let run = lab.ok(json!({"action": "run", "dashboard": "Cockpit", "values": {"region": "EU"}}));
+    assert!(
+        run.contains("420.5") && !run.contains("590"),
+        "the filter value reaches the app query: {run}"
+    );
+    let error = lab.err(json!({"action": "update", "dashboard": "Cockpit", "variables": []}));
+    assert!(error.contains("umsatz"), "{error}");
+
+    lab.ok(
+        json!({"action": "update_chart", "dashboard": "Cockpit", "chart": "Start", "spec": {"data": {"monate": null}}}),
+    );
+    assert_eq!(lab.only()["datasets"].as_array().unwrap().len(), 1);
+    lab.ok(json!({"action": "add_charts", "dashboard": "Cockpit", "charts": [{"type": "text", "text": "Hallo"}]}));
+    lab.ok(json!({"action": "remove_chart", "dashboard": "Cockpit", "chart": "Start"}));
+    assert_eq!(lab.only()["datasets"], json!([]));
+    stop.store(true, Ordering::Relaxed);
+    let requests = window.join().unwrap();
+    assert_eq!(requests.len(), 4);
+    assert!(requests
+        .iter()
+        .all(|request| request["kind"] == "check_app"));
+    assert_eq!(requests[1]["data"]["umsatz"]["columns"][0], "region");
+    let left = std::fs::read_dir(&lab.dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|file| file.file_name().to_string_lossy().starts_with("mcp-app-"))
+        .count();
+    assert_eq!(left, 0, "answers are cleaned up");
+    assert!(answer_check("abc", json!({})).is_err());
+    assert!(answer_check("../mcp", json!({})).is_err());
+}
+
+#[test]
+fn apps_stay_editable_when_a_source_is_not_shared_with_the_ai() {
+    let mut lab = lab();
+    app_dashboard(&mut lab);
+    let mut board = lab.only();
+    board["datasets"][0]["sources"] =
+        json!([{"connectionId": "hidden", "name": "Geheimer Server"}]);
+    let file = dir().join(format!("{}.json", board["id"].as_str().unwrap()));
+    std::fs::write(file, board.to_string()).unwrap();
+    let text = lab.ok(
+        json!({"action": "update_chart", "dashboard": "Cockpit", "chart": "Start", "spec": {
+            "edits": [{"find": "<h1>", "replace": "<h1 className=\"p-8\">"}]
+        }}),
+    );
+    assert!(text.contains("unverändert, aber nicht lesbar"), "{text}");
+    assert!(!text.contains("Geheimer Server"), "{text}");
+    let saved = lab.only();
+    assert_eq!(saved["datasets"][0], board["datasets"][0]);
+    assert!(widget(&saved, "Start")["block"]["code"]
+        .as_str()
+        .unwrap()
+        .contains("p-8"));
+}
+
+#[test]
+fn app_samples_never_carry_redacted_values() {
+    let mut lab = lab();
+    let broken = json!({"errors": ["rows[0] is undefined"], "warnings": [], "text": "", "elements": 0, "height": 0});
+    let (stop, window) = app_window(broken);
+    let text = lab.ok(
+        json!({"action": "create", "connection": "Shop", "name": "Kunden", "charts": [{
+            "type": "html", "title": "Liste",
+            "code": "<main id=\"x\"></main><script>l8db.onData('kunden', rows => {})</script>",
+            "data": {"kunden": "SELECT * FROM orders"}
+        }]}),
+    );
+    assert!(
+        text.contains("✗ App-Fehler beim Rendern: rows[0] is undefined")
+            && text.contains("customer_email kommt in der Prüfung maskiert"),
+        "{text}"
+    );
+    stop.store(true, Ordering::Relaxed);
+    let requests = window.join().unwrap();
+    let sent = requests[0]["data"].to_string();
+    assert!(sent.contains("customer_email"), "{sent}");
+    assert!(
+        !sent.contains("a@b.de") && !text.contains("a@b.de"),
+        "{sent}"
+    );
+}
+
+#[test]
+fn app_mistakes_are_explained_before_anything_is_saved() {
+    let mut lab = lab();
+    let app = |extra: Value| {
+        let mut spec = json!({"type": "app", "title": "A", "code": "<p>x</p>"});
+        for (key, value) in extra.as_object().unwrap() {
+            spec[key] = value.clone();
+        }
+        json!({"action": "create", "connection": "Shop", "name": "X", "charts": [spec]})
+    };
+    for (extra, expected) in [
+        (json!({"code": ""}), "code fehlt"),
+        (json!({"code": "const a = 1;"}), "export default"),
+        (
+            json!({"code": "<script>l8db.onData('a', x => x)</script>"}),
+            "Daten 'a'",
+        ),
+        (
+            json!({"code": "export default () => { useFilter(\"region\") }"}),
+            "Filter 'region'",
+        ),
+        (json!({"sql": "SELECT 1"}), "Feld 'sql'"),
+        (
+            json!({"data": {"1a": "SELECT 1"}}),
+            "beginnen mit einem Buchstaben",
+        ),
+        (
+            json!({"data": {"a": {"query": "SELECT 1"}}}),
+            "Unbekanntes Feld 'query'",
+        ),
+        (json!({"data": {"a": "DELETE FROM orders"}}), "data 'a'"),
+        (
+            json!({"data": {"a": "SELECT nope FROM orders"}}),
+            "data 'a'",
+        ),
+        (
+            json!({"data": {"a": {"sql": "SELECT id FROM orders", "dateColumn": "day"}}}),
+            "dateColumn 'day' fehlt",
+        ),
+        (
+            json!({"data": {"a": "SELECT 1 WHERE 1 = {{fehlt}}"}}),
+            "fehlt",
+        ),
+        (
+            json!({"data": {"a": {"sql": "SELECT 1", "connection": "Hidden"}}}),
+            "data 'a'",
+        ),
+        (
+            json!({"code": format!("<p>{}</p>", "x".repeat(256 * 1024))}),
+            "256 KiB",
+        ),
+        (
+            json!({"edits": [{"find": "y", "replace": "z"}]}),
+            "kommt im Code nicht vor",
+        ),
+        (
+            json!({"code": "<p>xx</p>", "edits": [{"find": "x", "replace": "z"}]}),
+            "2-mal",
+        ),
+    ] {
+        let error = lab.err(app(extra.clone()));
+        assert!(error.contains(expected), "{extra} -> {error}");
+    }
+    let error = lab.err(json!({"action": "create", "connection": "Shop", "name": "X", "charts": [
+        {"type": "bars", "title": "B", "code": "<p>x</p>", "sql": "SELECT region, amount FROM orders", "dimension": "region", "metrics": ["amount"]}
+    ]}));
+    assert!(error.contains("nur bei type app"), "{error}");
+    assert!(read_all().is_empty());
+
+    let guide = lab.ok(json!({"action": "chart_types", "chart": "app"}));
+    for needle in [
+        "useData(name)",
+        "motion/react",
+        "lucide-react",
+        "l8db.onData",
+        "shrink-0",
+    ] {
+        assert!(guide.contains(needle), "{needle}");
+    }
+    assert!(guide.len() < 8_000, "guide costs {} bytes", guide.len());
+    let started = Instant::now();
+    let text = lab.ok(app(json!({})));
+    assert!(text.contains("l8db ist nicht geöffnet"), "{text}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(6));
+}

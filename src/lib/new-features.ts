@@ -215,6 +215,7 @@ export const NEW_FEATURES = {
   "dashboard.design.theme": "0.14.0",
   "dashboard.design.timeline": NEXT_FEATURE_VERSION,
   "dashboard.design.outline": NEXT_FEATURE_VERSION,
+  "dashboard.blocks.app": NEXT_FEATURE_VERSION,
   "dashboard.studio.pivot": "0.14.0",
   "dashboard.studio.interactions": "0.14.0",
   "dashboard.studio.source-width": "0.19.0",
