@@ -179,6 +179,7 @@ export function WidgetCardInner({
             </div>
             {(subtitle || badge) && !options.hideTitle && (
               <div
+                data-auto={(!badge && widget.subtitle === undefined) || undefined}
                 className="dashboard-widget-subtitle mt-0.5 flex items-center gap-1.5 truncate text-xs text-muted-foreground"
                 title={subtitle}
               >
@@ -193,7 +194,7 @@ export function WidgetCardInner({
               </div>
             )}
           </div>
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="dashboard-widget-actions flex shrink-0 items-center gap-1">
             <AnimatePresence initial={false}>
               {multi.failures.length > 0 && (
                 <motion.span

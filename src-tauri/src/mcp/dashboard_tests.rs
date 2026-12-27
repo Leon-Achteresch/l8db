@@ -3165,3 +3165,13 @@ fn compare_run_performance_stays_bounded_per_database() {
     assert!(trust < 25.0, "trust check {trust} ms exceeds 25 ms");
     assert!(text.len() < 12_000, "{} chars", text.len());
 }
+
+#[test]
+fn theme_accepts_quiet_cards_timeline_and_outline() {
+    let theme = json!({"card": "plain", "timeline": true, "outline": false});
+    assert_eq!(validate_theme(Some(&theme)).unwrap(), theme);
+    assert!(validate_theme(Some(&json!({"timeline": "yes"}))).is_err());
+    let (merged, ignored) = merge_theme(&theme, &json!({"timeline": null})).unwrap();
+    assert_eq!(merged, json!({"card": "plain", "outline": false}));
+    assert!(ignored.is_empty());
+}

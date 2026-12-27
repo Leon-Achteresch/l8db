@@ -297,7 +297,7 @@ export interface DashboardPage {
 }
 
 export type ThemeFont = "system" | "inter" | "serif" | "mono" | "rounded" | "condensed";
-export type ThemeCard = "outlined" | "elevated" | "flat" | "glass";
+export type ThemeCard = "outlined" | "elevated" | "flat" | "glass" | "plain";
 export type ThemeDensity = "compact" | "normal" | "spacious";
 
 export interface DashboardTheme {
@@ -317,6 +317,8 @@ export interface DashboardTheme {
   density?: ThemeDensity;
   header?: boolean;
   nav?: "tabs" | "sidebar";
+  timeline?: boolean;
+  outline?: boolean;
 }
 
 export interface Widget {

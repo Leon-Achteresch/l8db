@@ -1,4 +1,3 @@
-import { useIsFetching } from "@tanstack/react-query";
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -13,10 +12,8 @@ import {
   RainbowIcon,
   RefreshCwIcon,
   ShapesIcon,
-  TimerIcon,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState } from "react";
 import { IconButton } from "@/components/icon-button";
 import {
   IconMenu,
@@ -38,13 +35,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { UndoRedoControls } from "@/components/undo-redo-controls";
 import { fileLabel } from "@/lib/dashboard-file";
 import {
@@ -62,16 +52,9 @@ import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility"
 import { appear, presence } from "@/lib/motion-presets";
 import { useHasNewFeatures } from "@/lib/new-features";
 import { cn } from "@/lib/utils";
+import { DashboardRefreshSelect } from "./dashboard-refresh-select";
 import { PeriodPicker } from "./period-picker";
-
-const REFRESH_OPTIONS = [
-  ["0", "Manuell"],
-  ["30", "Alle 30 s"],
-  ["60", "Jede Minute"],
-  ["300", "Alle 5 Min."],
-] as const;
-
-const TIME = new Intl.DateTimeFormat("de-DE", { hour: "2-digit", minute: "2-digit" });
+import { useUpdatedAt } from "./use-updated-at";
 
 export function DashboardToolbar({
   dashboard,
@@ -79,6 +62,7 @@ export function DashboardToolbar({
   database,
   editing,
   compact,
+  outline = false,
   canUndo,
   canRedo,
   hasNew,
@@ -99,6 +83,7 @@ export function DashboardToolbar({
   database: string | null;
   editing: boolean;
   compact: boolean;
+  outline?: boolean;
   canUndo: boolean;
   canRedo: boolean;
   hasNew: boolean;
@@ -119,11 +104,8 @@ export function DashboardToolbar({
   const presentFeature = useNewFeatureVisibility<HTMLButtonElement>("dashboard.present");
   const paletteMode = useDashboardPalette((s) => s.mode);
   const setPaletteMode = useDashboardPalette((s) => s.setMode);
-  const fetching = useIsFetching({ queryKey: ["dashboard-data"] });
-  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
-  useEffect(() => {
-    if (fetching === 0) setUpdatedAt(Date.now());
-  }, [fetching]);
+  const { fetching, updatedAt } = useUpdatedAt();
+  const inOutline = outline && "@[960px]/dashboard:hidden!";
 
   return (
     <div className="dashboard-toolbar @container/toolbar flex h-11 min-w-0 shrink-0 items-center gap-2 overflow-hidden px-3">
@@ -241,40 +223,31 @@ export function DashboardToolbar({
                 variant="ghost"
                 size="icon-sm"
                 aria-label="Jetzt neu laden"
-                disabled={fetching > 0}
+                disabled={fetching}
                 onClick={onReload}
               >
-                <RefreshCwIcon className={cn(fetching > 0 && "animate-spin")} />
+                <RefreshCwIcon className={cn(fetching && "animate-spin")} />
               </IconButton>
-              <Select
-                value={String(dashboard.refreshSec)}
-                onValueChange={(value) => onUpdate({ refreshSec: Number(value) })}
-              >
-                <SelectTrigger
-                  size="sm"
-                  aria-label="Automatisch neu laden"
-                  className="h-7 gap-1 border-transparent bg-transparent px-1.5 text-xs shadow-none hover:bg-muted dark:bg-transparent"
-                >
-                  {dashboard.refreshSec > 0 && <TimerIcon className="size-3.5" />}
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent align="end">
-                  {REFRESH_OPTIONS.map(([value, label]) => (
-                    <SelectItem key={value} value={value}>
-                      {label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <DashboardRefreshSelect
+                value={dashboard.refreshSec}
+                onChange={(refreshSec) => onUpdate({ refreshSec })}
+                className={cn(
+                  "gap-1 border-transparent bg-transparent px-1.5 shadow-none hover:bg-muted dark:bg-transparent",
+                  inOutline,
+                )}
+              />
             </div>
             <AnimatePresence initial={false}>
               {updatedAt && (
                 <motion.span
                   key="presence"
                   {...presence("fade")}
-                  className="hidden text-xs tabular-nums text-muted-foreground @[1180px]/toolbar:inline"
+                  className={cn(
+                    "hidden text-xs tabular-nums text-muted-foreground @[1180px]/toolbar:inline",
+                    inOutline,
+                  )}
                 >
-                  Aktualisiert {TIME.format(updatedAt)}
+                  Aktualisiert {updatedAt}
                 </motion.span>
               )}
             </AnimatePresence>
@@ -291,7 +264,7 @@ export function DashboardToolbar({
               ref={presentFeature.ref}
               variant="ghost"
               size="sm"
-              className="h-7"
+              className={cn("h-7", inOutline)}
               aria-label="Präsentieren"
               onClick={onPresent}
             >
@@ -302,7 +275,7 @@ export function DashboardToolbar({
             <Button
               variant="outline"
               size="sm"
-              className="h-7"
+              className={cn("h-7", inOutline)}
               aria-label="Design"
               onClick={onDesign}
             >

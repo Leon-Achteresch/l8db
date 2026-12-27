@@ -31,6 +31,7 @@ export const CARD_LABEL: Record<ThemeCard, string> = {
   elevated: "Schatten",
   flat: "Flach",
   glass: "Glas",
+  plain: "Ohne Karte",
 };
 
 export const DENSITY_LABEL: Record<ThemeDensity, string> = {
@@ -44,6 +45,28 @@ const DENSITY_PADDING: Record<ThemeDensity, string> = {
   normal: "16px",
   spacious: "24px",
 };
+
+function readableOn(background: string): string | undefined {
+  const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(background);
+  if (!hex) return undefined;
+  const [r, g, b] = hex.slice(1).map((part) => {
+    const channel = Number.parseInt(part, 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.3 ? "#111111" : "#ffffff";
+}
+
+const PLAIN_CSS = `.dashboard-canvas { background: none; }
+.dashboard-widget { background: transparent; border-color: transparent; box-shadow: none; }
+.dashboard-widget-header { gap: 2px; margin-bottom: 8px; }
+.dashboard-widget-actions { margin-block: -6px; }
+.dashboard-widget-title { color: var(--muted-foreground); font-size: 12px; }
+.dashboard-widget-subtitle[data-auto], .dashboard-widget-versus { display: none; }
+.dashboard-widget-value { font-size: 20px; line-height: 28px; font-weight: 500; }
+.dashboard-widget-delta { background: none !important; padding: 0; }
+@media (hover: hover) {
+  .dashboard-widget:not(:hover, :focus-within, :has([data-state="open"])) .dashboard-widget-actions > :not([role="img"]) { opacity: 0; }
+}`;
 
 export function isThemeColor(value: unknown): value is string {
   return typeof value === "string" && value.length <= 64 && COLOR.test(value.trim());
@@ -120,9 +143,11 @@ export function sanitizeTheme(value: unknown): DashboardTheme | null {
       throw new Error("Der Eckenradius muss eine ganze Zahl von 0 bis 32 sein.");
     theme.radius = radius;
   }
-  if (input.header !== undefined && input.header !== null) {
-    if (typeof input.header !== "boolean") throw new Error("header muss true oder false sein.");
-    theme.header = input.header;
+  for (const key of ["header", "timeline", "outline"] as const) {
+    const flag = input[key];
+    if (flag === undefined || flag === null) continue;
+    if (typeof flag !== "boolean") throw new Error(`${key} muss true oder false sein.`);
+    theme[key] = flag;
   }
   const clean = Object.fromEntries(
     Object.entries(theme).filter(([, entry]) => entry !== undefined),
@@ -168,6 +193,7 @@ export function themeCss(theme: DashboardTheme | null | undefined): string {
   set("--input", theme.border);
   set("--muted-foreground", theme.muted);
   set("--primary", theme.primary);
+  if (theme.primary) set("--primary-foreground", readableOn(theme.primary));
   set("--ring", theme.primary);
   set("--dash-accent", theme.primary, true);
   theme.palette?.forEach((entry, index) => {
@@ -201,6 +227,7 @@ export function themeCss(theme: DashboardTheme | null | undefined): string {
     rules.push(
       ".dashboard-widget { background: color-mix(in oklab, var(--card) 72%, transparent); backdrop-filter: blur(14px); border-color: color-mix(in oklab, var(--foreground) 12%, transparent); }",
     );
+  if (theme.card === "plain") rules.push(PLAIN_CSS);
   return rules.length ? `${rules.join("\n")}\n` : "";
 }
 
@@ -210,6 +237,28 @@ export interface ThemePreset {
 }
 
 export const THEME_PRESETS: ThemePreset[] = [
+  {
+    name: "Ruhig",
+    theme: {
+      primary: "#8cb735",
+      palette: [
+        "#8cb735",
+        "#4f80ee",
+        "#e9a840",
+        "#71717a",
+        "#2ba9a0",
+        "#d9628c",
+        "#8b6fe0",
+        "#c9793a",
+      ],
+      font: "inter",
+      radius: 8,
+      card: "plain",
+      density: "compact",
+      timeline: true,
+      outline: true,
+    },
+  },
   {
     name: "Corporate",
     theme: {

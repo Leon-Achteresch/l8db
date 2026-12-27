@@ -29,6 +29,7 @@ import {
   themeShowsHeader,
 } from "@/lib/dashboards";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { DashboardLayoutSwitch } from "./dashboard-layout-switch";
 import { ThemeColorField } from "./theme-color-field";
 
 const COLORS: [keyof DashboardTheme, string][] = [
@@ -77,6 +78,8 @@ export function DashboardThemeEditor({
                   logo: theme.logo,
                   header: theme.header,
                   nav: theme.nav,
+                  timeline: preset.theme.timeline ?? theme.timeline,
+                  outline: preset.theme.outline ?? theme.outline,
                 })
               }
             >
@@ -269,6 +272,18 @@ export function DashboardThemeEditor({
             </SelectContent>
           </Select>
         </div>
+        <DashboardLayoutSwitch
+          featureId="dashboard.design.timeline"
+          label="Zeitleiste"
+          checked={theme.timeline ?? false}
+          onChange={(timeline) => patch({ timeline })}
+        />
+        <DashboardLayoutSwitch
+          featureId="dashboard.design.outline"
+          label="Übersicht rechts"
+          checked={theme.outline ?? false}
+          onChange={(outline) => patch({ outline })}
+        />
         <div className="flex items-center gap-3 text-xs">
           <span className="w-24 shrink-0">Ecken {theme.radius ?? 8} px</span>
           <Slider

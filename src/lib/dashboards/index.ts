@@ -13,5 +13,6 @@ export * from "./sources";
 export * from "./sql";
 export * from "./store";
 export * from "./theme";
+export * from "./timeline";
 export * from "./variable-values";
 export * from "./variables";

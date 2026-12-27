@@ -45,11 +45,13 @@ import { DashboardDesignStyle } from "./dashboard-design-style";
 import { useDashboardFileReload } from "./dashboard-editor/use-dashboard-file-reload";
 import { DashboardInteractionContext } from "./dashboard-interaction";
 import { DashboardLibraryDrawer } from "./dashboard-library-drawer";
+import { DashboardOutline } from "./dashboard-outline";
 import { DashboardPageNav } from "./dashboard-page-nav";
 import { DashboardPeriodContext } from "./dashboard-period";
 import { DashboardScopeContext } from "./dashboard-scope";
 import { DashboardSourcesBar } from "./dashboard-sources-bar";
 import { DashboardTabStrip } from "./dashboard-tab-strip";
+import { DashboardTimeline } from "./dashboard-timeline";
 import { DashboardToolbar } from "./dashboard-toolbar";
 import { DashboardVariablesBar } from "./dashboard-variables-bar";
 import { retryDeclinedSources } from "./use-dataset-query";
@@ -283,6 +285,20 @@ export function DashboardEditor({
 
   const showHeader = themeShowsHeader(theme);
   const sidebarNav = theme?.nav === "sidebar";
+  const showOutline = Boolean(
+    theme?.outline && !activeTab && !designDraft && !presentation.presenting,
+  );
+  const present = () => {
+    useChartTabsStore.getState().focus(dashboard.id, null);
+    setDesignDraft(null);
+    setThemeDraft(null);
+    presentation.start();
+  };
+  const openDesign = () => {
+    setDesignSuspended(false);
+    setDesignDraft({ ...savedDesign });
+    setThemeDraft({ ...(dashboard.theme ?? {}) });
+  };
   const pageNav = (
     <DashboardPageNav
       pages={pages}
@@ -321,7 +337,7 @@ export function DashboardEditor({
           <WidgetDetailsDialog />
           <div
             className={cn(
-              "flex min-h-0 flex-1 overflow-hidden",
+              "@container/dashboard flex min-h-0 flex-1 overflow-hidden",
               presentation.presenting && "fixed inset-0 z-50 bg-background",
             )}
           >
@@ -329,145 +345,158 @@ export function DashboardEditor({
               id={`dashboard-design-${scopeId}`}
               data-dashboard-design={scopeId}
               data-presenting={presentation.presenting || undefined}
-              className="dashboard-surface relative flex min-h-0 min-w-0 flex-1 flex-col bg-background"
+              className="dashboard-surface relative flex min-h-0 min-w-0 flex-1 bg-background"
               style={paletteStyle(paletteMode)}
             >
-              {presentation.presenting ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="absolute top-3 right-3 z-20 h-7 opacity-60 hover:opacity-100"
-                  onClick={presentation.stop}
-                >
-                  <XIcon /> Präsentation beenden
-                </Button>
-              ) : (
-                <DashboardToolbar
-                  dashboard={dashboard}
-                  siblings={siblings}
-                  database={database}
-                  editing={editing}
-                  compact={Boolean(activeTab)}
-                  canUndo={canUndo}
-                  canRedo={canRedo}
-                  hasNew={hasNew}
-                  period={period}
-                  onPeriod={setPeriod}
-                  onSelect={(id) => {
-                    const target = siblings.find((item) => item.id === id);
-                    if (target?.database)
-                      useDbSelectionStore.getState().setDatabase(connectionId, target.database);
-                    useDashboardsStore.getState().setActive(connectionId, id);
-                  }}
-                  onCreate={() => useDashboardsStore.getState().add(connectionId, database)}
-                  onUpdate={update}
-                  onNewChart={startNewChart}
-                  onAddBlock={addBlock}
-                  onPresent={() => {
-                    useChartTabsStore.getState().focus(dashboard.id, null);
-                    setDesignDraft(null);
-                    setThemeDraft(null);
-                    presentation.start();
-                  }}
-                  onReload={() => {
-                    retryDeclinedSources();
-                    void queryClient.invalidateQueries({ queryKey: ["dashboard-data"] });
-                    void reloadFile(false);
-                  }}
-                  onDesign={() => {
-                    setDesignSuspended(false);
-                    setDesignDraft({ ...savedDesign });
-                    setThemeDraft({ ...(dashboard.theme ?? {}) });
-                  }}
-                  onDrawer={setDrawer}
-                />
-              )}
-              {!activeTab && showHeader && theme && (
-                <DashboardBrandHeader theme={theme} fallbackName={dashboard.name} />
-              )}
-              {!activeTab && !sidebarNav && pageNav}
-              {!activeTab &&
-                (editing || variables.length > 0 || Boolean(dashboard.compare?.length)) && (
-                  <div className="dashboard-filters flex shrink-0 flex-wrap items-center gap-x-5 gap-y-2 px-3 py-2">
-                    <DashboardSourcesBar
-                      dashboard={dashboard}
-                      editing={editing}
-                      onChange={update}
-                    />
-                    <DashboardVariablesBar
-                      dashboardId={dashboard.id}
-                      variables={variables}
-                      editing={editing}
-                      onChange={(next) => update({ variables: next })}
-                    />
-                  </div>
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                {presentation.presenting ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="absolute top-3 right-3 z-20 h-7 opacity-60 hover:opacity-100"
+                    onClick={presentation.stop}
+                  >
+                    <XIcon /> Präsentation beenden
+                  </Button>
+                ) : (
+                  <DashboardToolbar
+                    dashboard={dashboard}
+                    siblings={siblings}
+                    database={database}
+                    editing={editing}
+                    compact={Boolean(activeTab)}
+                    outline={showOutline}
+                    canUndo={canUndo}
+                    canRedo={canRedo}
+                    hasNew={hasNew}
+                    period={period}
+                    onPeriod={setPeriod}
+                    onSelect={(id) => {
+                      const target = siblings.find((item) => item.id === id);
+                      if (target?.database)
+                        useDbSelectionStore.getState().setDatabase(connectionId, target.database);
+                      useDashboardsStore.getState().setActive(connectionId, id);
+                    }}
+                    onCreate={() => useDashboardsStore.getState().add(connectionId, database)}
+                    onUpdate={update}
+                    onNewChart={startNewChart}
+                    onAddBlock={addBlock}
+                    onPresent={present}
+                    onReload={() => {
+                      retryDeclinedSources();
+                      void queryClient.invalidateQueries({ queryKey: ["dashboard-data"] });
+                      void reloadFile(false);
+                    }}
+                    onDesign={openDesign}
+                    onDrawer={setDrawer}
+                  />
                 )}
-              {!activeTab && <DashboardCrossFilterBar dashboardId={dashboard.id} />}
-              <DashboardTabStrip
-                dashboardName={dashboard.name}
-                tabs={chartTabs}
-                active={activeTab?.id ?? null}
-                onFocus={(id) => useChartTabsStore.getState().focus(dashboard.id, id)}
-                onClose={(tab) => {
-                  if (tab.dirty && !window.confirm("Ungespeicherte Änderungen verwerfen?")) return;
-                  useChartTabsStore.getState().close(tab.id);
-                }}
-              />
-              {drawer === "dashboards" && (
-                <DashboardLibraryDrawer
-                  open
-                  onOpenChange={(open) => setDrawer(open ? "dashboards" : null)}
-                  dashboard={dashboard}
-                  dashboards={siblings}
-                  connectionId={connectionId}
-                  database={database}
-                />
-              )}
-              {drawer === "charts" && (
-                <ChartLibraryDrawer
-                  open
-                  onOpenChange={(open) => setDrawer(open ? "charts" : null)}
-                  dashboard={dashboard}
-                  pageId={activePage}
-                  onLoaded={(id) => {
-                    update({ locked: false });
-                    startEdit(id);
-                  }}
-                />
-              )}
-              {activeTab && (
-                <Suspense fallback={null}>
-                  <ChartStudio
-                    key={activeTab.id}
-                    tab={activeTab}
-                    variablesBar={
+                {!activeTab && showHeader && theme && (
+                  <DashboardBrandHeader theme={theme} fallbackName={dashboard.name} />
+                )}
+                {!activeTab && !sidebarNav && pageNav}
+                {!activeTab &&
+                  (editing || variables.length > 0 || Boolean(dashboard.compare?.length)) && (
+                    <div className="dashboard-filters flex shrink-0 flex-wrap items-center gap-x-5 gap-y-2 px-3 py-2">
+                      <DashboardSourcesBar
+                        dashboard={dashboard}
+                        editing={editing}
+                        onChange={update}
+                      />
                       <DashboardVariablesBar
                         dashboardId={dashboard.id}
                         variables={variables}
-                        editing
+                        editing={editing}
                         onChange={(next) => update({ variables: next })}
                       />
-                    }
-                    onSave={(next, close) => saveDraft(activeTab, next, close)}
-                    onDelete={activeTab.isNew ? undefined : () => deleteDraft(activeTab)}
-                    onDuplicate={activeTab.isNew ? undefined : () => duplicateDraft(activeTab)}
-                    onClose={() => useChartTabsStore.getState().close(activeTab.id)}
-                  />
-                </Suspense>
-              )}
-              <Activity mode={activeTab ? "hidden" : "visible"}>
-                <div className="flex min-h-0 flex-1">
-                  {sidebarNav && pageNav}
-                  <DashboardCanvas
-                    key={activePage}
-                    dashboardId={dashboard.id}
+                    </div>
+                  )}
+                {!activeTab && theme?.timeline && (
+                  <DashboardTimeline
+                    dashboard={dashboard}
                     pageId={activePage}
-                    onEdit={editing ? startEdit : undefined}
-                    onAdd={editing ? startNewChart : undefined}
-                    onOpenCharts={editing ? openCharts : undefined}
+                    period={period}
+                    onPeriod={setPeriod}
                   />
-                </div>
-              </Activity>
+                )}
+                {!activeTab && <DashboardCrossFilterBar dashboardId={dashboard.id} />}
+                <DashboardTabStrip
+                  dashboardName={dashboard.name}
+                  tabs={chartTabs}
+                  active={activeTab?.id ?? null}
+                  onFocus={(id) => useChartTabsStore.getState().focus(dashboard.id, id)}
+                  onClose={(tab) => {
+                    if (tab.dirty && !window.confirm("Ungespeicherte Änderungen verwerfen?"))
+                      return;
+                    useChartTabsStore.getState().close(tab.id);
+                  }}
+                />
+                {drawer === "dashboards" && (
+                  <DashboardLibraryDrawer
+                    open
+                    onOpenChange={(open) => setDrawer(open ? "dashboards" : null)}
+                    dashboard={dashboard}
+                    dashboards={siblings}
+                    connectionId={connectionId}
+                    database={database}
+                  />
+                )}
+                {drawer === "charts" && (
+                  <ChartLibraryDrawer
+                    open
+                    onOpenChange={(open) => setDrawer(open ? "charts" : null)}
+                    dashboard={dashboard}
+                    pageId={activePage}
+                    onLoaded={(id) => {
+                      update({ locked: false });
+                      startEdit(id);
+                    }}
+                  />
+                )}
+                {activeTab && (
+                  <Suspense fallback={null}>
+                    <ChartStudio
+                      key={activeTab.id}
+                      tab={activeTab}
+                      variablesBar={
+                        <DashboardVariablesBar
+                          dashboardId={dashboard.id}
+                          variables={variables}
+                          editing
+                          onChange={(next) => update({ variables: next })}
+                        />
+                      }
+                      onSave={(next, close) => saveDraft(activeTab, next, close)}
+                      onDelete={activeTab.isNew ? undefined : () => deleteDraft(activeTab)}
+                      onDuplicate={activeTab.isNew ? undefined : () => duplicateDraft(activeTab)}
+                      onClose={() => useChartTabsStore.getState().close(activeTab.id)}
+                    />
+                  </Suspense>
+                )}
+                <Activity mode={activeTab ? "hidden" : "visible"}>
+                  <div className="flex min-h-0 flex-1">
+                    {sidebarNav && pageNav}
+                    <DashboardCanvas
+                      key={activePage}
+                      dashboardId={dashboard.id}
+                      pageId={activePage}
+                      onEdit={editing ? startEdit : undefined}
+                      onAdd={editing ? startNewChart : undefined}
+                      onOpenCharts={editing ? openCharts : undefined}
+                    />
+                  </div>
+                </Activity>
+              </div>
+              {showOutline && (
+                <DashboardOutline
+                  dashboard={dashboard}
+                  pageId={activePage}
+                  database={database}
+                  onUpdate={update}
+                  onPresent={present}
+                  onDesign={openDesign}
+                />
+              )}
             </div>
             {designDraft && !presentation.presenting && (
               <Suspense fallback={null}>

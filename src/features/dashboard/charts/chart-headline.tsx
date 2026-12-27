@@ -26,13 +26,15 @@ export function ChartHeadline({
   className?: string;
 }) {
   const unit = summary.percent ? "%" : options.unit;
-  const note = [summary.label, options.showDelta ? summary.deltaLabel : null]
-    .filter(Boolean)
-    .join(" · ");
+  const versus = options.showDelta ? summary.deltaLabel : null;
+  const note = [summary.label, versus].filter(Boolean).join(" · ");
   return (
-    <div className={cn("flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1", className)}>
+    <div
+      title={note || undefined}
+      className={cn("flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1", className)}
+    >
       <span
-        className="text-2xl font-semibold tracking-tight tabular-nums"
+        className="dashboard-widget-value text-2xl font-semibold tracking-tight tabular-nums"
         style={{ color: thresholdColor(options, summary.value) }}
       >
         {summary.text ??
@@ -48,7 +50,13 @@ export function ChartHeadline({
           ))}
       </span>
       {options.showDelta && summary.delta !== null && (
-        <DeltaBadge delta={summary.delta} good={summary.good} points={summary.percent} chip />
+        <DeltaBadge
+          delta={summary.delta}
+          good={summary.good}
+          points={summary.percent}
+          chip
+          className="dashboard-widget-delta"
+        />
       )}
       <AnimatePresence initial={false}>
         {note && (
@@ -57,7 +65,12 @@ export function ChartHeadline({
             {...presence("fade")}
             className="truncate text-xs text-muted-foreground"
           >
-            {note}
+            {summary.label}
+            {versus && (
+              <span className="dashboard-widget-versus">
+                {summary.label ? ` · ${versus}` : versus}
+              </span>
+            )}
           </motion.span>
         )}
       </AnimatePresence>

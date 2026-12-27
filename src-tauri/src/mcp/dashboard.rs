@@ -70,7 +70,7 @@ const THEME_CHOICES: &[(&str, &[&str])] = &[
         "font",
         &["system", "inter", "serif", "mono", "rounded", "condensed"],
     ),
-    ("card", &["outlined", "elevated", "flat", "glass"]),
+    ("card", &["outlined", "elevated", "flat", "glass", "plain"]),
     ("density", &["compact", "normal", "spacious"]),
     ("nav", &["tabs", "sidebar"]),
 ];
@@ -613,7 +613,7 @@ fn validate_theme(value: Option<&Value>) -> Result<Value, String> {
                     .ok_or_else(|| format!("{label} muss eine Ganzzahl von 0 bis 32 sein."))?;
                 json!(radius as i64)
             }
-            "header" => json!(value
+            "header" | "timeline" | "outline" => json!(value
                 .as_bool()
                 .ok_or_else(|| format!("{label} muss true/false sein."))?),
             name if THEME_COLORS.contains(&name) => json!(check_color(value, &label)?),
@@ -653,7 +653,9 @@ fn blank(value: &Value) -> bool {
 }
 
 fn theme_keys() -> Vec<&'static str> {
-    let mut keys = vec!["brand", "tagline", "logo", "palette", "radius", "header"];
+    let mut keys = vec![
+        "brand", "tagline", "logo", "palette", "radius", "header", "timeline", "outline",
+    ];
     keys.extend(THEME_COLORS);
     keys.extend(THEME_CHOICES.iter().map(|(key, _)| *key));
     keys
@@ -869,7 +871,9 @@ pub fn tool_definition() -> Value {
                     "card": {"type": ["string", "null"], "enum": choices("card")},
                     "density": {"type": ["string", "null"], "enum": choices("density")},
                     "header": {"type": ["boolean", "null"], "description": "Show the branded header (logo, brand, tagline)"},
-                    "nav": {"type": ["string", "null"], "enum": choices("nav"), "description": "Page navigation style"}
+                    "nav": {"type": ["string", "null"], "enum": choices("nav"), "description": "Page navigation style"},
+                    "timeline": {"type": ["boolean", "null"], "description": "Bar of the last 24 months above the charts, drag selects the period"},
+                    "outline": {"type": ["boolean", "null"], "description": "Right panel listing the charts of the page"}
                 }},
                 "compare": {"type": ["array", "null"], "items": {}, "description": "Compare every chart with these connections (max 5), [] off"},
                 "chart": {"type": "string"},
@@ -3961,7 +3965,7 @@ fn chart_types() -> String {
         "- Categories: keep them few (donut/funnel <= 6, bars <= 12) and fold the rest into \"Sonstige\" in SQL. ORDER BY the date dimension for time series.".to_string(),
         "- Colors: leave colorOffset alone; single-series charts use the connection accent, multi-series charts use a validated palette in fixed order. Use options.colors only for meaningful fixed colors (brand, status like Storno red) and options.thresholds for traffic-light rules (e.g. [{\"value\": 0, \"color\": \"#e11d48\"}, {\"value\": 90, \"color\": \"#f59e0b\"}, {\"value\": 100, \"color\": \"#16a34a\"}]).".to_string(),
         "Pages (create/update pages: [{id?, name, hidden?}], max 30): a dashboard can have several pages shown as tabs or a sidebar (theme.nav). update replaces the list; ids are generated from the name (\"Vertrieb\" -> vertrieb); charts and blocks on removed pages move to the first page. Every chart/block spec takes page (page id or name, default first page); update_chart with page moves it. arrange lays out each page on its own.".to_string(),
-        "Theme (create/update theme, branding): {brand, tagline, logo, primary, background, surface, text, muted, border, palette: [1-8 colors], font: system|inter|serif|mono|rounded|condensed, radius: 0-32, card: outlined|elevated|flat|glass, density: compact|normal|spacious, header: true shows logo, brand and tagline, nav: tabs|sidebar}. Colors only as #hex or rgb()/rgba()/hsl()/hsla()/oklch()/oklab(). logo is a data:image/(png|jpeg|gif|webp|svg+xml) URL (max 512 KiB); remote image URLs are blocked by the app. update merges key by key, a key set to null or \"\" removes it, theme null resets all. Example: {\"brand\": \"Nordfrost GmbH\", \"tagline\": \"Kennzahlen Logistik\", \"primary\": \"#0f766e\", \"palette\": [\"#0f766e\", \"#f59e0b\", \"#6366f1\", \"#e11d48\"], \"radius\": 12, \"card\": \"elevated\", \"header\": true, \"nav\": \"tabs\"}. theme is the structured way to brand; design.css stays for free CSS on top.".to_string(),
+        "Theme (create/update theme, branding): {brand, tagline, logo, primary, background, surface, text, muted, border, palette: [1-8 colors], font: system|inter|serif|mono|rounded|condensed, radius: 0-32, card: outlined|elevated|flat|glass|plain (plain: no cards, quiet headlines), density: compact|normal|spacious, header: true shows logo, brand and tagline, nav: tabs|sidebar, timeline: true shows a bar of the last 24 months to pick the period (needs a chart with dateColumn), outline: true lists the charts of the page on the right}. Colors only as #hex or rgb()/rgba()/hsl()/hsla()/oklch()/oklab(). logo is a data:image/(png|jpeg|gif|webp|svg+xml) URL (max 512 KiB); remote image URLs are blocked by the app. update merges key by key, a key set to null or \"\" removes it, theme null resets all. Example: {\"brand\": \"Nordfrost GmbH\", \"tagline\": \"Kennzahlen Logistik\", \"primary\": \"#0f766e\", \"palette\": [\"#0f766e\", \"#f59e0b\", \"#6366f1\", \"#e11d48\"], \"radius\": 12, \"card\": \"elevated\", \"header\": true, \"nav\": \"tabs\"}. theme is the structured way to brand; design.css stays for free CSS on top.".to_string(),
         "Content blocks (chart spec type text|image|link|divider, no sql/builder/metrics/options): text = Markdown in text (headings, lists, bold, links; {{variable}} shows the current filter value, max 20000 chars), default 12x2; image = src data:image URL, fit contain|cover, optional href https://, default 3x3; link = button with text as label and targetPage (page id or name) or href (https://), default 3x1; divider = line with optional section label in text, default 12x1. All take align left|center|right and variant plain|card|accent; blocks may be as small as w 1 x h 1. Examples: {\"type\": \"text\", \"text\": \"# Willkommen\\nAktuelle Zahlen für **{{mandant}}**, täglich aktualisiert.\", \"variant\": \"accent\"} · {\"type\": \"image\", \"src\": \"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'><circle cx='20' cy='20' r='18' fill='%230f766e'/></svg>\", \"w\": 2, \"h\": 2} · {\"type\": \"link\", \"text\": \"Zu Vertrieb\", \"targetPage\": \"Vertrieb\"} · {\"type\": \"divider\", \"text\": \"Umsatz\"}. update_chart edits block fields, and switches between block and chart (block to chart needs sql or builder).".to_string(),
         "Choosing the chart (vary per question, never default to the same kpi + line + bars page): one current number -> stat (no history) or kpi (with trend); value vs. target -> gauge (one) or score (per category); development over time -> line (few series), area (volume, stacked parts), column (periods to compare); ranking of categories -> bars (long names, many items) or column (few, short); part of a whole -> donut (<= 6 slices), share (spend or status mix as one bar with values), treemap (many parts, hierarchy feel); stages that shrink -> funnel; relation of two or three measures -> scatter; two category axes -> heatmap (pattern) or pivot (exact numbers); flows from source to target -> sankey; profile over several dimensions -> radar; rings for few categories against a common max; exact rows and actions -> table with columns formats; explanation or recommendation -> card. Look at the data first (preview/run): many categories, long labels, negative values, sparse dates or one row change the best choice. Mix 3-6 chart kinds on a page when the questions differ.".to_string(),
         "Variants (action=choose): when two views fit equally well (e.g. a ranking as bars vs. a share bar, a detail table vs. a pivot, a dense KPI strip vs. a narrative card page), build both as separate dashboards (create, same connection, names like \"Vertrieb · Variante A\"), then call choose with variants [{dashboard, label, description}] x2 and a question. l8db opens a modal with both previews side by side; the call waits for the decision (wait, default 300 s), deletes the other variant (discard, default true) and returns which one the user picked. Do this only for real alternatives, not for every chart.".to_string(),
