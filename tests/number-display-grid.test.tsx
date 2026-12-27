@@ -86,7 +86,7 @@ function cellTree(props: Record<string, unknown>) {
 test("actual table cell renders grouped exact values in every existing table style", () => {
   settings.useQueryQolSettings.getState().setNumbers(grouped);
   const f = fixture("9007199254740993.1234500", "numeric(40,7)");
-  for (const style of ["classic", "compact", "semantic", "profile"] as const) {
+  for (const style of ["classic", "compact", "semantic", "profile", "striped", "focus"] as const) {
     const html = renderToStaticMarkup(
       React.createElement(
         GridStyleContext.Provider,

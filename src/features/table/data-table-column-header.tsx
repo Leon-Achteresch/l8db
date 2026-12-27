@@ -5,10 +5,12 @@ import { MorphIcon } from "morphicons/react";
 import { useContext } from "react";
 import { DataTableColumnProfile } from "@/features/table/data-table-column-profile";
 import { DataTableHeaderName } from "@/features/table/data-table-header-name";
+import { isQuietTableStyle } from "@/lib/table-style";
 import { cn } from "@/lib/utils";
 import { compactTypeName, type getColumnTypeInfo } from "./data-table/column-type-info";
 import { GridStyleContext } from "./data-table/grid-style-context";
 import { renderTypeIcon } from "./data-table/render-type-icon";
+import { DataTableKeyIcon } from "./data-table-key-icon";
 import type { TableRow } from "./data-table-types";
 
 type Props = {
@@ -30,6 +32,8 @@ export function DataTableColumnHeader({
 }: Props) {
   const gridStyle = useContext(GridStyleContext);
   const classic = gridStyle.style === "classic";
+  const quiet = isQuietTableStyle(gridStyle.style);
+  const striped = gridStyle.style === "striped";
   const columnStyle = gridStyle.columns.get(name);
   const sorted = column.getIsSorted();
   const typeTitle = column.columnDef.meta?.dataType ?? typeInfo.label;
@@ -41,13 +45,19 @@ export function DataTableColumnHeader({
       className={cn(
         "group flex items-center gap-1 rounded-sm py-0.5 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer min-w-0 shrink",
         classic ? "px-1" : "px-0.5",
+        quiet && columnStyle?.numeric && "-mr-0.5",
       )}
     >
-      {isFk && <LinkIcon className="size-3 shrink-0 text-blue-500" />}
-      <DataTableHeaderName name={name} isFk={isFk} />
+      {isFk && !quiet && <LinkIcon className="size-3 shrink-0 text-blue-500" />}
+      <DataTableHeaderName
+        name={name}
+        isFk={isFk && !quiet}
+        className={striped ? "font-sans font-medium tracking-normal" : undefined}
+      />
       <span
         className={cn(
           "shrink-0 text-muted-foreground transition-colors",
+          quiet && columnStyle?.numeric && "order-first",
           !column.getCanSort()
             ? "hidden"
             : sorted
@@ -87,14 +97,29 @@ export function DataTableColumnHeader({
           columnStyle?.numeric && "justify-end",
         )}
       >
-        <span
-          title={typeTitle}
-          className="flex shrink-0 items-center text-muted-foreground select-none"
-        >
-          {renderTypeIcon(typeInfo.iconName, "size-2.5")}
-        </span>
+        {quiet ? (
+          <DataTableKeyIcon primaryKey={columnStyle?.primaryKey ?? false} isFk={isFk} />
+        ) : (
+          <span
+            title={typeTitle}
+            className="flex shrink-0 items-center text-muted-foreground select-none"
+          >
+            {renderTypeIcon(typeInfo.iconName, "size-2.5")}
+          </span>
+        )}
         {sortButton}
       </div>
+      {gridStyle.style === "focus" && (
+        <span
+          title={typeTitle}
+          className={cn(
+            "-mt-1.5 truncate px-0.5 font-mono text-[10px] leading-3 font-normal text-muted-foreground select-none",
+            columnStyle?.numeric && "px-0 text-right",
+          )}
+        >
+          {compactTypeName(column.columnDef.meta?.dataType) ?? typeInfo.label}
+        </span>
+      )}
       {columnStyle?.profile ? (
         <DataTableColumnProfile
           profile={columnStyle.profile}

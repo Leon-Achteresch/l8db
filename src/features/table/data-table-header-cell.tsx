@@ -20,6 +20,7 @@ import type { getColumnTypeInfo } from "@/features/table/data-table/column-type-
 import { headerDragPlugins } from "@/features/table/data-table/constants";
 import { useSettingsStore } from "@/lib/settings";
 import { operatorNeedsValue } from "@/lib/sql-filter";
+import { isQuietTableStyle } from "@/lib/table-style";
 import { cn } from "@/lib/utils";
 
 type ActiveColumnFilter = {
@@ -34,6 +35,7 @@ type DataTableHeaderCellProps = {
   header: Header<Record<string, unknown>, unknown>;
   size: number;
   resizing: boolean;
+  active: boolean;
   pinnedOffset: number | null;
   typeInfo: ReturnType<typeof getColumnTypeInfo> | undefined;
   isFetching: boolean;
@@ -59,6 +61,7 @@ export const DataTableHeaderCell = memo(function DataTableHeaderCell({
   header,
   size,
   resizing,
+  active,
   pinnedOffset,
   typeInfo,
   isFetching,
@@ -101,6 +104,7 @@ export const DataTableHeaderCell = memo(function DataTableHeaderCell({
   );
   const tableStyle = useSettingsStore((state) => state.tableStyle);
   const classic = tableStyle === "classic";
+  const quiet = isQuietTableStyle(tableStyle);
 
   return (
     <ContextMenu>
@@ -111,7 +115,10 @@ export const DataTableHeaderCell = memo(function DataTableHeaderCell({
           ref={setCellRef}
           data-column-id={header.id}
           className={cn(
-            "group/th top-0 z-20 cursor-grab border-b border-r border-border bg-muted text-left",
+            "group/th top-0 z-20 cursor-grab border-b text-left",
+            quiet ? "border-border/70 bg-background" : "border-r border-border bg-muted",
+            active &&
+              "bg-[color-mix(in_oklab,var(--primary)_14%,var(--background))] shadow-[inset_0_-2px_0_var(--primary)]",
             gridColumn !== undefined && pinnedOffset === null ? "relative" : "sticky",
             classic ? "px-3 py-2 align-middle" : "px-2 py-1.5",
             tableStyle === "profile" ? "align-top" : "align-middle",
@@ -128,7 +135,9 @@ export const DataTableHeaderCell = memo(function DataTableHeaderCell({
                 "shrink-0 cursor-grab touch-none rounded p-0.5 text-muted-foreground/60 hover:text-muted-foreground active:cursor-grabbing",
                 classic
                   ? "-ml-1"
-                  : "absolute top-1.5 left-0 z-10 bg-muted opacity-0 group-hover/th:opacity-100 focus-visible:opacity-100",
+                  : "absolute top-1.5 left-0 z-10 bg-muted opacity-0 focus-visible:opacity-100",
+                quiet && "pointer-fine:pointer-events-none",
+                !classic && !quiet && "group-hover/th:opacity-100",
               )}
             >
               <GripVerticalIcon className="size-3.5" />

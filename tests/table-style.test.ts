@@ -28,6 +28,9 @@ const NOW = new Date("2026-10-08T12:00:00+02:00");
 test("unknown table styles fall back to classic", () => {
   expect(normalizeTableStyle("semantic")).toBe("semantic");
   expect(normalizeTableStyle("profile")).toBe("profile");
+  expect(normalizeTableStyle("striped")).toBe("striped");
+  expect(normalizeTableStyle("focus")).toBe("focus");
+  expect(normalizeTableStyle("record")).toBe("classic");
   expect(normalizeTableStyle("fancy")).toBe("classic");
   expect(normalizeTableStyle(undefined)).toBe("classic");
 });
@@ -51,6 +54,8 @@ test("compact styles shrink row padding without going negative", () => {
   expect(tableCellPadding("semantic", "normal")).toBe(4);
   expect(tableRowHeight("compact", "normal", 100)).toBe(25);
   expect(tableRowHeight("semantic", "normal", 100)).toBe(29);
+  expect(tableRowHeight("striped", "normal", 100)).toBe(29);
+  expect(tableRowHeight("focus", "normal", 100)).toBe(25);
 });
 
 test("uuids are shortened only when they are real uuids", () => {

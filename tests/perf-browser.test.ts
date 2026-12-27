@@ -62,6 +62,8 @@ for (const kind of ["table", "result"])
       ? [
           [12, "semantic"],
           [49, "semantic"],
+          [49, "striped"],
+          [49, "focus"],
         ]
       : []),
   ] as [number, TableStyle][]) {

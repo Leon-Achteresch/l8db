@@ -13,6 +13,7 @@ import {
   memo,
   type SetStateAction,
   useCallback,
+  useContext,
   useMemo,
 } from "react";
 import type { ForeignKeyInfo } from "@/lib/db";
@@ -20,8 +21,10 @@ import type { GridCellRef } from "@/lib/grid-selection";
 import type { ColumnWindowItem } from "@/lib/hooks/use-column-window";
 import { rowRuleColor } from "@/lib/row-rules";
 import { stagedMarkOf } from "@/lib/staged-edits";
+import { isQuietTableStyle } from "@/lib/table-style";
 import type { RowRule } from "@/lib/table-view-state";
 import { cn } from "@/lib/utils";
+import { GridStyleContext } from "./data-table/grid-style-context";
 import { DataTableCell } from "./data-table-cell";
 import type {
   DataTableProps,
@@ -121,6 +124,14 @@ export const DataTableRow = memo(function DataTableRow({
   const ruleColor =
     useMemo(() => rowRuleColor(row.original, rules), [row.original, rules]) ??
     (changed ? "var(--primary)" : undefined);
+  const { style } = useContext(GridStyleContext);
+  const rowBackground = !isQuietTableStyle(style)
+    ? "bg-background grid-hover:bg-muted/15"
+    : activeCell
+      ? "bg-(--row-bg) [--row-bg:color-mix(in_oklab,var(--primary)_14%,var(--background))]"
+      : style === "striped" && rowIndex % 2 === 1
+        ? "bg-(--row-bg) [--row-bg:color-mix(in_oklab,var(--foreground)_4%,var(--background))] grid-hover:[--row-bg:color-mix(in_oklab,var(--foreground)_8%,var(--background))]"
+        : "bg-(--row-bg) [--row-bg:var(--background)] grid-hover:[--row-bg:color-mix(in_oklab,var(--foreground)_6%,var(--background))]";
   const staged = stagedMarkOf(row.original);
   const stagedColor = staged?.failed
     ? "var(--destructive) 18%"
@@ -151,11 +162,7 @@ export const DataTableRow = memo(function DataTableRow({
       }
       className={cn(
         "group/row",
-        isMarked
-          ? "bg-primary/10"
-          : isRowEditing
-            ? "bg-primary/[0.03]"
-            : "bg-background grid-hover:bg-muted/15",
+        isMarked ? "bg-primary/10" : isRowEditing ? "bg-primary/[0.03]" : rowBackground,
         staged?.type === "delete" && "[&>td]:line-through [&>td]:opacity-60",
       )}
     >

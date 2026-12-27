@@ -94,7 +94,7 @@ const settingEnums: Record<string, string[]> = {
   editorTabCompletion: ["on", "off", "onlySnippets"],
   uiDensity: ["compact", "normal", "spacious"],
   sidebarLayout: ["list", "tree"],
-  tableStyle: ["classic", "compact", "semantic", "profile"],
+  tableStyle: ["classic", "compact", "semantic", "profile", "striped", "focus"],
   filterBarStyle: ["classic", "omnibar", "pills"],
   tableFilterMode: ["simple", "sql"],
   sslDefaultMode: ["prefer", "require", "disable", "verify-full"],

@@ -1,6 +1,6 @@
 import type { UiDensity } from "@/lib/settings";
 
-export type TableStyle = "classic" | "compact" | "semantic" | "profile";
+export type TableStyle = "classic" | "compact" | "semantic" | "profile" | "striped" | "focus";
 
 export const TABLE_STYLES: readonly { value: TableStyle; label: string; description: string }[] = [
   {
@@ -23,10 +23,24 @@ export const TABLE_STYLES: readonly { value: TableStyle; label: string; descript
     label: "Spaltenprofil",
     description: "Kompakt mit Verteilung, Wertebereich und NULL-Anteil im Spaltenkopf.",
   },
+  {
+    value: "striped",
+    label: "Streifen",
+    description: "Jede zweite Zeile getönt, keine Linien, aktive Zeile markiert.",
+  },
+  {
+    value: "focus",
+    label: "Fadenkreuz",
+    description: "Dichte Zeilen, Typ unter dem Namen, aktive Zeile und Spalte markiert.",
+  },
 ];
 
 export function normalizeTableStyle(value: unknown): TableStyle {
-  return value === "compact" || value === "semantic" || value === "profile" ? value : "classic";
+  return TABLE_STYLES.find((style) => style.value === value)?.value ?? "classic";
+}
+
+export function isQuietTableStyle(style: TableStyle): boolean {
+  return style === "striped" || style === "focus";
 }
 
 const DENSITY_PADDING: Record<UiDensity, number> = { compact: 2, normal: 6, spacious: 10 };
@@ -35,6 +49,8 @@ const STYLE_PADDING_REDUCTION: Record<TableStyle, number> = {
   compact: 4,
   semantic: 2,
   profile: 4,
+  striped: 2,
+  focus: 4,
 };
 const CELL_LINE_HEIGHT = 20;
 

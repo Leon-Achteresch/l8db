@@ -3,7 +3,7 @@ import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { renderTypeIcon } from "@/features/table/data-table/render-type-icon";
 import { CATEGORY_BAR_CLASSES, CATEGORY_PILL_CLASSES } from "@/lib/category-colors";
 import { categoryColorMap } from "@/lib/grid-cell-format";
-import type { TableStyle } from "@/lib/table-style";
+import { isQuietTableStyle, type TableStyle } from "@/lib/table-style";
 import { cn } from "@/lib/utils";
 
 const COLUMNS = [
@@ -39,6 +39,8 @@ const WIDTHS: Record<TableStyle, string> = {
   compact: "34px 66px 46px 46px 34px 70px",
   semantic: "34px 64px 50px 46px 32px 64px",
   profile: "34px 64px 50px 48px 34px 70px",
+  striped: "34px 66px 46px 46px 34px 70px",
+  focus: "34px 66px 46px 46px 34px 70px",
 };
 
 const PROFILE_BARS = [
@@ -46,6 +48,8 @@ const PROFILE_BARS = [
   [2, 6, 3, 7, 4, 5, 2],
 ].map((bars) => bars.map((height, slot) => ({ slot, height })));
 
+const ACTIVE_ROW = 3;
+const ACTIVE_COLUMN = "status";
 const TABLE_STYLE_PREVIEW_WIDTH = 330;
 const TABLE_STYLE_PREVIEW_HEIGHT = 198;
 
@@ -62,7 +66,38 @@ export function TableStylePreview({ style }: { style: TableStyle }) {
     return () => observer.disconnect();
   }, []);
   const classic = style === "classic";
-  const rowHeight = classic ? "h-[17px]" : style === "semantic" ? "h-[15px]" : "h-[13px]";
+  const quiet = isQuietTableStyle(style);
+  const striped = style === "striped";
+  const focus = style === "focus";
+  const rowHeight = classic
+    ? "h-[17px]"
+    : style === "semantic" || striped
+      ? "h-[15px]"
+      : "h-[13px]";
+  const headHeight =
+    style === "profile"
+      ? "h-[30px]"
+      : focus
+        ? "h-[21px]"
+        : classic || striped
+          ? "h-[17px]"
+          : "h-[14px]";
+  const headLine = quiet
+    ? "border-b border-border/70"
+    : "border-r border-b border-border/70 bg-muted";
+  const rowLine = striped
+    ? "border-transparent"
+    : focus
+      ? "border-b border-border/40"
+      : "border-r border-b border-border/40";
+  const rowTint = (index: number) =>
+    !quiet
+      ? undefined
+      : index === ACTIVE_ROW
+        ? "bg-primary/14"
+        : striped && index % 2 === 1
+          ? "bg-foreground/4"
+          : undefined;
   return (
     <div
       ref={frameRef}
@@ -87,18 +122,17 @@ export function TableStylePreview({ style }: { style: TableStyle }) {
           className="grid min-h-0 flex-1"
           style={{ gridTemplateColumns: `14px ${WIDTHS[style]}` }}
         >
-          <div
-            className={cn(
-              "border-r border-b border-border/70 bg-muted",
-              style === "profile" ? "h-[30px]" : classic ? "h-[17px]" : "h-[14px]",
-            )}
-          />
+          <div className={cn(headLine, headHeight)} />
           {COLUMNS.map((column, index) => (
             <div
               key={column.name}
               className={cn(
-                "flex min-w-0 flex-col justify-center gap-[3px] overflow-hidden border-r border-b border-border/70 bg-muted px-1",
-                style === "profile" ? "h-[30px]" : classic ? "h-[17px]" : "h-[14px]",
+                "flex min-w-0 flex-col justify-center gap-[3px] overflow-hidden px-1",
+                headLine,
+                headHeight,
+                focus &&
+                  column.name === ACTIVE_COLUMN &&
+                  "bg-primary/14 shadow-[inset_0_-1px_0_var(--primary)]",
               )}
             >
               <div
@@ -107,18 +141,38 @@ export function TableStylePreview({ style }: { style: TableStyle }) {
                   !classic && column.numeric && "justify-end",
                 )}
               >
-                {classic ? null : (
-                  <span className="shrink-0 text-muted-foreground">
+                {classic || (quiet && column.name !== "id") ? null : (
+                  <span
+                    className={cn(
+                      "shrink-0",
+                      quiet ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground",
+                    )}
+                  >
                     {renderTypeIcon(column.icon, "size-[6px]")}
                   </span>
                 )}
-                <span className="truncate font-semibold text-foreground/80">{column.name}</span>
+                <span
+                  className={cn(
+                    "truncate text-foreground/80",
+                    quiet && "leading-[1.3]",
+                    striped ? "font-sans font-medium" : "font-semibold",
+                  )}
+                >
+                  {column.name}
+                </span>
                 {classic ? (
                   <span className="ml-auto shrink-0 rounded-[2px] bg-foreground/8 px-[2px] text-[6px] text-muted-foreground">
                     {column.type}
                   </span>
                 ) : null}
               </div>
+              {focus ? (
+                <span
+                  className={cn("text-[6px] text-muted-foreground", column.numeric && "text-right")}
+                >
+                  {column.type}
+                </span>
+              ) : null}
               {style === "profile" ? (
                 column.name === "status" ? (
                   <div className="flex h-[3px] w-full gap-px overflow-hidden rounded-full">
@@ -158,11 +212,13 @@ export function TableStylePreview({ style }: { style: TableStyle }) {
               ) : null}
             </div>
           ))}
-          {ROWS.map((row) => [
+          {ROWS.map((row, rowIndex) => [
             <div
               key={`${row[0]}-index`}
               className={cn(
-                "flex items-center justify-center border-r border-b border-border/40 text-[6.5px] text-muted-foreground",
+                "flex items-center justify-center text-[6.5px] text-muted-foreground",
+                rowLine,
+                rowTint(rowIndex),
                 rowHeight,
               )}
             >
@@ -202,14 +258,20 @@ export function TableStylePreview({ style }: { style: TableStyle }) {
                 <div
                   key={`${row[0]}-${column.name}`}
                   className={cn(
-                    "flex min-w-0 items-center overflow-hidden border-r border-b border-border/40 px-1 whitespace-nowrap",
+                    "flex min-w-0 items-center overflow-hidden px-1 whitespace-nowrap",
+                    rowLine,
+                    rowTint(rowIndex),
                     rowHeight,
+                    quiet &&
+                      rowIndex === ACTIVE_ROW &&
+                      column.name === ACTIVE_COLUMN &&
+                      "outline outline-1 -outline-offset-1 outline-primary/70",
                     !classic && column.numeric && "justify-end tabular-nums",
-                    style === "semantic" && !column.numeric && "font-sans",
+                    (style === "semantic" || striped) && !column.numeric && "font-sans",
                     column.name === "gift" && style === "semantic" && "justify-center",
                   )}
                 >
-                  <span className="truncate">{content}</span>
+                  <span className={cn("truncate", quiet && "leading-[1.3]")}>{content}</span>
                 </div>
               );
             }),

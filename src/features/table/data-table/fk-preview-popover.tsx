@@ -1,6 +1,6 @@
 import { ExternalLinkIcon, LinkIcon, Loader2Icon, PinIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useMemo, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { useActiveConnection } from "@/lib/connections";
 import { type ForeignKeyInfo, fetchTableRows } from "@/lib/db";
@@ -9,7 +9,10 @@ import { fkPreviewKey, useFkPreviewPrefs } from "@/lib/fk-preview-prefs";
 import { presence } from "@/lib/motion-presets";
 import { effectiveConnectionString } from "@/lib/ssh";
 import { tableCellPreview } from "@/lib/table-cell-preview";
+import { isQuietTableStyle } from "@/lib/table-style";
+import { cn } from "@/lib/utils";
 import { fkLinksFor, formatFkFilter } from "./fk-links";
+import { GridStyleContext } from "./grid-style-context";
 
 export function FkPreviewPopover({
   fks,
@@ -57,6 +60,9 @@ export function FkPreviewPopover({
   const collapsedCount = pinned?.length
     ? orderedColumns.filter((c) => pinned.includes(c)).length || 8
     : 8;
+  const gridStyle = useContext(GridStyleContext);
+  const quiet = isQuietTableStyle(gridStyle.style);
+  const numeric = gridStyle.columns.get(column)?.numeric;
   const visibleColumns = expanded ? orderedColumns : orderedColumns.slice(0, collapsedCount);
 
   const handleOpenChange = (open: boolean) => {
@@ -109,12 +115,19 @@ export function FkPreviewPopover({
           onContextMenu={(e) => {
             if (e.ctrlKey) handleModifierClick(e);
           }}
-          className="flex h-5 w-fit items-center gap-1 min-w-0 max-w-full cursor-pointer group/fk"
+          className={cn(
+            "flex h-5 w-fit items-center gap-1 min-w-0 max-w-full cursor-pointer group/fk",
+            quiet && numeric && "ml-auto",
+          )}
         >
           <LinkIcon
             role="img"
             aria-label={`Fremdschlüssel auf ${primary.table}`}
-            className="size-3 shrink-0 text-blue-500/60 fk-hover:text-blue-500 transition-colors"
+            className={cn(
+              "size-3 shrink-0 text-blue-500/60 fk-hover:text-blue-500 transition-colors",
+              quiet && "opacity-0 row-hover:opacity-100",
+              quiet && !numeric && "order-last",
+            )}
           >
             <title>{`Fremdschlüssel auf ${primary.table}`}</title>
           </LinkIcon>

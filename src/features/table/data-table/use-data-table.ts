@@ -297,6 +297,7 @@ export function useDataTable(props: DataTableProps) {
     filterOperators,
     filterPrefix,
     pinnedSet,
+    activeColumn: gridStyle.style === "focus" ? activeCell?.columnId : undefined,
   });
 
   return {

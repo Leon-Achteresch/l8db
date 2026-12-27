@@ -7,6 +7,7 @@ import { numberCellText } from "@/lib/number-display";
 import { useQueryQolSettings } from "@/lib/query-qol-settings";
 import { stagedMarkOf } from "@/lib/staged-edits";
 import { cellPreviewLimit, tableCellPreview, truncateCellPreview } from "@/lib/table-cell-preview";
+import { isQuietTableStyle, type TableStyle } from "@/lib/table-style";
 import { timestampCellText } from "@/lib/timestamp-display";
 import { cellValueBadge } from "@/lib/value-viewers/detect";
 import { GridStyleContext } from "./data-table/grid-style-context";
@@ -145,6 +146,7 @@ export const DataTableCell = memo(function DataTableCell({
   const stagedCell =
     staged?.type === "update" && cellIndex > 0 && staged.columns?.has(columnId) === true;
   const isSticky = cellIndex === 0 || pinnedOffset !== null;
+  const quiet = isQuietTableStyle(tableStyle);
   const stickyTint = isActiveMatch
     ? "rgb(251 191 36 / 0.3)"
     : isMatch
@@ -156,7 +158,9 @@ export const DataTableCell = memo(function DataTableCell({
           : cellIndex === 0
             ? isMarked
               ? "color-mix(in oklab, var(--primary) 15%, transparent)"
-              : "color-mix(in oklab, var(--muted) 40%, transparent)"
+              : quiet
+                ? "transparent"
+                : "color-mix(in oklab, var(--muted) 40%, transparent)"
             : "transparent";
 
   const cellClassName = buildCellClassName({
@@ -341,7 +345,7 @@ const CELL_BASE =
   "align-middle border-b cursor-default overflow-hidden whitespace-nowrap text-ellipsis text-xs leading-5";
 
 function buildCellClassName(p: {
-  tableStyle: string;
+  tableStyle: TableStyle;
   cellIndex: number;
   previewKind: keyof typeof VALUE_CLASSES;
   monochromeCells: boolean;
@@ -358,7 +362,7 @@ function buildCellClassName(p: {
   isActive: boolean;
 }): string {
   const font =
-    p.tableStyle === "semantic" &&
+    (p.tableStyle === "semantic" || p.tableStyle === "striped") &&
     p.cellIndex > 0 &&
     !p.columnStyle?.numeric &&
     p.columnStyle?.kind !== "key" &&
@@ -374,10 +378,17 @@ function buildCellClassName(p: {
   const padY =
     p.tableStyle === "classic"
       ? "py-[var(--ui-cell-padding)]"
-      : p.tableStyle === "semantic"
+      : p.tableStyle === "semantic" || p.tableStyle === "striped"
         ? "py-[max(0rem,calc(var(--ui-cell-padding)-0.125rem))]"
         : "py-[max(0rem,calc(var(--ui-cell-padding)-0.25rem))]";
-  const borderR = p.isSticky ? "border-r border-border" : "border-r border-border/30";
+  const quiet = isQuietTableStyle(p.tableStyle);
+  const border = quiet
+    ? p.tableStyle === "striped"
+      ? "border-r border-transparent"
+      : "border-r border-r-transparent border-b-border/40"
+    : p.isSticky
+      ? "border-r border-border"
+      : "border-r border-border/30";
   const select = p.cellIndex === 0 ? "select-none" : "select-text";
   const align =
     p.cellIndex === 0
@@ -405,7 +416,7 @@ function buildCellClassName(p: {
   } else {
     textColor = VALUE_CLASSES[p.previewKind];
   }
-  let out = `${CELL_BASE} ${borderR} ${select} ${align} ${font} ${padX} ${padY} ${textColor}`;
+  let out = `${CELL_BASE} ${border} ${select} ${align} ${font} ${padX} ${padY} ${textColor}`;
   if (p.isSticky) {
     out +=
       p.cellIndex === 0
@@ -418,14 +429,16 @@ function buildCellClassName(p: {
     else
       out += p.isMarked
         ? " bg-[color-mix(in_oklab,var(--primary)_10%,var(--background))]"
-        : " bg-[var(--row-bg,var(--background))] row-hover:bg-[color-mix(in_oklab,var(--muted)_15%,var(--row-bg,var(--background)))]";
+        : quiet
+          ? " bg-[var(--row-bg,var(--background))]"
+          : " bg-[var(--row-bg,var(--background))] row-hover:bg-[color-mix(in_oklab,var(--muted)_15%,var(--row-bg,var(--background)))]";
   } else {
     if (p.isActive) out += " relative z-1 bg-primary/[0.03]";
     else if (p.isActiveMatch) out += " relative z-2 bg-amber-400/30";
     else if (p.isMatch) out += " bg-amber-400/15";
     else if (p.isSelected) out += " bg-primary/10";
     else if (p.stagedCell) out += " bg-amber-400/20";
-    if (!p.isActive && p.cellIndex > 0) out += " grid-hover:bg-muted/10";
+    if (!quiet && !p.isActive && p.cellIndex > 0) out += " grid-hover:bg-muted/10";
   }
   if (p.isActive)
     out +=

@@ -14,7 +14,11 @@ export function SettingsTableAppearance() {
   } = useSettingsStore();
   return (
     <>
-      <SettingsRow settingId="table-style" featureId="settings.appearance.table-style" stacked>
+      <SettingsRow
+        settingId="table-style"
+        featureId="settings.appearance.table-style.striped-focus"
+        stacked
+      >
         <TableStylePicker value={tableStyle} onChange={setTableStyle} />
       </SettingsRow>
       <SettingsRow settingId="fit-columns-to-header">

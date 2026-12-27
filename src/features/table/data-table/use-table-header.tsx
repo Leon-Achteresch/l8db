@@ -11,11 +11,14 @@ import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/component
 import { DataTableColumnSettings } from "@/features/table/data-table-column-settings";
 import { DataTableHeaderCell } from "@/features/table/data-table-header-cell";
 import type { useColumnWindow } from "@/lib/hooks/use-column-window";
+import { useSettingsStore } from "@/lib/settings";
 import {
   toggleHiddenColumn,
   togglePinnedColumn,
   type useTableColumnLayout,
 } from "@/lib/table-column-prefs";
+import { isQuietTableStyle } from "@/lib/table-style";
+import { cn } from "@/lib/utils";
 import type { DataTableProps, TableRow } from "../data-table-types";
 import type { getColumnTypeInfo } from "./column-type-info";
 import { INDEX_COLUMN } from "./constants";
@@ -41,6 +44,7 @@ type Options = {
   filterOperators: DataTableProps["filterOperators"];
   filterPrefix: string | undefined;
   pinnedSet: Set<string>;
+  activeColumn: string | undefined;
 };
 
 export function useTableHeader({
@@ -62,6 +66,7 @@ export function useTableHeader({
   filterOperators,
   filterPrefix,
   pinnedSet,
+  activeColumn,
 }: Options) {
   const {
     order,
@@ -123,6 +128,7 @@ export function useTableHeader({
           },
     [filterColumn, filterOperator, filterValue, compiledFilter, applyColumnFilter],
   );
+  const quiet = useSettingsStore((state) => isQuietTableStyle(state.tableStyle));
   return useMemo(
     () => (
       <thead className="select-none" role={columnWindow.enabled ? "rowgroup" : undefined}>
@@ -139,7 +145,12 @@ export function useTableHeader({
                         role={gridColumn ? "columnheader" : undefined}
                         aria-colindex={gridColumn}
                         title="Rechtsklick: Spalten"
-                        className="w-12 sticky top-0 left-0 z-40 border-b border-r border-border bg-muted px-3 py-2 text-center align-middle"
+                        className={cn(
+                          "w-12 sticky top-0 left-0 z-40 border-b px-3 py-2 text-center align-middle",
+                          quiet
+                            ? "border-border/70 bg-background"
+                            : "border-r border-border bg-muted",
+                        )}
                         style={{ width: header.getSize(), gridColumn }}
                       >
                         {header.isPlaceholder
@@ -179,6 +190,7 @@ export function useTableHeader({
                   gridColumn={gridColumn}
                   header={header}
                   size={header.getSize()}
+                  active={activeColumn === header.id}
                   resizing={header.column.getIsResizing()}
                   pinnedOffset={
                     header.column.getIsPinned() === "left" ? header.column.getStart("left") : null
@@ -257,6 +269,8 @@ export function useTableHeader({
       filterOperators,
       filterPrefix,
       pinnedSet,
+      activeColumn,
+      quiet,
     ],
   );
 }

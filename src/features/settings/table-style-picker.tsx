@@ -13,7 +13,7 @@ export function TableStylePicker({
     <StylePicker
       label="Tabellenstil"
       attribute="data-table-style"
-      className="@min-[30rem]:grid-cols-2 @min-[56rem]:grid-cols-4"
+      className="@min-[30rem]:grid-cols-2 @min-[56rem]:grid-cols-3"
       options={TABLE_STYLES}
       value={value}
       onChange={onChange}
