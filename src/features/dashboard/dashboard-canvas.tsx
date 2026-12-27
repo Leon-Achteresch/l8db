@@ -38,6 +38,9 @@ export const DashboardCanvas = memo(function DashboardCanvas({
     (s) => s.dashboards.find((d) => d.id === dashboardId)?.widgets ?? EMPTY_WIDGETS,
   );
   const pages = useDashboardsStore((s) => s.dashboards.find((d) => d.id === dashboardId)?.pages);
+  const name = useDashboardsStore(
+    (s) => s.dashboards.find((d) => d.id === dashboardId)?.name ?? "",
+  );
   const widgets = useMemo(() => {
     const list: DashboardPage[] = dashboardPages({ pages });
     return widgetsOnPage(allWidgets, list, pageId);
@@ -117,7 +120,9 @@ export const DashboardCanvas = memo(function DashboardCanvas({
             className="dashboard-grid min-h-[60vh] [&_.l8-item]:[contain:layout_paint] [&_.l8-item]:[transition-property:transform]!"
           />
         )}
-        {widgets.length === 0 && <DashboardEmptyCanvas onAdd={onAdd} onOpenCharts={onOpenCharts} />}
+        {widgets.length === 0 && (
+          <DashboardEmptyCanvas dashboardName={name} onAdd={onAdd} onOpenCharts={onOpenCharts} />
+        )}
       </div>
     </div>
   );

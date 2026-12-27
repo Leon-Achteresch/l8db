@@ -79,6 +79,7 @@ const BLOCKS: &[(&str, (i64, i64), (i64, i64))] = &[
     ("image", (3, 3), (1, 1)),
     ("link", (3, 1), (1, 1)),
     ("divider", (12, 1), (2, 1)),
+    ("app", (12, 14), (2, 2)),
 ];
 const BLOCK_KEYS: &[&str] = &[
     "text",
@@ -128,6 +129,9 @@ const SPEC_KEYS: &[&str] = &[
     "align",
     "variant",
     "fit",
+    "code",
+    "data",
+    "edits",
 ];
 const SPEC_ALIASES: &[(&str, &str)] = &[
     ("chart", "type"),
@@ -147,6 +151,9 @@ const SPEC_ALIASES: &[(&str, &str)] = &[
     ("content", "text"),
     ("label", "text"),
     ("url", "href"),
+    ("html", "code"),
+    ("jsx", "code"),
+    ("component", "code"),
 ];
 
 struct Kind {
@@ -235,6 +242,7 @@ fn block_type(name: &str) -> Option<&'static str> {
         "logo" | "picture" | "img" => "image",
         "button" => "link",
         "separator" | "section" | "hr" => "divider",
+        "react" | "html" | "custom" | "component" | "page" => "app",
         other => other,
     };
     BLOCKS
@@ -261,7 +269,7 @@ fn block_kind(widget: &Value) -> Option<&str> {
 fn full_width(widget: &Value) -> bool {
     match block_kind(widget) {
         Some("divider") => true,
-        Some("text") => widget["w"].as_i64().unwrap_or(0) >= GRID_COLS,
+        Some("text" | "app") => widget["w"].as_i64().unwrap_or(0) >= GRID_COLS,
         _ => false,
     }
 }
@@ -794,7 +802,7 @@ pub fn tool_definition() -> Value {
     let mut spec = json!({
         "type": "object",
         "properties": {
-            "type": {"type": "string", "enum": kinds, "description": "Chart type, or a content block without data: text (Markdown), image, link (button), divider (section header)"},
+            "type": {"type": "string", "enum": kinds, "description": "Chart type, content block without data: text (Markdown), image, link (button), divider (section header), or app: free-form React/HTML page, see chart_types with chart=app"},
             "page": nullable("Page id or name the chart or block sits on (default: first page)"),
             "text": nullable("Blocks: Markdown for text (max 20000 chars, {{variable}} shows the current filter value), button label for link, optional section label for divider"),
             "src": nullable("image: data:image/(png|jpeg|gif|webp|svg+xml)[;base64],... URL, max 512 KiB. Remote image URLs are blocked by the app's CSP."),
@@ -842,9 +850,14 @@ pub fn tool_definition() -> Value {
     ) {
         target.extend(extra);
     }
+    if let (Some(target), Value::Object(extra)) =
+        (spec["properties"].as_object_mut(), app::spec_properties())
+    {
+        target.extend(extra);
+    }
     json!({
         "name": "dashboard",
-        "description": "Dashboards from read-only SQL or a builder: filters, pages, theme, blocks, database compare. Start with action=chart_types; kpi: never a bare number. Saving runs SQL; then arrange, run.",
+        "description": "Dashboards from read-only SQL or a builder: filters, pages, theme, database compare; or type app: free React/HTML pages (chart_types chart=app). Start with action=chart_types; kpi: never a bare number. Saving runs SQL; then arrange, run.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1941,6 +1954,11 @@ fn flatten(dashboard: &Value, widget: &Value, pages: &[Value]) -> Map<String, Va
                 out.insert((*key).into(), value);
             }
         }
+        if block["type"] == "app" {
+            out.insert("code".into(), app::code_hint(widget));
+            out.insert("data".into(), app::describe_data(dashboard, widget));
+            out.insert("period".into(), widget["period"].clone());
+        }
         for key in ["x", "y", "w", "h"] {
             out.insert(key.into(), widget[key].clone());
         }
@@ -1987,8 +2005,9 @@ fn flatten(dashboard: &Value, widget: &Value, pages: &[Value]) -> Map<String, Va
 
 struct Built {
     widget: Value,
-    dataset: Option<Value>,
+    datasets: Vec<Value>,
     report: String,
+    check: Option<app::Check>,
 }
 
 fn spec_object(value: &Value) -> Result<Map<String, Value>, String> {
@@ -2308,8 +2327,9 @@ fn build_block(
     }
     Ok(Built {
         widget,
-        dataset: None,
+        datasets: Vec::new(),
         report,
+        check: None,
     })
 }
 
@@ -2322,11 +2342,31 @@ impl Server {
         let action = server::arg_str(args, "action");
         let started = Instant::now();
         let result = match action {
+            "chart_types" if text(args, "chart").and_then(block_type) == Some("app") => {
+                return Ok(app::GUIDE.to_string())
+            }
             "chart_types" => return Ok(chart_types()),
             "list" => return list(config, args).await,
             "get" => {
                 let (dashboard, connection) =
                     find_dashboard(config, server::arg_str(args, "dashboard")).await?;
+                if let Some(target) = text(args, "chart") {
+                    let widget = &dashboard["widgets"][find_widget(&dashboard, target)?];
+                    let code = widget["block"]["code"].as_str().unwrap_or("");
+                    return Ok(server::cap(
+                        if code.is_empty() {
+                            json!(flatten(
+                                &sources::redacted(config, &dashboard),
+                                widget,
+                                &pages_of(&dashboard)
+                            ))
+                            .to_string()
+                        } else {
+                            code.to_string()
+                        },
+                        config.max_chars,
+                    ));
+                }
                 return Ok(server::cap(
                     describe(&sources::redacted(config, &dashboard), connection),
                     config.max_chars,
@@ -2398,15 +2438,16 @@ impl Server {
             self.prepare_variables(config, connection, args.get("variables"))
                 .await?
         );
-        let reports = self
+        let (reports, checks) = self
             .add_all(config, connection, &mut dashboard, args.get("charts"), true)
             .await?;
         store(dashboard.clone()).await?;
+        let rendered = app::render_all(checks, &variables_of(&dashboard)).await;
         Ok((
             connection,
             name.clone(),
             format!(
-                "ok, Dashboard '{name}' angelegt (id {}), {} Charts{}{}. Sichtbar in l8db unter Dashboard von '{}'.{}{}",
+                "ok, Dashboard '{name}' angelegt (id {}), {} Charts{}{}. Sichtbar in l8db unter Dashboard von '{}'.{}{}{rendered}",
                 dashboard["id"].as_str().unwrap_or(""),
                 reports.len(),
                 match pages_of(&dashboard).len() {
@@ -2435,7 +2476,7 @@ impl Server {
         dashboard: &mut Value,
         charts: Option<&Value>,
         optional: bool,
-    ) -> Result<Vec<String>, String> {
+    ) -> Result<(Vec<String>, Vec<app::Check>), String> {
         let specs = match charts {
             None | Some(Value::Null) if optional => Vec::new(),
             Some(Value::Array(list)) if !list.is_empty() || optional => list.clone(),
@@ -2450,6 +2491,7 @@ impl Server {
             return Err(format!("Maximal {MAX_CHARTS} Charts pro Dashboard."));
         }
         let mut reports = Vec::new();
+        let mut checks = Vec::new();
         let variables = variables_of(dashboard);
         let pages = pages_of(dashboard);
         for (index, spec) in specs.iter().enumerate() {
@@ -2461,17 +2503,22 @@ impl Server {
                 .unwrap_or_else(|| format!("#{}", index + 1));
             let spec = spec_object(spec).map_err(|e| format!("Chart {label}: {e}"))?;
             let others = dashboard["widgets"].as_array().cloned().unwrap_or_default();
-            let built = self
-                .build(config, connection, &spec, None, &others, &variables, &pages)
-                .await
-                .map_err(|e| format!("Chart {label}: {e}"))?;
-            if let Some(dataset) = built.dataset {
+            let built = if app::is_app(&spec, None) {
+                self.build_app(config, connection, dashboard, &spec, None, &others)
+                    .await
+            } else {
+                self.build(config, connection, &spec, None, &others, &variables, &pages)
+                    .await
+            }
+            .map_err(|e| format!("Chart {label}: {e}"))?;
+            for dataset in built.datasets {
                 push(dashboard, "datasets", dataset);
             }
             push(dashboard, "widgets", built.widget);
             reports.push(built.report);
+            checks.extend(built.check);
         }
-        Ok(reports)
+        Ok((reports, checks))
     }
 
     async fn build(
@@ -2495,6 +2542,14 @@ impl Server {
                     .map(str::to_string)
             })
             .ok_or("type fehlt. chart_types zeigt die Möglichkeiten.")?;
+        if let Some(key) = app::KEYS
+            .iter()
+            .find(|key| spec.get(**key).is_some_and(|value| !value.is_null()))
+        {
+            return Err(format!(
+                "Feld '{key}' gibt es nur bei type app (React oder HTML)."
+            ));
+        }
         let (page, moved) = widget_page(spec, base_widget, pages)?;
         let peers: Vec<Value> = others
             .iter()
@@ -2802,8 +2857,9 @@ impl Server {
         }
         Ok(Built {
             widget,
-            dataset,
+            datasets: dataset.into_iter().collect(),
             report,
+            check: None,
         })
     }
 
@@ -2879,6 +2935,7 @@ impl Server {
             find_dashboard(config, server::arg_str(args, "dashboard")).await?;
         let id = dashboard["id"].as_str().unwrap_or("").to_string();
         let name = dashboard["name"].as_str().unwrap_or("").to_string();
+        let mut checks = Vec::new();
         let message = match action {
             "delete" => {
                 remove(id.clone()).await?;
@@ -2909,6 +2966,9 @@ impl Server {
                                 |e| format!("Chart '{}': {e}", widget_title(&dashboard, widget)),
                             )?;
                         }
+                        app::check_app_variables(&dashboard, widget, &next).map_err(|e| {
+                            format!("App '{}': {e}", widget_title(&dashboard, widget))
+                        })?;
                     }
                     changed.push(format!("variables={}", next.len()));
                     dashboard["variables"] = json!(next);
@@ -2967,7 +3027,7 @@ impl Server {
                 format!("ok, Dashboard '{name}' geändert: {}", changed.join(", "))
             }
             "add_charts" => {
-                let reports = self
+                let (reports, added) = self
                     .add_all(
                         config,
                         connection,
@@ -2976,6 +3036,7 @@ impl Server {
                         false,
                     )
                     .await?;
+                checks = added;
                 format!(
                     "ok, {} Charts zu '{name}' hinzugefügt.{}",
                     reports.len(),
@@ -3006,8 +3067,18 @@ impl Server {
                         copy["id"] = json!(new_id());
                     }
                 }
-                let built = self
-                    .build(
+                let built = if app::is_app(&spec, Some(&widget)) {
+                    self.build_app(
+                        config,
+                        connection,
+                        &dashboard,
+                        &spec,
+                        Some(&widget),
+                        &others,
+                    )
+                    .await?
+                } else {
+                    self.build(
                         config,
                         connection,
                         &spec,
@@ -3016,8 +3087,9 @@ impl Server {
                         &variables_of(&dashboard),
                         &pages_of(&dashboard),
                     )
-                    .await?;
-                if let Some(next) = built.dataset {
+                    .await?
+                };
+                for next in built.datasets {
                     let datasets = dashboard["datasets"]
                         .as_array_mut()
                         .ok_or("datasets fehlt")?;
@@ -3027,6 +3099,7 @@ impl Server {
                     }
                 }
                 dashboard["widgets"][index] = built.widget;
+                checks.extend(built.check);
                 prune(&mut dashboard);
                 format!("ok, Chart geändert.{}", built.report)
             }
@@ -3094,8 +3167,10 @@ impl Server {
                 format!("ok, Chart '{title}' entfernt.")
             }
         };
+        let variables = variables_of(&dashboard);
         store(dashboard).await?;
-        Ok((connection, name, message))
+        let rendered = app::render_all(checks, &variables).await;
+        Ok((connection, name, format!("{message}{rendered}")))
     }
 
     async fn preview(&mut self, config: &McpConfig, args: &Value) -> Result<String, String> {
@@ -3110,6 +3185,9 @@ impl Server {
             let dashboard = sources::redacted(config, &dashboard);
             let index = find_widget(&dashboard, server::arg_str(args, "chart"))?;
             let widget = &dashboard["widgets"][index];
+            if block_kind(widget) == Some("app") {
+                return Err("Apps prüft action=run, den Code zeigt action=get mit chart.".into());
+            }
             if let Some(block) = block_kind(widget) {
                 return Err(format!(
                     "'{}' ist ein Inhaltsblock ({block}) ohne Abfrage.",
@@ -3377,6 +3455,18 @@ impl Server {
                 continue;
             }
             let title = widget_title(&dashboard, widget);
+            if block_kind(widget) == Some("app") {
+                let (fine, line) = self
+                    .run_app(config, connection, &dashboard, widget, &values, limit)
+                    .await;
+                if fine {
+                    ok += 1;
+                } else {
+                    failed += 1;
+                }
+                out.push(line);
+                continue;
+            }
             if let Some(block) = block_kind(widget) {
                 out.push(format!(
                     "· '{title}' (Inhaltsblock {block}, id {}): keine Abfrage",
@@ -3793,7 +3883,11 @@ fn push(dashboard: &mut Value, key: &str, value: Value) {
 fn prune(dashboard: &mut Value) {
     let used: Vec<Value> = dashboard["widgets"]
         .as_array()
-        .map(|list| list.iter().map(|w| w["datasetId"].clone()).collect())
+        .map(|list| {
+            list.iter()
+                .flat_map(|w| std::iter::once(w["datasetId"].clone()).chain(app::dataset_ids(w)))
+                .collect()
+        })
         .unwrap_or_default();
     if let Some(list) = dashboard["datasets"].as_array_mut() {
         list.retain(|d| used.contains(&d["id"]));
@@ -3972,6 +4066,7 @@ fn chart_types() -> String {
         "Interactions (BI): options.crossFilter (default true) - clicking a category, bar or slice filters every other chart that uses the same column, like Power BI; options.drill (default true) - click offers Details with the underlying rows; options.target + targetLabel - target/reference line on line, area, column, bars and a target marker on kpi; type pivot - cross-tab with rows = dimension, columns = dimension2, cells = metric, totals and dataBars color scale; table also takes totals and dataBars.".to_string(),
         "BI pages like an ad-spend audit or a sales pipeline: a KPI strip of stat tiles (3-5 in one row, w 2-3, h 3; one SQL row each; metrics [value, extra] with columns formatting extra, e.g. 19.7 %; template as caption \"{{sources}} sources, last 30 days\"; thresholds turn alarming numbers red). A wide table without mapping, every SQL column in order, formatted via options.columns: labels, units, thresholds for good/bad values, a status column with style dot or an action column with style badge, sub for a second line (name over location), row: true to highlight rows that need action, style steps with stages for pipeline progress, detail: true for long notes in an expandable row, total sum on money columns. A card on the side for the recommendation (## heading, short sentence, a Markdown table | Fraud clicks | {{fraud}} |) followed by link blocks as buttons. share for a spend breakdown (Good / Suspicious / Fraud) with options.colors per category. Put titles in the user's language and hide titles (hideTitle) only where the content speaks for itself.".to_string(),
         "Layout (action=arrange with layout): rows from top to bottom, e.g. [[\"Umsatz\", \"Marge\"], [{\"chart\": \"Trend\", \"w\": 8}, \"Status\"], {\"charts\": [\"Tabelle\"], \"h\": 10}]. Missing w share the free columns by the chart's default width so every row fills all 12 columns; h per row defaults to the tallest content (stat 3, kpi 4, card by its text lines, charts their default). Charts left out are auto-arranged below. One page per row. think in rows of 12 columns and pass them explicitly instead of x/y per chart. Typical page: row 1 a KPI strip of 3-6 stat/kpi tiles (equal widths, h 3-4); row 2 the main trend wide (w 8) next to a narrow breakdown (donut, bars, share, w 4); row 3 a full-width table or two w 6 charts; a card with the recommendation beside a table (table w 8, card w 4). Narrow charts (donut, gauge, bars with few categories, stat) need 3-4 columns, trends and tables 6-12, sankey and heatmap 8-12. Give h only to make a row taller (long tables 10-14). Inside stat and card, options.align left|center|right aligns the content; center a lone big number, keep strips left-aligned.".to_string(),
+        "App (type app): when the user wants something custom, modern, interactive or beyond these charts, write the whole page yourself as React or HTML. Call chart_types with chart=app first; it returns the guide.".to_string(),
         "Design for a company's own page: set theme (brand, logo, primary, palette, font, header true) so the dashboard looks like the company's own page. First page \"Übersicht\": a text block with a Markdown heading and a short intro, then 3-4 kpi tiles, a wide trend and link buttons to the detail pages. Further pages per topic (\"Vertrieb\", \"Finanzen\", \"Logistik\") with dividers labelled as section headers, then charts and a pivot or table for details. Keep cross filtering on so users can click into the data.".to_string(),
         "Grid: 12 columns, row height ~44px. type\tdimension\tmetrics\tdefault w x h\toptions\thint".to_string(),
     ];
@@ -4024,3 +4119,13 @@ mod layout;
 
 #[path = "dashboard_sources.rs"]
 mod sources;
+
+#[path = "dashboard_app.rs"]
+mod app;
+
+pub(crate) use app::request_path as app_request_path;
+
+#[tauri::command]
+pub async fn mcp_answer_app_check(id: String, report: Value) -> Result<(), String> {
+    app::answer(&id, &report).await
+}

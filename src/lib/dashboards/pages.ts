@@ -1,3 +1,4 @@
+import { usedDatasetIds } from "./app";
 import type { Dashboard, DashboardPage, Widget } from "./model";
 
 export const DEFAULT_PAGE: DashboardPage = { id: "main", name: "Übersicht" };
@@ -66,7 +67,7 @@ export function removePage(
         ? { ...widget, block: { ...widget.block, page: undefined } }
         : widget,
     );
-  const used = new Set(widgets.map((widget) => widget.datasetId));
+  const used = usedDatasetIds(widgets);
   return {
     pages: next,
     widgets,

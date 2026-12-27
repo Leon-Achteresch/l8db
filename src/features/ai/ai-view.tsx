@@ -989,7 +989,7 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
   }, [attached, state.pendingPrompt, state.open, fullPage]);
   const draft = state.pendingDraft;
   useEffect(() => {
-    if (!draft || !(state.open || fullPage)) return;
+    if (!draft || !useAiStore.getState().pendingDraft || !(state.open || fullPage)) return;
     useAiStore.setState({ pendingDraft: "" });
     setView("chat");
     setPrompt((current) => (current.trim() ? `${current}\n\n${draft}` : draft));

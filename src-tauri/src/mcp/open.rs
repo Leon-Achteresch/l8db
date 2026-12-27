@@ -107,6 +107,13 @@ pub fn mcp_take_open_requests() -> Vec<Value> {
     text.lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
         .filter(|request| request["at"].as_u64().is_some_and(|at| at as u128 >= fresh))
+        .filter_map(|request| {
+            if request["kind"] != "check_app" {
+                return Some(request);
+            }
+            let path = super::dashboard::app_request_path(request["id"].as_str()?)?;
+            serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
+        })
         .collect()
 }
 

@@ -6,6 +6,7 @@ import { type ApprovalAnswers, ApprovalCard } from "@/components/primitives/appr
 import { RecommendationCard } from "@/components/primitives/recommendation-card";
 import { Button } from "@/components/ui/button";
 import { approvalSummary } from "@/lib/ai/approval-presentation";
+import { useConnectionsStore } from "@/lib/connections";
 import { type AiEvent, aiApprove, aiRespond } from "@/lib/db/ai";
 import { pickElement } from "@/lib/dom-picker";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
@@ -124,7 +125,10 @@ export function AiApproval({ event, runId, onResolved, onError }: Props) {
   };
   const title = String(data.title ?? (questionInput ? "Rückfrage" : "Freigabe erforderlich"));
   const summary = approvalSummary(details).filter((entry) => entry.value !== title);
-  const connection = summary.find((entry) => entry.label === "Verbindung")?.value;
+  const target = summary.find((entry) => entry.label === "Verbindung")?.value;
+  const connection = useConnectionsStore(
+    (state) => state.connections.find((entry) => entry.id === target)?.name ?? target,
+  );
   const rawDescription =
     typeof data.details === "string"
       ? data.details

@@ -5,11 +5,14 @@ import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import { useHasNewFeatures } from "@/lib/new-features";
 import { ChartKindPreview } from "./chart-kind-preview";
+import { DashboardAiButton } from "./dashboard-ai-button";
 
 export function DashboardEmptyCanvas({
+  dashboardName,
   onAdd,
   onOpenCharts,
 }: {
+  dashboardName: string;
   onAdd?: () => void;
   onOpenCharts?: () => void;
 }) {
@@ -46,6 +49,7 @@ export function DashboardEmptyCanvas({
             <PlusIcon /> Ersten Chart erstellen
             {hasNew && <NewBadge />}
           </Button>
+          <DashboardAiButton dashboardName={dashboardName} />
           <AnimatePresence initial={false}>
             {onOpenCharts && (
               <PresenceButton key="presence" variant="outline" onClick={onOpenCharts}>

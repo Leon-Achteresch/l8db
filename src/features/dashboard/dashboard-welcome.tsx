@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { CHARTS, type ChartKind } from "@/lib/dashboards";
 import { useHasNewFeatures } from "@/lib/new-features";
 import { ChartKindPreview } from "./chart-kind-preview";
+import { DashboardAiButton } from "./dashboard-ai-button";
 
 const EXAMPLES: { kind: ChartKind; question: string; description: string }[] = [
   {
@@ -66,6 +67,7 @@ export function DashboardWelcome({
               <PlusIcon /> Dashboard erstellen
               {hasNew && <NewBadge />}
             </Button>
+            <DashboardAiButton />
             <Button variant="ghost" onClick={onOpen}>
               <FolderOpenIcon /> Aus Datei öffnen
             </Button>

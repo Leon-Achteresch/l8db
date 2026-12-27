@@ -17,3 +17,8 @@ declare module "monaco-editor/esm/vs/editor/editor.api" {
 }
 
 declare module "lucide/dist/esm/iconsAndAliases.mjs";
+
+declare module "virtual:dashboard-app" {
+  export const runtimeUrl: string;
+  export const iconsUrl: string;
+}

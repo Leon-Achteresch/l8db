@@ -17,6 +17,8 @@ import {
   type DashboardTheme,
   dashboardPages,
   emptyDataset,
+  fillsPage,
+  handlesFilters,
   type Period,
   pageOf,
   paletteStyle,
@@ -38,6 +40,7 @@ import { useHasNewFeatures } from "@/lib/new-features";
 import { cn } from "@/lib/utils";
 import { type ChartDraft, preferredChart } from "./chart-draft";
 import { ChartLibraryDrawer } from "./chart-library-drawer";
+import { DashboardAppPage } from "./dashboard-app-page";
 import { DashboardBrandHeader } from "./dashboard-brand-header";
 import { DashboardCanvas } from "./dashboard-canvas";
 import { DashboardCrossFilterBar } from "./dashboard-cross-filter-bar";
@@ -85,6 +88,7 @@ export function DashboardEditor({
   const [designDraft, setDesignDraft] = useState<DashboardDesign | null>(null);
   const [themeDraft, setThemeDraft] = useState<DashboardTheme | null>(null);
   const [pageId, setPageId] = useState<string | null>(null);
+  const [period, setPeriod] = useState<Period | null>(null);
   const presentation = usePresentation();
   const pages = useMemo(() => dashboardPages(dashboard), [dashboard]);
   const activePage = pages.some((page) => page.id === pageId) ? (pageId as string) : pages[0].id;
@@ -102,6 +106,7 @@ export function DashboardEditor({
       dashboardId: dashboard.id,
       presenting: presentation.presenting,
       goToPage: (id: string) => setPageId(id),
+      setPeriod,
     }),
     [dashboard.id, presentation.presenting],
   );
@@ -125,7 +130,6 @@ export function DashboardEditor({
   const queryClient = useQueryClient();
   const hasNew = useHasNewFeatures("dashboard");
   const [drawer, setDrawer] = useState<"dashboards" | "charts" | null>(null);
-  const [period, setPeriod] = useState<Period | null>(null);
   const paletteMode = useDashboardPalette((s) => s.mode);
   const allTabs = useChartTabsStore((s) => s.tabs);
   const chartTabs = useMemo(
@@ -283,6 +287,8 @@ export function DashboardEditor({
     });
   };
 
+  const pageApp = fillsPage(widgetsOnPage(dashboard.widgets, pages, activePage));
+  const ownFilters = !editing && handlesFilters(pageApp?.block?.code ?? "", variables);
   const showHeader = themeShowsHeader(theme);
   const sidebarNav = theme?.nav === "sidebar";
   const showOutline = Boolean(
@@ -395,22 +401,21 @@ export function DashboardEditor({
                   <DashboardBrandHeader theme={theme} fallbackName={dashboard.name} />
                 )}
                 {!activeTab && !sidebarNav && pageNav}
-                {!activeTab &&
-                  (editing || variables.length > 0 || Boolean(dashboard.compare?.length)) && (
-                    <div className="dashboard-filters flex shrink-0 flex-wrap items-center gap-x-5 gap-y-2 px-3 py-2">
-                      <DashboardSourcesBar
-                        dashboard={dashboard}
-                        editing={editing}
-                        onChange={update}
-                      />
-                      <DashboardVariablesBar
-                        dashboardId={dashboard.id}
-                        variables={variables}
-                        editing={editing}
-                        onChange={(next) => update({ variables: next })}
-                      />
-                    </div>
-                  )}
+                {!activeTab && (editing || !ownFilters || Boolean(dashboard.compare?.length)) && (
+                  <div className="dashboard-filters flex shrink-0 flex-wrap items-center gap-x-5 gap-y-2 px-3 py-2">
+                    <DashboardSourcesBar
+                      dashboard={dashboard}
+                      editing={editing}
+                      onChange={update}
+                    />
+                    <DashboardVariablesBar
+                      dashboardId={dashboard.id}
+                      variables={variables}
+                      editing={editing}
+                      onChange={(next) => update({ variables: next })}
+                    />
+                  </div>
+                )}
                 {!activeTab && theme?.timeline && (
                   <DashboardTimeline
                     dashboard={dashboard}
@@ -476,14 +481,18 @@ export function DashboardEditor({
                 <Activity mode={activeTab ? "hidden" : "visible"}>
                   <div className="flex min-h-0 flex-1">
                     {sidebarNav && pageNav}
-                    <DashboardCanvas
-                      key={activePage}
-                      dashboardId={dashboard.id}
-                      pageId={activePage}
-                      onEdit={editing ? startEdit : undefined}
-                      onAdd={editing ? startNewChart : undefined}
-                      onOpenCharts={editing ? openCharts : undefined}
-                    />
+                    {pageApp ? (
+                      <DashboardAppPage dashboardId={dashboard.id} widget={pageApp} />
+                    ) : (
+                      <DashboardCanvas
+                        key={activePage}
+                        dashboardId={dashboard.id}
+                        pageId={activePage}
+                        onEdit={editing ? startEdit : undefined}
+                        onAdd={editing ? startNewChart : undefined}
+                        onOpenCharts={editing ? openCharts : undefined}
+                      />
+                    )}
                   </div>
                 </Activity>
               </div>

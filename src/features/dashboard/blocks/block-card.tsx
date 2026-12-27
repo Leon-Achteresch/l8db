@@ -1,10 +1,13 @@
 import { GripVerticalIcon, PencilIcon, Trash2Icon } from "lucide-react";
-import { memo, useState } from "react";
+import { lazy, memo, Suspense, useState } from "react";
 import { IconButton } from "@/components/icon-button";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   BLOCK_LABEL,
   dashboardPages,
+  pageOf,
   useDashboardsStore,
+  usedDatasetIds,
   type WidgetBlock,
 } from "@/lib/dashboards";
 import { cn } from "@/lib/utils";
@@ -14,6 +17,11 @@ import { DividerBlock } from "./divider-block";
 import { ImageBlock } from "./image-block";
 import { LinkBlock } from "./link-block";
 import { TextBlock } from "./text-block";
+
+const AppBlock = lazy(() => import("./app-block").then((module) => ({ default: module.AppBlock })));
+const AppEditor = lazy(() =>
+  import("./app-editor").then((module) => ({ default: module.AppEditor })),
+);
 
 const NO_VARIABLES: never[] = [];
 
@@ -44,7 +52,8 @@ export const BlockCard = memo(function BlockCard({
     update(dashboardId, (d) => ({
       widgets: d.widgets.map((w) => (w.id === widgetId ? { ...w, block: next } : w)),
     }));
-  const card = block.variant === "card" && block.type === "text";
+  const app = block.type === "app";
+  const card = block.variant === "card" && (block.type === "text" || app);
   const accent = block.variant === "accent" && block.type === "text";
   return (
     <div
@@ -52,7 +61,9 @@ export const BlockCard = memo(function BlockCard({
       className={cn(
         "dashboard-block group/block relative h-full",
         card &&
-          "dashboard-widget rounded-2xl border border-border/50 bg-card p-4 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.08)]",
+          "dashboard-widget rounded-2xl border border-border/50 bg-card shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-8px_rgb(0_0_0/0.08)]",
+        card && !app && "p-4",
+        app && "rounded-2xl",
         accent &&
           "rounded-lg bg-[color-mix(in_oklab,var(--dash-accent)_12%,transparent)] p-4 [&_h1]:text-[var(--dash-accent)] [&_h2]:text-[var(--dash-accent)]",
         !locked &&
@@ -65,6 +76,17 @@ export const BlockCard = memo(function BlockCard({
       {block.type === "image" && <ImageBlock block={block} />}
       {block.type === "link" && <LinkBlock block={block} />}
       {block.type === "divider" && <DividerBlock block={block} />}
+      {app && (
+        <Suspense fallback={<Skeleton className="h-full rounded-2xl" />}>
+          <AppBlock
+            dashboardId={dashboardId}
+            title={widget.title}
+            block={block}
+            period={widget.period}
+            pageId={pageOf(widget, dashboardPages({ pages }))}
+          />
+        </Suspense>
+      )}
       {!locked && (
         <div className="absolute top-1 right-1 z-10 flex items-center gap-0.5 rounded-md border bg-popover/95 p-0.5 opacity-0 shadow-sm transition-opacity group-focus-within/block:opacity-100 group-hover/block:opacity-100">
           <GripVerticalIcon
@@ -85,14 +107,32 @@ export const BlockCard = memo(function BlockCard({
             size="icon-xs"
             aria-label={`${BLOCK_LABEL[block.type]} löschen`}
             onClick={() =>
-              update(dashboardId, (d) => ({ widgets: d.widgets.filter((w) => w.id !== widgetId) }))
+              update(dashboardId, (d) => {
+                const widgets = d.widgets.filter((w) => w.id !== widgetId);
+                if (!app) return { widgets };
+                const used = usedDatasetIds(widgets);
+                const own = new Set(Object.values(block.data ?? {}));
+                return {
+                  widgets,
+                  datasets: d.datasets.filter((set) => used.has(set.id) || !own.has(set.id)),
+                };
+              })
             }
           >
             <Trash2Icon />
           </IconButton>
         </div>
       )}
-      {editing && (
+      {editing && app && (
+        <Suspense fallback={null}>
+          <AppEditor
+            dashboardId={dashboardId}
+            widgetId={widgetId}
+            onClose={() => setEditing(false)}
+          />
+        </Suspense>
+      )}
+      {editing && !app && (
         <BlockEditor
           block={block}
           pages={dashboardPages({ pages })}
