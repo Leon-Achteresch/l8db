@@ -213,7 +213,9 @@ export function toNumber(value: unknown): number {
 export function toLabel(value: unknown): string {
   if (value === null || value === undefined) return "—";
   if (typeof value === "string") {
-    const iso = value.match(/^(\d{4}-\d{2}-\d{2})(?:[T ]00:00:00(?:\.0+)?(?:Z|[+-]00:?00)?)?$/);
+    const iso = value.match(
+      /^(\d{4}-\d{2}-\d{2})(?:[T ]00:00:00(?:\.0+)?(?:Z|[+-]\d{2}(?::?\d{2})?)?)?$/,
+    );
     return iso ? iso[1] : value;
   }
   return String(value);
