@@ -66,6 +66,7 @@ Keep checks fast: run only what the change can break, once at the end, not after
 
 - **`bun` is required** — `tauri.conf.json` hardcodes `bun run dev` and `bun run build` as the before-dev/build hooks.
 - Vite runs on port **1420** with `strictPort: true`. If that port is occupied, `tauri dev` fails.
+- Dev and test builds carry only line tables. Set `CARGO_PROFILE_DEV_DEBUG=full` to inspect variables in a debugger.
 
 ## Routing (TanStack Router)
 

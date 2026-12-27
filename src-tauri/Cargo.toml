@@ -15,7 +15,12 @@ homepage = "https://github.com/Leon-Achteresch/l8db"
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "l8db_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+doctest = false
+
+[[bin]]
+name = "l8db"
+path = "src/main.rs"
+test = false
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -122,6 +127,12 @@ panic = "unwind"
 
 [profile.release.build-override]
 strip = false
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 [profile.dev.package.argon2]
 opt-level = 3
