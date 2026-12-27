@@ -8,6 +8,7 @@ import { useActiveCapabilities } from "@/lib/db-selection";
 import { usePaneTabTarget } from "@/lib/pane-tab-target";
 import { SidebarEntityResults } from "./sidebar-entity-results";
 import { SidebarPickResults } from "./sidebar-pick-results";
+import { usePinnedFavorites } from "./use-pinned-favorites";
 import { useSidebarEntityFilter } from "./use-sidebar-entity-filter";
 
 export interface SidebarEntityListProps {
@@ -20,13 +21,14 @@ export interface SidebarEntityListProps {
 }
 
 export function SidebarEntityList({
-  items,
+  items: schemaItems,
   isLoading,
   isError,
   error,
   emptyMessage,
   type,
 }: SidebarEntityListProps) {
+  const items = usePinnedFavorites(schemaItems, type);
   const target = usePaneTabTarget();
   const { terms } = useActiveCapabilities();
   const current = target?.current;

@@ -10,6 +10,7 @@ export interface SidebarEntityMatch {
   schema: string;
   name: string;
   matchingColumns?: string[];
+  pinned?: boolean;
 }
 
 export function matchingColumnsWindow(filtered: SidebarEntityMatch[]) {
@@ -23,7 +24,7 @@ export function matchingColumnsWindow(filtered: SidebarEntityMatch[]) {
 }
 
 export function useSidebarEntityFilter(
-  items: { schema: string; name: string }[] | undefined,
+  items: SidebarEntityMatch[] | undefined,
   type: "table" | "view",
 ) {
   const [search, setSearch] = useSidebarSearch(type === "table" ? "tables" : "views");

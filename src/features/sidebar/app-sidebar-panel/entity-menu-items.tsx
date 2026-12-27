@@ -33,6 +33,7 @@ export function EntityMenuItems({
 }: EntityMenuItemsProps) {
   const { caps } = actions;
   const table = type === "table";
+  const pin = actions.favoriteIndex(schema, name);
   const sql = caps.query_language === "sql";
   const script = table && caps.table_script;
   const templates = table ? (["select", "insert", "update"] as const) : (["select"] as const);
@@ -108,8 +109,24 @@ export function EntityMenuItems({
         </ContextMenuItem>
       )}
       <ContextMenuItem onSelect={() => actions.toggleFavoriteObject(schema, name)}>
-        {actions.isFavorite(schema, name) ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen"}
+        {pin < 0 ? "Zu Favoriten hinzufügen" : "Aus Favoriten entfernen"}
       </ContextMenuItem>
+      {pin >= 0 && actions.favoriteCount > 1 && (
+        <>
+          <ContextMenuItem
+            disabled={pin === 0}
+            onSelect={() => actions.moveFavoriteObject(pin, -1)}
+          >
+            Nach oben
+          </ContextMenuItem>
+          <ContextMenuItem
+            disabled={pin === actions.favoriteCount - 1}
+            onSelect={() => actions.moveFavoriteObject(pin, 1)}
+          >
+            Nach unten
+          </ContextMenuItem>
+        </>
+      )}
       <ToolsMenu>
         <CompareObjectMenuItem schema={schema} name={name} objectType={type} />
         {table && caps.foreign_keys && (

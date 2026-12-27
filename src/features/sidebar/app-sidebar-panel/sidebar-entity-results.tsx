@@ -7,6 +7,7 @@ import { ObjectRenameInput } from "@/features/object-admin/object-rename-input";
 import { SidebarWindow } from "@/features/sidebar/sidebar-window";
 import { copyNameActions } from "@/lib/clipboard";
 import type { SchemaCopyObjectType } from "@/lib/db/admin";
+import { useActiveSchema } from "@/lib/db-selection";
 import { menuKeyHandler } from "@/lib/hotkeys";
 import { buildInvalidSet, isViewInvalid } from "@/lib/invalid-objects";
 import { middleClick } from "@/lib/middle-click";
@@ -59,6 +60,7 @@ export const SidebarEntityResults = memo(function SidebarEntityResults({
   const actions = useSidebarEntityActions(type);
   const { confirmAction, setConfirmAction, actionLoading, caps, activeDatabase, openView } =
     actions;
+  const activeSchema = useActiveSchema();
   const { data: invalidObjects } = useInvalidObjectsQuery();
   const invalidSet = useMemo(() => buildInvalidSet(invalidObjects), [invalidObjects]);
   const measured = useMemo(() => matchingColumnsWindow(filtered), [filtered]);
@@ -150,6 +152,9 @@ export const SidebarEntityResults = memo(function SidebarEntityResults({
                         schema={item.schema}
                         name={item.name}
                         first={index === 0 && type === "table"}
+                        pinned={Boolean(item.pinned)}
+                        schemaLabel={item.schema === activeSchema ? undefined : item.schema}
+                        onTogglePin={() => actions.toggleFavoriteObject(item.schema, item.name)}
                         invalid={
                           type === "view" && isViewInvalid(invalidSet, item.schema, item.name)
                         }

@@ -1,4 +1,4 @@
-import { ColumnsIcon, EyeIcon, TableIcon } from "lucide-react";
+import { ColumnsIcon, EyeIcon, StarIcon, TableIcon } from "lucide-react";
 import {
   SidebarMenuButton,
   SidebarMenuItem,
@@ -39,6 +39,12 @@ export function SidebarPickResults({
             >
               <Icon className="text-muted-foreground" />
               <span className="truncate">{item.name}</span>
+              {item.pinned ? (
+                <StarIcon
+                  aria-label="Favorit"
+                  className="ml-auto size-3.5! fill-current text-amber-500"
+                />
+              ) : null}
             </SidebarMenuButton>
             {item.matchingColumns?.length ? (
               <SidebarMenuSub>

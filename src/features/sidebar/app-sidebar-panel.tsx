@@ -12,7 +12,6 @@ import {
   SidebarHeader,
 } from "@/components/ui/sidebar";
 import { ExtensionSidebarViews } from "@/features/extensions/extension-sidebar-views";
-import { SidebarFavorites } from "@/features/sidebar/sidebar-favorites";
 import { SidebarObjectSelect } from "@/features/sidebar/sidebar-object-select";
 import { SidebarObjectTabs } from "@/features/sidebar/sidebar-object-tabs";
 import { siblingConnections } from "@/lib/connection-groups";
@@ -145,7 +144,6 @@ export function AppSidebarPanel() {
         </div>
       ) : null}
       <SidebarContent ref={contentRef}>
-        <SidebarFavorites />
         <SidebarGroup>
           <div
             className={

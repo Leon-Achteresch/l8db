@@ -1,11 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { copyWithToast } from "@/lib/clipboard";
 import { useActiveConnection } from "@/lib/connections";
 import { useActiveCapabilities, useActiveDatabase, useDbSelectionStore } from "@/lib/db-selection";
-import { favoriteId, useObjectFavoritesStore } from "@/lib/object-favorites";
+import { favoriteId, favoritesFor, useObjectFavoritesStore } from "@/lib/object-favorites";
 import { openDetached } from "@/lib/split-view";
 import { SQL_TEMPLATE_LABELS, type SqlTemplate } from "@/lib/sql-template-labels";
 import { effectiveConnectionString } from "@/lib/ssh";
@@ -27,6 +27,7 @@ export function useSidebarEntityActions(type: "table" | "view") {
   const activeDatabase = useActiveDatabase();
   const queryClient = useQueryClient();
   const favorites = useObjectFavoritesStore((state) => state.favorites);
+  const moveObjectFavorite = useObjectFavoritesStore((state) => state.move);
   const toggleObjectFavorite = useObjectFavoritesStore((state) => state.toggle);
 
   const handleConfirmAction = async () => {
@@ -173,20 +174,17 @@ export function useSidebarEntityActions(type: "table" | "view") {
     });
   };
 
-  const isFavorite = (itemSchema: string, itemName: string) =>
-    activeConnection
-      ? favorites.some(
-          (favorite) =>
-            favoriteId(favorite) ===
-            favoriteId({
-              connectionId: activeConnection.id,
-              database: activeDatabase ?? null,
-              schema: itemSchema,
-              name: itemName,
-              type: type === "view" ? "view" : "table",
-            }),
-        )
-      : false;
+  const pins = useMemo(
+    () =>
+      favoritesFor(favorites, activeConnection?.id, activeDatabase).filter(
+        (favorite) => favorite.type === type,
+      ),
+    [favorites, activeConnection?.id, activeDatabase, type],
+  );
+  const favoriteIndex = (itemSchema: string, itemName: string) =>
+    pins.findIndex((pin) => pin.schema === itemSchema && pin.name === itemName);
+  const moveFavoriteObject = (index: number, delta: number) =>
+    moveObjectFavorite(favoriteId(pins[index]), delta);
 
   const handleFocusInErDiagram = (itemSchema: string, itemName: string) => {
     navigate({
@@ -230,7 +228,9 @@ export function useSidebarEntityActions(type: "table" | "view") {
     handleExport,
     handleImport,
     toggleFavoriteObject,
-    isFavorite,
+    favoriteIndex,
+    favoriteCount: pins.length,
+    moveFavoriteObject,
     handleFocusInErDiagram,
     handleAlterTable,
     openView,

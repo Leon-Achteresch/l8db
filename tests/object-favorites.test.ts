@@ -5,6 +5,7 @@ import {
   favoritesFor,
   moveFavorite,
   type ObjectFavorite,
+  pinFavorites,
   removeFavorite,
   toggleFavorite,
 } from "../src/lib/object-favorites";
@@ -58,10 +59,49 @@ describe("Reihenfolge", () => {
     expect(favoritesFor(next, "c1", "app").map((item) => item.name)).toEqual(["b", "a", "c"]);
   });
 
+  test("moveFavorite überspringt andere Objekttypen", () => {
+    const mixed = [fav("a"), fav("v", { type: "view" }), fav("b")];
+    const next = moveFavorite(mixed, favoriteId(fav("b")), -1);
+    expect(next.map((item) => item.name)).toEqual(["b", "v", "a"]);
+  });
+
   test("moveFavorite überschreitet Grenzen nicht", () => {
     expect(moveFavorite(list, favoriteId(fav("a")), -1)).toBe(list);
     expect(moveFavorite(list, favoriteId(fav("c")), 1)).toBe(list);
     expect(moveFavorite(list, "unbekannt", 1)).toBe(list);
+  });
+});
+
+describe("Anpinnen in der Liste", () => {
+  const items = ["a", "b", "c"].map((name) => ({ schema: "public", name }));
+  const names = (list: { name: string }[]) => list.map((item) => item.name);
+
+  test("stellt Favoriten in ihrer Reihenfolge ohne Duplikate nach oben", () => {
+    expect(names(pinFavorites(items, [fav("c"), fav("b")], []))).toEqual(["c", "b", "a"]);
+    expect(pinFavorites(items, [], [])).toBe(items);
+  });
+
+  test("zeigt fremde Schemas und lässt gelöschte Tabellen weg", () => {
+    const other = fav("rechnung", { schema: "billing" });
+    expect(names(pinFavorites(items, [other, fav("weg"), fav("b")], [other]))).toEqual([
+      "rechnung",
+      "b",
+      "a",
+      "c",
+    ]);
+  });
+
+  test("bleibt bei 12.000 Tabellen und 50 Favoriten schnell", () => {
+    const many = Array.from({ length: 12_000 }, (_, i) => ({ schema: "public", name: `t${i}` }));
+    const pins = Array.from({ length: 50 }, (_, i) => fav(`t${i * 200}`));
+    const times = Array.from({ length: 30 }, () => {
+      const start = performance.now();
+      expect(pinFavorites(many, pins, [])).toHaveLength(many.length);
+      return performance.now() - start;
+    }).sort((a, b) => a - b);
+    console.info("pinFavorites ms", { median: times[15], p95: times[28] });
+    expect(times[15]).toBeLessThan(20);
+    expect(times[28]).toBeLessThan(50);
   });
 });
 

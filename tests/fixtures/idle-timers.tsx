@@ -18,7 +18,6 @@ import { useMonitorView } from "@/features/monitor/monitor-view/use-monitor-view
 import { SqlLogPanel } from "@/features/shell/sql-log-panel";
 import { TasksDialog } from "@/features/shell/tasks-dialog";
 import { SidebarConnectionPickerPanel } from "@/features/sidebar/app-sidebar-panel/sidebar-connection-picker-panel";
-import { SidebarFavorites } from "@/features/sidebar/sidebar-favorites";
 import { SidebarSynonymList } from "@/features/sidebar/sidebar-synonym-list";
 import { useConnectionsStore } from "@/lib/connections";
 import type { DatabaseKind } from "@/lib/db";
@@ -30,7 +29,6 @@ import { useAppTour } from "@/lib/hooks/use-app-tour";
 import { useNow } from "@/lib/hooks/use-now";
 import { useTourTarget } from "@/lib/hooks/use-tour-target";
 import { useWriteModeExpiry } from "@/lib/hooks/use-write-mode-expiry";
-import { useObjectFavoritesStore } from "@/lib/object-favorites";
 import { FALLBACK_PROVIDERS, useProvidersStore } from "@/lib/providers";
 import { useServerOutputStore } from "@/lib/server-output";
 import { useSettingsStore } from "@/lib/settings";
@@ -133,14 +131,6 @@ function Synonyms() {
       <div data-slot="sidebar-content" style={{ height: 700, width: 280, overflow: "auto" }}>
         <SidebarSynonymList items={synonyms} isLoading={false} isError={false} error={null} />
       </div>
-    </SidebarProvider>
-  );
-}
-
-function Favorites() {
-  return (
-    <SidebarProvider>
-      <SidebarFavorites />
     </SidebarProvider>
   );
 }
@@ -261,22 +251,6 @@ const scenarios: Record<string, { seed?: () => void; Component: ComponentType }>
         ),
       }),
     Component: Picker,
-  },
-  favorites: {
-    seed: () => {
-      connect("postgres", "postgresql://demo@localhost:5432/demo");
-      useObjectFavoritesStore.setState({
-        favorites: Array.from({ length: 8 }, (_, index) => ({
-          connectionId: "c1",
-          database: "demo",
-          schema: "public",
-          name: `table_${index * 1500}`,
-          type: "table" as const,
-          addedAt: 1,
-        })),
-      });
-    },
-    Component: Favorites,
   },
 };
 
