@@ -99,7 +99,7 @@ export function VariableControl({
         value={value}
         placeholder="Alle"
         onValueChange={onChange}
-        className="h-7 w-32 border-0 bg-transparent text-xs font-medium shadow-none focus-within:ring-1 dark:bg-transparent"
+        className="h-7 w-32 border-0 bg-transparent text-xs font-medium shadow-none focus-within:ring-1 focus-within:ring-inset dark:bg-transparent"
       />
     );
   return (

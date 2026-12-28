@@ -59,7 +59,7 @@ export function DriverListVariant({
             </button>
           ))}
         </fieldset>
-        <label className="ml-auto flex h-8 w-full items-center gap-2 rounded-lg px-2 text-muted-foreground focus-within:ring-2 focus-within:ring-ring sm:w-56">
+        <label className="ml-auto flex h-8 w-full items-center gap-2 rounded-lg px-2 text-muted-foreground focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring sm:w-56">
           <Search className="size-3.5 shrink-0" />
           <input
             value={query}

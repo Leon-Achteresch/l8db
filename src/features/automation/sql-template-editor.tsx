@@ -139,7 +139,7 @@ export function SqlTemplateEditor({
         id={id}
         aria-describedby={describedBy}
         className={cn(
-          "overflow-hidden rounded-lg border border-input transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50",
+          "relative overflow-hidden rounded-lg border border-input transition-[border-color,box-shadow] focus-within:border-ring after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] focus-within:after:ring-3 focus-within:after:ring-inset focus-within:after:ring-ring/50",
           invalid && "border-destructive",
         )}
       >

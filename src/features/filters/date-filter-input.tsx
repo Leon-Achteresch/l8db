@@ -23,7 +23,7 @@ export function DateFilterInput({
   return (
     <div
       className={cn(
-        "flex h-[calc(2.25rem+var(--ui-density-step))] w-full min-w-0 items-center rounded-lg border border-input bg-background/80 text-sm shadow-[inset_0_1px_0_oklch(1_0_0/0.35)] transition-[box-shadow,border-color] duration-200 focus-within:border-primary focus-within:ring-3 focus-within:ring-ring/40 dark:bg-input/30",
+        "flex h-[calc(2.25rem+var(--ui-density-step))] w-full min-w-0 items-center rounded-lg border border-input bg-background/80 text-sm shadow-[inset_0_1px_0_oklch(1_0_0/0.35)] transition-[box-shadow,border-color] duration-200 focus-within:border-primary focus-within:ring-3 focus-within:ring-inset focus-within:ring-ring/40 dark:bg-input/30",
         className,
       )}
     >

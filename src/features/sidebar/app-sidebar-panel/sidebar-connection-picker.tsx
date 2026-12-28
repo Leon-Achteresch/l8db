@@ -78,7 +78,7 @@ export function SidebarConnectionPicker({
               ? { type: "spring", stiffness: 300, damping: 28, mass: 0.82 }
               : { duration: 0.26, ease: [0.4, 0, 0.2, 1] },
         }}
-        className="absolute inset-x-0 top-0 z-30 overflow-hidden rounded-xl border border-border bg-background text-foreground shadow-sm has-[[data-tour=sidebar-connection]:focus-visible]:ring-2 has-[[data-tour=sidebar-connection]:focus-visible]:ring-ring"
+        className="absolute inset-x-0 top-0 z-30 overflow-hidden rounded-xl border border-border bg-background text-foreground shadow-sm has-[[data-tour=sidebar-connection]:focus-visible]:ring-2 has-[[data-tour=sidebar-connection]:focus-visible]:ring-inset has-[[data-tour=sidebar-connection]:focus-visible]:ring-ring"
       >
         <AnimatePresence initial={false} mode="popLayout">
           {!open ? (

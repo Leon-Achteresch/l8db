@@ -54,7 +54,7 @@
 .debug-search { display: flex; align-items: center; gap: 8px; margin: 0 16px 12px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--background); }
 .debug-search svg { width: 13px; height: 13px; color: var(--muted-foreground); }
 .debug-search input, .debug-watch-form input { width: 100%; min-width: 0; outline: none; font-size: 11px; background: transparent; }
-.debug-search:focus-within, .debug-watch-form:focus-within { outline: 2px solid var(--ring); outline-offset: 2px; }
+.debug-search:focus-within, .debug-watch-form:focus-within { outline: 2px solid var(--ring); outline-offset: -2px; }
 .debug-variable-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 11px; }
 .debug-variable-table th { color: var(--muted-foreground); font-weight: 400; text-align: left; padding: 6px 18px; font-size: 10px; border-block: 1px solid var(--border); }
 .debug-variable-table td { padding: 11px 18px; vertical-align: top; overflow-wrap: anywhere; font-family: monospace; }

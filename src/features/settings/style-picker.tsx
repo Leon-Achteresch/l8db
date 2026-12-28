@@ -36,7 +36,7 @@ export function StylePicker<Value extends string>({
             key={option.value}
             {...{ [attribute]: option.value }}
             className={cn(
-              "group/style relative flex cursor-pointer flex-col gap-2.5 rounded-xl border bg-card p-2 transition-[border-color,box-shadow,translate] duration-200 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/60",
+              "group/style relative flex cursor-pointer flex-col gap-2.5 rounded-xl border bg-card p-2 transition-[border-color,box-shadow,translate] duration-200 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-ring/60",
               selected
                 ? "border-primary/60 shadow-sm"
                 : "border-border hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-sm",

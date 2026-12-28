@@ -27,7 +27,7 @@ export function VaultProviderPicker({
         <label
           key={provider.id}
           ref={provider.id === "openbao" ? openbao.ref : undefined}
-          className="flex cursor-pointer items-center gap-3 rounded-xl border bg-background p-3 shadow-xs transition-[border-color,box-shadow,scale] duration-150 ease-out hover:border-foreground/25 active:scale-[0.98] has-checked:border-primary has-checked:ring-3 has-checked:ring-primary/15 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring has-disabled:pointer-events-none has-disabled:opacity-60"
+          className="flex cursor-pointer items-center gap-3 rounded-xl border bg-background p-3 shadow-xs transition-[border-color,box-shadow,scale] duration-150 ease-out hover:border-foreground/25 active:scale-[0.98] has-checked:border-primary has-checked:ring-3 has-checked:ring-primary/15 has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-ring has-disabled:pointer-events-none has-disabled:opacity-60"
         >
           <input
             type="radio"

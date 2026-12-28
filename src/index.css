@@ -499,7 +499,9 @@
   button:focus-visible,
   a:focus-visible {
     outline: 2px solid var(--ring);
-    outline-offset: 3px;
+  }
+  svg :focus-visible {
+    outline: 2px solid var(--ring);
   }
   ::selection {
     background: color-mix(in oklch, var(--primary) 22%, transparent);
@@ -1382,6 +1384,42 @@ body:has([data-slot="tooltip-content"][data-state="instant-open"])
   .studio-drag-dot {
     animation: none;
   }
+}
+
+:focus-visible {
+  --tw-ring-inset: inset;
+  outline-offset: -2px;
+}
+
+:is(
+  [data-slot="switch"],
+  [data-slot="checkbox"],
+  [data-slot="radio-group-item"],
+  [data-slot="slider-thumb"]
+):focus-visible {
+  --tw-ring-inset: initial;
+  scroll-margin: 6px;
+}
+
+:focus-visible > .absolute.inset-0 {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.l8-item:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 0;
+  scroll-margin: 6px;
+}
+
+:is(
+  .bg-primary,
+  .bg-foreground,
+  .bg-destructive,
+  .aria-pressed\:bg-primary[aria-pressed="true"]
+):focus-visible {
+  --tw-ring-color: currentColor;
+  outline-color: currentColor;
 }
 
 .monaco-editor .l8db-selection {

@@ -280,7 +280,7 @@ export function SqlEditor({
   return (
     <div
       className={cn(
-        "overflow-hidden rounded-md border border-input bg-transparent py-1 shadow-xs transition-[color,box-shadow] focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 dark:bg-input/30",
+        "relative overflow-hidden rounded-md border border-input bg-transparent py-1 shadow-xs transition-[color,box-shadow] focus-within:border-ring after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] focus-within:after:ring-3 focus-within:after:ring-inset focus-within:after:ring-ring/50 dark:bg-input/30",
         className,
       )}
     >

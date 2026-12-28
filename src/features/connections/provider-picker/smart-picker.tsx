@@ -51,7 +51,7 @@ export function SmartPicker({
 
   return (
     <div className="space-y-4">
-      <div className="flex h-10 items-center gap-2 rounded-xl bg-muted/50 pr-1 pl-3 focus-within:ring-2 focus-within:ring-ring">
+      <div className="flex h-10 items-center gap-2 rounded-xl bg-muted/50 pr-1 pl-3 focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring">
         <ClipboardPaste className="size-4 shrink-0 text-primary" />
         <input
           value={value}

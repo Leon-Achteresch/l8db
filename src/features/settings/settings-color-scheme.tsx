@@ -36,7 +36,7 @@ export function SettingsColorScheme() {
           <label
             key={scheme.value}
             className={cn(
-              "flex cursor-pointer flex-col gap-2 rounded-xl border bg-card p-2 transition-[border-color,box-shadow] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/60",
+              "flex cursor-pointer flex-col gap-2 rounded-xl border bg-card p-2 transition-[border-color,box-shadow] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-ring/60",
               selected ? "border-primary ring-1 ring-primary" : "hover:border-primary/30",
             )}
           >

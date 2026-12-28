@@ -119,7 +119,7 @@ export function TourAsk({ stepId, stepTitle, history, lastAnswer, onThinking }: 
       ) : null}
       <form
         onSubmit={submit}
-        className="flex items-center gap-1.5 rounded-full bg-muted/60 py-1 pr-1 pl-3 transition-shadow focus-within:ring-2 focus-within:ring-ring/40"
+        className="flex items-center gap-1.5 rounded-full bg-muted/60 py-1 pr-1 pl-3 transition-shadow focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring/40"
       >
         <Sparkles className="size-3.5 shrink-0 text-primary" />
         <input

@@ -80,7 +80,7 @@ export function FilterValueInput({
   return (
     <div
       className={cn(
-        "flex w-full min-w-0 rounded-xl border border-input bg-background/80 focus-within:border-primary focus-within:ring-3 focus-within:ring-ring/40",
+        "flex w-full min-w-0 rounded-xl border border-input bg-background/80 focus-within:border-primary focus-within:ring-3 focus-within:ring-inset focus-within:ring-ring/40",
         className,
         "h-auto min-h-8",
       )}

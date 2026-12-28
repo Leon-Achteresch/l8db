@@ -33,7 +33,7 @@ export function BackupNameListInput({
   };
 
   return (
-    <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1 rounded-lg border border-input bg-transparent px-1 py-0.5 transition-[color,box-shadow] focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 has-disabled:opacity-50 dark:bg-input/30">
+    <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1 rounded-lg border border-input bg-transparent px-1 py-0.5 transition-[color,box-shadow] focus-within:border-ring focus-within:ring-3 focus-within:ring-inset focus-within:ring-ring/50 has-disabled:opacity-50 dark:bg-input/30">
       {value.map((name) => (
         <span
           key={name}

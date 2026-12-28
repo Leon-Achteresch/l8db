@@ -99,7 +99,7 @@ export function JsonToolbar({
             <motion.div
               key="presence"
               {...appear("rise")}
-              className="flex h-7 min-w-44 flex-1 items-center gap-1 rounded-lg border border-border/70 bg-background px-2 focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15"
+              className="flex h-7 min-w-44 flex-1 items-center gap-1 rounded-lg border border-border/70 bg-background px-2 focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary/15"
             >
               <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
               <input

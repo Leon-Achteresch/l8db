@@ -30,7 +30,7 @@ export function PopularPicker({
 
   return (
     <div className="space-y-4">
-      <label className="flex h-10 items-center gap-2 rounded-lg border bg-background px-3 focus-within:ring-2 focus-within:ring-ring">
+      <label className="flex h-10 items-center gap-2 rounded-lg border bg-background px-3 focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring">
         <Search className="size-4 shrink-0 text-muted-foreground" />
         <input
           value={query}
