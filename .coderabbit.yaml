@@ -1,0 +1,16 @@
+reviews:
+  auto_review:
+    base_branches:
+      - ^canary$
+  path_filters:
+    - "!src/routeTree.gen.ts"
+    - "!src-tauri/src/db/transfer_native.js"
+    - "!src-tauri/gen/**"
+    - "!bun.lock"
+    - "!src-tauri/Cargo.lock"
+  path_instructions:
+    - path: "**"
+      instructions: >-
+        Follow the rules in AGENTS.md. Focus on logic errors, not style. Code must not contain
+        comments. All invoke() calls belong in src/lib/db/ and must use the effective connection
+        URL. SSH tunnels must never fall back to a direct connection.
