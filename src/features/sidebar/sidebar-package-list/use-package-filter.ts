@@ -8,10 +8,11 @@ import { useSidebarSearch } from "@/lib/sidebar-search";
 import { filterPackages, groupPackageMembers, matchingMembersWindow } from "./filter-packages";
 
 export function usePackageFilter(items: { schema: string; name: string }[] | undefined) {
-  const [search, setSearch] = useSidebarSearch(useInSidebarTree() ? "tree" : "packages");
+  const inTree = useInSidebarTree();
+  const [search, setSearch] = useSidebarSearch(inTree ? "tree" : "packages");
   const deferredSearch = useDeferredValue(search);
   const searchIncludePackageMembers = useSettingsStore(
-    (state) => state.searchIncludePackageMembers,
+    (state) => inTree || state.searchIncludePackageMembers,
   );
   const setSearchIncludePackageMembers = useSettingsStore(
     (state) => state.setSearchIncludePackageMembers,

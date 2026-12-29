@@ -16,7 +16,9 @@ export function usePinnedFavorites(
     () => favoritesFor(favorites, connectionId, database).filter((pin) => pin.type === type),
     [favorites, connectionId, database, type],
   );
-  const { data: objects } = useAllSchemaObjectsQuery(pins.some((pin) => pin.schema !== schema));
+  const { data: objects } = useAllSchemaObjectsQuery(
+    Boolean(items) && pins.some((pin) => pin.schema !== schema),
+  );
   return useMemo(() => {
     if (!items) return undefined;
     const known = type === "table" ? objects?.tables : objects?.views;

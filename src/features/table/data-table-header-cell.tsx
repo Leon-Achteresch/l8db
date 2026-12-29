@@ -122,7 +122,10 @@ export const DataTableHeaderCell = memo(function DataTableHeaderCell({
             gridColumn !== undefined && pinnedOffset === null ? "relative" : "sticky",
             classic ? "px-3 py-2 align-middle" : "px-2 py-1.5",
             tableStyle === "profile" ? "align-top" : "align-middle",
-            pinnedOffset !== null && "z-30 shadow-[1px_0_0_0_var(--border)]",
+            pinnedOffset !== null &&
+              (active
+                ? "z-30 shadow-[inset_0_-2px_0_var(--primary),1px_0_0_0_var(--border)]"
+                : "z-30 shadow-[1px_0_0_0_var(--border)]"),
           )}
           style={{ width: size, left: pinnedOffset ?? undefined, gridColumn }}
         >

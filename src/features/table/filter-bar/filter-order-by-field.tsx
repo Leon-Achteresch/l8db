@@ -48,7 +48,7 @@ export function FilterOrderByField({
             onTab={(shift) => shift && (onBackTab?.() ?? false)}
             columns={order.columns}
             placeholder={order.columns[0] ? `${filterIdentifier(order.columns[0])} DESC` : "DESC"}
-            className="h-7 rounded-none border-0 bg-transparent py-0 shadow-none focus-within:ring-0 dark:bg-transparent"
+            className="h-7 rounded-none border-0 bg-transparent py-0 shadow-none focus-within:after:ring-0 dark:bg-transparent"
           />
         </div>
       </Suspense>

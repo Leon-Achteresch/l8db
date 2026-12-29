@@ -86,7 +86,7 @@ export function FilterSqlField({
               onTab={onTab ? (shift) => !shift && onTab() : undefined}
               columns={columns}
               placeholder={placeholder}
-              className="h-7 rounded-none border-0 bg-transparent py-0 shadow-none focus-within:ring-0 dark:bg-transparent"
+              className="h-7 rounded-none border-0 bg-transparent py-0 shadow-none focus-within:after:ring-0 dark:bg-transparent"
             />
           </div>
         </Suspense>

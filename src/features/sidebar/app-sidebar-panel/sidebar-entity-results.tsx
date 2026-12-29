@@ -1,5 +1,5 @@
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { lazy, memo, Suspense, useMemo, useState } from "react";
+import { lazy, memo, Suspense, useCallback, useMemo, useState } from "react";
 import { ObjectTimesMenuFooter } from "@/components/object-times-menu-footer";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { SidebarMenuItem } from "@/components/ui/sidebar";
@@ -70,19 +70,18 @@ export const SidebarEntityResults = memo(function SidebarEntityResults({
   const expandable = caps.query_language !== "redis" && !caps.object_storage;
   const expanded = useSidebarExpansion((state) => state.open);
   const toggleExpanded = useSidebarExpansion((state) => state.toggle);
-  const keyPrefix = `${connectionId}:${activeDatabase}:`;
-  const expansionKey = (item: { schema: string; name: string }) =>
-    `${keyPrefix}${item.schema}.${item.name}`;
+  const expansionKey = useCallback(
+    (item: { schema: string; name: string }) =>
+      JSON.stringify([connectionId, activeDatabase, item.schema, item.name]),
+    [connectionId, activeDatabase],
+  );
   const isExpanded = (item: { schema: string; name: string }) =>
     expandable && expanded.has(expansionKey(item));
   const measured = useMemo(
-    () =>
-      matchingColumnsWindow(filtered, (item) =>
-        expanded.has(`${keyPrefix}${item.schema}.${item.name}`),
-      ),
-    [filtered, expanded, keyPrefix],
+    () => matchingColumnsWindow(filtered, (item) => expanded.has(expansionKey(item))),
+    [filtered, expanded, expansionKey],
   );
-  const expandByKey = (item: { schema: string; name: string }) => {
+  const toggleRow = (item: { schema: string; name: string }) => {
     toggleExpanded(expansionKey(item));
     const refocus = () => {
       if (document.activeElement && document.activeElement !== document.body) return;
@@ -193,9 +192,7 @@ export const SidebarEntityResults = memo(function SidebarEntityResults({
                         pinned={Boolean(item.pinned)}
                         schemaLabel={item.schema === activeSchema ? undefined : item.schema}
                         expanded={isExpanded(item)}
-                        onToggleExpanded={
-                          expandable ? () => toggleExpanded(expansionKey(item)) : undefined
-                        }
+                        onToggleExpanded={expandable ? () => toggleRow(item) : undefined}
                         onTogglePin={() => actions.toggleFavoriteObject(item.schema, item.name)}
                         invalid={
                           type === "view" && isViewInvalid(invalidSet, item.schema, item.name)
@@ -206,7 +203,7 @@ export const SidebarEntityResults = memo(function SidebarEntityResults({
                             event.key === (isExpanded(item) ? "ArrowLeft" : "ArrowRight")
                           ) {
                             event.preventDefault();
-                            expandByKey(item);
+                            toggleRow(item);
                           } else onMenuKey(event);
                         }}
                         onOpenView={() => openView(item.schema, item.name)}

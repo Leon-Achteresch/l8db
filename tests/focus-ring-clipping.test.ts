@@ -8,8 +8,12 @@ test("focus rings on wrappers are drawn inside so scroll containers cannot clip 
   const outside: string[] = [];
   for await (const path of new Glob("src/**/*.tsx").scan(".")) {
     const source = await Bun.file(path).text();
-    for (const match of source.matchAll(WRAPPER_RING))
-      if (!source.includes(`${match[1]}ring-inset`)) outside.push(`${path}: ${match[0]}`);
+    for (const match of source.matchAll(WRAPPER_RING)) {
+      const before = source.slice(0, match.index).split(/["'`]/).at(-1);
+      const after = source.slice(match.index).split(/["'`]/, 1)[0];
+      if (!`${before}${after}`.includes(`${match[1]}ring-inset`))
+        outside.push(`${path}: ${match[0]}`);
+    }
   }
   expect(outside).toEqual([]);
 });

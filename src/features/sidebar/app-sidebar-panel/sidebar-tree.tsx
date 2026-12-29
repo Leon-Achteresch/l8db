@@ -14,6 +14,7 @@ import { isTreeSearch, useSidebarSearch } from "@/lib/sidebar-search";
 import type { SidebarTabValue } from "./sidebar-tab";
 import { SidebarTabContent } from "./sidebar-tab-content";
 import { SidebarTreeFolder } from "./sidebar-tree-folder";
+import { usePinnedFavorites } from "./use-pinned-favorites";
 import { useSidebarEntityFilter } from "./use-sidebar-entity-filter";
 import type { SidebarObjectQueries } from "./use-sidebar-object-queries";
 import type { useSidebarTabs } from "./use-sidebar-tabs";
@@ -68,7 +69,10 @@ export function SidebarTree({
   );
   const matches = useMemo(() => searchMatcher(deferred, compiled), [deferred, compiled]);
   const functions = useMemo(
-    () => (matches ? plainFunctions?.filter((item) => matches(item.name)) : plainFunctions),
+    () =>
+      matches
+        ? plainFunctions?.filter((item) => matches(item.name) || matches(item.identity_args))
+        : plainFunctions,
     [plainFunctions, matches],
   );
   const shown = useMemo(() => {
@@ -88,14 +92,13 @@ export function SidebarTree({
   const searching = isTreeSearch(search);
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   if (!searching && folded.size) setFolded(new Set());
-  const tables = useSidebarEntityFilter(q.tables, "table").filtered;
-  const views = useSidebarEntityFilter(q.views, "view").filtered;
+  const tables = useSidebarEntityFilter(usePinnedFavorites(q.tables, "table"), "table").filtered;
+  const views = useSidebarEntityFilter(usePinnedFavorites(q.views, "view"), "view").filtered;
   const packageMatches = usePackageFilter(packages).filtered;
   const counts: Partial<Record<SidebarTabValue, number>> = {
     tables: tables?.length,
-    views: caps.materialized_views
-      ? views && shown.matviews && views.length + shown.matviews.length
-      : views?.length,
+    views:
+      views || shown.matviews ? (views?.length ?? 0) + (shown.matviews?.length ?? 0) : undefined,
     functions: functions?.length,
     procedures: shown.procedures?.length,
     packages: packageMatches?.length,
@@ -104,7 +107,17 @@ export function SidebarTree({
     roles: shown.roles?.length,
     sequences: shown.sequences?.length,
   };
-  const visible = searching ? tabs.filter((tab) => counts[tab.value as SidebarTabValue]) : tabs;
+  const unsettled = (value: SidebarTabValue) => {
+    if (value === "queries") return false;
+    const source = value === "packages" ? "functions" : value;
+    return q[`${source}Loading`] || q[`${source}Error`];
+  };
+  const visible = searching
+    ? tabs.filter((tab) => {
+        const value = tab.value as SidebarTabValue;
+        return counts[value] || unsettled(value);
+      })
+    : tabs;
   const toggleFolder = (key: string) => {
     if (!searching) return toggle(key);
     const next = new Set(folded);

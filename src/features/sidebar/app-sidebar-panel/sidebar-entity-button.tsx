@@ -21,6 +21,7 @@ export function SidebarEntityButton({
   onTogglePin,
   onOpenView,
   onClick,
+  className,
   ...props
 }: ComponentProps<"button"> & {
   entity: "table" | "view";
@@ -58,7 +59,7 @@ export function SidebarEntityButton({
         <SidebarMenuButton
           {...props}
           isActive={isActive}
-          className={cn("pr-8", expander && "pl-6.5")}
+          className={cn(className, "pr-8", expander && "pl-6.5")}
           data-schema={schema}
           data-name={name}
           aria-expanded={expander ? Boolean(expanded) : undefined}
@@ -85,7 +86,7 @@ export function SidebarEntityButton({
         onClick={onClick}
         asChild
         isActive={isActive}
-        className={cn("pr-8", expander && "pl-6.5")}
+        className={cn(className, "pr-8", expander && "pl-6.5")}
       >
         <Link
           to="/tables/$schema/$table"

@@ -203,7 +203,10 @@ for (const kind of ["table", "result"])
           );
           const stopWebKitProfile =
             process.env.L8DB_PERF_PROFILE && WEBKIT
-              ? await profileWebKit(page, `/tmp/l8db-perf-${kind}-${columns}.webkit-profile.json`)
+              ? await profileWebKit(
+                  page,
+                  `/tmp/l8db-perf-${kind}-${columns}-${style}.webkit-profile.json`,
+                )
               : null;
           await page.waitForFunction(() => "result" in window);
           const result = (await page.evaluate(
@@ -224,7 +227,7 @@ for (const kind of ["table", "result"])
           if (profiler) {
             const profile = await profiler.send("Profiler.stop");
             await Bun.write(
-              `/tmp/l8db-perf-${kind}-${columns}.cpuprofile`,
+              `/tmp/l8db-perf-${kind}-${columns}-${style}.cpuprofile`,
               JSON.stringify(profile.profile),
             );
             const completed = new Promise<{ stream: string }>((resolve) =>
@@ -239,7 +242,7 @@ for (const kind of ["table", "result"])
               if (chunk.eof) break;
             }
             await profiler.send("IO.close", { handle: stream });
-            await Bun.write(`/tmp/l8db-perf-${kind}-${columns}.trace.json`, trace);
+            await Bun.write(`/tmp/l8db-perf-${kind}-${columns}-${style}.trace.json`, trace);
           }
           console.log(
             `perf ${label}: mount ${result.mountMs.toFixed(0)} ms, ${result.renderedRows}/${result.totalRows} rows, ${result.renderedCells} cells im DOM, ${result.fps.toFixed(1)} fps, worst frame ${result.worstFrameMs.toFixed(1)} ms, heap ${result.heapMb === null ? "n/a" : `${result.heapMb.toFixed(1)} MB`}, horizontal ${result.horizontalFps.toFixed(1)} fps, worst ${result.horizontalWorstFrameMs.toFixed(1)} ms`,
