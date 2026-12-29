@@ -284,6 +284,7 @@ export function createConnectionUrlActions(ctx: ConnectionUrlActionsContext) {
             command: network.commandTemplate.trim(),
             localPort: network.commandLocalPort.trim() ? Number(network.commandLocalPort) : null,
             timeoutSecs: Number(network.commandTimeout),
+            ...(network.passwordOptional ? { passwordOptional: true } : {}),
           }
         : null,
     };

@@ -106,6 +106,7 @@ export function useNetworkDraft(seed: SavedConnection | undefined, connectionId?
     setCommandLocalPort,
     commandTimeout,
     setCommandTimeout,
+    passwordOptional: seed?.commandTunnel?.passwordOptional,
   };
 }
 

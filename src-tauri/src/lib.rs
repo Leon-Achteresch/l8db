@@ -871,6 +871,7 @@ pub fn run() {
             db::ssh::open_ssh_tunnel,
             db::ssh::open_proxy_tunnel,
             db::ssh::open_command_tunnel,
+            db::ssh::kubernetes::kubernetes_tunnel_command,
             db::ssh::config::list_ssh_config_hosts,
             db::ssh::close_ssh_tunnel,
             db::ssh::release_connection_pools,

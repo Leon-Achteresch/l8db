@@ -141,7 +141,10 @@ fn shell_command(script: &str) -> Command {
     #[cfg(windows)]
     {
         let mut command = crate::process::command("cmd");
-        command.arg("/C").arg(script);
+        command
+            .args(["/S", "/C"])
+            .raw_arg(format!("\"{script}\""))
+            .env("NoDefaultCurrentDirectoryInExePath", "1");
         command
     }
 }
@@ -363,6 +366,17 @@ mod tests {
         assert!(error.contains("Exit-Code 3"), "{error}");
         assert!(detected < Duration::from_millis(400), "{detected:?}");
         assert!(failed < Duration::from_millis(1500), "{failed:?}");
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn quotes_in_the_command_reach_the_shell_unchanged() {
+        let script = "if \"a b\"==\"a b\" (exit 7) & rem {localPort}";
+        let error = start(&request(script, None, Some(5)))
+            .await
+            .err()
+            .expect("must fail");
+        assert!(error.contains("Exit-Code 7"), "{error}");
     }
 
     #[cfg(unix)]

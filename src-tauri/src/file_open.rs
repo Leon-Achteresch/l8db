@@ -9,6 +9,8 @@ use crate::db::provider::DatabaseKind;
 pub const OPEN_FILES_EVENT: &str = "open-files";
 pub const SHARED_TAB_PREFIX: &str = "l8db://tab/";
 pub const MAX_SHARED_TAB_LINK: usize = 1_000_000;
+pub const CONNECTION_LINK_PREFIX: &str = "l8db://connect/";
+pub const MAX_CONNECTION_LINK: usize = 16_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -74,21 +76,25 @@ pub fn is_app_url(arg: &str) -> bool {
         .is_some_and(|scheme| scheme.eq_ignore_ascii_case("l8db:"))
 }
 
-pub fn shared_tab_link(arg: &str) -> Option<String> {
-    if arg.len() > MAX_SHARED_TAB_LINK + 1 {
+fn prefixed_link(arg: &str, prefix: &str, max: usize) -> Option<String> {
+    if arg.len() > max + 1 || !arg.get(..prefix.len())?.eq_ignore_ascii_case(prefix) {
         return None;
     }
-    let prefix = arg.get(..SHARED_TAB_PREFIX.len())?;
-    if !prefix.eq_ignore_ascii_case(SHARED_TAB_PREFIX) {
-        return None;
-    }
-    let body = arg[SHARED_TAB_PREFIX.len()..].trim_end_matches('/');
+    let body = arg[prefix.len()..].trim_end_matches('/');
     let valid = !body.is_empty()
-        && body.len() + SHARED_TAB_PREFIX.len() <= MAX_SHARED_TAB_LINK
+        && body.len() + prefix.len() <= max
         && body
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_');
-    valid.then(|| format!("{SHARED_TAB_PREFIX}{body}"))
+    valid.then(|| format!("{prefix}{body}"))
+}
+
+pub fn shared_tab_link(arg: &str) -> Option<String> {
+    prefixed_link(arg, SHARED_TAB_PREFIX, MAX_SHARED_TAB_LINK)
+}
+
+pub fn connection_link(arg: &str) -> Option<String> {
+    prefixed_link(arg, CONNECTION_LINK_PREFIX, MAX_CONNECTION_LINK)
 }
 
 fn file_url_path(arg: &str) -> Option<PathBuf> {
@@ -138,7 +144,7 @@ pub fn actions_from_args(args: &[String], cwd: &Path) -> Vec<OpenFileAction> {
 
 pub fn link_action<'a>(args: impl IntoIterator<Item = &'a str>) -> Option<OpenFileAction> {
     args.into_iter()
-        .find_map(shared_tab_link)
+        .find_map(|arg| shared_tab_link(arg).or_else(|| connection_link(arg)))
         .map(|link| OpenFileAction::Link { link })
 }
 
@@ -353,6 +359,26 @@ mod tests {
             serde_json::to_value(&actions[0]).unwrap(),
             serde_json::json!({ "action": "link", "link": "l8db://tab/aFirst" })
         );
+    }
+
+    #[test]
+    fn connection_links_reach_the_app_but_nothing_else_does() {
+        assert_eq!(
+            link_action(["L8DB://Connect/zAb_-9/"]),
+            Some(OpenFileAction::Link {
+                link: "l8db://connect/zAb_-9".into()
+            })
+        );
+        let long = format!("l8db://connect/{}", "A".repeat(MAX_CONNECTION_LINK));
+        for rejected in [
+            "l8db://connect/",
+            "l8db://connect/a?x=1",
+            "l8db://connect/a b",
+            "l8db://connection/abc",
+            long.as_str(),
+        ] {
+            assert_eq!(link_action([rejected]), None, "{rejected}");
+        }
     }
 
     #[test]

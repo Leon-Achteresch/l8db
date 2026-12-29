@@ -259,6 +259,16 @@ export function validSharedTab(value: unknown): value is SharedTab {
   return false;
 }
 
+export async function decodeLinkBody(text: string): Promise<unknown> {
+  const format = text[0];
+  let bytes: Uint8Array | null = fromBase64Url(text.slice(1));
+  if (format === "z" || format === "b") {
+    if (typeof DecompressionStream === "undefined") return null;
+    bytes = await readLimited(streamOf(bytes).pipeThrough(new DecompressionStream("deflate-raw")));
+  } else if (format !== "j" && format !== "a") return null;
+  return bytes && JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+}
+
 export async function parseSharedTabLink(
   text: string | null | undefined,
 ): Promise<SharedTab | null> {
@@ -266,17 +276,8 @@ export async function parseSharedTabLink(
   const match = LINK_PATTERN.exec(text);
   if (!match) return null;
   try {
-    const [format, body] = [match[1][0], match[1].slice(1)];
-    let bytes: Uint8Array | null = fromBase64Url(body);
-    if (format === "z" || format === "b") {
-      if (typeof DecompressionStream === "undefined") return null;
-      bytes = await readLimited(
-        streamOf(bytes).pipeThrough(new DecompressionStream("deflate-raw")),
-      );
-    } else if (format !== "j" && format !== "a") return null;
-    if (!bytes) return null;
-    const parsed: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-    const value = format === "a" || format === "b" ? expandTab(parsed) : parsed;
+    const parsed = await decodeLinkBody(match[1]);
+    const value = /^[ab]/.test(match[1]) ? expandTab(parsed) : parsed;
     if (!validSharedTab(value)) return null;
     const clean = expandTab(compactTab(value));
     return validSharedTab(clean) ? clean : null;

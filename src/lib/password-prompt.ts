@@ -147,6 +147,7 @@ export async function ensurePassword(
       }));
       return true;
     }
+    if (current.commandTunnel?.passwordOptional) return true;
     connection = current;
   }
   const hadPassword = extractUrlPassword(connection.connectionString) !== null;
@@ -165,7 +166,13 @@ export async function ensurePassword(
   useConnectionsStore.setState((state) => ({
     connections: state.connections.map((entry) =>
       entry.id === id
-        ? { ...entry, connectionString: injectUrlPassword(entry.connectionString, answer.password) }
+        ? {
+            ...entry,
+            connectionString: injectUrlPassword(entry.connectionString, answer.password),
+            ...(entry.commandTunnel?.passwordOptional
+              ? { commandTunnel: { ...entry.commandTunnel, passwordOptional: false } }
+              : {}),
+          }
         : entry,
     ),
   }));

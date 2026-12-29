@@ -78,6 +78,7 @@ export interface NetworkCommand {
   command: string;
   localPort?: number | null;
   timeoutSecs?: number | null;
+  passwordOptional?: boolean;
 }
 
 export interface TeamLink {

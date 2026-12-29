@@ -1,4 +1,5 @@
 import { toast } from "sonner";
+import { CONNECTION_LINK_PREFIX } from "@/lib/connection-link-request";
 import { type ConnectionInput, useConnectionsStore } from "@/lib/connections";
 import type { OpenFileAction } from "@/lib/db";
 import { openSqlPathAsTab } from "@/lib/hooks/use-query-file";
@@ -49,8 +50,13 @@ export async function runOpenFileActions(actions: OpenFileAction[]): Promise<Ope
       const { openNotebook } = await import("@/lib/notebook/actions");
       if (await openNotebook(action.path)) target = { to: "/notebook" };
     } else if (action.action === "link") {
-      const { openSharedTabLinkText } = await import("@/lib/shared-tab-open");
-      await openSharedTabLinkText(action.link);
+      if (action.link.startsWith(CONNECTION_LINK_PREFIX)) {
+        const { openConnectionLink } = await import("@/lib/connection-link-open");
+        await openConnectionLink(action.link);
+      } else {
+        const { openSharedTabLinkText } = await import("@/lib/shared-tab-open");
+        await openSharedTabLinkText(action.link);
+      }
     } else if (action.action === "connection") {
       if (await openConnection(action)) target = { to: "/" };
     }

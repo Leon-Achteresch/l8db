@@ -31,6 +31,21 @@ export async function openCommandTunnel(
   return invoke("open_command_tunnel", { request });
 }
 
+export interface KubernetesTunnel {
+  cluster: string;
+  server: string;
+  ca?: string;
+  issuer: string;
+  clientId: string;
+  namespace: string;
+  service: string;
+  port: number;
+}
+
+export function kubernetesTunnelCommand(tunnel: KubernetesTunnel, save: boolean): Promise<string> {
+  return invoke("kubernetes_tunnel_command", { tunnel, save });
+}
+
 export async function listSshConfigHosts(): Promise<import("@/lib/ssh").SshConfigHost[]> {
   return invoke("list_ssh_config_hosts");
 }

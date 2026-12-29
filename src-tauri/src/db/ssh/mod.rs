@@ -1,6 +1,7 @@
 mod auth;
 pub mod command;
 pub mod config;
+pub mod kubernetes;
 mod proxy;
 
 use std::collections::HashMap;

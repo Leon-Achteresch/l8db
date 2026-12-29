@@ -17,6 +17,7 @@ import { PopoutHeader } from "@/features/shell/popout-header";
 import { RouteErrorView } from "@/features/shell/route-error-view";
 import { RouteNotFoundView } from "@/features/shell/route-not-found-view";
 import { SqlFileDrop } from "@/features/shell/sql-file-drop";
+import { useConnectionLinkRequest } from "@/lib/connection-link-request";
 import { useDashboardChoiceStore } from "@/lib/dashboards/choice";
 import { useFeatureVideoStore } from "@/lib/feature-videos/store";
 import { useTasksStore } from "@/lib/tasks";
@@ -36,6 +37,12 @@ const SpiderLayer = lazy(() =>
 const PasswordPromptDialog = lazy(() =>
   import("@/features/connections/password-prompt-dialog").then(({ PasswordPromptDialog }) => ({
     default: PasswordPromptDialog,
+  })),
+);
+
+const ConnectionLinkDialog = lazy(() =>
+  import("@/features/connections/connection-link-dialog").then(({ ConnectionLinkDialog }) => ({
+    default: ConnectionLinkDialog,
   })),
 );
 
@@ -119,6 +126,7 @@ function RootComponent() {
   const activeFeatureVideo = useFeatureVideoStore((state) => state.activeId);
   const tasksOpen = useTasksStore((state) => state.open);
   const choosing = useDashboardChoiceStore((state) => state.request !== null);
+  const linking = useConnectionLinkRequest((state) => state.pending !== null);
   const [backgroundReady, setBackgroundReady] = useState(false);
 
   useEffect(() => {
@@ -158,6 +166,11 @@ function RootComponent() {
           {(backgroundReady || tasksOpen) && (
             <Suspense fallback={null}>
               <TasksDialog />
+            </Suspense>
+          )}
+          {linking && (
+            <Suspense fallback={null}>
+              <ConnectionLinkDialog />
             </Suspense>
           )}
           {choosing && (

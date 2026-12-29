@@ -1,4 +1,5 @@
 import { expect, mock, test } from "bun:test";
+import { deflateRawSync } from "node:zlib";
 import { measureScenario, reportScenario } from "../scripts/performance-report";
 
 const nativeWindow = (globalThis as unknown as { window: { localStorage: Storage } }).window;
@@ -17,6 +18,7 @@ Object.defineProperty(globalThis, "localStorage", {
 mock.module("@tauri-apps/api/core", () => ({ invoke: async () => [] }));
 
 const shared = await import("../src/lib/shared-tabs");
+const { parseConnectionLink } = await import("../src/lib/connection-link");
 const { SAVED_TABS_BYTES, SAVED_TABS_LIMIT, useSavedTabsStore } = await import(
   "../src/lib/saved-tabs"
 );
@@ -109,6 +111,39 @@ test("shared tab links stay fast for large scripts and filters", async () => {
   expect(decode.p95Ms).toBeLessThan(40);
   expect(decodeTable.p95Ms).toBeLessThan(10);
   expect(reject.p95Ms / 100).toBeLessThan(0.5);
+});
+
+test("connection links decode fast and keep no memory", async () => {
+  const payload = {
+    v: 1,
+    name: "Shop",
+    kind: "postgres",
+    database: "shop",
+    user: "app",
+    kubernetes: {
+      cluster: "demo",
+      server: "https://kube.example.com:6443",
+      ca: `-----BEGIN CERTIFICATE-----\n${"QUJD".repeat(3_000)}\n-----END CERTIFICATE-----`,
+      issuer: "https://login.example.com/realms/demo",
+      clientId: "kubernetes",
+      namespace: "shop-test",
+      service: "shop-postgres",
+      port: 5432,
+    },
+  };
+  const link = `l8db://connect/z${deflateRawSync(JSON.stringify(payload)).toString("base64url")}`;
+  const decode = await measureScenario(async () => {
+    for (let index = 0; index < 100; index++)
+      if (!(await parseConnectionLink(link))) throw new Error("decode failed");
+  });
+  Bun.gc(true);
+  const heapBefore = process.memoryUsage().heapUsed;
+  for (let index = 0; index < 1_000; index++) await parseConnectionLink(link);
+  Bun.gc(true);
+  const retainedBytes = process.memoryUsage().heapUsed - heapBefore;
+  await reportScenario("connection-link", { linkBytes: link.length, decode, retainedBytes });
+  expect(decode.p95Ms / 100).toBeLessThan(1);
+  expect(retainedBytes).toBeLessThan(2_000_000);
 });
 
 test("connection matching and saved tabs stay bounded", async () => {
