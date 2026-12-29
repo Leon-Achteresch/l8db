@@ -136,6 +136,7 @@ pub async fn team_connections(
     .await
     .map_err(|e| e.to_string())??;
     file["server"] = pulled.status;
+    file["hostGroups"] = pulled.host_groups;
     Ok(file)
 }
 

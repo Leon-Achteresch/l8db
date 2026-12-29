@@ -508,9 +508,11 @@ pub(crate) async fn sign_out(base: &url::Url, cache: &Path) -> Result<(), String
     Ok(())
 }
 
+#[derive(Default)]
 pub(crate) struct Pulled {
     pub status: Value,
     pub connections: Vec<Value>,
+    pub host_groups: Value,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -518,6 +520,8 @@ struct Cache {
     url: String,
     etag: String,
     connections: Vec<Value>,
+    #[serde(default)]
+    host_groups: Value,
 }
 
 pub(crate) fn cache_file() -> PathBuf {
@@ -559,10 +563,14 @@ async fn write_private(path: &Path, content: &impl Serialize) -> Result<(), Stri
         .map_err(|e| e.to_string())
 }
 
-fn entries(body: &[u8]) -> Option<Vec<Value>> {
+fn entries(body: &[u8]) -> Option<(Vec<Value>, Value)> {
     let mut list = serde_json::from_slice::<Value>(body).ok()?;
+    let host_groups = list
+        .get_mut("hostGroups")
+        .map(Value::take)
+        .unwrap_or_default();
     let items = list.get_mut("items")?.as_array_mut()?;
-    Some(
+    Some((
         items
             .drain(..)
             .take(MAX_ITEMS)
@@ -576,7 +584,8 @@ fn entries(body: &[u8]) -> Option<Vec<Value>> {
                 Some(Value::Object(entry))
             })
             .collect::<Option<Vec<Value>>>()?,
-    )
+        host_groups,
+    ))
 }
 
 pub(crate) async fn pull(server: &str, network: bool) -> Pulled {
@@ -589,19 +598,19 @@ async fn pull_with(base: Result<Option<url::Url>, String>, path: &Path, network:
         Ok(None) => {
             return Pulled {
                 status: json!(status_of(None, None)),
-                connections: Vec::new(),
+                ..Default::default()
             }
         }
         Err(error) => {
             return Pulled {
                 status: json!({"url": "", "state": "off", "error": error}),
-                connections: Vec::new(),
+                ..Default::default()
             }
         }
     };
     let mut cache = read_cache(path, &base).await;
     let mut error = None;
-    let fetched = match endpoint(&base, "api/connections?full=1") {
+    let fetched = match endpoint(&base, "api/connections?full=1&hostGroups=1") {
         Ok(_) if !network => Err(Failure::SignedOut),
         Ok(url) => {
             authorized(
@@ -623,11 +632,12 @@ async fn pull_with(base: Result<Option<url::Url>, String>, path: &Path, network:
     match fetched {
         Ok(reply) if reply.status == 304 => {}
         Ok(reply) => match entries(&reply.body) {
-            Some(connections) => {
+            Some((connections, host_groups)) => {
                 cache = Cache {
                     url: base.to_string(),
                     etag: reply.etag.unwrap_or_default(),
                     connections,
+                    host_groups,
                 };
                 error = write_private(path, &cache).await.err();
             }
@@ -647,7 +657,7 @@ async fn pull_with(base: Result<Option<url::Url>, String>, path: &Path, network:
         remove_cache(path).await;
         return Pulled {
             status,
-            connections: Vec::new(),
+            ..Default::default()
         };
     }
     if cache.url.is_empty() && (!network || error.is_some() || status["state"] != "signedIn") {
@@ -659,6 +669,7 @@ async fn pull_with(base: Result<Option<url::Url>, String>, path: &Path, network:
     Pulled {
         status,
         connections: cache.connections,
+        host_groups: cache.host_groups,
     }
 }
 
@@ -716,8 +727,11 @@ async fn put(
     rev: Option<i64>,
 ) -> Result<Value, String> {
     let path = item_path(kind, Some(id))?;
-    let body = json!({"name": name, "data": data, "rev": rev});
-    match request(base, reqwest::Method::PUT, &path, Some(body), SMALL).await {
+    replace(base, &path, json!({"name": name, "data": data, "rev": rev})).await
+}
+
+async fn replace(base: &url::Url, path: &str, body: Value) -> Result<Value, String> {
+    match request(base, reqwest::Method::PUT, path, Some(body), SMALL).await {
         Ok(reply) => Ok(reply),
         Err(Failure::Api { code, rev, .. }) if code == "conflict" => Ok(json!({"conflict": rev})),
         Err(failure) => Err(failure.text()),
@@ -760,6 +774,20 @@ pub async fn team_server_put(
     rev: Option<i64>,
 ) -> Result<Value, String> {
     put(&required(&server)?, &kind, &id, &name, data, rev).await
+}
+
+#[tauri::command]
+pub async fn team_server_put_host_groups(
+    server: String,
+    rules: Value,
+    rev: i64,
+) -> Result<Value, String> {
+    replace(
+        &required(&server)?,
+        "api/host-groups",
+        json!({"rules": rules, "rev": rev}),
+    )
+    .await
 }
 
 fn audit_path(before: Option<i64>) -> String {

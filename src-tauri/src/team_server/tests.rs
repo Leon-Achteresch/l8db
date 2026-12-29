@@ -24,6 +24,7 @@ pub(super) struct Mock {
     pub seen: Mutex<Vec<String>>,
     pub policy: Mutex<Value>,
     pub policy_requests: AtomicUsize,
+    pub host_groups: Mutex<Value>,
 }
 
 pub(super) struct Lab {
@@ -134,6 +135,7 @@ async fn me(State(mock): State<Arc<Mock>>, headers: HeaderMap) -> impl IntoRespo
 async fn list(
     State(mock): State<Arc<Mock>>,
     axum::extract::Path(kind): axum::extract::Path<String>,
+    Query(query): Query<HashMap<String, String>>,
     headers: HeaderMap,
 ) -> impl IntoResponse {
     if let Err(status) = bearer(&headers, &mock) {
@@ -163,7 +165,33 @@ async fn list(
         .get(&kind)
         .cloned()
         .unwrap_or_default();
-    ([("etag", etag)], Json(json!({"rev": 1, "items": items}))).into_response()
+    let mut body = json!({"rev": 1, "items": items});
+    let host_groups = mock.host_groups.lock().unwrap().clone();
+    if !host_groups.is_null() && query.get("hostGroups").is_some_and(|value| value == "1") {
+        body["hostGroups"] = host_groups;
+    }
+    ([("etag", etag)], Json(body)).into_response()
+}
+
+async fn write_host_groups(
+    State(mock): State<Arc<Mock>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
+    if let Err(status) = bearer(&headers, &mock) {
+        return (status, Json(json!({"error": "unauthorized"}))).into_response();
+    }
+    let mut stored = mock.host_groups.lock().unwrap();
+    let rev = stored["rev"].as_i64().unwrap_or(0);
+    if body["rev"] != rev {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({"error": "conflict", "rev": rev})),
+        )
+            .into_response();
+    }
+    *stored = json!({"rev": rev + 1, "rules": body["rules"]});
+    Json(json!({"rev": rev + 1})).into_response()
 }
 
 async fn read(
@@ -336,6 +364,7 @@ impl Lab {
                     "/api/users/{id}/sessions",
                     axum::routing::delete(end_sessions),
                 )
+                .route("/api/host-groups", axum::routing::put(write_host_groups))
                 .route("/api/{kind}", get(list))
                 .route("/api/{kind}/{id}", get(read).put(write)),
         )
@@ -643,6 +672,50 @@ async fn connections_cost_one_request_per_pull_and_come_from_the_cache_when_unch
 }
 
 #[tokio::test]
+async fn host_group_rules_come_with_the_connections_and_a_conflict_overwrites_nothing() {
+    let lab = Lab::start().await;
+    lab.signed_in().await;
+    lab.publish("connections", vec![item(1)]);
+    assert_eq!(lab.pull().await.host_groups, Value::Null);
+    for broken in [&b"[]"[..], b"\"x\"", b"null", b"{}"] {
+        assert!(entries(broken).is_none());
+    }
+    let rules = json!([{"id": "r1", "name": "Shop", "pattern": "db-shop*"}]);
+    let save = |rules: Value, rev: i64| {
+        let base = lab.base.clone();
+        async move {
+            replace(
+                &base,
+                "api/host-groups",
+                json!({"rules": rules, "rev": rev}),
+            )
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(save(rules.clone(), 0).await, json!({"rev": 1}));
+    assert_eq!(save(json!([]), 0).await, json!({"conflict": 1}));
+    lab.publish("connections", vec![item(1)]);
+    let before = lab.requests();
+    let shared = json!({"rev": 1, "rules": rules});
+    assert_eq!(lab.pull().await.host_groups, shared);
+    assert_eq!(lab.pull().await.host_groups, shared);
+    assert_eq!(lab.requests(), before + 2);
+    *lab.mock.revoked.lock().unwrap() = true;
+    assert_eq!(lab.pull().await.host_groups, shared);
+    let cached = pull_with(Ok(Some(lab.base.clone())), &lab.cache(), false).await;
+    assert_eq!(cached.host_groups, shared);
+    let mut old: Value = serde_json::from_slice(&std::fs::read(lab.cache()).unwrap()).unwrap();
+    old.as_object_mut().unwrap().remove("host_groups");
+    std::fs::write(lab.cache(), old.to_string()).unwrap();
+    let upgraded = pull_with(Ok(Some(lab.base.clone())), &lab.cache(), false).await;
+    assert_eq!(upgraded.connections.len(), 1);
+    assert_eq!(upgraded.host_groups, Value::Null);
+    sign_out(&lab.base, &lab.cache()).await.unwrap();
+    assert_eq!(lab.pull().await.host_groups, Value::Null);
+}
+
+#[tokio::test]
 async fn an_expired_or_unreachable_server_keeps_the_last_list_and_says_so() {
     let lab = Lab::start().await;
     lab.signed_in().await;
@@ -681,6 +754,10 @@ async fn performance_two_thousand_server_connections_stay_within_budget() {
     lab.signed_in().await;
     let items: Vec<Value> = (0..2000).map(item).collect();
     let bytes = serde_json::to_vec(&items).unwrap().len();
+    let rules: Vec<Value> = (0..200)
+        .map(|index| json!({"id": format!("r{index}"), "name": format!("Gruppe {index}"), "pattern": format!("db-{index}-*")}))
+        .collect();
+    *lab.mock.host_groups.lock().unwrap() = json!({"rev": 1, "rules": rules});
     let percentile = |samples: &mut Vec<f64>, share: f64| {
         samples.sort_by(f64::total_cmp);
         samples[((samples.len() - 1) as f64 * share).round() as usize]
@@ -701,6 +778,7 @@ async fn performance_two_thousand_server_connections_stay_within_budget() {
     let cache = std::fs::metadata(lab.cache()).unwrap().len();
     let report = json!({
         "connections": 2000,
+        "hostGroupRules": 200,
         "responseBytes": bytes,
         "cacheBytes": cache,
         "requestsPerPull": 1,
@@ -1170,6 +1248,22 @@ async fn e2e_against_a_real_team_server() {
         .unwrap();
     assert!(updated["rev"].as_i64().unwrap() > rev);
     println!("e2e dashboards: created rev {rev}, stale write refused with 409, update ok");
+    let known = second.host_groups["rev"].as_i64().unwrap();
+    let shared = json!([{"id": id, "name": "E2E", "pattern": "db-e2e*", "environment": "test"}]);
+    let save = |rules: Value, rev: i64| {
+        let base = base.clone();
+        async move {
+            let body = json!({"rules": rules, "rev": rev});
+            replace(&base, "api/host-groups", body).await.unwrap()
+        }
+    };
+    let saved = save(shared.clone(), known).await["rev"].as_i64().unwrap();
+    let third = pull_with(Ok(Some(base.clone())), &cache, true).await;
+    assert_eq!(third.host_groups, json!({"rev": saved, "rules": shared}));
+    assert_eq!(third.connections, first.connections);
+    assert_eq!(save(json!([]), known).await, json!({"conflict": saved}));
+    save(second.host_groups["rules"].clone(), saved).await;
+    println!("e2e host groups: shared in rev {saved}, stale write refused with 409");
     let audit = get(audit_path(None)).await.unwrap();
     let users = get("api/users".into()).await.unwrap();
     println!(

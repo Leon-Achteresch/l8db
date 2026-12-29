@@ -1,6 +1,8 @@
-import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Trash2, Users } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -18,7 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { countHostRuleMatches, type HostGroupRule } from "@/lib/connection-groups";
+import { countHostRuleMatches, type HostGroupRule, withTeamRules } from "@/lib/connection-groups";
 import {
   type ConnectionEnvironment,
   createConnectionId,
@@ -26,7 +28,12 @@ import {
 } from "@/lib/connections";
 import { connectionsLeavingProduction, ENVIRONMENTS } from "@/lib/environments";
 import { useListAnimation } from "@/lib/hooks/use-list-animation";
+import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { appear } from "@/lib/motion-presets";
+import { publishTeamHostGroups } from "@/lib/team/host-groups";
+import { useTeamStore } from "@/lib/team/store";
+import { freshTeamSync, teamErrorText } from "@/lib/team/sync";
+import { cn } from "@/lib/utils";
 
 interface Props {
   open: boolean;
@@ -34,10 +41,26 @@ interface Props {
   onOpenChange: (open: boolean) => void;
 }
 
+const teamRules = (rules: HostGroupRule[]) => rules.filter((rule) => rule.team);
+const privateRules = (rules: HostGroupRule[]) => rules.filter((rule) => !rule.team);
+const ownFirst = (rules: HostGroupRule[]) => [...privateRules(rules), ...teamRules(rules)];
+
 export function HostGroupRulesDialog({ open, draft, onOpenChange }: Props) {
   const listRef = useListAnimation<HTMLDivElement>();
   const connections = useConnectionsStore((state) => state.connections);
   const [rules, setRules] = useState<HostGroupRule[]>([]);
+  const [opened, setOpened] = useState<{ team: string; rev: number | null }>();
+  const [saving, setSaving] = useState(false);
+  const canShare = useTeamStore(
+    ({ hostGroupsRev, serverStatus }) =>
+      hostGroupsRev !== null &&
+      serverStatus?.state === "signedIn" &&
+      serverStatus.user?.role !== "viewer",
+  );
+  const share = useNewFeatureVisibility<HTMLButtonElement>(
+    canShare ? "connections.host-groups.team" : undefined,
+  );
+  const ownCount = privateRules(rules).length;
   const counts = useMemo(
     () => (open ? countHostRuleMatches(connections, rules) : undefined),
     [connections, rules, open],
@@ -46,7 +69,11 @@ export function HostGroupRulesDialog({ open, draft, onOpenChange }: Props) {
   useEffect(() => {
     if (!open) return;
     const stored = useConnectionsStore.getState().hostGroupRules;
-    setRules(draft ? [...stored, { ...draft, id: createConnectionId() }] : stored);
+    setRules(ownFirst(draft ? [...stored, { ...draft, id: createConnectionId() }] : stored));
+    setOpened({
+      team: JSON.stringify(teamRules(stored)),
+      rev: useTeamStore.getState().hostGroupsRev,
+    });
   }, [open, draft]);
 
   function update(id: string, patch: Partial<HostGroupRule>) {
@@ -64,10 +91,19 @@ export function HostGroupRulesDialog({ open, draft, onOpenChange }: Props) {
     });
   }
 
-  function save() {
-    const next = rules.filter((rule) => rule.pattern.trim() !== "");
+  async function save() {
+    const edited = rules.filter((rule) => rule.pattern.trim() !== "");
     const state = useConnectionsStore.getState();
-    const leaving = connectionsLeavingProduction(state.connections, state.hostGroupRules, next);
+    const team = teamRules(edited);
+    const publish = JSON.stringify(team) !== opened?.team;
+    const current = teamRules(state.hostGroupRules);
+    const own = connectionsLeavingProduction(
+      state.connections,
+      state.hostGroupRules,
+      withTeamRules(edited, publish ? team : current),
+    );
+    const leaving =
+      own.length || !publish ? own : connectionsLeavingProduction(state.connections, current, team);
     if (
       leaving.length &&
       !window.confirm(
@@ -78,13 +114,25 @@ export function HostGroupRulesDialog({ open, draft, onOpenChange }: Props) {
       )
     )
       return;
-    state.setHostGroupRules(next);
+    state.setHostGroupRules(withTeamRules(edited, current));
+    if (publish) {
+      setSaving(true);
+      try {
+        await publishTeamHostGroups(team, opened?.rev ?? 0);
+      } catch (error) {
+        toast.error(teamErrorText(error));
+        return;
+      } finally {
+        setSaving(false);
+        void freshTeamSync();
+      }
+    }
     onOpenChange(false);
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl">
+    <Dialog open={open} onOpenChange={(next) => !saving && onOpenChange(next)}>
+      <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>Host-Gruppen</DialogTitle>
           <DialogDescription>
@@ -92,6 +140,7 @@ export function HostGroupRulesDialog({ open, draft, onOpenChange }: Props) {
             mit Komma trennen. Die erste passende Regel gewinnt; Verbindungen ohne Treffer bleiben
             nach Server gruppiert. Eine Umgebung an der Regel gilt für alle passenden Verbindungen
             ohne eigene Umgebung.
+            {ownCount < rules.length && " Eigene Regeln gehen vor Team-Regeln."}
           </DialogDescription>
         </DialogHeader>
         <div ref={listRef} className="flex max-h-[60vh] flex-col gap-2 overflow-y-auto">
@@ -108,12 +157,15 @@ export function HostGroupRulesDialog({ open, draft, onOpenChange }: Props) {
           </AnimatePresence>
           {rules.map((rule, index) => {
             const count = counts?.get(rule.id) ?? 0;
+            const locked = Boolean(rule.team) && !canShare;
             return (
               <div key={rule.id} className="flex items-center gap-2">
                 <Input
                   value={rule.name}
                   placeholder="Name"
                   aria-label="Gruppenname"
+                  maxLength={200}
+                  disabled={locked}
                   onChange={(event) => update(rule.id, { name: event.target.value })}
                   className="w-44"
                 />
@@ -121,12 +173,15 @@ export function HostGroupRulesDialog({ open, draft, onOpenChange }: Props) {
                   value={rule.pattern}
                   placeholder="db-prod*"
                   aria-label="Host-Muster"
-                  autoFocus={Boolean(draft) && index === rules.length - 1}
+                  maxLength={500}
+                  disabled={locked}
+                  autoFocus={Boolean(draft) && index === ownCount - 1}
                   onChange={(event) => update(rule.id, { pattern: event.target.value })}
                   className="flex-1 font-mono"
                 />
                 <Select
                   value={rule.environment ?? "none"}
+                  disabled={locked}
                   onValueChange={(value) =>
                     update(rule.id, {
                       environment: value === "none" ? null : (value as ConnectionEnvironment),
@@ -148,11 +203,42 @@ export function HostGroupRulesDialog({ open, draft, onOpenChange }: Props) {
                 <span className="w-24 shrink-0 text-right text-[11px] text-muted-foreground">
                   {count} {count === 1 ? "Verbindung" : "Verbindungen"}
                 </span>
+                {(canShare || rule.team) && (
+                  <Button
+                    ref={index === 0 ? share.ref : undefined}
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label="Mit dem Team teilen"
+                    title={rule.team ? "Mit dem Team geteilt" : "Mit dem Team teilen"}
+                    aria-pressed={Boolean(rule.team)}
+                    disabled={locked}
+                    className={cn(
+                      "relative",
+                      rule.team && "bg-primary/10 text-primary hover:bg-primary/20",
+                    )}
+                    onClick={() =>
+                      setRules((current) =>
+                        ownFirst(
+                          current.map((entry) =>
+                            entry.id === rule.id
+                              ? { ...entry, team: !rule.team, mine: !rule.team }
+                              : entry,
+                          ),
+                        ),
+                      )
+                    }
+                  >
+                    <Users className="size-3.5" />
+                    {index === 0 && share.isNew && (
+                      <NewBadge className="absolute -top-1.5 -right-2 px-1 text-[8px]" />
+                    )}
+                  </Button>
+                )}
                 <Button
                   variant="ghost"
                   size="icon-xs"
                   aria-label="Regel nach oben"
-                  disabled={index === 0}
+                  disabled={locked || index === 0 || index === ownCount}
                   onClick={() => move(index, -1)}
                 >
                   <ArrowUp className="size-3.5" />
@@ -161,7 +247,7 @@ export function HostGroupRulesDialog({ open, draft, onOpenChange }: Props) {
                   variant="ghost"
                   size="icon-xs"
                   aria-label="Regel nach unten"
-                  disabled={index === rules.length - 1}
+                  disabled={locked || index === rules.length - 1 || index === ownCount - 1}
                   onClick={() => move(index, 1)}
                 >
                   <ArrowDown className="size-3.5" />
@@ -170,6 +256,7 @@ export function HostGroupRulesDialog({ open, draft, onOpenChange }: Props) {
                   variant="ghost"
                   size="icon-xs"
                   aria-label="Regel entfernen"
+                  disabled={locked}
                   onClick={() =>
                     setRules((current) => current.filter((entry) => entry.id !== rule.id))
                   }
@@ -185,20 +272,24 @@ export function HostGroupRulesDialog({ open, draft, onOpenChange }: Props) {
             variant="outline"
             size="sm"
             onClick={() =>
-              setRules((current) => [
-                ...current,
-                { id: createConnectionId(), name: "", pattern: "" },
-              ])
+              setRules((current) =>
+                ownFirst([...current, { id: createConnectionId(), name: "", pattern: "" }]),
+              )
             }
           >
             <Plus className="size-4" />
             Regel
           </Button>
           <div className="flex gap-2">
-            <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={saving}
+              onClick={() => onOpenChange(false)}
+            >
               Abbrechen
             </Button>
-            <Button size="sm" onClick={save}>
+            <Button size="sm" disabled={saving} onClick={() => void save()}>
               Speichern
             </Button>
           </div>

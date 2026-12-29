@@ -1,4 +1,4 @@
-import type { HostGroupRule } from "@/lib/connection-groups";
+import { type HostGroupRule, ownRules, withTeamRules } from "@/lib/connection-groups";
 import type { SavedConnection } from "@/lib/connections";
 import { persistedConnectionString, useConnectionsStore } from "@/lib/connections/store";
 import { clearTableSnapshots } from "@/lib/db/table-snapshots";
@@ -113,7 +113,10 @@ export function collectLocal(includeHistory: boolean): LocalCollections {
         data: toSyncConnection(connection),
         source: connection,
       })),
-    hostGroupRules: connections.hostGroupRules.map((rule) => ({ id: rule.id, data: rule })),
+    hostGroupRules: ownRules(connections.hostGroupRules).map((rule) => ({
+      id: rule.id,
+      data: rule,
+    })),
     connectionPrefs: [
       { id: "favoriteServerKeys", data: { value: connections.favoriteServerKeys } },
       { id: "serverOrder", data: { value: connections.serverOrder } },
@@ -225,7 +228,10 @@ export function applyLocal(
           ? state.activeId
           : null,
         hostGroupRules: include.has("hostGroupRules")
-          ? collections.hostGroupRules.map((item) => item.data as HostGroupRule)
+          ? withTeamRules(
+              collections.hostGroupRules.map((item) => item.data as HostGroupRule),
+              state.hostGroupRules.filter((rule) => rule.team),
+            )
           : state.hostGroupRules,
         favoriteServerKeys: include.has("connectionPrefs")
           ? (stringList(collections.connectionPrefs, "favoriteServerKeys") ??

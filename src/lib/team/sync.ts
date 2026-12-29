@@ -7,6 +7,7 @@ import { useOrganizationStore } from "@/lib/organization-state";
 import { deleteSecret } from "@/lib/secrets";
 import { useSettingsStore } from "@/lib/settings";
 import { findTeamDuplicates } from "./duplicates";
+import { applyTeamHostGroups } from "./host-groups";
 import { mergeTeamConnections, type TeamMerge } from "./merge";
 import { signInTeamServer, signOutTeamServer, teamServerAddress } from "./server";
 import { useTeamStore } from "./store";
@@ -52,6 +53,7 @@ async function pull(cached: boolean): Promise<TeamMerge> {
       useConnectionsStore.setState({
         connections: merge.connections.filter((connection) => !legacy.includes(connection.id)),
       });
+    if (!file.server?.unknown) applyTeamHostGroups(file.hostGroups);
     for (const id of merge.removed) store.removeConnection(id);
     if (merge.added) hintDuplicates(new Set(store.connections.map((connection) => connection.id)));
     for (const id of merge.retargeted)

@@ -6,6 +6,7 @@ import { version as appVersion } from "../../package.json";
 export const NEXT_FEATURE_VERSION = "0.25.0";
 
 export const NEW_FEATURES = {
+  "connections.host-groups.team": NEXT_FEATURE_VERSION,
   "settings.appearance.sidebar-layout": NEXT_FEATURE_VERSION,
   "settings.appearance.table-style.striped-focus": NEXT_FEATURE_VERSION,
   "table.history": NEXT_FEATURE_VERSION,

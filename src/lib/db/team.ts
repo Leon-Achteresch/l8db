@@ -12,6 +12,7 @@ export interface TeamFile {
   tips?: unknown[];
   organization?: OrganizationPolicy;
   server?: TeamServerStatus;
+  hostGroups?: { rev: number; rules: unknown } | null;
 }
 
 export function teamConnections(server: string, cached: boolean): Promise<TeamFile> {

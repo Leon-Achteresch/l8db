@@ -5,6 +5,7 @@ import { measureScenario, reportScenario } from "./fixtures/usage-performance";
 const calls: { command: string; args: unknown }[] = [];
 let payload: unknown = { path: "/home/max/.l8db/connections.json", exists: true, connections: [] };
 let gate: Promise<void> | null = null;
+let putResult: unknown = { rev: 1 };
 const keychain = new Map<string, string>();
 let automationTasks: unknown[] = [];
 
@@ -17,6 +18,7 @@ mock.module("@tauri-apps/api/core", () => ({
       if (payload instanceof Error) throw payload;
       return payload;
     }
+    if (command === "team_server_put_host_groups") return putResult;
     const account = (args as { account?: string } | undefined)?.account ?? "";
     if (command === "load_secret") return keychain.get(account) ?? null;
     if (command === "store_secret") keychain.set(account, (args as { secret: string }).secret);
@@ -34,7 +36,11 @@ const { useTeamStore } = await import("@/lib/team/store");
 const { MISSING_GRACE_MS, TEAM_HUB, initTeam, syncTeam } = await import("@/lib/team/sync");
 const { needsPassword, needsUser } = await import("@/lib/password-prompt");
 const { replaceUrlUser } = await import("@/lib/secrets");
-const { collectLocal } = await import("@/lib/sync/local");
+const { applyLocal, collectLocal } = await import("@/lib/sync/local");
+const { groupByServer, matchingHostRule } = await import("@/lib/connection-groups");
+const { configuredEnvironment } = await import("@/lib/environments");
+const { HOST_GROUPS_CONFLICT, applyTeamHostGroups, parseTeamRules, publishTeamHostGroups } =
+  await import("@/lib/team/host-groups");
 const { findTeamDuplicates } = await import("@/lib/team/duplicates");
 const { remappedStorage, replaceWithTeam } = await import("@/lib/team/replace");
 
@@ -65,8 +71,9 @@ beforeEach(() => {
   calls.length = 0;
   gate = null;
   payload = file([]);
-  useConnectionsStore.setState({ connections: [], activeId: null });
+  useConnectionsStore.setState({ connections: [], activeId: null, hostGroupRules: [] });
   useTeamStore.setState({
+    hostGroupsRev: null,
     path: null,
     exists: false,
     missingSince: null,
@@ -532,6 +539,180 @@ describe("team file sync", () => {
         .map((call) => (call.args as { account: string }).account),
     ).toContain(teamConnectionId(TEAM_HUB, "erp"));
     expect(useTeamStore.getState().warnings.join(" ")).toContain("anderes Ziel");
+  });
+});
+
+describe("shared host group rules", () => {
+  const shop = { id: "shop", name: "Shop", pattern: "db-shop*" };
+  const own = { id: "own", name: "Eigene", pattern: "lab*" };
+  const rules = () => useConnectionsStore.getState().hostGroupRules;
+  const signedIn = (state: string, extra = {}) => ({
+    url: "https://l8db.example.com/",
+    state,
+    organization: "",
+    user: null,
+    expires: 1,
+    ...extra,
+  });
+  const answer = (hostGroups: unknown, server: unknown = signedIn("signedIn")) => ({
+    ...file([]),
+    server,
+    hostGroups,
+  });
+
+  test("arrive in the same call, group connections and follow the server", async () => {
+    useConnectionsStore.setState({
+      hostGroupRules: [own],
+      connections: ["db-shop1", "db-shop2"].map((host) =>
+        local({ id: host, connectionString: `postgres://me@${host}:5432/app` }),
+      ),
+    });
+    payload = answer({ rev: 4, rules: [shop] });
+    await syncTeam();
+    expect(calls).toHaveLength(1);
+    expect(rules()).toEqual([own, { ...shop, team: true }]);
+    expect(useTeamStore.getState().hostGroupsRev).toBe(4);
+    const groups = groupByServer(useConnectionsStore.getState().connections, rules());
+    expect(groups.map((group) => [group.label, group.connections.length])).toEqual([["Shop", 2]]);
+
+    const before = rules();
+    await syncTeam();
+    expect(rules()).toBe(before);
+
+    payload = answer(null, signedIn("signedIn", { unknown: true }));
+    await syncTeam();
+    expect(rules()).toBe(before);
+
+    payload = answer(null, signedIn("signedOut"));
+    await syncTeam();
+    expect(rules()).toEqual([own]);
+    expect(useTeamStore.getState().hostGroupsRev).toBeNull();
+  });
+
+  test("never weaken an own production rule and only fill gaps", () => {
+    const target = local({ connectionString: "postgres://me@db-shop1:5432/app" });
+    useConnectionsStore.setState({
+      hostGroupRules: [{ ...own, pattern: "db-*", environment: "production" }],
+    });
+    applyTeamHostGroups({ rev: 1, rules: [{ ...shop, environment: "development" }] });
+    expect(configuredEnvironment(target)).toBe("production");
+    useConnectionsStore.setState({ hostGroupRules: [] });
+    applyTeamHostGroups({ rev: 2, rules: [{ ...shop, environment: "production" }] });
+    expect(configuredEnvironment(target)).toBe("production");
+  });
+
+  test("malformed entries from the server are skipped", () => {
+    expect(
+      parseTeamRules([
+        null,
+        "x",
+        { ...shop, id: "a/b" },
+        { ...shop, name: 1 },
+        { ...shop, pattern: " " },
+        { ...shop, pattern: "db-*,*a*a*a*a*a*" },
+        { ...shop, environment: "prod", extra: true },
+        { ...shop, name: "doppelt" },
+      ]),
+    ).toEqual([{ ...shop, team: true }]);
+    expect(parseTeamRules({})).toEqual([]);
+  });
+
+  test("sharing sends the whole list with the read revision and a conflict changes nothing", async () => {
+    useTeamStore.setState({ server: "https://l8db.example.com" });
+    useConnectionsStore.setState({ hostGroupRules: [own, shop] });
+    putResult = { rev: 5 };
+    await publishTeamHostGroups([{ ...shop, name: " Shop ", team: true }], 4);
+    expect(calls).toEqual([
+      {
+        command: "team_server_put_host_groups",
+        args: { server: "https://l8db.example.com", rules: [shop], rev: 4 },
+      },
+    ]);
+    expect(rules()).toEqual([own, { ...shop, team: true, mine: true }]);
+    const before = rules();
+    putResult = { conflict: 9 };
+    await expect(publishTeamHostGroups([], 5)).rejects.toThrow(HOST_GROUPS_CONFLICT);
+    expect(rules()).toBe(before);
+    expect(useTeamStore.getState().hostGroupsRev).toBe(5);
+  });
+
+  test("stay out of personal sync and survive it", () => {
+    useConnectionsStore.setState({ hostGroupRules: [own, { ...shop, team: true }] });
+    const collected = collectLocal(false);
+    expect(collected.hostGroupRules.map((entry) => entry.id)).toEqual(["own"]);
+    const synced = { ...own, id: "other" };
+    applyLocal(
+      {
+        ...collected,
+        hostGroupRules: [
+          { id: "other", data: synced },
+          { id: "shop", data: shop },
+        ],
+      },
+      new Set(["hostGroupRules"] as const),
+    );
+    expect(rules()).toEqual([synced, { ...shop, team: true, mine: true }]);
+  });
+
+  test("a shared rule stays with its owner when the team copy or the server is gone", () => {
+    const production = { ...shop, environment: "production" as const };
+    const target = local({ connectionString: "postgres://me@db-shop1:5432/app" });
+    const synced = () => collectLocal(false).hostGroupRules.map((entry) => entry.data);
+    useConnectionsStore.setState({ hostGroupRules: [own, production] });
+    applyTeamHostGroups({ rev: 1, rules: [production] });
+    expect(rules()).toEqual([own, { ...production, team: true, mine: true }]);
+    expect(synced()).toEqual([own, production]);
+
+    applyTeamHostGroups(null);
+    expect(rules()).toEqual([own, production]);
+    expect(configuredEnvironment(target)).toBe("production");
+
+    applyTeamHostGroups({ rev: 1, rules: [production] });
+    applyTeamHostGroups({ rev: 2, rules: [] });
+    expect(rules()).toEqual([own, production]);
+
+    applyTeamHostGroups({ rev: 1, rules: [production] });
+    applyLocal(
+      { ...collectLocal(false), hostGroupRules: [{ id: "own", data: own }] },
+      new Set(["hostGroupRules"] as const),
+    );
+    expect(rules()).toEqual([own, { ...production, team: true }]);
+    applyTeamHostGroups(null);
+    expect(rules()).toEqual([own]);
+  });
+
+  test("repeated wildcards in a pattern stay fast", () => {
+    const target = local({ connectionString: `postgres://me@${"a".repeat(60)}:5432/app` });
+    const started = performance.now();
+    expect(
+      matchingHostRule(target, [{ id: "w", name: "", pattern: `${"*".repeat(40)}x` }]),
+    ).toBeUndefined();
+    expect(performance.now() - started).toBeLessThan(50);
+  });
+
+  test("200 shared rules next to 2,000 connections stay within budget", async () => {
+    const shared = Array.from({ length: 200 }, (_, index) => ({
+      id: `r${index}`,
+      name: `Gruppe ${index}`,
+      pattern: `db-${index}-*`,
+    }));
+    const connections = Array.from({ length: 2000 }, (_, index) =>
+      local({
+        id: `c${index}`,
+        connectionString: `postgres://me@db-${index % 200}-${index}.example.com:5432/app`,
+      }),
+    );
+    useConnectionsStore.setState({ connections, hostGroupRules: [own] });
+    const applying = await measureScenario(() => {
+      applyTeamHostGroups({ rev: 1, rules: shared });
+    }, 15);
+    const grouping = await measureScenario(() => {
+      expect(groupByServer(connections, rules())).toHaveLength(200);
+    }, 15);
+    reportScenario("team-host-groups-apply", { rules: 200, ...applying });
+    reportScenario("team-host-groups-group", { rules: 200, connections: 2000, ...grouping });
+    expect(applying.p95Ms).toBeLessThan(20);
+    expect(grouping.p95Ms).toBeLessThan(150);
   });
 });
 

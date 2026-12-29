@@ -17,6 +17,7 @@ export interface TeamState {
   tips: TeamTip[];
   server: string;
   serverStatus: TeamServerStatus | null;
+  hostGroupsRev: number | null;
 }
 
 export const useTeamStore = create<TeamState>()(
@@ -31,6 +32,7 @@ export const useTeamStore = create<TeamState>()(
       tips: [],
       server: "",
       serverStatus: null,
+      hostGroupsRev: null,
     }),
     {
       name: TEAM_STORE_KEY,

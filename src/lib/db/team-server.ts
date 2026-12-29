@@ -70,6 +70,14 @@ export function teamServerPut(
   return invoke("team_server_put", { server, kind, id, name, data, rev });
 }
 
+export function teamServerPutHostGroups(
+  server: string,
+  rules: unknown[],
+  rev: number,
+): Promise<{ rev?: number; conflict?: number | null }> {
+  return invoke("team_server_put_host_groups", { server, rules, rev });
+}
+
 export interface TeamServerAuditEntry {
   id: number;
   at: number;

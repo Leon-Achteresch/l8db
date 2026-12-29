@@ -849,6 +849,7 @@ pub fn run() {
             team_server::team_server_list,
             team_server::team_server_get,
             team_server::team_server_put,
+            team_server::team_server_put_host_groups,
             team_server::team_server_audit,
             team_server::team_server_users,
             team_server::team_server_end_sessions,

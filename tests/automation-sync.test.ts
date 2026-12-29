@@ -265,6 +265,20 @@ describe("initAutomationSync", () => {
     expect((syncCalls[1] as { name: string }[])[0].name).toBe("Prod C");
   });
 
+  test("Eine neue Host-Regel mit Umgebung wird gespiegelt", async () => {
+    const before = syncCalls.length;
+    useConnectionsStore.setState({
+      hostGroupRules: [
+        { id: "r1", name: "Alle", pattern: "*", environment: "production", team: true },
+      ],
+    });
+    await wait(AUTOMATION_SYNC_DEBOUNCE_MS + 100);
+    expect(syncCalls.length).toBe(before + 1);
+    expect((syncCalls.at(-1) as { environment: string }[])[0].environment).toBe("production");
+    useConnectionsStore.setState({ hostGroupRules: [] });
+    await wait(AUTOMATION_SYNC_DEBOUNCE_MS + 100);
+  });
+
   test("SSH-Vertrauen wird in die Einstellungen gespiegelt", async () => {
     const before = saved.length;
     useSettingsStore.setState({ sshTrustNewHosts: true });

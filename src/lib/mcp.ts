@@ -215,10 +215,11 @@ export function initMcpSync(): void {
       void syncMcpConfig().catch(() => undefined);
     }, MCP_SYNC_DEBOUNCE_MS);
   };
-  let last = useConnectionsStore.getState().connections;
+  let { connections: last, hostGroupRules: rules } = useConnectionsStore.getState();
   useConnectionsStore.subscribe((state) => {
-    if (state.connections === last) return;
+    if (state.connections === last && state.hostGroupRules === rules) return;
     last = state.connections;
+    rules = state.hostGroupRules;
     schedule();
   });
   let exempt = useOrganizationStore.getState().policy?.ignoreProduction;

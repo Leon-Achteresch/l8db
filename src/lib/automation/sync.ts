@@ -150,10 +150,11 @@ export function initAutomationSync(): void {
   void mirrorAutomationSettings().catch(() => undefined);
   const syncConnections = debounced(syncAutomationConnectionsNow);
   const syncSettings = debounced(mirrorAutomationSettings);
-  let connections = useConnectionsStore.getState().connections;
+  let { connections, hostGroupRules: rules } = useConnectionsStore.getState();
   useConnectionsStore.subscribe((state) => {
-    if (state.connections === connections) return;
+    if (state.connections === connections && state.hostGroupRules === rules) return;
     connections = state.connections;
+    rules = state.hostGroupRules;
     syncConnections();
   });
   let exempt = useOrganizationStore.getState().policy?.ignoreProduction;

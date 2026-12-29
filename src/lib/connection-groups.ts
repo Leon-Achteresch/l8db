@@ -17,6 +17,8 @@ export interface HostGroupRule {
   name: string;
   pattern: string;
   environment?: ConnectionEnvironment | null;
+  team?: boolean;
+  mine?: boolean;
 }
 
 type Endpoint = ReturnType<typeof connectionSummary>;
@@ -40,7 +42,7 @@ function patternsFor(rule: HostGroupRule) {
       regex: new RegExp(
         `^${part
           .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-          .replace(/\*/g, ".*")
+          .replace(/\*+/g, ".*")
           .replace(/\?/g, ".")}$`,
         "i",
       ),
@@ -176,4 +178,22 @@ export function siblingConnections(
   if (!active) return [];
   const key = serverKey(active);
   return connections.filter((entry) => entry.id !== active.id && serverKey(entry) === key);
+}
+
+export function ownRules(rules: HostGroupRule[]): HostGroupRule[] {
+  return rules.filter((rule) => !rule.team || rule.mine).map(({ team, mine, ...rule }) => rule);
+}
+
+export function withTeamRules(rules: HostGroupRule[], team: HostGroupRule[]): HostGroupRule[] {
+  const own = ownRules(rules);
+  const mine = new Set(own.map((rule) => rule.id));
+  const shared = new Set(team.map((rule) => rule.id));
+  return [
+    ...own.filter((rule) => !shared.has(rule.id)),
+    ...team.map(({ mine: _mine, ...rule }) => ({
+      ...rule,
+      team: true,
+      ...(mine.has(rule.id) ? { mine: true } : {}),
+    })),
+  ];
 }
