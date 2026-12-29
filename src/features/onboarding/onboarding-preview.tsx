@@ -10,6 +10,11 @@ import { OnboardingPreviewChat } from "./onboarding-preview-chat";
 import { OnboardingPreviewSidebar } from "./onboarding-preview-sidebar";
 
 const RAIL = appSidebarData.navMain.slice(0, 11);
+const SQL = [
+  ["SELECT", " *"],
+  ["FROM", " orders"],
+  ["ORDER BY", " id;"],
+];
 
 export function OnboardingPreview({ chat }: { chat: boolean }) {
   const tableStyle = useSettingsStore((state) => state.tableStyle);
@@ -18,6 +23,7 @@ export function OnboardingPreview({ chat }: { chat: boolean }) {
     <div
       aria-hidden
       data-onboarding-preview
+      data-intro="preview"
       className="pointer-events-none flex w-full max-w-[56rem] flex-col overflow-hidden rounded-2xl bg-sidebar text-foreground shadow-2xl ring-1 shadow-black/15 ring-border/70 select-none"
     >
       <div className="relative flex h-9 shrink-0 items-center justify-center">
@@ -36,6 +42,7 @@ export function OnboardingPreview({ chat }: { chat: boolean }) {
           {RAIL.filter((item) => isEasyModeRouteVisible(item.url, easyMode)).map((item) => (
             <span
               key={item.url}
+              data-intro="rail"
               className={cn(
                 "flex size-7 items-center justify-center rounded-lg text-muted-foreground",
                 item.url === "/query" && "bg-sidebar-accent text-foreground",
@@ -50,14 +57,19 @@ export function OnboardingPreview({ chat }: { chat: boolean }) {
           <div className="flex min-w-0 flex-1 flex-col">
             <div className="flex items-start gap-3 px-4 py-3">
               <pre className="min-w-0 flex-1 overflow-hidden font-mono text-xs leading-5">
-                <span className="text-primary">SELECT</span>
-                {" *\n"}
-                <span className="text-primary">FROM</span>
-                {" orders\n"}
-                <span className="text-primary">ORDER BY</span>
-                {" id;"}
+                {SQL.map(([keyword, rest]) => (
+                  <span key={keyword} data-intro="sql" className="block w-fit overflow-hidden">
+                    <span data-intro="sql-text" className="block">
+                      <span className="text-primary">{keyword}</span>
+                      {rest}
+                    </span>
+                  </span>
+                ))}
               </pre>
-              <span className="flex shrink-0 items-center gap-2 rounded-lg bg-primary px-2.5 py-1.5 text-[11px] font-medium text-primary-foreground">
+              <span
+                data-intro="run"
+                className="flex shrink-0 items-center gap-2 rounded-lg bg-primary px-2.5 py-1.5 text-[11px] font-medium text-primary-foreground"
+              >
                 <Play className="size-3 fill-current" />
                 Ausführen
               </span>
@@ -70,9 +82,13 @@ export function OnboardingPreview({ chat }: { chat: boolean }) {
                 Skript <HotkeyKbd command="query.runScript" />
               </span>
             </div>
-            <TableStylePreview style={tableStyle} bare />
-            <div className="px-4 py-2 text-[11px] text-muted-foreground tabular-nums">
-              13 Zeilen · 12 ms
+            <div data-intro="rows" className="overflow-hidden">
+              <div data-intro="table">
+                <TableStylePreview style={tableStyle} bare />
+                <div className="px-4 py-2 text-[11px] text-muted-foreground tabular-nums">
+                  13 Zeilen · 12 ms
+                </div>
+              </div>
             </div>
           </div>
           {chat && <OnboardingPreviewChat />}

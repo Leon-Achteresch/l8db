@@ -10,6 +10,7 @@ import "../index.css";
 import { DbThemeRoot } from "@/components/db-theme-root";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { OnboardingHost } from "@/features/onboarding/onboarding-host";
 import { AppFrame } from "@/features/shell/app-frame";
 import { AppHeader } from "@/features/shell/app-header";
 import { AppHotkeys } from "@/features/shell/app-hotkeys";
@@ -20,6 +21,7 @@ import { SqlFileDrop } from "@/features/shell/sql-file-drop";
 import { useConnectionLinkRequest } from "@/lib/connection-link-request";
 import { useDashboardChoiceStore } from "@/lib/dashboards/choice";
 import { useFeatureVideoStore } from "@/lib/feature-videos/store";
+import { useSettingsStore } from "@/lib/settings";
 import { useTasksStore } from "@/lib/tasks";
 
 const SleighLayer = lazy(() =>
@@ -43,12 +45,6 @@ const PasswordPromptDialog = lazy(() =>
 const ConnectionLinkDialog = lazy(() =>
   import("@/features/connections/connection-link-dialog").then(({ ConnectionLinkDialog }) => ({
     default: ConnectionLinkDialog,
-  })),
-);
-
-const OnboardingHost = lazy(() =>
-  import("@/features/onboarding/onboarding-host").then(({ OnboardingHost }) => ({
-    default: OnboardingHost,
   })),
 );
 
@@ -130,7 +126,10 @@ function RootComponent() {
   const [backgroundReady, setBackgroundReady] = useState(false);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => startTransition(() => setBackgroundReady(true)), 1000);
+    const timer = window.setTimeout(
+      () => startTransition(() => setBackgroundReady(true)),
+      useSettingsStore.getState().onboardingDone ? 1000 : 7000,
+    );
     return () => window.clearTimeout(timer);
   }, []);
 
@@ -154,12 +153,12 @@ function RootComponent() {
               <SleighLayer />
             </Suspense>
           </DbThemeRoot>
+          <OnboardingHost />
           <Suspense fallback={null}>
             <UpdateAvailableGate />
             <PasswordPromptDialog />
             <SqlConfirmationDialog />
             <AppTourHost />
-            <OnboardingHost />
             {isMainWindow && <TeamServerNotice />}
             <TeamServerGate />
           </Suspense>

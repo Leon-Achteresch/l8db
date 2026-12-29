@@ -48,25 +48,25 @@ export function OnboardingPreviewSidebar() {
       </div>
       <div>
         {tree && (
-          <div className={cn(ROW, "font-medium")}>
+          <div data-intro="tree" className={cn(ROW, "font-medium")}>
             <ChevronDownIcon className="size-3 text-muted-foreground" />
             Tabellen
             <span className="ml-auto text-muted-foreground tabular-nums">7</span>
           </div>
         )}
         <div className={cn(tree && "ml-3")}>
-          <div className={cn(ROW, "bg-sidebar-accent font-medium")}>
+          <div data-intro="tree" className={cn(ROW, "bg-sidebar-accent font-medium")}>
             <TableIcon className="size-3 text-primary" />
             orders
           </div>
           {tree &&
             COLUMNS.map((name) => (
-              <div key={name} className={cn(ROW, "ml-4 text-muted-foreground")}>
+              <div key={name} data-intro="tree" className={cn(ROW, "ml-4 text-muted-foreground")}>
                 {name}
               </div>
             ))}
           {TABLES.slice(0, tree ? 3 : 6).map((name) => (
-            <div key={name} className={ROW}>
+            <div key={name} data-intro="tree" className={ROW}>
               <TableIcon className="size-3 text-muted-foreground" />
               {name}
             </div>
@@ -74,7 +74,7 @@ export function OnboardingPreviewSidebar() {
         </div>
         {tree &&
           FOLDERS.map(({ label, count }) => (
-            <div key={label} className={cn(ROW, "font-medium")}>
+            <div key={label} data-intro="tree" className={cn(ROW, "font-medium")}>
               <ChevronRightIcon className="size-3 text-muted-foreground" />
               {label}
               <span className="ml-auto text-muted-foreground tabular-nums">{count}</span>

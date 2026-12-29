@@ -14,6 +14,7 @@ import { USE_CUSTOM_WINDOW_CONTROLS } from "@/lib/platform";
 import { useSettingsStore } from "@/lib/settings";
 import { activateConnectionWithToast } from "@/lib/ssh";
 import { cn } from "@/lib/utils";
+import { useIntro } from "./intro/use-intro";
 import { OnboardingAi } from "./onboarding-ai";
 import { OnboardingConnect } from "./onboarding-connect";
 import { OnboardingLook } from "./onboarding-look";
@@ -50,6 +51,7 @@ export function Onboarding() {
   const [tool, setTool] = useState<OnboardingTool | null>(null);
   const [importing, setImporting] = useState(false);
   const [shownDone, setShownDone] = useState(done);
+  const intro = useIntro();
   if (shownDone !== done) {
     setShownDone(done);
     if (!done) {
@@ -57,11 +59,17 @@ export function Onboarding() {
       setConsentSeen(false);
       setTool(null);
       setImporting(false);
+      intro.replay();
     }
   }
-  const overlayRef = useCallback((element: HTMLDivElement | null) => {
-    document.body.toggleAttribute("data-onboarding-active", element !== null);
-  }, []);
+  const { root } = intro;
+  const overlayRef = useCallback(
+    (element: HTMLDivElement | null) => {
+      root.current = element;
+      document.body.toggleAttribute("data-onboarding-active", element !== null);
+    },
+    [root],
+  );
 
   const consentLocked = lockedSetting("usageMetrics") || lockedSetting("crashReports");
   const steps = STEPS.filter(
@@ -74,6 +82,7 @@ export function Onboarding() {
 
   const go = (next: number) => {
     if (current.id === "privacy" && next > step) setConsentSeen(true);
+    if (next < 0) intro.stop();
     setStep(next);
   };
   const finish = () => finishOnboarding(consentSeen);
@@ -83,7 +92,7 @@ export function Onboarding() {
   };
 
   return (
-    <AnimatePresence>
+    <AnimatePresence onExitComplete={intro.stop}>
       {!done && (
         <motion.div
           ref={overlayRef}
@@ -102,7 +111,15 @@ export function Onboarding() {
 
           <AnimatePresence>
             {welcome && (
-              <OnboardingWelcome key="welcome" onStart={() => setStep(0)} onSkip={finish} />
+              <OnboardingWelcome
+                key="welcome"
+                stage={intro.stage}
+                onStart={() => {
+                  intro.leave();
+                  setStep(0);
+                }}
+                onSkip={finish}
+              />
             )}
           </AnimatePresence>
 
@@ -129,11 +146,11 @@ export function Onboarding() {
                 )}
               >
                 <div
-                  className="flex w-full justify-center transition-transform duration-700 motion-reduce:transition-none"
+                  className="flex w-full justify-center perspective-[1500px] transition-transform duration-700 motion-reduce:transition-none"
                   style={{
                     transform: welcome
-                      ? "translate(-15.5rem, 46vh) scale(1.08)"
-                      : "translate(0rem, 0vh) scale(1)",
+                      ? "translate(-15.5rem, round(39vh, 1px))"
+                      : "translate(0rem, 0px)",
                     transitionTimingFunction: EASE_OUT_CSS,
                   }}
                 >

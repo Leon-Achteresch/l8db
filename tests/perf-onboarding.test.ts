@@ -159,6 +159,39 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
       });
       await page.goto(`http://localhost:${server.port}/`);
       await page.getByRole("dialog", { name: "Willkommen bei l8db" }).waitFor();
+      const intro = await page.evaluate(async () => {
+        const frame = () => new Promise<number>(requestAnimationFrame);
+        const running = () =>
+          document.getAnimations().filter(({ playState }) => playState === "running").length;
+        const frames: number[] = [];
+        while (!running()) await frame();
+        let previous = await frame();
+        while (document.querySelector('[data-intro="effects"]')) {
+          const now = await frame();
+          frames.push(now - previous);
+          previous = now;
+        }
+        const sorted = frames.toSorted((left, right) => left - right);
+        return {
+          durationMs: frames.reduce((sum, delta) => sum + delta, 0),
+          samples: frames.length,
+          medianMs: sorted[Math.floor(sorted.length / 2)],
+          p95Ms: sorted[Math.floor(sorted.length * 0.95)],
+          runningAfter: running(),
+          retainedStyles: document.querySelectorAll(
+            '[data-intro][style*="transform"], [data-intro][style*="opacity"]',
+          ).length,
+        };
+      });
+      expect(intro.durationMs).toBeGreaterThan(4000);
+      expect(intro.durationMs).toBeLessThan(6500);
+      expect(intro.runningAfter).toBe(0);
+      expect(intro.retainedStyles).toBe(0);
+      if (engine === "webkit") {
+        expect(intro.medianMs).toBeLessThan(20);
+        expect(intro.p95Ms).toBeLessThan(34);
+      }
+      await reportScenario(`onboarding-intro-${engine}`, { browser: browser.version(), ...intro });
       await page.getByRole("button", { name: "Einrichten", exact: true }).click();
       await page.getByRole("button", { name: "Toad", exact: true }).click();
       await page.getByRole("button", { name: "Weiter", exact: true }).click();
