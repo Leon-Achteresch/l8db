@@ -3,7 +3,7 @@ import type { DatabaseOverview } from "@/lib/db/replication";
 import type { SchemaMap, SchemaMapLink } from "@/lib/db/schema-map";
 import type { TableInfo } from "@/lib/db/types";
 
-export const ATLAS_TILE_LIMIT = 24;
+export const ATLAS_TILE_LIMIT = 20;
 
 export type AtlasMetric = "bytes" | "rows" | "links" | null;
 
@@ -30,6 +30,7 @@ export interface AtlasTile extends AtlasTable, Rect {
 
 export interface AtlasLayout {
   tiles: AtlasTile[];
+  more: Rect | null;
   matching: number;
   hidden: number;
   metric: AtlasMetric;
@@ -136,10 +137,9 @@ export function layoutAtlas(
   const metric = atlasMetric(tables);
   const needle = query.trim().toLowerCase();
   const hasNeedle = needle.length > 0;
-  const unit = metric === "bytes" ? 8192 : 1;
   let largest = 0;
   let matching = 0;
-  const shown: { table: AtlasTable; size: number; value: number }[] = [];
+  const shown: { table: AtlasTable; size: number }[] = [];
   const metricCode = metric === "bytes" ? 1 : metric === "rows" ? 2 : metric === "links" ? 3 : 0;
   let cutoffSize = -1;
   let cutoffName = "";
@@ -161,7 +161,7 @@ export function layoutAtlas(
     if (shown.length >= limit) {
       if (size < cutoffSize || (size === cutoffSize && table.name >= cutoffName)) continue;
     }
-    const entry = { table, size, value: 1 + Math.log1p(size / unit) };
+    const entry = { table, size };
     let at = shown.length === limit ? limit - 1 : shown.length;
     while (
       at > 0 &&
@@ -178,20 +178,24 @@ export function layoutAtlas(
       cutoffName = tail.table.name;
     }
   }
-  return {
-    tiles: squarify(shown, 0, 0, width, height).map(({ item, x, y, width: w, height: h }) => ({
-      ...item.table,
-      x,
-      y,
-      w,
-      h,
-      key: atlasKey(item.table.schema, item.table.name),
-      heat: largest > 0 ? Math.sqrt(item.size / largest) : 0,
-    })),
-    matching,
-    hidden: matching - shown.length,
-    metric,
-  };
+  const hidden = matching - shown.length;
+  const items: { table: AtlasTable | null; heat: number; value: number }[] = shown.map(
+    ({ table, size }) => {
+      const heat = largest > 0 ? Math.sqrt(size / largest) : 0;
+      return { table, heat, value: 0.06 + heat ** 0.72 };
+    },
+  );
+  const smallest = items.at(-1);
+  if (hidden > 0 && smallest)
+    items.push({ table: null, heat: 0, value: Math.min(0.1, smallest.value) });
+  const tiles: AtlasTile[] = [];
+  let more: Rect | null = null;
+  for (const { item, x, y, width: w, height: h } of squarify(items, 0, 0, width, height)) {
+    const { table, heat } = item;
+    if (table) tiles.push({ ...table, x, y, w, h, key: atlasKey(table.schema, table.name), heat });
+    else more = { x, y, w, h };
+  }
+  return { tiles, more, matching, hidden, metric };
 }
 
 export function atlasNeighbors(links: SchemaMapLink[], key: string): AtlasNeighbors {

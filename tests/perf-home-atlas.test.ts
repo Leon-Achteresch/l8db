@@ -46,7 +46,7 @@ test("Atlas-Kacheln füllen die Fläche lückenlos und ohne Überlappung", () =>
   expect(layoutAtlas(tables, 0, 400).tiles).toEqual([]);
 });
 
-test("Atlas verbindet Statistiken, gewichtet logarithmisch und filtert nach Namen", () => {
+test("Atlas verbindet Statistiken, gewichtet gestaucht und filtert nach Namen", () => {
   const joined = joinAtlas(
     [
       { schema: "public", name: "orders" },
@@ -150,6 +150,15 @@ test("Atlas wählt die größten Tabellen mit Namensreihenfolge bei Gleichstand"
   const layout = layoutAtlas(tables, 900, 480);
   expect(layout.tiles.map((tile) => tile.name).sort()).toEqual(expected);
   expect(layout.hidden).toBe(300 - ATLAS_TILE_LIMIT);
+  const { more } = layout;
+  if (!more) throw new Error("Kachel für weitere Tabellen fehlt");
+  let area = more.w * more.h;
+  for (const tile of layout.tiles) {
+    area += tile.w * tile.h;
+    expect(overlaps(tile, more)).toBe(false);
+  }
+  expect(area).toBeCloseTo(900 * 480, 3);
+  expect(layoutAtlas(tables.slice(0, ATLAS_TILE_LIMIT), 900, 480).more).toBeNull();
   expect(layoutAtlas(tables, 900, 480, "", 0).tiles).toEqual([]);
 });
 

@@ -8,7 +8,7 @@ import {
   nextAtlasTile,
   type AtlasTile as Tile,
 } from "./atlas-layout";
-import { type AtlasMark, AtlasTile, type AtlasTone } from "./atlas-tile";
+import { type AtlasMark, AtlasTile, type AtlasTone, tilePosition } from "./atlas-tile";
 
 export interface AtlasFocus {
   key: string | null;
@@ -23,6 +23,7 @@ interface AtlasMapProps {
   marks: Map<string, AtlasMark>;
   onFocus: (focus: AtlasFocus) => void;
   onOpen: (tile: Tile) => void;
+  onMore: () => void;
 }
 
 const ARROWS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
@@ -36,12 +37,13 @@ export function AtlasMap({
   marks,
   onFocus,
   onOpen,
+  onMore,
 }: AtlasMapProps) {
   const { ref, width, height } = useElementSize<HTMLFieldSetElement>();
   const [cursor, setCursor] = useState(0);
   const intent = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(intent.current), []);
-  const { tiles, metric } = useMemo(
+  const { tiles, more, hidden, metric } = useMemo(
     () => layoutAtlas(tables, width, height, query),
     [tables, width, height, query],
   );
@@ -71,8 +73,8 @@ export function AtlasMap({
     <fieldset
       ref={ref}
       aria-label={`Tabellenkarte, ${tiles.length} Tabellen. Pfeiltasten wechseln die Tabelle, Enter öffnet sie.`}
-      data-live={focus.key && focus.live ? "" : undefined}
-      className="group/atlas relative isolate m-0 h-full w-full min-w-0 border-0 p-0"
+      data-related={focus.key && focus.live && related.size > 0 ? "" : undefined}
+      className="group/atlas relative isolate -m-0.5 h-[calc(100%+0.25rem)] w-[calc(100%+0.25rem)] min-w-0 border-0 p-0"
       onPointerOver={(event) => {
         const hit = tileAt(event.target);
         if (!hit) return;
@@ -130,6 +132,18 @@ export function AtlasMap({
             focusable={index === focusable}
           />
         ))}
+      {more && (
+        <div className="absolute p-0.5" style={tilePosition(more, width, height)}>
+          <button
+            type="button"
+            onClick={onMore}
+            aria-label={`${hidden.toLocaleString("de-DE")} weitere über die Suche finden`}
+            className="grid size-full place-content-center overflow-hidden rounded-xl text-xs tabular-nums text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-foreground"
+          >
+            +{hidden.toLocaleString("de-DE")}
+          </button>
+        </div>
+      )}
     </fieldset>
   );
 }

@@ -1,10 +1,9 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Plus, Search } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { Illustration } from "@/components/illustration";
 import { NewBadge } from "@/components/new-badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { queryErrorMessage } from "@/lib/connection-url";
 import type { SavedConnection } from "@/lib/connections";
@@ -14,8 +13,8 @@ import { useSchemaMapQuery, useTablesQuery } from "@/lib/queries";
 import { useSettingsStore } from "@/lib/settings";
 import { previewQuery } from "@/lib/sql-filter/quote";
 import { useTableTabs } from "@/lib/table-tabs";
+import { InventoryLine } from "../inventory-line";
 import {
-  ATLAS_TILE_LIMIT,
   type AtlasNeighbors,
   atlasKey,
   atlasMetric,
@@ -24,9 +23,9 @@ import {
 } from "./atlas-layout";
 import { AtlasLens } from "./atlas-lens";
 import { type AtlasFocus, AtlasMap } from "./atlas-map";
-import { ATLAS_GROUND } from "./atlas-tile";
 import { ContinueRail } from "./continue-rail";
-import { SchemaStrip } from "./schema-strip";
+import { SchemaPills } from "./schema-pills";
+import { SearchPill } from "./search-pill";
 import { useAtlasTrail } from "./use-atlas-trail";
 
 const NO_NEIGHBORS: AtlasNeighbors = { outgoing: [], incoming: [] };
@@ -55,17 +54,12 @@ export function HomeAtlas({ connection }: { connection: SavedConnection }) {
     () => (focus.key && links?.length ? atlasNeighbors(links, focus.key) : NO_NEIGHBORS),
     [links, focus.key],
   );
-  const summary = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    const matching = needle
-      ? atlasTables.filter((table) => table.name.toLowerCase().includes(needle)).length
-      : atlasTables.length;
-    return {
-      matching,
-      hidden: Math.max(0, matching - ATLAS_TILE_LIMIT),
-      metric: atlasMetric(atlasTables),
-    };
-  }, [atlasTables, query]);
+  const needle = query.trim().toLowerCase();
+  const found = useMemo(
+    () => !needle || atlasTables.some((table) => table.name.toLowerCase().includes(needle)),
+    [atlasTables, needle],
+  );
+  const metric = useMemo(() => atlasMetric(atlasTables), [atlasTables]);
   const focused = useMemo(
     () =>
       focus.key
@@ -74,6 +68,12 @@ export function HomeAtlas({ connection }: { connection: SavedConnection }) {
     [atlasTables, focus.key],
   );
   const showRelations = Boolean(links?.length);
+  const notice = map.isError ? String(map.error) : map.data?.warning;
+  const hint = notice
+    ? `Katalog nur teilweise lesbar: ${notice}`
+    : !map.isPending && atlasTables.length > 0 && metric !== "bytes" && metric !== "rows"
+      ? "Keine Größen lesbar (Statistiken oder Leserechte fehlen)"
+      : null;
 
   const open = (tableSchema: string, name: string, view = false) => {
     useTableTabs
@@ -90,7 +90,7 @@ export function HomeAtlas({ connection }: { connection: SavedConnection }) {
 
   const body =
     tables.isPending || (tables.isError && !queryErrorMessage(tables.error)) ? (
-      <div aria-busy="true" className="grid h-full grid-cols-6 grid-rows-4 gap-[3px]">
+      <div aria-busy="true" className="grid h-full grid-cols-6 grid-rows-4 gap-1">
         {[
           "col-span-3 row-span-3",
           "col-span-2 row-span-2",
@@ -100,29 +100,29 @@ export function HomeAtlas({ connection }: { connection: SavedConnection }) {
           "col-span-2",
           "col-span-1",
         ].map((span) => (
-          <Skeleton key={span} className={`rounded-[3px] ${span}`} />
+          <Skeleton key={span} className={`rounded-xl ${span}`} />
         ))}
       </div>
     ) : tables.isError ? (
-      <div className="grid h-full place-content-center gap-3 p-6 text-center">
+      <div className="grid h-full place-content-center gap-3 rounded-2xl bg-muted/50 p-6 text-center">
         <p role="alert" className="max-w-md text-xs leading-relaxed text-destructive">
           {queryErrorMessage(tables.error)}
         </p>
         <Button
           size="sm"
           variant="outline"
-          className="mx-auto"
+          className="mx-auto rounded-full"
           onClick={() => void tables.refetch()}
         >
           Erneut versuchen
         </Button>
       </div>
     ) : !atlasTables.length ? (
-      <div className="grid h-full place-content-center gap-3 p-6 text-center">
+      <div className="grid h-full place-content-center gap-3 rounded-2xl bg-muted/50 p-6 text-center">
         <Illustration name="empty" className="mx-auto w-36" />
         <p className="text-sm text-muted-foreground">Noch keine {caps.terms.tables}.</p>
         {caps.ddl && (
-          <Button variant="outline" size="sm" className="mx-auto" asChild>
+          <Button size="sm" className="mx-auto rounded-full" asChild>
             <Link to="/create-table">
               <Plus className="size-3" />
               {caps.terms.table} erstellen
@@ -130,9 +130,9 @@ export function HomeAtlas({ connection }: { connection: SavedConnection }) {
           </Button>
         )}
       </div>
-    ) : summary.matching === 0 ? (
-      <div className="grid h-full place-content-center p-6 text-center text-sm text-muted-foreground">
-        Keine Tabelle passt zu „{query.trim()}“.
+    ) : !found ? (
+      <div className="grid h-full place-content-center rounded-2xl bg-muted/50 p-6 text-center text-[13px] text-muted-foreground">
+        Kein Treffer für „{query.trim()}“
       </div>
     ) : (
       <AtlasMap
@@ -143,74 +143,66 @@ export function HomeAtlas({ connection }: { connection: SavedConnection }) {
         marks={marks}
         onFocus={setFocus}
         onOpen={(tile) => open(tile.schema, tile.name)}
+        onMore={() => searchRef.current?.focus()}
       />
     );
 
   return (
-    <section
-      ref={feature.ref}
-      aria-label="Datenbank-Atlas"
-      className="grid gap-x-10 gap-y-8 @4xl/home:grid-cols-[minmax(0,1fr)_17.5rem]"
-    >
-      <div className="min-w-0">
-        <div className="mb-3 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-          <div className="min-w-0 flex-1">
-            <SchemaStrip connectionId={connection.id} schema={schema} />
-          </div>
-          <div className="relative flex items-center gap-2">
-            {feature.isNew && <NewBadge />}
-            <Search className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" />
-            <Input
-              ref={searchRef}
-              type="search"
-              className="h-8 w-56 rounded-lg pl-8 text-xs"
-              aria-label={`Tabellen in ${schema} finden`}
-              placeholder={
-                caps.schemas
-                  ? `${caps.terms.table} in ${schema} finden…`
-                  : `${caps.terms.table} finden…`
-              }
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape" && query) {
-                  event.preventDefault();
-                  setQuery("");
-                } else if (event.key === "ArrowDown") {
-                  event.preventDefault();
-                  mapRef.current
-                    ?.querySelector<HTMLButtonElement>('[data-atlas-index="0"]')
-                    ?.focus();
-                } else if (event.key === "Enter") {
-                  const exact = atlasTables.find(
-                    (table) => table.name.toLowerCase() === query.trim().toLowerCase(),
-                  );
-                  if (exact) open(exact.schema, exact.name);
-                  else
+    <section ref={feature.ref} aria-label="Datenbank-Atlas">
+      <div className="grid gap-5 @4xl/home:grid-cols-[minmax(0,1fr)_19rem]">
+        <div className="min-w-0">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <SchemaPills connectionId={connection.id} schema={schema} />
+            <div className="ml-auto flex items-center gap-2">
+              {feature.isNew && <NewBadge />}
+              <SearchPill
+                ref={searchRef}
+                aria-label={`Tabellen in ${schema} finden`}
+                placeholder={`${caps.terms.table} finden`}
+                value={query}
+                onValueChange={setQuery}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowDown") {
+                    event.preventDefault();
                     mapRef.current
                       ?.querySelector<HTMLButtonElement>('[data-atlas-index="0"]')
-                      ?.click();
-                }
-              }}
-            />
+                      ?.focus();
+                  } else if (event.key === "Enter") {
+                    const exact = atlasTables.find(
+                      (table) => table.name.toLowerCase() === query.trim().toLowerCase(),
+                    );
+                    if (exact) open(exact.schema, exact.name);
+                    else
+                      mapRef.current
+                        ?.querySelector<HTMLButtonElement>('[data-atlas-index="0"]')
+                        ?.click();
+                  }
+                }}
+              />
+            </div>
+          </div>
+          <div ref={mapRef} className="h-[clamp(360px,calc(100vh-292px),760px)]">
+            {body}
           </div>
         </div>
-        <div
-          ref={mapRef}
-          className="h-[clamp(320px,calc(100vh-430px),640px)] overflow-hidden rounded-xl p-0.5"
-          style={{ backgroundColor: ATLAS_GROUND }}
-        >
-          {body}
+        <div className="min-w-0 @4xl/home:relative">
+          <ContinueRail
+            connectionId={connection.id}
+            database={database}
+            schema={schema}
+            entries={entries}
+            onSpotlight={(key) =>
+              setFocus((current) => (key ? { key, live: true } : { ...current, live: false }))
+            }
+            onOpen={open}
+          />
         </div>
-        <div className="mt-3">
+      </div>
+      <div className="mt-4 min-h-[4.5rem]">
+        {focused ? (
           <AtlasLens
             table={focused}
             neighbors={neighbors}
-            metric={summary.metric}
-            sizesPending={map.isPending}
-            notice={map.isError ? String(map.error) : (map.data?.warning ?? null)}
-            hidden={summary.hidden}
-            matching={summary.matching}
             showRelations={showRelations && caps.foreign_keys}
             showEr={caps.foreign_keys && !easyMode}
             onWalk={(key) => setFocus({ key, live: false })}
@@ -218,19 +210,19 @@ export function HomeAtlas({ connection }: { connection: SavedConnection }) {
             onQuery={openQuery}
             onClear={() => setFocus({ key: null, live: false })}
           />
-        </div>
-      </div>
-      <div className="@4xl/home:relative @4xl/home:min-h-[22rem]">
-        <ContinueRail
-          connectionId={connection.id}
-          database={database}
-          schema={schema}
-          entries={entries}
-          onSpotlight={(key) =>
-            setFocus((current) => (key ? { key, live: true } : { ...current, live: false }))
-          }
-          onOpen={open}
-        />
+        ) : (
+          <>
+            <InventoryLine database={database} schema={schema} />
+            {hint && (
+              <p
+                title={hint}
+                className="mt-1.5 truncate text-xs text-amber-700 dark:text-amber-400"
+              >
+                {hint}
+              </p>
+            )}
+          </>
+        )}
       </div>
     </section>
   );

@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { measureScenario, reportScenario } from "../scripts/performance-report";
 import {
-  ACTIVITY_POINT_LIMIT,
-  ACTIVITY_RANGE_MS,
+  ACTIVITY_DAYS,
+  DAY_SLOTS,
   RECENT_LIMIT,
   selectActivity,
 } from "../src/features/home/activity";
@@ -24,25 +24,33 @@ function entry(index: number, overrides: Partial<QueryHistoryEntry> = {}): Query
   };
 }
 
-test("Aktivität filtert nach Verbindung und Datenbank und skaliert Punkte in den Zeitraum", () => {
+test("Aktivität filtert nach Verbindung und Datenbank und zählt je Tag und Abschnitt", () => {
+  const midnight = new Date(NOW).setHours(0, 0, 0, 0);
   const history = [
-    entry(1, { durationMs: 1000 }),
+    entry(1, { ranAt: NOW }),
     entry(2, { database: "other" }),
-    entry(4, { durationMs: null, error: "fail" }),
-    entry(5, { ranAt: NOW - ACTIVITY_RANGE_MS - 1 }),
+    entry(4, { ranAt: NOW, error: "fail" }),
+    entry(5, { ranAt: midnight }),
+    entry(7, { ranAt: midnight - 1 }),
+    entry(8, { ranAt: NOW + 60_000 }),
+    entry(10, { ranAt: NOW - 8 * 24 * 60 * 60 * 1000 }),
   ];
   const activity = selectActivity(history, "conn", "db", NOW);
-  expect(activity.recent.map((item) => item.id)).toEqual(["e1", "e4", "e5"]);
-  expect(activity.points.map((point) => point.id)).toEqual(["e1", "e4"]);
-  expect(activity.points[0].y).toBe(1);
-  expect(activity.points[1]).toMatchObject({ y: 0, error: true });
-  for (const point of activity.points) expect(point.x).toBeGreaterThan(0.99);
-  expect(activity.days.length).toBeGreaterThanOrEqual(7);
-  for (const day of activity.days) expect(day.x).toBeGreaterThan(0);
-  expect(selectActivity([], "conn", "db", NOW).points).toEqual([]);
+  expect(activity.recent.map((item) => item.id)).toEqual(["e1", "e4", "e5", "e7", "e8", "e10"]);
+  expect(activity.total).toBe(4);
+  expect(activity.peak).toBe(2);
+  expect(activity.days).toHaveLength(ACTIVITY_DAYS);
+  const today = activity.days[ACTIVITY_DAYS - 1];
+  const yesterday = activity.days[ACTIVITY_DAYS - 2];
+  expect(today.start).toBe(midnight);
+  expect(today.slots[0]).toMatchObject({ count: 1, errors: 0 });
+  expect(today.slots.reduce((sum, slot) => sum + slot.count, 0)).toBe(3);
+  expect(today.slots.reduce((sum, slot) => sum + slot.errors, 0)).toBe(1);
+  expect(yesterday.slots[DAY_SLOTS - 1].count).toBe(1);
+  expect(selectActivity([], "conn", "db", NOW)).toMatchObject({ recent: [], total: 0, peak: 0 });
 });
 
-test("eine volle Historie bleibt bei Punkten und Laufzeit begrenzt", async () => {
+test("eine volle Historie bleibt bei Einträgen und Laufzeit begrenzt", async () => {
   const history = Array.from({ length: 5000 }, (_, index) =>
     entry(index, { ranAt: NOW - index * 20_000 }),
   );
@@ -51,14 +59,14 @@ test("eine volle Historie bleibt bei Punkten und Laufzeit begrenzt", async () =>
     for (let run = 0; run < 20; run++) result = selectActivity(history, "conn", "db", NOW);
   });
   expect(result.recent).toHaveLength(RECENT_LIMIT);
-  expect(result.points).toHaveLength(ACTIVITY_POINT_LIMIT);
-  for (const point of result.points) expect(point.label.length).toBeLessThanOrEqual(140);
+  expect(result.total).toBe(history.filter((item) => item.connectionId === "conn").length);
+  expect(result.days.flatMap((day) => day.slots)).toHaveLength(ACTIVITY_DAYS * DAY_SLOTS);
   expect(timing.p95Ms).toBeLessThan(40);
-  await reportScenario("home-activity-timeline", {
+  await reportScenario("home-activity-week", {
     ...timing,
     historyEntries: history.length,
     runsPerSample: 20,
-    points: result.points.length,
+    counted: result.total,
     recent: result.recent.length,
   });
 });

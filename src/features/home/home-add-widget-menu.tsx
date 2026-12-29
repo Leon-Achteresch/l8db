@@ -59,7 +59,7 @@ export function HomeAddWidgetMenu({ connectionId }: { connectionId: string }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button size="sm">
+        <Button size="sm" className="rounded-full">
           <Plus className="size-3.5" />
           Widget hinzufügen
         </Button>

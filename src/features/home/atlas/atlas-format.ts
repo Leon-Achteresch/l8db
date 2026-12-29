@@ -8,6 +8,10 @@ export function formatRows(rows: number): string {
   return `${rows < 10_000 ? plain.format(rows) : compact.format(rows)} ${rows === 1 ? "Zeile" : "Zeilen"}`;
 }
 
+export function breakableName(name: string): string {
+  return name.replace(/([_.-])(?=.)/g, "$1\u200b");
+}
+
 export function formatLinks(count: number): string {
   return `${plain.format(count)} Fremdschlüssel`;
 }

@@ -1,17 +1,10 @@
-import { Search } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Illustration } from "@/components/illustration";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  ATLAS_TILE_LIMIT,
-  type AtlasNeighbors,
-  type AtlasTable,
-} from "@/features/home/atlas/atlas-layout";
+import type { AtlasNeighbors, AtlasTable } from "@/features/home/atlas/atlas-layout";
 import { type AtlasFocus, AtlasMap } from "@/features/home/atlas/atlas-map";
-import { ATLAS_GROUND, type AtlasMark } from "@/features/home/atlas/atlas-tile";
-import { presence } from "@/lib/motion-presets";
+import type { AtlasMark } from "@/features/home/atlas/atlas-tile";
+import { SearchPill } from "@/features/home/atlas/search-pill";
 
 const NO_NEIGHBORS: AtlasNeighbors = { outgoing: [], incoming: [] };
 const NO_MARKS = new Map<string, AtlasMark>();
@@ -30,13 +23,14 @@ export function BaasHomeAtlas({
   const [query, setQuery] = useState("");
   const [focus, setFocus] = useState<AtlasFocus>({ key: null, live: false });
   const needle = query.trim().toLowerCase();
-  const matching = useMemo(
-    () => (tables ?? []).filter((table) => table.name.toLowerCase().includes(needle)).length,
+  const searchRef = useRef<HTMLInputElement>(null);
+  const first = useMemo(
+    () => tables?.find((table) => table.name.toLowerCase().includes(needle)),
     [tables, needle],
   );
 
   const body = pending ? (
-    <div aria-busy="true" className="grid h-full grid-cols-6 grid-rows-4 gap-[3px]">
+    <div aria-busy="true" className="grid h-full grid-cols-6 grid-rows-4 gap-1">
       {[
         "col-span-3 row-span-3",
         "col-span-2 row-span-2",
@@ -44,21 +38,24 @@ export function BaasHomeAtlas({
         "col-span-2",
         "col-span-1",
       ].map((span) => (
-        <Skeleton key={span} className={`rounded-[3px] ${span}`} />
+        <Skeleton key={span} className={`rounded-xl ${span}`} />
       ))}
     </div>
   ) : error ? (
-    <p role="alert" className="grid h-full place-content-center p-6 text-xs text-destructive">
+    <p
+      role="alert"
+      className="grid h-full place-content-center rounded-2xl bg-muted/50 p-6 text-xs text-destructive"
+    >
       {String(error)}
     </p>
   ) : !tables?.length ? (
-    <div className="grid h-full place-content-center gap-3 p-6 text-center">
+    <div className="grid h-full place-content-center gap-3 rounded-2xl bg-muted/50 p-6 text-center">
       <Illustration name="empty" className="mx-auto w-36" />
       <p className="text-sm text-muted-foreground">Noch keine Tabellen.</p>
     </div>
-  ) : matching === 0 ? (
-    <div className="grid h-full place-content-center p-6 text-center text-sm text-muted-foreground">
-      Keine Tabelle passt zu „{query.trim()}“.
+  ) : !first ? (
+    <div className="grid h-full place-content-center rounded-2xl bg-muted/50 p-6 text-center text-[13px] text-muted-foreground">
+      Kein Treffer für „{query.trim()}“
     </div>
   ) : (
     <AtlasMap
@@ -69,52 +66,28 @@ export function BaasHomeAtlas({
       marks={NO_MARKS}
       onFocus={setFocus}
       onOpen={onOpen}
+      onMore={() => searchRef.current?.focus()}
     />
   );
 
   return (
     <section aria-label="Tabellen-Atlas">
-      <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
-        <h2 className="eyebrow">Tabellen</h2>
-        <div className="relative flex items-center">
-          <Search className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" />
-          <Input
-            type="search"
-            className="h-8 w-56 rounded-lg pl-8 text-xs"
-            aria-label="Tabelle finden"
-            placeholder="Tabelle finden…"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape" && query) {
-                event.preventDefault();
-                setQuery("");
-              } else if (event.key === "Enter") {
-                const exact = tables?.find((table) => table.name.toLowerCase() === needle);
-                const first = tables?.find((table) => table.name.toLowerCase().includes(needle));
-                if (exact ?? first) onOpen((exact ?? first) as AtlasTable);
-              }
-            }}
-          />
-        </div>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-[13px] font-medium">Tabellen</h2>
+        <SearchPill
+          ref={searchRef}
+          aria-label="Tabelle finden"
+          placeholder="Tabelle finden"
+          value={query}
+          onValueChange={setQuery}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter") return;
+            const hit = tables?.find((table) => table.name.toLowerCase() === needle) ?? first;
+            if (hit) onOpen(hit);
+          }}
+        />
       </div>
-      <div
-        className="h-[clamp(280px,calc(100vh-460px),560px)] overflow-hidden rounded-xl p-0.5"
-        style={{ backgroundColor: ATLAS_GROUND }}
-      >
-        {body}
-      </div>
-      <AnimatePresence initial={false}>
-        {matching > ATLAS_TILE_LIMIT && (
-          <motion.p
-            key="presence"
-            {...presence("rise")}
-            className="mt-2 text-xs text-muted-foreground"
-          >
-            {matching - ATLAS_TILE_LIMIT} weitere über die Suche
-          </motion.p>
-        )}
-      </AnimatePresence>
+      <div className="h-[clamp(280px,calc(100vh-460px),560px)]">{body}</div>
     </section>
   );
 }

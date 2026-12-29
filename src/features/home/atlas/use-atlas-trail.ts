@@ -4,7 +4,7 @@ import { useTableTabs } from "@/lib/table-tabs";
 import { atlasKey } from "./atlas-layout";
 import type { AtlasMark } from "./atlas-tile";
 
-export const TRAIL_LIMIT = 8;
+export const TRAIL_LIMIT = 6;
 
 export interface TrailEntry {
   key: string;

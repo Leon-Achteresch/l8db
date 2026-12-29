@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, SquareTerminal, Star, Table2, Workflow, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, SquareTerminal, Table2, Workflow, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
 import { IconButton } from "@/components/icon-button";
@@ -7,23 +7,13 @@ import { Button } from "@/components/ui/button";
 import { appear, presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
 import { describeAtlasTable } from "./atlas-format";
-import {
-  type AtlasMetric,
-  type AtlasNeighbors,
-  type AtlasTable,
-  splitAtlasKey,
-} from "./atlas-layout";
+import { type AtlasNeighbors, type AtlasTable, splitAtlasKey } from "./atlas-layout";
 
 const CHIP_LIMIT = 4;
 
 interface AtlasLensProps {
-  table: AtlasTable | null;
+  table: AtlasTable;
   neighbors: AtlasNeighbors;
-  metric: AtlasMetric;
-  sizesPending: boolean;
-  notice: string | null;
-  hidden: number;
-  matching: number;
   showRelations: boolean;
   showEr: boolean;
   onWalk: (key: string) => void;
@@ -35,11 +25,6 @@ interface AtlasLensProps {
 export function AtlasLens({
   table,
   neighbors,
-  metric,
-  sizesPending,
-  notice,
-  hidden,
-  matching,
   showRelations,
   showEr,
   onWalk,
@@ -47,58 +32,6 @@ export function AtlasLens({
   onQuery,
   onClear,
 }: AtlasLensProps) {
-  if (!table)
-    return (
-      <p className="flex h-[4.5rem] flex-wrap content-start items-center gap-x-4 gap-y-1 overflow-hidden text-[11px] text-muted-foreground">
-        <span>
-          {sizesPending
-            ? "Größen werden geladen"
-            : metric === "bytes"
-              ? "Fläche zeigt den Speicher, logarithmisch skaliert"
-              : metric === "rows"
-                ? "Fläche zeigt die geschätzten Zeilen, logarithmisch skaliert"
-                : metric === "links"
-                  ? "Keine Größen lesbar (Statistiken oder Leserechte fehlen), Fläche zeigt die Fremdschlüssel"
-                  : "Keine Größen lesbar (Statistiken oder Leserechte fehlen), alle Tabellen sind gleich groß"}
-        </span>
-        <AnimatePresence initial={false}>
-          {notice && (
-            <motion.span
-              key="presence"
-              {...presence("fade")}
-              title={notice}
-              className="max-w-full truncate text-amber-600 dark:text-amber-400"
-            >
-              Katalog nur teilweise lesbar: {notice}
-            </motion.span>
-          )}
-        </AnimatePresence>
-        <span className="flex items-center gap-1.5">
-          <span className="size-1.5 rounded-full bg-primary" /> geöffnet
-        </span>
-        <span className="flex items-center gap-1.5">
-          <Star className="size-2.5 fill-current text-primary" /> Favorit
-        </span>
-        <AnimatePresence initial={false}>
-          {hidden > 0 && (
-            <motion.span key="presence" {...presence("fade")}>
-              {metric === "bytes" || metric === "rows"
-                ? `Zeigt die ${matching - hidden} größten`
-                : `Zeigt ${matching - hidden}`}{" "}
-              von {matching.toLocaleString("de-DE")} Tabellen, die Suche grenzt ein
-            </motion.span>
-          )}
-        </AnimatePresence>
-        <AnimatePresence initial={false}>
-          {showRelations && (
-            <motion.span key="presence" {...presence("fade")}>
-              Fahre über eine Tabelle, um ihre Beziehungen zu sehen
-            </motion.span>
-          )}
-        </AnimatePresence>
-      </p>
-    );
-
   const { outgoing, incoming } = neighbors;
   const facts = describeAtlasTable(table);
 
@@ -113,7 +46,7 @@ export function AtlasLens({
             type="button"
             onClick={() => (foreign ? onOpen(schema, name) : onWalk(key))}
             title={foreign ? `${schema}.${name} öffnen` : `Zu ${name} springen`}
-            className="max-w-48 truncate rounded-md px-1.5 py-0.5 font-mono text-[11px] text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
+            className="max-w-48 truncate rounded-full px-2 py-0.5 text-xs text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
           >
             {foreign ? `${schema}.${name}` : name}
           </button>
@@ -153,9 +86,7 @@ export function AtlasLens({
     <div className="flex h-[4.5rem] items-start justify-between gap-x-6 overflow-hidden">
       <div className="min-w-0 flex-1">
         <p className="flex min-w-0 items-baseline gap-3">
-          <span className="max-w-[60%] shrink-0 truncate font-mono text-sm font-semibold">
-            {table.name}
-          </span>
+          <span className="max-w-[60%] shrink-0 truncate text-sm font-semibold">{table.name}</span>
           <AnimatePresence initial={false}>
             {facts && (
               <motion.span
@@ -202,16 +133,26 @@ export function AtlasLens({
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
-        <Button size="sm" variant="outline" onClick={() => onOpen(table.schema, table.name)}>
+        <Button
+          size="sm"
+          variant="secondary"
+          className="rounded-full"
+          onClick={() => onOpen(table.schema, table.name)}
+        >
           <Table2 className="size-3.5" />
           Öffnen
         </Button>
-        <Button size="sm" variant="ghost" onClick={() => onQuery(table.schema, table.name)}>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="rounded-full"
+          onClick={() => onQuery(table.schema, table.name)}
+        >
           <SquareTerminal className="size-3.5" />
           Abfrage
         </Button>
         {showEr && (
-          <Button size="sm" variant="ghost" asChild>
+          <Button size="sm" variant="ghost" className="rounded-full" asChild>
             <Link
               to="/er-diagram"
               search={{ focusSchema: table.schema, focusTable: table.name }}
@@ -222,7 +163,13 @@ export function AtlasLens({
             </Link>
           </Button>
         )}
-        <IconButton variant="ghost" size="icon-sm" aria-label="Auswahl aufheben" onClick={onClear}>
+        <IconButton
+          variant="ghost"
+          size="icon-sm"
+          className="rounded-full"
+          aria-label="Auswahl aufheben"
+          onClick={onClear}
+        >
           <X />
         </IconButton>
       </div>

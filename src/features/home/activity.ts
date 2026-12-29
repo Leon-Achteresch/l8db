@@ -1,24 +1,29 @@
 import type { QueryHistoryEntry } from "@/lib/query-history";
 
-export const ACTIVITY_RANGE_MS = 7 * 24 * 60 * 60 * 1000;
-export const ACTIVITY_POINT_LIMIT = 400;
+export const ACTIVITY_DAYS = 7;
+export const DAY_SLOTS = 6;
 export const RECENT_LIMIT = 20;
 
-const msFormatter = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 0 });
+const SLOT_MS = (24 * 60 * 60 * 1000) / DAY_SLOTS;
 const weekdayFormatter = new Intl.DateTimeFormat("de-DE", { weekday: "short" });
 
-export interface ActivityPoint {
-  id: string;
-  x: number;
-  y: number;
-  error: boolean;
+export interface ActivitySlot {
+  start: number;
+  count: number;
+  errors: number;
+}
+
+export interface ActivityDay {
+  start: number;
   label: string;
+  slots: ActivitySlot[];
 }
 
 export interface Activity {
   recent: QueryHistoryEntry[];
-  points: ActivityPoint[];
-  days: { x: number; label: string }[];
+  days: ActivityDay[];
+  total: number;
+  peak: number;
 }
 
 export function selectActivity(
@@ -27,38 +32,38 @@ export function selectActivity(
   database: string | null,
   now: number,
 ): Activity {
-  const cutoff = now - ACTIVITY_RANGE_MS;
+  const days = Array.from({ length: ACTIVITY_DAYS }, (_, index): ActivityDay => {
+    const date = new Date(now);
+    date.setHours(0, 0, 0, 0);
+    date.setDate(date.getDate() - (ACTIVITY_DAYS - 1 - index));
+    const start = date.getTime();
+    return {
+      start,
+      label: weekdayFormatter.format(date),
+      slots: Array.from({ length: DAY_SLOTS }, (_, slot) => ({
+        start: start + slot * SLOT_MS,
+        count: 0,
+        errors: 0,
+      })),
+    };
+  });
+  const cutoff = days[0].start;
   const recent: QueryHistoryEntry[] = [];
-  const timed: QueryHistoryEntry[] = [];
+  let total = 0;
+  let peak = 0;
   for (const entry of history) {
     if (entry.connectionId !== connectionId || entry.database !== database) continue;
-    const inRange = entry.ranAt >= cutoff && entry.ranAt <= now;
     if (recent.length < RECENT_LIMIT) recent.push(entry);
-    if (inRange && timed.length < ACTIVITY_POINT_LIMIT) timed.push(entry);
-    if (
-      recent.length === RECENT_LIMIT &&
-      (entry.ranAt < cutoff || timed.length === ACTIVITY_POINT_LIMIT)
-    )
-      break;
+    else if (entry.ranAt < cutoff) break;
+    if (entry.ranAt < cutoff || entry.ranAt > now) continue;
+    let day = days.length - 1;
+    while (entry.ranAt < days[day].start) day--;
+    const { start, slots } = days[day];
+    const slot = slots[Math.min(DAY_SLOTS - 1, Math.floor((entry.ranAt - start) / SLOT_MS))];
+    slot.count++;
+    if (entry.error) slot.errors++;
+    total++;
+    peak = Math.max(peak, slot.count);
   }
-  const slowest = Math.max(1, ...timed.map((entry) => entry.durationMs ?? 0));
-  const scale = Math.log1p(slowest);
-  const points = timed.map((entry) => ({
-    id: entry.id,
-    x: 1 - (now - entry.ranAt) / ACTIVITY_RANGE_MS,
-    y: Math.log1p(Math.max(0, entry.durationMs ?? 0)) / scale,
-    error: Boolean(entry.error),
-    label: `${entry.durationMs == null || !Number.isFinite(entry.durationMs) ? "—" : `${msFormatter.format(entry.durationMs)} ms`} · ${entry.sql.slice(0, 120)}`,
-  }));
-  const days: Activity["days"] = [];
-  const date = new Date(now);
-  date.setHours(0, 0, 0, 0);
-  while (date.getTime() > cutoff) {
-    days.push({
-      x: 1 - (now - date.getTime()) / ACTIVITY_RANGE_MS,
-      label: weekdayFormatter.format(date),
-    });
-    date.setDate(date.getDate() - 1);
-  }
-  return { recent, points, days };
+  return { recent, days, total, peak };
 }
