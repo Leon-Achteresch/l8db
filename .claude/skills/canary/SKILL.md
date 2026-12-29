@@ -47,6 +47,15 @@ Grundregeln:
    gh pr create --base canary --head development --title "canary: vX.Y.Z-canary.N" --body "CodeRabbit-Review vor dem Canary-Push."
    ```
    - Gibt es den PR schon, ihn wiederverwenden. Neue Commits reviewt CodeRabbit von selbst (`.coderabbit.yaml`); startet nach einigen Minuten nichts, den Review per Kommentar `@coderabbitai review` anstoßen.
+   - CodeRabbit reviewt kostenlos höchstens 100 Dateien pro PR. Meldet es „Too many files“, das Review an Zwischen-Commits teilen. Diese Schleife nennt die Schnitte:
+     ```bash
+     base=origin/canary; prev=
+     for c in $(git rev-list --reverse --first-parent origin/canary..origin/development); do
+       if [ -n "$prev" ] && [ "$(git diff --name-only $base...$c | wc -l)" -gt 100 ]; then echo "$prev"; base=$prev; fi
+       prev=$c
+     done
+     ```
+     Je Schnitt einen Branch pushen (`git push origin <commit>:refs/heads/review/canary-1`, dann `-2` …) und PRs als Kette öffnen: `review/canary-1` → `canary`, `review/canary-2` → `review/canary-1`, zuletzt `development` → letzter Review-Branch. Der PR `development` → `canary` bleibt offen. Ein einzelner Commit mit über 100 Dateien lässt sich so nicht prüfen: dem Nutzer melden. Die Review-PRs nie mergen und nach Schritt 6 ihre Branches löschen (`git push origin --delete review/canary-1`).
    - Auf den Status-Check `CodeRabbit` warten (in T3 Code mit `watch_pull_request`, sonst `gh pr checks <nr> --watch`). Er wird auch grün, wenn das Review übersprungen wurde oder das Limit erreicht ist: Im Kommentar von CodeRabbit prüfen, dass der aktuelle Commit wirklich reviewt wurde. Danach die Review-Kommentare lesen: `gh api repos/{owner}/{repo}/pulls/<nr>/comments` und `gh pr view <nr> --comments`.
    - Jedes Finding im Code prüfen. Berechtigte Findings normal auf `development` beheben und `/canary` neu starten. Den Rest mit einem Satz Begründung verwerfen.
    - Den PR nie über GitHub mergen. Der Fast-Forward-Push in Schritt 6 schließt ihn automatisch als gemergt.

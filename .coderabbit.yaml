@@ -2,6 +2,7 @@ reviews:
   auto_review:
     base_branches:
       - ^canary$
+      - ^review/
   path_filters:
     - "!src/routeTree.gen.ts"
     - "!src-tauri/src/db/transfer_native.js"
