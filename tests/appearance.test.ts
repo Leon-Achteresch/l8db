@@ -28,7 +28,7 @@ describe("stored appearance settings", () => {
   });
 });
 
-describe("onboarding appearance steps", () => {
+describe("appearance defaults", () => {
   test("table and layout defaults are separate and together match the full reset", () => {
     const table = Object.keys(TABLE_APPEARANCE_DEFAULTS);
     const layout = Object.keys(LAYOUT_APPEARANCE_DEFAULTS);

@@ -128,7 +128,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     id: "onboarding",
     tabId: "general",
     title: "Onboarding",
-    description: "Intro, Theme- und Moduswahl vom ersten Start.",
+    description: "Arbeitsweise, Aussehen, KI, Datenschutz und erste Verbindung.",
     keywords: [],
   },
   {

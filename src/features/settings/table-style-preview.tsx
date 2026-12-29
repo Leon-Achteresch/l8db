@@ -53,7 +53,7 @@ const ACTIVE_COLUMN = "status";
 const TABLE_STYLE_PREVIEW_WIDTH = 330;
 const TABLE_STYLE_PREVIEW_HEIGHT = 198;
 
-export function TableStylePreview({ style }: { style: TableStyle }) {
+export function TableStylePreview({ style, bare = false }: { style: TableStyle; bare?: boolean }) {
   const frameRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
   useLayoutEffect(() => {
@@ -112,12 +112,14 @@ export function TableStylePreview({ style }: { style: TableStyle }) {
           transform: `scale(${scale})`,
         }}
       >
-        <div className="flex h-3.5 shrink-0 items-center gap-1 border-b border-border/70 bg-card px-1.5">
-          <span className="size-1 rounded-full bg-rose-400/80" />
-          <span className="size-1 rounded-full bg-amber-400/80" />
-          <span className="size-1 rounded-full bg-emerald-400/80" />
-          <span className="ml-1 font-sans text-[7px] text-muted-foreground">public.orders</span>
-        </div>
+        {!bare && (
+          <div className="flex h-3.5 shrink-0 items-center gap-1 border-b border-border/70 bg-card px-1.5">
+            <span className="size-1 rounded-full bg-rose-400/80" />
+            <span className="size-1 rounded-full bg-amber-400/80" />
+            <span className="size-1 rounded-full bg-emerald-400/80" />
+            <span className="ml-1 font-sans text-[7px] text-muted-foreground">public.orders</span>
+          </div>
+        )}
         <div
           className="grid min-h-0 flex-1"
           style={{ gridTemplateColumns: `14px ${WIDTHS[style]}` }}

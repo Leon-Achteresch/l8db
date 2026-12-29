@@ -2,22 +2,20 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { readTextFile } from "@tauri-apps/plugin-fs";
 import { FileDown } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { SegmentedControl } from "@/components/motion/segmented-control";
 import { Button } from "@/components/ui/button";
 import { ExternalImportPanel } from "@/features/connections/connection-import/external-import-panel";
 import { setMigrationDropHandler } from "@/lib/migration/drop-target";
-import { MIGRATION_TOOLS, type MigrationTool, migrationTool } from "@/lib/migration/tools";
+import { type MigrationTool, migrationTool } from "@/lib/migration/tools";
 import { MigrationPage } from "./migration-page";
 
 interface Props {
   tool: MigrationTool;
-  onToolChange?: (tool: MigrationTool) => void;
   onText: (text: string) => Promise<void>;
   onExternalClose: () => void;
-  onSkip?: () => void;
+  onBack?: () => void;
 }
 
-export function MigrationStart({ tool, onToolChange, onText, onExternalClose, onSkip }: Props) {
+export function MigrationStart({ tool, onText, onExternalClose, onBack }: Props) {
   const [error, setError] = useState<string | null>(null);
   const { label, steps, extension } = migrationTool(tool);
 
@@ -49,28 +47,15 @@ export function MigrationStart({ tool, onToolChange, onText, onExternalClose, on
 
   return (
     <MigrationPage
-      title={onToolChange ? "Womit arbeitest du bisher?" : `Umzug von ${label}`}
+      title={`Umzug von ${label}`}
       footer={
-        onSkip && (
-          <Button variant="ghost" className="ml-auto" onClick={onSkip}>
-            Ohne Import starten
+        onBack && (
+          <Button variant="ghost" onClick={onBack}>
+            Zurück
           </Button>
         )
       }
     >
-      {onToolChange && (
-        <div className="mb-8">
-          <SegmentedControl
-            label="Bisheriges Werkzeug"
-            value={tool}
-            options={MIGRATION_TOOLS}
-            onChange={(next) => {
-              setError(null);
-              onToolChange(next);
-            }}
-          />
-        </div>
-      )}
       {steps ? (
         <div className="grid items-stretch gap-8 @min-[36rem]:grid-cols-2">
           <ol className="space-y-5 py-2">

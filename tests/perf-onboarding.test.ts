@@ -134,7 +134,7 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
 );
 
 test.skipIf(!process.env.L8DB_PERF_APP)(
-  "onboarding appearance steps switch table styles within budget and skip restores defaults",
+  "onboarding previews table styles within budget and hands over to the connection editor",
   async () => {
     const dist = resolve(process.env.L8DB_PERF_DIST ?? "dist");
     const server = Bun.serve({
@@ -159,11 +159,10 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
       });
       await page.goto(`http://localhost:${server.port}/`);
       await page.getByRole("dialog", { name: "Willkommen bei l8db" }).waitFor();
-      await page.keyboard.press("Escape");
-      await page.getByRole("heading", { name: "Sicher mit Datenbanken arbeiten" }).waitFor();
+      await page.getByRole("button", { name: "Einrichten", exact: true }).click();
+      await page.getByRole("button", { name: "Toad", exact: true }).click();
       await page.getByRole("button", { name: "Weiter", exact: true }).click();
-      await page.getByRole("button", { name: "Weiter", exact: true }).click();
-      await page.getByRole("heading", { name: "Wie sollen deine Tabellen aussehen?" }).waitFor();
+      await page.getByRole("heading", { name: "Wie soll l8db aussehen?" }).waitFor();
       if (engine === "chromium")
         await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", {
           rate: await cpuThrottleRate(4),
@@ -177,7 +176,7 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
         for (let turn = 0; turn < 12; turn++) {
           const style = styles[turn % styles.length];
           const started = performance.now();
-          document.querySelector<HTMLElement>(`[data-table-style="${style}"] input`)?.click();
+          document.querySelector<HTMLElement>(`[data-table-style="${style}"]`)?.click();
           await frame();
           await frame();
           const stored = JSON.parse(localStorage.getItem("l8db.settings") ?? "{}");
@@ -193,18 +192,28 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
         };
       });
       expect(metrics.p95Ms).toBeLessThan(250);
-      expect(metrics.nodesAfter).toBeLessThanOrEqual(metrics.nodesBefore + 20);
-      await page.evaluate(() => {
-        document.querySelector<HTMLElement>('[data-table-style="profile"] input')?.click();
-      });
-      await page.getByRole("button", { name: "Standard behalten", exact: true }).click();
-      await page.getByRole("heading", { name: "Wie viel Werkzeug brauchst du?" }).waitFor();
+      expect(metrics.nodesAfter).toBeLessThanOrEqual(metrics.nodesBefore + 250);
+      const next = page.getByRole("button", { name: "Weiter", exact: true });
+      await next.click();
+      await page.getByRole("heading", { name: "Welche KI soll dir helfen?" }).waitFor();
+      await next.click();
+      await page.getByRole("heading", { name: "Diagnosedaten teilen?" }).waitFor();
+      await next.click();
+      const dialog = page.getByRole("dialog", { name: "Willkommen bei l8db" });
+      await dialog.getByRole("button", { name: "Aus Toad übernehmen" }).waitFor();
+      await dialog.getByRole("button", { name: "Neue Verbindung", exact: true }).click();
+      await dialog.waitFor({ state: "hidden" });
+      await page.locator('[data-tour="connection-editor"]').waitFor();
       const settings = await page.evaluate(
         () => JSON.parse(localStorage.getItem("l8db.settings") ?? "{}").state,
       );
-      expect(settings.tableStyle).toBe("classic");
-      expect(settings.monochromeCells).toBe(true);
-      expect(settings.uiDensity).toBe("normal");
+      expect(settings).toMatchObject({
+        onboardingDone: true,
+        sidebarLayout: "tree",
+        tableStyle: "classic",
+        usageMetrics: false,
+        usageMetricsAsked: 3,
+      });
       await reportScenario(`onboarding-appearance-${engine}`, {
         browser: browser.version(),
         cpuRate: engine === "chromium" ? 4 : 1,

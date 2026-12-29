@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, Upload } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PresenceButton } from "@/components/motion/presence-button";
 import { NewBadge } from "@/components/new-badge";
@@ -12,6 +12,7 @@ import { useBaasConnections } from "@/features/baas/use-baas-connections";
 import { disconnectActiveConnection } from "@/features/connections/disconnect-button";
 import { groupKey, type HostGroupRule, type ServerGroup } from "@/lib/connection-groups";
 import { type SavedConnection, useConnectionsStore } from "@/lib/connections";
+import { useConnectionsRequest } from "@/lib/connections-request";
 import { openAppWindow } from "@/lib/db";
 import { appear, presence } from "@/lib/motion-presets";
 import { useHasNewFeatures } from "@/lib/new-features";
@@ -143,6 +144,16 @@ export function ConnectionsView() {
     setTemplate(from);
     setEditorId(id);
   }
+
+  const request = useConnectionsRequest((state) => state.request);
+  useEffect(() => {
+    if (!request) return;
+    useConnectionsRequest.setState({ request: null });
+    if (request.action === "import") return setImportOpen(true);
+    setTemplate(null);
+    setEditorId("new");
+    setInitialUrl(request.url);
+  }, [request]);
 
   function renderCard(connection: SavedConnection) {
     return (

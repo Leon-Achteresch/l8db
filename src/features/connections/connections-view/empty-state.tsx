@@ -1,15 +1,10 @@
 import { useNavigate } from "@tanstack/react-router";
-import { open } from "@tauri-apps/plugin-dialog";
 import { BookOpen, FolderOpen, Keyboard, Link2, Plus, Route, Upload } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
-import { toast } from "sonner";
 import { AppLogo } from "@/components/app-logo";
 import { Illustration } from "@/components/illustration";
+import { useOpenDatabaseFile } from "@/features/connections/use-open-database-file";
 import { pasteText } from "@/lib/clipboard";
-import { DUCKDB_FILE_EXTENSIONS } from "@/lib/connection-url/constants";
-import { resolveOpenFiles } from "@/lib/db";
-import { runOpenFileActions } from "@/lib/file-open";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { emitHotkeyAction } from "@/lib/hotkeys";
 import { presence } from "@/lib/motion-presets";
@@ -29,43 +24,10 @@ export function ConnectionsEmptyState({
   onPasteUrl: (url: string) => void;
 }) {
   const navigate = useNavigate();
-  const [openingFile, setOpeningFile] = useState(false);
+  const { opening: openingFile, openFile } = useOpenDatabaseFile();
   const recent = useNotebookStore((state) => state.recent);
   const { ref } = useNewFeatureVisibility<HTMLElement>("connections.welcome");
   const importIsNew = useHasNewFeatures("connections.import");
-
-  async function openFile() {
-    if (openingFile) return;
-    setOpeningFile(true);
-    try {
-      const path = await open({
-        multiple: false,
-        directory: false,
-        filters: [
-          {
-            name: "Datenbanken und Dateien",
-            extensions: [
-              "db",
-              "sqlite",
-              "sqlite3",
-              "db3",
-              ...DUCKDB_FILE_EXTENSIONS,
-              "sql",
-              "l8nb",
-            ],
-          },
-        ],
-      });
-      if (typeof path !== "string") return;
-      const target = await runOpenFileActions(await resolveOpenFiles([path]));
-      if (target?.to === "/query/$id") await navigate({ to: target.to, params: { id: target.id } });
-      else if (target) await navigate({ to: target.to });
-    } catch {
-      toast.error("Datei konnte nicht geöffnet werden.");
-    } finally {
-      setOpeningFile(false);
-    }
-  }
 
   async function openRecent(path: string) {
     const { openNotebook } = await import("@/lib/notebook/actions");

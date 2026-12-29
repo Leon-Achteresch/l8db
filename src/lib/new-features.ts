@@ -270,7 +270,6 @@ export const NEW_FEATURES = {
   "query.analysis.index-advisor": "0.7.0",
   "query.analysis.plan-text": "0.16.0",
   "debugger.set-value": "0.16.0",
-  "onboarding.drivers": "0.7.0",
   "settings.about.crash-reports": "0.7.0",
   "settings.about.usage-metrics": "0.7.0",
   "settings.about.open-source-licenses": "0.8.0",

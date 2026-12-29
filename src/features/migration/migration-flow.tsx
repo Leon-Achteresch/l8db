@@ -2,7 +2,6 @@ import { useMemo, useRef, useState } from "react";
 import { toExportedConnection } from "@/lib/connection-export";
 import { useConnectionsStore } from "@/lib/connections";
 import { oracleTnsFiles, type TnsFile } from "@/lib/db";
-import { useHotkeysStore } from "@/lib/hotkeys";
 import {
   type AddressState,
   aliasKey,
@@ -28,9 +27,9 @@ import { MigrationStart } from "./migration-start";
 import { oracleClientReady, useOracleClient } from "./use-oracle-client";
 
 interface Props {
-  tool?: MigrationTool;
-  applyKeys?: boolean;
+  tool: MigrationTool;
   continueLabel: string;
+  onBack?: () => void;
   onFinish: (connectionId: string | null) => void;
 }
 
@@ -38,9 +37,7 @@ type Page = "start" | "addresses" | "production" | "done";
 
 const NOTHING: MigrationExport = { entries: [], known: 0, errors: [] };
 
-export function MigrationFlow({ tool: fixedTool, applyKeys, continueLabel, onFinish }: Props) {
-  const [pickedTool, setPickedTool] = useState<MigrationTool>("toad");
-  const tool = fixedTool ?? pickedTool;
+export function MigrationFlow({ tool, continueLabel, onBack, onFinish }: Props) {
   const [page, setPage] = useState<Page>("start");
   const [data, setData] = useState<MigrationExport>(NOTHING);
   const [files, setFiles] = useState<TnsFile[]>([]);
@@ -48,7 +45,9 @@ export function MigrationFlow({ tool: fixedTool, applyKeys, continueLabel, onFin
   const [production, setProduction] = useState<Set<string>>(new Set());
   const [attempt, setAttempt] = useState(0);
   const external = !migrationTool(tool).steps;
-  const before = useRef<Set<string>>(new Set());
+  const [before] = useState(
+    () => new Set(useConnectionsStore.getState().connections.map(({ id }) => id)),
+  );
   const suggested = useRef<Set<string>>(new Set());
   const client = useOracleClient();
   const { entries } = data;
@@ -56,11 +55,6 @@ export function MigrationFlow({ tool: fixedTool, applyKeys, continueLabel, onFin
     () => [...new Set(entries.flatMap(({ alias }) => (alias ? [alias] : [])))],
     [entries],
   );
-
-  const chooseTool = (next: MigrationTool) => {
-    before.current = new Set(useConnectionsStore.getState().connections.map(({ id }) => id));
-    setPickedTool(next);
-  };
 
   const readText = async (text: string) => {
     const next = readMigrationExport(text, useConnectionsStore.getState().connections);
@@ -86,9 +80,7 @@ export function MigrationFlow({ tool: fixedTool, applyKeys, continueLabel, onFin
   };
 
   const closeExternal = () => {
-    const added = useConnectionsStore
-      .getState()
-      .connections.filter(({ id }) => !before.current.has(id));
+    const added = useConnectionsStore.getState().connections.filter(({ id }) => !before.has(id));
     if (!added.length) return setAttempt((count) => count + 1);
     const next = added.map((connection) => migrationEntry(toExportedConnection(connection)));
     setData({ ...NOTHING, entries: next });
@@ -106,8 +98,6 @@ export function MigrationFlow({ tool: fixedTool, applyKeys, continueLabel, onFin
   const confirm = () => {
     if (external) markProduction(production);
     else saveMigration(entries, addresses, production);
-    const { keys } = migrationTool(tool);
-    if (applyKeys && keys) useHotkeysStore.getState().applyProfile(keys);
     setPage("done");
   };
 
@@ -116,10 +106,9 @@ export function MigrationFlow({ tool: fixedTool, applyKeys, continueLabel, onFin
       <MigrationStart
         key={attempt}
         tool={tool}
-        onToolChange={fixedTool ? undefined : chooseTool}
         onText={readText}
         onExternalClose={closeExternal}
-        onSkip={fixedTool ? undefined : () => onFinish(null)}
+        onBack={onBack}
       />
     );
   if (page === "addresses")
