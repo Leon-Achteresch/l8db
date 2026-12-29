@@ -99,6 +99,19 @@ test.skipIf(!url)(
 
       await openDialog(page);
       expect(await share.getAttribute("aria-pressed")).toBe("true");
+      await page.getByLabel("Host-Muster").fill("db-shop*,db-lab");
+      await share.click();
+      await page.getByRole("button", { name: "Speichern", exact: true }).click();
+      await page.getByRole("dialog").waitFor({ state: "detached" });
+      expect((await puts(page)).at(-1)).toEqual({
+        server: "https://l8db.example.com",
+        rules: [],
+        rev: 1,
+      });
+      await openDialog(page);
+      expect(await share.getAttribute("aria-pressed")).toBe("false");
+      expect(await page.getByLabel("Host-Muster").inputValue()).toBe("db-shop*,db-lab");
+      await share.click();
       await page.evaluate(() => {
         (window as unknown as { teamRules: { conflict: boolean } }).teamRules.conflict = true;
       });

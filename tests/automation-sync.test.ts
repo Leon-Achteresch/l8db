@@ -267,11 +267,12 @@ describe("initAutomationSync", () => {
 
   test("Eine neue Host-Regel mit Umgebung wird gespiegelt", async () => {
     const before = syncCalls.length;
-    useConnectionsStore.setState({
-      hostGroupRules: [
-        { id: "r1", name: "Alle", pattern: "*", environment: "production", team: true },
-      ],
-    });
+    for (const environment of ["test", "staging", "production"] as const)
+      useConnectionsStore.setState({
+        hostGroupRules: [{ id: "r1", name: "Alle", pattern: "*", environment, team: true }],
+      });
+    await wait(AUTOMATION_SYNC_DEBOUNCE_MS + 100);
+    expect(syncCalls.length).toBe(before + 1);
     await wait(AUTOMATION_SYNC_DEBOUNCE_MS + 100);
     expect(syncCalls.length).toBe(before + 1);
     expect((syncCalls.at(-1) as { environment: string }[])[0].environment).toBe("production");

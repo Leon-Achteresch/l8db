@@ -1259,10 +1259,12 @@ async fn e2e_against_a_real_team_server() {
     };
     let saved = save(shared.clone(), known).await["rev"].as_i64().unwrap();
     let third = pull_with(Ok(Some(base.clone())), &cache, true).await;
+    let stale = save(json!([]), known).await;
+    let restored = save(second.host_groups["rules"].clone(), saved).await;
     assert_eq!(third.host_groups, json!({"rev": saved, "rules": shared}));
     assert_eq!(third.connections, first.connections);
-    assert_eq!(save(json!([]), known).await, json!({"conflict": saved}));
-    save(second.host_groups["rules"].clone(), saved).await;
+    assert_eq!(stale, json!({"conflict": saved}));
+    assert!(restored["rev"].is_i64());
     println!("e2e host groups: shared in rev {saved}, stale write refused with 409");
     let audit = get(audit_path(None)).await.unwrap();
     let users = get("api/users".into()).await.unwrap();

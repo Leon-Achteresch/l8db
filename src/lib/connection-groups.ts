@@ -18,14 +18,14 @@ export interface HostGroupRule {
   pattern: string;
   environment?: ConnectionEnvironment | null;
   team?: boolean;
-  mine?: boolean;
+  mine?: HostGroupRule;
 }
 
 type Endpoint = ReturnType<typeof connectionSummary>;
 
 interface CompiledHostPatterns {
   source: string;
-  patterns: { regex: RegExp; includeLabel: boolean }[];
+  patterns: { glob: string; includeLabel: boolean }[];
 }
 
 const compiledHostPatterns = new WeakMap<HostGroupRule, CompiledHostPatterns>();
@@ -37,18 +37,29 @@ function patternsFor(rule: HostGroupRule) {
     .split(",")
     .map((part) => part.trim())
     .filter(Boolean)
-    .map((part) => ({
-      includeLabel: /[:/]/.test(part),
-      regex: new RegExp(
-        `^${part
-          .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-          .replace(/\*+/g, ".*")
-          .replace(/\?/g, ".")}$`,
-        "i",
-      ),
-    }));
+    .map((part) => ({ glob: part.toLowerCase(), includeLabel: /[:/]/.test(part) }));
   compiledHostPatterns.set(rule, { source: rule.pattern, patterns });
   return patterns;
+}
+
+function matchesGlob(text: string, glob: string): boolean {
+  let index = 0;
+  let star = -1;
+  let resume = 0;
+  for (let at = 0; at < text.length; ) {
+    if (glob[index] === "*") {
+      star = index++;
+      resume = at;
+    } else if (glob[index] === "?" || glob[index] === text[at]) {
+      index++;
+      at++;
+    } else if (star >= 0) {
+      index = star + 1;
+      at = ++resume;
+    } else return false;
+  }
+  while (glob[index] === "*") index++;
+  return index === glob.length;
 }
 
 function endpointLabel(endpoint: Endpoint) {
@@ -58,14 +69,16 @@ function endpointLabel(endpoint: Endpoint) {
     : host;
 }
 
-function firstHostRule(host: string, label: string, rules: HostGroupRule[]) {
+function firstHostRule(endpointHost: string, endpointName: string, rules: HostGroupRule[]) {
+  const host = endpointHost.toLowerCase();
+  const label = endpointName.toLowerCase();
   const bare = host.replace(/^\[|\]$/g, "");
   return rules.find((rule) =>
     patternsFor(rule).some(
-      ({ regex, includeLabel }) =>
-        regex.test(host) ||
-        (bare !== host && regex.test(bare)) ||
-        (includeLabel && regex.test(label)),
+      ({ glob, includeLabel }) =>
+        matchesGlob(host, glob) ||
+        (bare !== host && matchesGlob(bare, glob)) ||
+        (includeLabel && matchesGlob(label, glob)),
     ),
   );
 }
@@ -180,20 +193,20 @@ export function siblingConnections(
   return connections.filter((entry) => entry.id !== active.id && serverKey(entry) === key);
 }
 
+export function plainRule({ team, mine, ...rule }: HostGroupRule): HostGroupRule {
+  return rule;
+}
+
 export function ownRules(rules: HostGroupRule[]): HostGroupRule[] {
-  return rules.filter((rule) => !rule.team || rule.mine).map(({ team, mine, ...rule }) => rule);
+  return rules.flatMap((rule) => (rule.team ? (rule.mine ?? []) : plainRule(rule)));
 }
 
 export function withTeamRules(rules: HostGroupRule[], team: HostGroupRule[]): HostGroupRule[] {
-  const own = ownRules(rules);
-  const mine = new Set(own.map((rule) => rule.id));
-  const shared = new Set(team.map((rule) => rule.id));
-  return [
-    ...own.filter((rule) => !shared.has(rule.id)),
-    ...team.map(({ mine: _mine, ...rule }) => ({
-      ...rule,
-      team: true,
-      ...(mine.has(rule.id) ? { mine: true } : {}),
-    })),
-  ];
+  const own = new Map(ownRules(rules).map((rule) => [rule.id, rule]));
+  const shared = team.map((rule) => {
+    const mine = own.get(rule.id);
+    own.delete(rule.id);
+    return { ...plainRule(rule), team: true, ...(mine ? { mine } : {}) };
+  });
+  return [...own.values(), ...shared];
 }

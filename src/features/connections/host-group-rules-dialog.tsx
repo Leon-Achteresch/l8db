@@ -20,7 +20,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { countHostRuleMatches, type HostGroupRule, withTeamRules } from "@/lib/connection-groups";
+import {
+  countHostRuleMatches,
+  type HostGroupRule,
+  plainRule,
+  withTeamRules,
+} from "@/lib/connection-groups";
 import {
   type ConnectionEnvironment,
   createConnectionId,
@@ -43,6 +48,8 @@ interface Props {
 
 const teamRules = (rules: HostGroupRule[]) => rules.filter((rule) => rule.team);
 const privateRules = (rules: HostGroupRule[]) => rules.filter((rule) => !rule.team);
+const sharedContent = (rules: HostGroupRule[]) =>
+  JSON.stringify(teamRules(rules).map((rule) => plainRule(rule)));
 const ownFirst = (rules: HostGroupRule[]) => [...privateRules(rules), ...teamRules(rules)];
 
 export function HostGroupRulesDialog({ open, draft, onOpenChange }: Props) {
@@ -71,7 +78,7 @@ export function HostGroupRulesDialog({ open, draft, onOpenChange }: Props) {
     const stored = useConnectionsStore.getState().hostGroupRules;
     setRules(ownFirst(draft ? [...stored, { ...draft, id: createConnectionId() }] : stored));
     setOpened({
-      team: JSON.stringify(teamRules(stored)),
+      team: sharedContent(stored),
       rev: useTeamStore.getState().hostGroupsRev,
     });
   }, [open, draft]);
@@ -92,10 +99,12 @@ export function HostGroupRulesDialog({ open, draft, onOpenChange }: Props) {
   }
 
   async function save() {
-    const edited = rules.filter((rule) => rule.pattern.trim() !== "");
+    const edited = rules
+      .filter((rule) => rule.pattern.trim() !== "")
+      .map((rule) => (rule.mine ? { ...rule, mine: plainRule(rule) } : rule));
     const state = useConnectionsStore.getState();
     const team = teamRules(edited);
-    const publish = JSON.stringify(team) !== opened?.team;
+    const publish = sharedContent(edited) !== opened?.team;
     const current = teamRules(state.hostGroupRules);
     const own = connectionsLeavingProduction(
       state.connections,
@@ -157,7 +166,7 @@ export function HostGroupRulesDialog({ open, draft, onOpenChange }: Props) {
           </AnimatePresence>
           {rules.map((rule, index) => {
             const count = counts?.get(rule.id) ?? 0;
-            const locked = Boolean(rule.team) && !canShare;
+            const locked = saving || (Boolean(rule.team) && !canShare);
             return (
               <div key={rule.id} className="flex items-center gap-2">
                 <Input
@@ -221,7 +230,9 @@ export function HostGroupRulesDialog({ open, draft, onOpenChange }: Props) {
                         ownFirst(
                           current.map((entry) =>
                             entry.id === rule.id
-                              ? { ...entry, team: !rule.team, mine: !rule.team }
+                              ? entry.team
+                                ? plainRule(entry)
+                                : { ...entry, team: true, mine: plainRule(entry) }
                               : entry,
                           ),
                         ),
@@ -271,6 +282,7 @@ export function HostGroupRulesDialog({ open, draft, onOpenChange }: Props) {
           <Button
             variant="outline"
             size="sm"
+            disabled={saving}
             onClick={() =>
               setRules((current) =>
                 ownFirst([...current, { id: createConnectionId(), name: "", pattern: "" }]),

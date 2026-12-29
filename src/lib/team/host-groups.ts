@@ -6,7 +6,6 @@ import { teamServerAddress } from "./server";
 import { useTeamStore } from "./store";
 
 const MAX_RULES = 200;
-const MAX_WILDCARDS = 5;
 const ENVIRONMENTS = ["development", "test", "staging", "production"];
 
 export const HOST_GROUPS_CONFLICT =
@@ -20,7 +19,6 @@ export function parseTeamRules(value: unknown): HostGroupRule[] {
     if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(id) || rules.has(id)) continue;
     if (typeof name !== "string" || name.length > 200) continue;
     if (typeof pattern !== "string" || !pattern.trim() || pattern.length > 500) continue;
-    if (pattern.split(",").some((part) => part.split("*").length > MAX_WILDCARDS + 1)) continue;
     rules.set(id, {
       id,
       name,

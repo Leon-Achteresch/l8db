@@ -609,7 +609,6 @@ describe("shared host group rules", () => {
         { ...shop, id: "a/b" },
         { ...shop, name: 1 },
         { ...shop, pattern: " " },
-        { ...shop, pattern: "db-*,*a*a*a*a*a*" },
         { ...shop, environment: "prod", extra: true },
         { ...shop, name: "doppelt" },
       ]),
@@ -628,7 +627,7 @@ describe("shared host group rules", () => {
         args: { server: "https://l8db.example.com", rules: [shop], rev: 4 },
       },
     ]);
-    expect(rules()).toEqual([own, { ...shop, team: true, mine: true }]);
+    expect(rules()).toEqual([own, { ...shop, team: true, mine: shop }]);
     const before = rules();
     putResult = { conflict: 9 };
     await expect(publishTeamHostGroups([], 5)).rejects.toThrow(HOST_GROUPS_CONFLICT);
@@ -651,7 +650,7 @@ describe("shared host group rules", () => {
       },
       new Set(["hostGroupRules"] as const),
     );
-    expect(rules()).toEqual([synced, { ...shop, team: true, mine: true }]);
+    expect(rules()).toEqual([synced, { ...shop, team: true, mine: shop }]);
   });
 
   test("a shared rule stays with its owner when the team copy or the server is gone", () => {
@@ -660,7 +659,7 @@ describe("shared host group rules", () => {
     const synced = () => collectLocal(false).hostGroupRules.map((entry) => entry.data);
     useConnectionsStore.setState({ hostGroupRules: [own, production] });
     applyTeamHostGroups({ rev: 1, rules: [production] });
-    expect(rules()).toEqual([own, { ...production, team: true, mine: true }]);
+    expect(rules()).toEqual([own, { ...production, team: true, mine: production }]);
     expect(synced()).toEqual([own, production]);
 
     applyTeamHostGroups(null);
@@ -681,12 +680,41 @@ describe("shared host group rules", () => {
     expect(rules()).toEqual([own]);
   });
 
-  test("repeated wildcards in a pattern stay fast", () => {
-    const target = local({ connectionString: `postgres://me@${"a".repeat(60)}:5432/app` });
+  test("an own version edited elsewhere survives a stale team copy", () => {
+    const edited = { ...shop, pattern: "db-shop*,shop-*" };
+    useConnectionsStore.setState({ hostGroupRules: [{ ...shop, team: true, mine: shop }] });
+    applyLocal(
+      { ...collectLocal(false), hostGroupRules: [{ id: "shop", data: edited }] },
+      new Set(["hostGroupRules"] as const),
+    );
+    expect(rules()).toEqual([{ ...shop, team: true, mine: edited }]);
+    expect(collectLocal(false).hostGroupRules).toEqual([{ id: "shop", data: edited }]);
+    applyTeamHostGroups({ rev: 2, rules: [] });
+    expect(rules()).toEqual([edited]);
+  });
+
+  test("host patterns match like before and never backtrack", () => {
+    const matches = (host: string, pattern: string) =>
+      Boolean(
+        matchingHostRule(local({ connectionString: `postgres://me@${host}:5432/app` }), [
+          { id: "w", name: "", pattern },
+        ]),
+      );
+    let seed = 7;
+    const pick = (letters: string) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return letters[Math.floor((seed / 2147483648) * letters.length)];
+    };
+    const word = (letters: string, length: number) =>
+      Array.from({ length }, () => pick(letters)).join("");
+    for (let round = 0; round < 3000; round++) {
+      const host = word("ab-", 1 + (round % 7)).replace(/^-|-$/g, "a");
+      const pattern = word("abA-*?", 1 + (round % 6));
+      const regex = new RegExp(`^${pattern.replace(/\*/g, ".*").replace(/\?/g, ".")}$`, "i");
+      expect([host, pattern, matches(host, pattern)]).toEqual([host, pattern, regex.test(host)]);
+    }
     const started = performance.now();
-    expect(
-      matchingHostRule(target, [{ id: "w", name: "", pattern: `${"*".repeat(40)}x` }]),
-    ).toBeUndefined();
+    expect(matches("a".repeat(250), "*?*?*?*?*?*a*a*a*x")).toBe(false);
     expect(performance.now() - started).toBeLessThan(50);
   });
 
