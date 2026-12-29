@@ -60,7 +60,7 @@ test("the first current rule owns each match after editing and reordering", () =
   expect(countHostRuleMatches(connections, [{ ...broad, pattern: "" }]).size).toBe(0);
 });
 
-test("grouping and match counts bound pattern compilation and endpoint reads", () => {
+test("grouping and match counts parse each pattern once and bound endpoint reads", () => {
   const rules = Array.from({ length: 16 }, (_, i) => ({
     id: `r${i}`,
     name: `Team ${i}`,
@@ -77,30 +77,28 @@ test("grouping and match counts bound pattern compilation and endpoint reads", (
       },
     };
   });
-  let compilations = 0;
-  const originalRegExp = globalThis.RegExp;
+  let parsed = 0;
+  const split = String.prototype.split;
   try {
-    globalThis.RegExp = new Proxy(originalRegExp, {
-      construct(target, args, newTarget) {
-        compilations++;
-        return Reflect.construct(target, args, newTarget);
-      },
-    });
+    String.prototype.split = function (this: string, ...args: Parameters<typeof split>) {
+      if (this.includes("*")) parsed++;
+      return Reflect.apply(split, this, args);
+    } as typeof split;
     expect(groupByServer(entries, rules)).toHaveLength(32);
-    expect(compilations).toBe(32);
+    expect(parsed).toBe(16);
     expect(reads).toBe(entries.length);
     const counts = countHostRuleMatches(entries, rules);
     expect([...counts.values()]).toEqual(Array(16).fill(32));
     expect(reads).toBe(2 * entries.length);
-    expect(compilations).toBe(32);
+    expect(parsed).toBe(16);
     const edited = [{ ...rules[0], pattern: "team31-*" }, ...rules.slice(1)];
     expect(countHostRuleMatches(entries, edited).get("r0")).toBe(32);
-    expect(compilations).toBe(33);
+    expect(parsed).toBe(17);
     reads = 0;
     expect(countHostRuleMatches(entries, []).size).toBe(0);
     expect(reads).toBe(0);
   } finally {
-    globalThis.RegExp = originalRegExp;
+    String.prototype.split = split;
   }
   for (const [name, run] of [
     ["group", () => groupByServer(entries, rules)],
