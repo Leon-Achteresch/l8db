@@ -27,6 +27,10 @@
   transition-duration: var(--motion-feedback);
 }
 
+[data-setting-id][data-spotlight] {
+  background-color: color-mix(in oklab, var(--primary) 12%, transparent);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .motion-nav-item > svg {
     transition: transform 160ms var(--motion-settle);

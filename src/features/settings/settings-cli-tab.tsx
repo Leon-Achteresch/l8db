@@ -128,12 +128,7 @@ export function SettingsCliTab() {
             ))}
           </div>
         </SettingsRow>
-        <SettingsRow
-          title="Arbeitsplatz prüfen"
-          description="IT-Richtlinie, Team-Datei und Schlüsselbund prüfen, ohne Zugangsdaten auszugeben."
-          featureId="settings.cli.doctor"
-          stacked
-        >
+        <SettingsRow settingId="cli-doctor" featureId="settings.cli.doctor" stacked>
           <div className="w-full">
             <CliCommandList
               examples={[

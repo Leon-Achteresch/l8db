@@ -16,7 +16,7 @@ function foldChar(character: string, expand: boolean) {
   return ASCII.test(lower) ? lower : lower.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 }
 
-function fold(text: string, expand = false) {
+export function fold(text: string, expand = false) {
   if (ASCII.test(text)) return text.toLowerCase();
   let folded = "";
   for (const character of text) folded += foldChar(character, expand);

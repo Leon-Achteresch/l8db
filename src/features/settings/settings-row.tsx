@@ -54,7 +54,7 @@ export function SettingsRow({
       layout
       transition={{ layout: SPRING_LAYOUT }}
       className={cn(
-        "-mx-2 grid scroll-mt-4 items-center gap-x-8 gap-y-3 rounded-lg px-2 py-[calc(0.625rem+var(--ui-density-step)/2)] outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+        "-mx-2 grid scroll-mt-4 items-center transition-[background-color] duration-500 gap-x-8 gap-y-3 rounded-lg px-2 py-[calc(0.625rem+var(--ui-density-step)/2)] outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
         !stacked && "@min-[38rem]:grid-cols-[minmax(0,1fr)_fit-content(66%)]",
       )}
     >

@@ -6,7 +6,7 @@ export function ModifierOverlaySetting() {
   const enabled = useModifierOverlayStore((state) => state.enabled);
   const setEnabled = useModifierOverlayStore((state) => state.setEnabled);
   return (
-    <SettingsRow title="Kürzel beim Halten zeigen" featureId="discover.modifier-overlay">
+    <SettingsRow settingId="modifier-overlay" featureId="discover.modifier-overlay">
       <Switch
         checked={enabled}
         onCheckedChange={setEnabled}

@@ -220,7 +220,9 @@ for (const engine of [chromium, webkit]) {
           expect(lastArea!.y + lastArea!.height).toBeLessThanOrEqual(560);
           await reset.click();
           expect(await page.getByRole("slider").inputValue()).toBe("100");
-          await page.getByPlaceholder("Einstellungen durchsuchen …").fill("Oberflächengröße");
+          await page
+            .getByRole("combobox", { name: "Einstellungen durchsuchen" })
+            .fill("Oberflächengröße");
           expect(await page.getByText("Oberflächengröße", { exact: true }).count()).toBeGreaterThan(
             0,
           );

@@ -1,104 +1,81 @@
-import { SearchX } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { CommandMatchText } from "@/components/motion/command-palette/command-match-text";
 import { NewBadge } from "@/components/new-badge";
-import { Button } from "@/components/ui/button";
 import { hasNewFeatures, useSeenNewFeatures } from "@/lib/new-features";
-import { SEARCH_ITEMS } from "./settings-search-results/search-items";
+import { cn } from "@/lib/utils";
+import { type SettingHitGroup, titleHighlight } from "./settings-search-results/search-settings";
 
 interface SettingsSearchResultsProps {
+  id: string;
   query: string;
-  modifiedOnly?: boolean;
-  modified: ReadonlySet<string>;
-  onSelectSetting: (tabId: string, settingId?: string) => void;
-  onClearQuery: () => void;
+  groups: SettingHitGroup[];
+  activeId?: string;
+  onSelect: (settingId: string) => void;
 }
 
 export function SettingsSearchResults({
+  id,
   query,
-  modifiedOnly = false,
-  modified,
-  onSelectSetting,
-  onClearQuery,
+  groups,
+  activeId,
+  onSelect,
 }: SettingsSearchResultsProps) {
-  const normalized = query.trim().toLowerCase();
   const seenFeatures = useSeenNewFeatures();
+  const activeRef = useRef<HTMLButtonElement>(null);
+  const count = groups.reduce((sum, group) => sum + group.hits.length, 0);
 
-  const results = SEARCH_ITEMS.filter((item) => {
-    return (
-      (!modifiedOnly || modified.has(item.id)) &&
-      (item.title.toLowerCase().includes(normalized) ||
-        item.description.toLowerCase().includes(normalized) ||
-        item.info?.toLowerCase().includes(normalized) ||
-        item.keywords.some((k) => k.toLowerCase().includes(normalized)))
-    );
-  });
-
-  if (results.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center rounded-2xl bg-muted/30 p-8 text-center">
-        <SearchX className="size-8 text-muted-foreground" />
-        <p className="mt-3 text-sm font-medium">
-          {modifiedOnly && !normalized
-            ? "Keine geänderten Einstellungen"
-            : "Keine Einstellungen gefunden"}
-        </p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {modifiedOnly && !normalized
-            ? "Alle Einstellungen entsprechen den Standardwerten."
-            : `Keine Treffer für „${query}“. Probiere einen anderen Suchbegriff.`}
-        </p>
-        <Button variant="outline" size="sm" className="mt-4" onClick={onClearQuery}>
-          Filter zurücksetzen
-        </Button>
-      </div>
-    );
-  }
+  useEffect(() => {
+    if (activeId) activeRef.current?.scrollIntoView({ block: "nearest" });
+  }, [activeId]);
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <p className="text-xs text-muted-foreground">
-          {results.length}{" "}
-          {modifiedOnly
-            ? results.length === 1
-              ? "geänderte Einstellung"
-              : "geänderte Einstellungen"
-            : "Treffer"}
-          {normalized ? ` für „${query}“` : ""}
-        </p>
-        <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={onClearQuery}>
-          Zurück zur Kategorie
-        </Button>
-      </div>
-
-      <ul className="space-y-0.5 rounded-2xl bg-muted/30 p-1.5">
-        {results.map((result) => (
-          <li key={result.id}>
-            <button
-              type="button"
-              className="flex w-full cursor-pointer items-center justify-between gap-6 rounded-xl px-3 py-2 text-left transition-colors outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/50"
-              onClick={() => {
-                onSelectSetting(result.tabId, result.id);
-                onClearQuery();
-              }}
-            >
-              <span className="min-w-0">
-                <span className="flex items-center gap-2 text-sm font-medium">
-                  {result.title}
-                  {hasNewFeatures(`settings.${result.tabId}.${result.id}`, seenFeatures) ? (
+    <>
+      <p
+        role="status"
+        className={cn("px-2.5 py-1 text-sm text-muted-foreground", count && "sr-only")}
+      >
+        {count ? `${count} Treffer` : "Keine Treffer"}
+      </p>
+      <div id={id} role="listbox" aria-label="Treffer" className="flex flex-col gap-4">
+        {groups.map((group) => (
+          <div
+            key={group.tabId}
+            role="group"
+            aria-label={group.label}
+            className="flex flex-col gap-0.5"
+          >
+            <p className="px-2.5 pb-1 text-xs text-muted-foreground/70">{group.label}</p>
+            {group.hits.map((hit) => {
+              const active = hit.id === activeId;
+              return (
+                <button
+                  key={hit.id}
+                  ref={active ? activeRef : undefined}
+                  id={`${id}-${hit.id}`}
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  tabIndex={-1}
+                  onClick={() => onSelect(hit.id)}
+                  className={cn(
+                    "flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-[calc(0.375rem+var(--ui-density-step)/2)] text-left text-sm transition-colors outline-none",
+                    active
+                      ? "bg-muted font-medium text-foreground"
+                      : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                  )}
+                >
+                  <span className="line-clamp-2 min-w-0" title={hit.title}>
+                    <CommandMatchText text={hit.title} query={titleHighlight(query, hit.title)} />
+                  </span>
+                  {hasNewFeatures(`settings.${hit.tabId}.${hit.id}`, seenFeatures) ? (
                     <NewBadge />
                   ) : null}
-                </span>
-                {result.description ? (
-                  <span className="block truncate text-xs text-muted-foreground">
-                    {result.description}
-                  </span>
-                ) : null}
-              </span>
-              <span className="shrink-0 text-xs text-muted-foreground">{result.tabLabel}</span>
-            </button>
-          </li>
+                </button>
+              );
+            })}
+          </div>
         ))}
-      </ul>
-    </div>
+      </div>
+    </>
   );
 }

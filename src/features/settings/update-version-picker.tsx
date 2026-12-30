@@ -85,7 +85,7 @@ export function UpdateVersionPicker({ channel, currentVersion }: Props) {
   }
 
   return (
-    <SettingsRow title="Version wechseln" featureId="settings.about.version-history">
+    <SettingsRow settingId="version-history" featureId="settings.about.version-history">
       <div className="flex max-w-full flex-col items-end gap-2">
         {!enabled ? (
           <Button variant="outline" size="sm" onClick={() => setEnabled(true)}>

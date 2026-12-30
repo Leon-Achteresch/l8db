@@ -9,6 +9,7 @@ export interface SettingDefinition {
   info?: string;
   keywords: readonly string[];
   key?: SettingKey;
+  parentId?: string;
 }
 
 export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
@@ -25,7 +26,18 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "general",
     title: "KI",
     description: "Chat, Editor-KI, KI-Filter und alle weiteren KI-Funktionen.",
-    keywords: ["ki", "ai", "assistent", "llm", "chat", "ausschalten", "datenschutz"],
+    keywords: [
+      "ki",
+      "ai",
+      "assistent",
+      "llm",
+      "chat",
+      "ausschalten",
+      "datenschutz",
+      "openai",
+      "claude",
+      "copilot",
+    ],
   },
   {
     id: "theme",
@@ -42,6 +54,9 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
       "hell",
       "dunkel",
       "farbschema",
+      "dark mode",
+      "light mode",
+      "nachtmodus",
     ],
   },
   {
@@ -129,7 +144,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "general",
     title: "Onboarding",
     description: "Arbeitsweise, Aussehen, KI, Datenschutz und erste Verbindung.",
-    keywords: [],
+    keywords: ["einführung", "start", "willkommen", "assistent"],
   },
   {
     id: "reset",
@@ -287,7 +302,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "data",
     title: "An Spaltentitel anpassen",
     description: "Spalten im klassischen Stil mindestens so breit wie ihr Titel.",
-    keywords: [],
+    keywords: ["spaltenbreite", "breite", "kopfzeile", "header"],
     key: "fitColumnsToHeader",
   },
   {
@@ -295,7 +310,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "data",
     title: "Einfarbige Tabellenwerte",
     description: "Werte ohne Farbe nach Datentyp anzeigen.",
-    keywords: [],
+    keywords: ["farbe", "datentyp", "bunt", "schwarz-weiß", "zellen"],
     key: "monochromeCells",
   },
   {
@@ -370,7 +385,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "general",
     title: "Darstellung zurücksetzen",
     description: "Farbthema, Größe, Navigation, Tabellen und Filter auf Standard setzen.",
-    keywords: [],
+    keywords: ["reset", "standard", "aussehen", "design"],
   },
   {
     id: "tasks",
@@ -398,7 +413,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "data",
     title: "Query-Verlauf je Verbindung",
     description: "50 bis 5000 Einträge. Gespeicherte Queries bleiben immer erhalten.",
-    keywords: [],
+    keywords: ["history", "historie"],
   },
   {
     id: "row-limit",
@@ -422,7 +437,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "data",
     title: "Änderungen als Transaktion (Safe Mode)",
     description: "Änderungen sammeln und erst mit Commit speichern.",
-    keywords: [],
+    keywords: ["transaktion", "autocommit", "rollback", "speichern", "sicherheit"],
     key: "transactionsEnabled",
   },
   {
@@ -463,7 +478,16 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "security",
     title: "Produktion standardmäßig schreibgeschützt öffnen",
     description: "Schreiben geht erst nach Freigabe im Banner, für 15 Minuten.",
-    keywords: ["produktion", "umgebung", "schreibschutz", "prod", "guardrail", "schreibmodus"],
+    keywords: [
+      "produktion",
+      "umgebung",
+      "schreibschutz",
+      "prod",
+      "guardrail",
+      "schreibmodus",
+      "read-only",
+      "nur lesen",
+    ],
     key: "productionReadOnly",
   },
   {
@@ -479,7 +503,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "security",
     title: "Offene Produktions-Transaktionen automatisch zurückrollen",
     description: "Sobald der Schreibmodus abläuft oder endet.",
-    keywords: [],
+    keywords: ["rollback", "transaktion", "prod", "schreibmodus"],
     key: "productionAutoRollback",
   },
   {
@@ -534,7 +558,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "about",
     title: "Dokumentation",
     description: "Anleitungen zu Verbindungen, Query-Editor und Installation im Browser öffnen.",
-    keywords: [],
+    keywords: ["hilfe", "handbuch", "anleitung", "docs", "help"],
   },
   {
     id: "open-source-licenses",
@@ -542,7 +566,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     title: "Open-Source-Lizenzen",
     description:
       "l8db ist Open Source unter der Apache License 2.0. Lizenzen aller enthaltenen Komponenten anzeigen.",
-    keywords: [],
+    keywords: ["lizenz", "license", "apache", "rechtliches"],
   },
   {
     id: "diagnostics",
@@ -642,7 +666,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "about",
     title: "Automatisch nach Updates suchen",
     description: "Beim Start und danach alle 6 Stunden im Hintergrund nach neuen Versionen suchen.",
-    keywords: [],
+    keywords: ["neue version", "aktualisieren", "version", "auto-update"],
     key: "autoUpdateCheck",
   },
   {
@@ -650,7 +674,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "about",
     title: "Updates automatisch installieren",
     description: "Gefundene Updates ohne Rückfrage installieren und neu starten.",
-    keywords: [],
+    keywords: ["auto-update", "aktualisieren", "neustart"],
     key: "autoUpdateInstall",
   },
   {
@@ -714,6 +738,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   {
     id: "problem-reports-provider",
     tabId: "privacy",
+    parentId: "problem-reports",
     title: "Anbieter",
     description:
       "Automatisch: der zuletzt im KI-Chat genutzte Anbieter, sonst ein anderer freigegebener.",
@@ -722,6 +747,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   {
     id: "problem-reports-model",
     tabId: "privacy",
+    parentId: "problem-reports",
     title: "Modell",
     description: "Automatisch: das zuletzt im KI-Chat gewählte Modell. Ein kleines reicht.",
     keywords: ["modell", "model", "ki", "fehlerbericht", "kosten", "tokens"],
@@ -729,6 +755,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   {
     id: "problem-reports-signal-error",
     tabId: "privacy",
+    parentId: "problem-reports",
     title: "Programmfehler",
     description: "Nicht abgefangene Fehler und abgestürzte Ansichten.",
     keywords: ["fehler", "absturz", "exception", "signal"],
@@ -736,6 +763,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   {
     id: "problem-reports-signal-dead-click",
     tabId: "privacy",
+    parentId: "problem-reports",
     title: "Klicks ohne Reaktion",
     description: "3 Klicks in 6 Sekunden ohne sichtbare Änderung.",
     keywords: ["klick", "reagiert", "nichts", "passiert", "signal"],
@@ -743,6 +771,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   {
     id: "problem-reports-signal-rage-click",
     tabId: "privacy",
+    parentId: "problem-reports",
     title: "Hektisches Mehrfachklicken",
     description: "8 Klicks auf dasselbe Bedienelement in 3 Sekunden.",
     keywords: ["klick", "spam", "rage", "mehrfach", "signal"],
@@ -750,6 +779,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   {
     id: "problem-reports-labels",
     tabId: "privacy",
+    parentId: "problem-reports",
     title: "Beschriftungen mitsenden",
     description: "Text angeklickter Elemente. Kann Namen von Verbindungen oder Tabellen enthalten.",
     keywords: ["beschriftung", "label", "text", "datenschutz", "fehlerbericht"],
@@ -773,7 +803,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "editor",
     title: "Vorschläge beim Tippen",
     description: "Vorschlagsliste automatisch während der Eingabe öffnen.",
-    keywords: [],
+    keywords: ["autocomplete", "autovervollständigung", "intellisense"],
     key: "editorQuickSuggestions",
   },
   {
@@ -781,7 +811,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "editor",
     title: "Trigger-Zeichen",
     description: "Vorschläge nach Zeichen wie dem Punkt (schema.tabelle) öffnen.",
-    keywords: [],
+    keywords: ["autocomplete", "punkt", "intellisense"],
     key: "editorSuggestOnTriggerCharacters",
   },
   {
@@ -789,7 +819,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "editor",
     title: "Verzögerung",
     description: "Wartezeit bis Vorschläge erscheinen (0 bis 500 ms).",
-    keywords: [],
+    keywords: ["autocomplete", "wartezeit", "delay", "millisekunden"],
     key: "editorSuggestDelay",
   },
   {
@@ -797,7 +827,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "editor",
     title: "Enter übernimmt Vorschlag",
     description: "Markierter Vorschlag wird mit Enter eingefügt.",
-    keywords: [],
+    keywords: ["autocomplete", "eingabetaste", "return"],
     key: "editorAcceptSuggestionOnEnter",
   },
   {
@@ -805,7 +835,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "editor",
     title: "Tab übernimmt Vorschlag",
     description: "Vorschläge zusätzlich per Tab einfügen.",
-    keywords: ["tab-vervollständigung"],
+    keywords: ["tab-vervollständigung", "autocomplete", "tabulator"],
     key: "editorTabCompletion",
   },
   {
@@ -827,6 +857,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   {
     id: "editor-plsql-warning-levels",
     tabId: "editor",
+    parentId: "editor-plsql-warnings",
     title: "Warnungsstufen",
     description: "Pro Kategorie melden, als Fehler behandeln oder ausblenden.",
     keywords: ["oracle", "plsql", "dbms_warning", "severe", "performance", "informational"],
@@ -835,6 +866,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   {
     id: "editor-plsql-warning-ignore",
     tabId: "editor",
+    parentId: "editor-plsql-warnings",
     title: "Ignorierte Warnungen",
     description: "PLW-Nummern, die nie gemeldet werden, z. B. 7203.",
     keywords: ["oracle", "plsql", "dbms_warning", "plw", "ignorieren"],
@@ -843,6 +875,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   {
     id: "editor-plsql-warning-errors",
     tabId: "editor",
+    parentId: "editor-plsql-warnings",
     title: "Warnungen als Fehler",
     description: "PLW-Nummern, bei denen das Kompilieren fehlschlägt, z. B. 6009.",
     keywords: ["oracle", "plsql", "dbms_warning", "plw", "fehler"],
@@ -853,7 +886,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "editor",
     title: "Lineale",
     description: "Vertikale Hilfslinien bei Spalten, z. B. 80, 120. Leer lassen zum Deaktivieren.",
-    keywords: [],
+    keywords: ["ruler", "hilfslinie", "spalte", "rand"],
     key: "editorRulers",
   },
   {
@@ -866,6 +899,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   {
     id: "editor-ai-inline",
     tabId: "editor",
+    parentId: "editor-ai",
     title: "Ghost-Text-Vorschläge",
     description:
       "Mehrzeilige KI-Vorschläge beim Tippen. Tab übernimmt, ⌘→ wortweise. Nur mit API- oder lokalem Anbieter.",
@@ -874,6 +908,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   {
     id: "editor-ai-delay",
     tabId: "editor",
+    parentId: "editor-ai",
     title: "Wartezeit für Ghost-Text",
     description: "Pause nach dem Tippen, bevor eine Anfrage gesendet wird. Länger spart Tokens.",
     keywords: ["ki", "debounce", "verzögerung", "tokens"],
@@ -881,6 +916,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   {
     id: "editor-ai-codelens",
     tabId: "editor",
+    parentId: "editor-ai",
     title: "KI-Aktionen über Anweisungen",
     description: "Erklären, Optimieren und Bearbeiten direkt über jedem SQL-Statement.",
     keywords: ["ki", "codelens", "erklären", "optimieren"],
@@ -888,6 +924,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   {
     id: "editor-ai-next-edit",
     tabId: "editor",
+    parentId: "editor-ai",
     title: "Umbenennung weiterführen",
     description: "Übrige Vorkommen der Anweisung per Tab anpassen. Lokal, ohne KI.",
     keywords: ["umbenennen", "alias", "rename", "next edit", "tab"],
@@ -895,13 +932,25 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   {
     id: "editor-ai-profile",
     tabId: "editor",
+    parentId: "editor-ai",
     title: "Anbieter für den Editor",
     description: "Eigener KI-Anbieter für Editor-Funktionen, sonst der aktuelle aus dem Chat.",
-    keywords: ["ki", "anbieter", "provider", "modell"],
+    keywords: [
+      "ki",
+      "anbieter",
+      "provider",
+      "modell",
+      "openai",
+      "anthropic",
+      "claude",
+      "ollama",
+      "api-key",
+    ],
   },
   {
     id: "editor-ai-fast-model",
     tabId: "editor",
+    parentId: "editor-ai",
     title: "Schnelles Modell",
     description: "Für Ghost-Text, Kommentare und Testdaten. Leer: Standardmodell.",
     keywords: ["ki", "modell", "routing", "günstig", "schnell", "tokens"],
@@ -909,6 +958,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   {
     id: "editor-ai-validate",
     tabId: "editor",
+    parentId: "editor-ai",
     title: "KI-Vorschläge prüfen",
     description:
       "Erzeugtes SQL lokal und per EXPLAIN ohne Ausführung prüfen und bei Fehlern einmal korrigieren lassen.",
@@ -917,6 +967,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   {
     id: "editor-ai-share-values",
     tabId: "editor",
+    parentId: "editor-ai",
     title: "Ergebniswerte an die KI senden",
     description:
       "Aus: nur Spalten, Typen und Statistiken. An: auch Beispielzeilen, maskierte Spalten bleiben maskiert.",
@@ -925,6 +976,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   {
     id: "editor-ai-metrics",
     tabId: "editor",
+    parentId: "editor-ai",
     title: "KI-Verbrauch im Editor",
     description: "Tokens, Cache-Quote, Annahmequote und Antwortzeiten pro Aktion.",
     keywords: ["ki", "tokens", "kosten", "statistik", "cache"],
@@ -934,7 +986,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "editor",
     title: "Schriftart",
     description: "Code-Schriftart für den SQL-Editor.",
-    keywords: [],
+    keywords: ["font", "monospace"],
     key: "editorFontFamily",
   },
   {
@@ -942,7 +994,17 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "editor",
     title: "Schriftgröße",
     description: "Größe der Code-Schriftart (10 bis 24 px).",
-    keywords: ["font", "schrift", "größe", "fontsize", "textgröße", "editor"],
+    keywords: [
+      "font",
+      "schrift",
+      "größe",
+      "fontsize",
+      "textgröße",
+      "editor",
+      "größer",
+      "kleiner",
+      "zoom",
+    ],
     key: "editorFontSize",
   },
   {
@@ -950,7 +1012,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "editor",
     title: "Ligaturen",
     description: "Programmier-Ligaturen der Schriftart nutzen (→, ≠, ⇒).",
-    keywords: [],
+    keywords: ["font", "ligature", "schrift"],
     key: "editorFontLigatures",
   },
   {
@@ -958,7 +1020,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "editor",
     title: "Zeilenhöhe",
     description: "Abstand zwischen den Zeilen als Vielfaches der Schriftgröße.",
-    keywords: [],
+    keywords: ["line height", "zeilenabstand", "abstand"],
     key: "editorLineHeight",
   },
   {
@@ -990,7 +1052,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "editor",
     title: "Umbruch-Einrückung",
     description: "Einrückung umbrochener Fortsetzungszeilen.",
-    keywords: [],
+    keywords: ["wrap", "einzug"],
     key: "editorWrappingIndent",
   },
   {
@@ -1006,7 +1068,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "editor",
     title: "Minimap-Maßstab",
     description: "Darstellungsgröße der Minimap-Vorschau.",
-    keywords: [],
+    keywords: ["größe", "karte"],
     key: "editorMinimapScale",
   },
   {
@@ -1014,7 +1076,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "editor",
     title: "Klammer-Färbung",
     description: "Verschachtelte Klammern in unterschiedlichen Farben darstellen.",
-    keywords: [],
+    keywords: ["bracket", "farbe", "rainbow"],
     key: "editorBracketPairColorization",
   },
   {
@@ -1022,7 +1084,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "editor",
     title: "Klammer-Hilfslinien",
     description: "Vertikale Führungslinien für Klammerpaare anzeigen.",
-    keywords: [],
+    keywords: ["bracket", "guides"],
     key: "editorGuidesBracketPairs",
   },
   {
@@ -1030,7 +1092,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "editor",
     title: "Einrückungs-Hilfslinien",
     description: "Vertikale Linien für Einrückungsebenen anzeigen.",
-    keywords: [],
+    keywords: ["indent", "einzug", "guides"],
     key: "editorGuidesIndentation",
   },
   {
@@ -1038,7 +1100,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "editor",
     title: "Leerzeichen",
     description: "Unsichtbare Zeichen (Punkte, Pfeile) einblenden.",
-    keywords: [],
+    keywords: ["whitespace", "unsichtbare zeichen", "tabs"],
     key: "editorRenderWhitespace",
   },
   {
@@ -1046,7 +1108,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "editor",
     title: "Sanftes Scrollen",
     description: "Animiertes statt sprunghaftes Scrollen im Editor.",
-    keywords: [],
+    keywords: ["smooth", "animation"],
     key: "editorSmoothScrolling",
   },
   {
@@ -1055,7 +1117,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     title: "Vim-Modus",
     description: "Gilt für alle SQL-Editoren.",
     info: "Mit Statuszeile (NORMAL, INSERT, VISUAL) und Befehlszeile: :w speichert, :q schließt den Tab, :wq beides.",
-    keywords: ["tastaturmodus"],
+    keywords: ["tastaturmodus", "vi", "keymap", "tastatur"],
     key: "editorKeymap",
   },
   {
@@ -1063,7 +1125,18 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "editor",
     title: "SQL-Keywords",
     description: "Automatische Groß- oder Kleinschreibung beim Formatieren.",
-    keywords: ["keywords", "groß", "klein", "upper", "lower", "schreibweise", "format"],
+    keywords: [
+      "keywords",
+      "groß",
+      "klein",
+      "upper",
+      "lower",
+      "schreibweise",
+      "format",
+      "großbuchstaben",
+      "kleinbuchstaben",
+      "uppercase",
+    ],
     key: "editorKeywordCase",
   },
   {
@@ -1071,7 +1144,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "editor",
     title: "Kompakte Operatoren",
     description: "Operatoren ohne Leerzeichen formatieren (a=1 statt a = 1).",
-    keywords: [],
+    keywords: ["formatter", "leerzeichen"],
     key: "editorFormatDenseOperators",
   },
   {
@@ -1079,7 +1152,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "editor",
     title: "Umbruch vor Semikolon",
     description: "Jedes Statement mit Zeilenumbruch vor dem Semikolon beenden.",
-    keywords: [],
+    keywords: ["formatter", "strichpunkt"],
     key: "editorFormatNewlineBeforeSemicolon",
   },
   {
@@ -1087,7 +1160,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "editor",
     title: "Leerzeilen zwischen Queries",
     description: "Abstand zwischen einzelnen Statements nach dem Formatieren.",
-    keywords: [],
+    keywords: ["formatter", "leerzeile", "abstand"],
     key: "editorFormatLinesBetweenQueries",
   },
   {
@@ -1095,7 +1168,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "editor",
     title: "Formatieren beim Einfügen",
     description: "Eingefügten SQL-Code automatisch formatieren.",
-    keywords: [],
+    keywords: ["formatter", "paste", "autoformat"],
     key: "editorFormatOnPaste",
   },
   {
@@ -1103,7 +1176,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "editor",
     title: "Formatieren beim Tippen",
     description: "Zeile beim Setzen des Semikolons automatisch formatieren.",
-    keywords: [],
+    keywords: ["formatter", "autoformat"],
     key: "editorFormatOnType",
   },
   {
@@ -1219,6 +1292,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   {
     id: "sync-secrets",
     tabId: "cloud",
+    parentId: "sync",
     title: "Passwörter synchronisieren",
     description:
       "Verbindungspasswörter nur Ende-zu-Ende-verschlüsselt mit einer eigenen Sync-Passphrase übertragen.",
@@ -1227,6 +1301,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   {
     id: "sync-auto",
     tabId: "cloud",
+    parentId: "sync",
     title: "Automatisch synchronisieren",
     description: "Optional in festen Abständen und beim Start synchronisieren.",
     keywords: ["auto", "intervall", "sync", "start"],
@@ -1286,6 +1361,36 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     description: "Kurzer Hinweis, wenn eine oft geklickte Aktion ein Kürzel hat.",
     keywords: ["tipp", "hinweis", "shortcut missed", "key promoter", "lernen", "tastatur"],
     key: "shortcutHints",
+  },
+  {
+    id: "modifier-overlay",
+    tabId: "hotkeys",
+    title: "Kürzel beim Halten zeigen",
+    description: "",
+    keywords: ["overlay", "strg", "ctrl", "cmd", "alt", "taste halten", "shortcut", "hilfe"],
+  },
+  {
+    id: "version-history",
+    tabId: "about",
+    title: "Version wechseln",
+    description: "",
+    keywords: ["downgrade", "ältere version", "rollback", "zurück", "installieren", "canary"],
+  },
+  {
+    id: "cli-doctor",
+    tabId: "cli",
+    title: "Arbeitsplatz prüfen",
+    description:
+      "IT-Richtlinie, Team-Datei und Schlüsselbund prüfen, ohne Zugangsdaten auszugeben.",
+    keywords: ["doctor", "check", "diagnose", "richtlinie", "cli"],
+  },
+  {
+    id: "storage-table-snapshots",
+    tabId: "storage",
+    parentId: "storage-overview",
+    title: "Tabellen-Schnappschüsse",
+    description: "",
+    keywords: ["snapshot", "schnappschuss", "löschen", "aufräumen", "platz"],
   },
 ];
 
