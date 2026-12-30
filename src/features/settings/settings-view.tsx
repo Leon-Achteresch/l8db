@@ -27,6 +27,7 @@ import { useDebounced } from "@/lib/hooks/use-debounced";
 import { useModifiedSettings } from "@/lib/hooks/use-modified-settings";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { useRouterSelect } from "@/lib/hooks/use-router-select";
+import { useSearchOutcome } from "@/lib/hooks/use-search-outcome";
 import { useResolvedHotkey } from "@/lib/hotkeys";
 import { resolveSettingsTab, useSettingsViewState } from "@/lib/settings-view-state";
 import { cn } from "@/lib/utils";
@@ -87,6 +88,7 @@ export function SettingsView() {
   );
   const hits = groups.flatMap((group) => group.hits);
   const activeId = searching ? (hit ?? hits[0]?.id) : undefined;
+  const setOutcome = useSearchOutcome("settings", query, hits.length);
   const previewId = useDebounced(activeId, PREVIEW_DELAY_MS);
   const spotlightId = searching ? previewId : hit;
 
@@ -166,6 +168,7 @@ export function SettingsView() {
       else setModifiedOnly(false);
     } else if (event.key === "Enter" && activeId) {
       event.preventDefault();
+      setOutcome("opened");
       if (activeId === previewId) focusSettingControl(findSettingRow(contentRef.current, activeId));
       else focusControlNext.current = true;
     } else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && hits.length > 0) {
@@ -235,7 +238,10 @@ export function SettingsView() {
                     query={query}
                     groups={groups}
                     activeId={activeId}
-                    onSelect={selectHit}
+                    onSelect={(id) => {
+                      setOutcome("opened");
+                      selectHit(id);
+                    }}
                   />
                 ) : (
                   <SettingsSidebar activeTab={category} onSelectTab={selectCategory} />
@@ -248,6 +254,7 @@ export function SettingsView() {
             className="@container -mx-1 min-w-0 flex-1 overflow-x-clip px-1"
             aria-label="Einstellungsoptionen"
             onClickCapture={() => {
+              if (searching && previewId) setOutcome("opened");
               if (searching && previewId && hit !== previewId) selectHit(previewId);
             }}
           >

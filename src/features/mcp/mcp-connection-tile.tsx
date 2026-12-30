@@ -67,7 +67,10 @@ export const McpConnectionTile = memo(function McpConnectionTile({
           aria-label={`${connection.name} freigeben`}
         />
       </span>
-      <span className="flex min-h-6 items-center gap-1">
+      <span
+        data-tour={mcp.exposed ? "mcp-rights" : undefined}
+        className="flex min-h-6 items-center gap-1"
+      >
         {disabledReason ? (
           <span className="truncate text-[11px] text-muted-foreground">{disabledReason}</span>
         ) : mcp.exposed ? (

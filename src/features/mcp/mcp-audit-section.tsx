@@ -43,7 +43,7 @@ export function McpAuditSection({ audit, onRefresh }: McpAuditSectionProps) {
   };
 
   return (
-    <section className="space-y-4">
+    <section data-tour="mcp-audit" className="space-y-4">
       <McpSectionHeader title="Audit">
         <div className="relative w-full sm:w-56">
           <Search className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />

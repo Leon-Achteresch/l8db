@@ -4,7 +4,7 @@ import { redactErrorMessage } from "@/lib/diagnostics/redact";
 import { useSettingsStore } from "@/lib/settings";
 import { setTelemetryClient } from "@/lib/telemetry";
 
-const SENTRY_DSN =
+export const SENTRY_DSN =
   "https://a0ed238540409e2a6ac907ef008a6ecd@o4512165553635328.ingest.de.sentry.io/4512165557436496";
 
 const TRACES_SAMPLE_RATE = 0.2;

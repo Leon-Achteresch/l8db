@@ -27,7 +27,7 @@ test.skipIf(!process.env.L8DB_CLICKHOUSE_BROWSER)(
         localStorage.setItem(
           "l8db.settings",
           JSON.stringify({
-            state: { tourFinished: true, onboardingDone: true, usageMetricsAsked: 3 },
+            state: { tourFinished: true, onboardingDone: true, usageMetricsAsked: 4 },
             version: 0,
           }),
         );

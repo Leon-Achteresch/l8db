@@ -1,12 +1,17 @@
 export {
   addBreadcrumb,
+  BrowserClient,
   browserTracingIntegration,
   captureException,
+  captureFeedback,
   close,
   consoleLoggingIntegration,
+  defaultStackParser,
   getClient,
   init,
+  makeFetchTransport,
   metrics,
+  Scope,
   startBrowserTracingNavigationSpan,
   startSpan,
 } from "@sentry/browser";

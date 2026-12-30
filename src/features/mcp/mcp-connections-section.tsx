@@ -48,8 +48,13 @@ export function McpConnectionsSection({
       ),
     [saved, byId, onlyExposed, search],
   );
+  const exposed = connections.some((connection) => connection.exposed);
   return (
-    <section className="space-y-4">
+    <section
+      data-tour="mcp-connections"
+      data-tour-ready={exposed || undefined}
+      className="space-y-4"
+    >
       <McpSectionHeader title="Verbindungen">
         <div className="relative w-full sm:w-56">
           <Search className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />

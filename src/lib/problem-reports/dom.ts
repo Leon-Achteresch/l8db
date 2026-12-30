@@ -22,10 +22,25 @@ function requestUrl(input: RequestInfo | URL): string {
   return input instanceof URL ? input.href : input.url;
 }
 
-export function installProblemDetector(
-  onSignal: (signal: ProblemSignal<Element>) => void,
-  onClick: (element: Element) => void,
-): () => void {
+type SignalListener = (signal: ProblemSignal<Element>) => void;
+
+const listeners = new Set<SignalListener>();
+let uninstall: (() => void) | null = null;
+
+export function onProblemSignal(listener: SignalListener): () => void {
+  listeners.add(listener);
+  uninstall ??= installProblemDetector((signal) => {
+    for (const notify of listeners) notify(signal);
+  });
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size > 0) return;
+    uninstall?.();
+    uninstall = null;
+  };
+}
+
+function installProblemDetector(onSignal: SignalListener): () => void {
   const detector = createProblemDetector<Element>(onSignal);
   const timers = new Set<number>();
   let observer: MutationObserver | null = null;
@@ -81,7 +96,6 @@ export function installProblemDetector(
     if (!element || inert(element)) return;
     const at = performance.now();
     clickedAt = at;
-    onClick(element);
     detector.click(element, at);
     watch(element);
     const timer = window.setTimeout(() => {

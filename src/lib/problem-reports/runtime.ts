@@ -9,7 +9,7 @@ import { collectSystemInfo } from "@/lib/diagnostics";
 import { onDiagnosticError, recentDiagnosticErrors } from "@/lib/diagnostics/errors";
 import { useSplitView } from "@/lib/split-view";
 import { describeElement, describeSplit, isDatabaseError, scrubProblemError } from "./context";
-import { installProblemDetector } from "./dom";
+import { onProblemSignal } from "./dom";
 import { problemReportProfile } from "./profile";
 import { createProblemReporter, PROBLEM_COOLDOWN_MS, type ProblemCompletion } from "./reporter";
 import { useProblemReports } from "./settings";
@@ -110,14 +110,11 @@ export function startProblemReports(): () => void {
     },
   });
 
-  const uninstall = installProblemDetector(
-    (signal) => {
-      const target = signal.target ? describeElement(signal.target, labels()) : null;
-      const signature = `${route()}|${signal.target ? describeElement(signal.target, false) : ""}`;
-      void reporter.handle({ ...signal, target }, signature);
-    },
-    () => undefined,
-  );
+  const uninstall = onProblemSignal((signal) => {
+    const target = signal.target ? describeElement(signal.target, labels()) : null;
+    const signature = `${route()}|${signal.target ? describeElement(signal.target, false) : ""}`;
+    void reporter.handle({ ...signal, target }, signature);
+  });
   const unsubscribeErrors = onDiagnosticError((error) => {
     if (!reportable(error)) return;
     void reporter.handle(

@@ -23,7 +23,10 @@ export function McpCommandBox({ command }: McpCommandBoxProps) {
   };
 
   return (
-    <div className="flex items-center gap-3 rounded-xl bg-muted/40 py-1.5 pr-1.5 pl-3.5">
+    <div
+      data-tour="mcp-command"
+      className="flex items-center gap-3 rounded-xl bg-muted/40 py-1.5 pr-1.5 pl-3.5"
+    >
       <span className="shrink-0 text-xs font-medium text-muted-foreground">Manuell</span>
       <code className="min-w-0 flex-1 truncate font-mono text-[11px]" title={command}>
         {command}

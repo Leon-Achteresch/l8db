@@ -23,7 +23,11 @@ export function McpClientsSection({
 }: McpClientsSectionProps) {
   const sorted = [...clients].sort((a, b) => rank(a) - rank(b));
   return (
-    <section className="space-y-4">
+    <section
+      data-tour="mcp-clients"
+      data-tour-ready={clients.some((client) => client.registered) || undefined}
+      className="space-y-4"
+    >
       <McpSectionHeader title="Clients" />
       {clients.length === 0 ? (
         <McpEmptyState icon={Terminal} title="Keine MCP-Clients gefunden" />

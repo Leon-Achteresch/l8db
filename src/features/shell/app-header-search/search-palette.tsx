@@ -33,6 +33,12 @@ const PaletteClipPreview = lazy(() =>
   ),
 );
 
+const MissingDialog = lazy(() =>
+  import("@/features/discovery/feedback/missing-dialog").then(({ MissingDialog }) => ({
+    default: MissingDialog,
+  })),
+);
+
 interface SearchPaletteProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -52,6 +58,7 @@ export function SearchPalette({
 }: SearchPaletteProps) {
   const easyMode = useSettingsStore((state) => state.easyMode);
   const navigate = useNavigate();
+  const [missing, setMissing] = useState<string | null>(null);
   const [builders, setBuilders] = useState<typeof import("./command-items")>();
   const paletteHistory = usePaletteHistoryStore((state) => state.history);
   const recordPaletteUse = usePaletteHistoryStore((state) => state.record);
@@ -371,22 +378,30 @@ export function SearchPalette({
   ]);
 
   return (
-    <CommandPalette
-      lockDocumentScroll={false}
-      items={items}
-      open={open}
-      onOpenChange={onOpenChange}
-      placeholder="Suchen… · > für Befehle"
-      emptyMessage={builders ? "Keine Treffer" : "Suchbefehle laden…"}
-      maxVisible={MAX_VISIBLE_RESULTS}
-      featureId="search.fuzzy"
-      queryItem={aiOn ? askAiItem : undefined}
-      queryItems={featureItems}
-      initialQuery={initialQuery}
-      commandFeatureId="search.commands"
-      history={paletteHistory}
-      onSelectItem={(item) => recordPaletteUse(item.id)}
-      renderPreview={renderPreview}
-    />
+    <>
+      <CommandPalette
+        lockDocumentScroll={false}
+        items={items}
+        open={open}
+        onOpenChange={onOpenChange}
+        placeholder="Suchen… · > für Befehle"
+        emptyMessage={builders ? "Keine Treffer" : "Suchbefehle laden…"}
+        maxVisible={MAX_VISIBLE_RESULTS}
+        featureId="search.fuzzy"
+        queryItem={aiOn ? askAiItem : undefined}
+        queryItems={featureItems}
+        initialQuery={initialQuery}
+        commandFeatureId="search.commands"
+        history={paletteHistory}
+        onSelectItem={(item) => recordPaletteUse(item.id)}
+        renderPreview={renderPreview}
+        onMissing={setMissing}
+      />
+      {missing !== null ? (
+        <Suspense fallback={null}>
+          <MissingDialog query={missing} source="palette" onClose={() => setMissing(null)} />
+        </Suspense>
+      ) : null}
+    </>
   );
 }

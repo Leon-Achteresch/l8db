@@ -599,7 +599,7 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
     tabId: "privacy",
     title: "Nutzungs- und Leistungsdaten senden",
     description: "An Sentry (EU). Nie mit SQL, Tabellennamen, Verbindungsdaten oder Ergebnissen.",
-    info: "Gesendet werden Startphasen, geöffnete Bereiche mit Ladezeit, Bedienwege, aktive Zeit, Sitzungen, Dauer und Ergebnis von Datenbankbefehlen je DB-Typ (auch als Traces), Ruckler und Reaktionszeit der Oberfläche sowie regelmäßig RAM und CPU von l8db mit Betriebssystem und grober Geräteklasse.",
+    info: "Gesendet werden Startphasen, geöffnete Bereiche mit Ladezeit, Bedienwege, aktive Zeit, Sitzungen, Dauer und Ergebnis von Datenbankbefehlen je DB-Typ (auch als Traces), Ruckler und Reaktionszeit der Oberfläche, Klicks ohne Wirkung, hektische Bereichswechsel und wie eine Suche ausging (nie der Suchbegriff) sowie regelmäßig RAM und CPU von l8db mit Betriebssystem und grober Geräteklasse.",
     keywords: [
       "metriken",
       "beispiel",

@@ -1,5 +1,6 @@
 import { ThumbsDown, ThumbsUp } from "lucide-react";
 import { useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -7,6 +8,8 @@ import {
   MAX_FEEDBACK_TEXT,
   useFeedbackStore,
 } from "@/lib/discovery/feedback/store";
+import { feedbackAvailable, sendFeedback } from "@/lib/feedback";
+import { resultToast } from "@/lib/result-toast";
 import { cn } from "@/lib/utils";
 import { DiscoveryCard } from "../promoter/discovery-card";
 
@@ -19,12 +22,32 @@ interface Props {
 export function FeedbackCard({ featureId, title, onDone }: Props) {
   const [vote, setVote] = useState<FeedbackVote | null>(null);
   const [text, setText] = useState("");
+  const canSend = feedbackAvailable();
 
   const finish = () => {
     const store = useFeedbackStore.getState();
     if (vote) store.answer(featureId, vote, text);
     else store.dismiss();
     onDone();
+  };
+
+  const send = () => {
+    finish();
+    if (!vote || !canSend) return;
+    const note = text.trim();
+    const deliver = () =>
+      void sendFeedback(`${vote === "up" ? "👍" : "👎"} ${title}${note ? `: ${note}` : ""}`, {
+        source: "feature-card",
+        feature: featureId,
+        vote,
+      })
+        .then(() => resultToast("Danke, ist angekommen"))
+        .catch((error) =>
+          toast.error(error instanceof Error ? error.message : String(error), {
+            action: { label: "Erneut", onClick: deliver },
+          }),
+        );
+    deliver();
   };
 
   const voteButton = (value: FeedbackVote) => {
@@ -55,8 +78,8 @@ export function FeedbackCard({ featureId, title, onDone }: Props) {
         {voteButton("up")}
         {voteButton("down")}
         {vote ? (
-          <Button size="sm" className="ml-auto h-7 px-2.5 text-xs" onClick={finish}>
-            Fertig
+          <Button size="sm" className="ml-auto h-7 px-2.5 text-xs" onClick={send}>
+            {canSend ? "An Entwickler senden" : "Fertig"}
           </Button>
         ) : null}
       </div>

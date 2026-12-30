@@ -44,7 +44,7 @@ export async function openSalesDashboard(
   };
   const stored = {
     "l8db.settings": {
-      state: { tourFinished: true, onboardingDone: true, usageMetricsAsked: 3 },
+      state: { tourFinished: true, onboardingDone: true, usageMetricsAsked: 4 },
       version: 0,
     },
     "l8db.connections": {

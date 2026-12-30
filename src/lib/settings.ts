@@ -264,7 +264,7 @@ export const TABLE_APPEARANCE_DEFAULTS = {
   tableFilterMode: "simple",
 } satisfies Partial<SettingsState>;
 
-export const USAGE_METRICS_CONSENT = 3;
+export const USAGE_METRICS_CONSENT = 4;
 
 export const UI_SCALE_MIN = 80;
 export const UI_SCALE_MAX = 150;

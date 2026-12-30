@@ -27,7 +27,7 @@ async function openStudio(section: string, sorting = false) {
           state: {
             tourFinished: true,
             onboardingDone: true,
-            usageMetricsAsked: 3,
+            usageMetricsAsked: 4,
             filterBarSorting: true,
           },
           version: 1,

@@ -709,7 +709,7 @@ export function automationStorage(theme: "light" | "dark"): Record<string, strin
   return {
     theme,
     "l8db.settings": JSON.stringify({
-      state: { onboardingDone: true, usageMetricsAsked: 3 },
+      state: { onboardingDone: true, usageMetricsAsked: 4 },
       version: 0,
     }),
     "l8db.tour": JSON.stringify({ state: { offerDismissed: true }, version: 0 }),

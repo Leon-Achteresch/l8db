@@ -12,6 +12,17 @@ export const GUIDE_PROMPTS = [
   "Suche mit l8db nach Tabellen zu Kunden und erkläre sie mir.",
 ] as const;
 
+export function mcpSetUp(
+  config: Pick<McpConfig, "enabled" | "connections">,
+  clients: Pick<McpClient, "registered">[],
+): boolean {
+  return (
+    config.enabled &&
+    config.connections.some((connection) => connection.exposed) &&
+    clients.some((client) => client.registered)
+  );
+}
+
 export function guideStep(
   config: Pick<McpConfig, "enabled" | "connections">,
   client: Pick<McpClient, "registered" | "lastSeen">,

@@ -10,7 +10,7 @@ interface McpLimitsSectionProps {
 
 export function McpLimitsSection({ config, onUpdateConfig }: McpLimitsSectionProps) {
   return (
-    <section className="space-y-4">
+    <section data-tour="mcp-limits" className="space-y-4">
       <McpSectionHeader title="Limits" />
       <div className="grid gap-2 sm:grid-cols-2 2xl:grid-cols-4">
         <McpLimitField

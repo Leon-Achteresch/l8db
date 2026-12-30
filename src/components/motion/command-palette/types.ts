@@ -39,4 +39,5 @@ export interface CommandPaletteProps {
   history?: PaletteHistory;
   onSelectItem?: (item: CommandItem) => void;
   renderPreview?: (item: CommandItem) => ReactNode;
+  onMissing?: (query: string) => void;
 }

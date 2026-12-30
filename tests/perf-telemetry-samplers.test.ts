@@ -2,16 +2,21 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chromium, webkit } from "playwright";
 import { measureScenario, reportScenario } from "../scripts/performance-report";
 import type { ProcessStats } from "../src/lib/db/process-stats";
+import { createSearchOutcome } from "../src/lib/hooks/use-search-outcome";
+import type { onProblemSignal } from "../src/lib/problem-reports/dom";
 import { processSamples } from "../src/lib/process-metrics";
 import type { MetricSample } from "../src/lib/telemetry";
 import {
+  FRUSTRATION_LIMIT,
   INTERACTION_LIMIT,
   STALL_LIMIT,
   STALL_MIN_MS,
   STALL_TICK_MS,
+  startFrustrationMonitor,
   startInteractionMonitor,
   startStallMonitor,
 } from "../src/lib/ui-responsiveness";
+import { createWanderDetector, WANDER_VIEWS } from "../src/lib/usage-tracking";
 
 class FakeMutationObserver {
   static active = new Set<FakeMutationObserver>();
@@ -349,4 +354,66 @@ test("an interaction split across callbacks is recorded once and an unfocused wi
   stopStalls();
   expect(stalls).toEqual([]);
   expect(reads).toBe(0);
+});
+
+test("frustration signals stay capped, cost microseconds and stop with the consent", async () => {
+  let allowed = false;
+  let listener: Parameters<typeof onProblemSignal>[0] | null = null;
+  const recorded: MetricSample[] = [];
+  const start = () =>
+    startFrustrationMonitor({
+      record: (samples) => recorded.push(...samples),
+      enabled: () => allowed,
+      now: () => 0,
+      subscribe: (next) => {
+        listener = next;
+        return () => {
+          listener = null;
+        };
+      },
+    });
+  start()();
+  expect(listener).toBeNull();
+  allowed = true;
+  const stop = start();
+  const target = {
+    tagName: "BUTTON",
+    textContent: "ORDERS",
+    getAttribute: (name: string) => (name === "aria-label" ? "ORDERS" : null),
+    closest: () => null,
+    querySelector: () => null,
+  } as unknown as Element;
+  const emit = (kind: "dead-click" | "rage-click" | "error", reacted = false) =>
+    listener?.({ kind, count: 3, spanMs: 900, reacted, target });
+  emit("error");
+  emit("rage-click", true);
+  expect(recorded).toEqual([]);
+  let lost = 0;
+  let visits = 0;
+  const visit = createWanderDetector(
+    () => lost++,
+    () => 0,
+  );
+  const results: string[] = [];
+  const search = createSearchOutcome("", (result) => results.push(result));
+  const result = await measureScenario(() => {
+    for (let index = 0; index < 10_000; index++) {
+      emit("dead-click");
+      visit(`/${visits++ % 40}`);
+      search.update(index % 10 === 9 ? "" : "orders", index % 3);
+    }
+  });
+  stop();
+  expect(listener).toBeNull();
+  expect(recorded).toHaveLength(FRUSTRATION_LIMIT);
+  expect(recorded[0]).toMatchObject({
+    name: "ui.frustration",
+    attributes: { signal: "dead-click", element: "button" },
+  });
+  expect(JSON.stringify(recorded)).not.toContain("ORDERS");
+  expect(lost).toBe(Math.floor(visits / WANDER_VIEWS));
+  expect(results.length).toBe(Math.floor(visits / 10));
+  await reportScenario("telemetry-ux-signals", { eventsPerRun: 30_000, ...result });
+  expect(result.medianMs).toBeLessThan(50);
+  expect(result.p95Ms).toBeLessThan(150);
 });

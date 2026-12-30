@@ -8,7 +8,7 @@ const OPTIONS = [
     value: "all",
     icon: ChartNoAxesColumn,
     title: "Abstürze und Nutzung",
-    hint: "Zusätzlich Start- und Ladezeiten, geöffnete Bereiche, Bedienwege, Sitzungen, Dauer von Datenbankbefehlen, Ruckler, RAM, CPU, Betriebssystem und grobe Geräteklasse.",
+    hint: "Zusätzlich Start- und Ladezeiten, geöffnete Bereiche, Bedienwege, Sitzungen, Dauer von Datenbankbefehlen, Ruckler, wirkungslose Klicks, hektische Bereichswechsel, Ausgang von Suchen ohne Suchbegriff, RAM, CPU, Betriebssystem und grobe Geräteklasse.",
   },
   {
     value: "crash",

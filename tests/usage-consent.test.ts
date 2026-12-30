@@ -94,9 +94,9 @@ function dialogParts(onOpenChange?: (open: boolean) => void) {
 
 describe("usage consent is due", () => {
   test("after onboarding in the main production window until answered", () => {
-    expect(USAGE_METRICS_CONSENT).toBe(3);
+    expect(USAGE_METRICS_CONSENT).toBe(4);
     expect(usageConsentDue(useSettingsStore.getState(), app)).toBe(true);
-    useSettingsStore.setState({ usageMetricsAsked: 2 });
+    useSettingsStore.setState({ usageMetricsAsked: 3 });
     expect(usageConsentDue(useSettingsStore.getState(), app)).toBe(true);
     useSettingsStore.setState({ usageMetricsAsked: USAGE_METRICS_CONSENT });
     expect(usageConsentDue(useSettingsStore.getState(), app)).toBe(false);
@@ -198,7 +198,7 @@ describe("persisted consent", () => {
     const fresh = await rehydrate();
     expect(fresh.usageMetricsAsked).toBe(0);
     expect(usageConsentDue(fresh, app)).toBe(false);
-    const answered = await rehydrate({ onboardingDone: true, usageMetricsAsked: 3 });
+    const answered = await rehydrate({ onboardingDone: true, usageMetricsAsked: 4 });
     expect(usageConsentDue(answered, app)).toBe(false);
     const broken = await rehydrate({ onboardingDone: true, usageMetricsAsked: "3" });
     expect(broken.usageMetricsAsked).toBe(0);

@@ -191,12 +191,14 @@ describe("tour and feature videos across windows", () => {
       chapterIndex: 0,
       completedChapterIds: ["basics"],
       offerDismissed: true,
+      mcpGuideSeen: true,
     });
     expect(useTourStore.getState()).toMatchObject({
       active: true,
       chapterIndex: 2,
       completedChapterIds: ["basics"],
       offerDismissed: true,
+      mcpGuideSeen: true,
     });
   });
 

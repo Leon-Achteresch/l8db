@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
-import { createUsageTracker, USAGE_IDLE_MS } from "../src/lib/usage-tracking";
+import {
+  createUsageTracker,
+  createWanderDetector,
+  USAGE_IDLE_MS,
+  WANDER_VIEWS,
+  WANDER_WINDOW_MS,
+} from "../src/lib/usage-tracking";
 
 function fixture() {
   let time = 0;
@@ -99,4 +105,25 @@ test("resetting local statistics discards active time from before the reset", ()
   expect(f.active).toEqual([["query", 1000]]);
   expect(f.opens).toHaveLength(1);
   f.tracker.dispose();
+});
+
+test("wandering means many different areas in a short time, not switching between two", () => {
+  let time = 0;
+  const lost: string[] = [];
+  const visit = createWanderDetector(
+    (view) => lost.push(view),
+    () => time,
+  );
+  for (let index = 0; index < 100; index++) visit(index % 2 ? "/query" : "/tables");
+  expect(lost).toEqual([]);
+  time += WANDER_WINDOW_MS;
+  for (let index = 1; index < WANDER_VIEWS; index++) visit(`/settings/${index}`);
+  expect(lost).toEqual([]);
+  time += WANDER_WINDOW_MS;
+  visit("/home");
+  expect(lost).toEqual([]);
+  for (let index = 1; index < WANDER_VIEWS; index++) visit(`/settings/${index}`);
+  expect(lost).toEqual([`/settings/${WANDER_VIEWS - 1}`]);
+  visit("/home");
+  expect(lost).toHaveLength(1);
 });

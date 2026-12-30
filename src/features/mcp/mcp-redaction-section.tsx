@@ -48,7 +48,7 @@ export function McpRedactionSection({ config, onUpdateConfig }: McpRedactionSect
   };
 
   return (
-    <section className="space-y-5">
+    <section data-tour="mcp-security" className="space-y-5">
       <McpSectionHeader title="Datenschutz">
         {locked && <span className="text-xs text-muted-foreground">Von IT verwaltet</span>}
         <label htmlFor="mcp-replacement-val" className="text-xs text-muted-foreground">

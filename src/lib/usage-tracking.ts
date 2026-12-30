@@ -1,5 +1,12 @@
 import { useSettingsStore } from "@/lib/settings";
-import { recordCount, recordView, recordViewActivity, usageTrackingEnabled } from "@/lib/telemetry";
+import {
+  frustrationSample,
+  recordCount,
+  recordPerformance,
+  recordView,
+  recordViewActivity,
+  usageTrackingEnabled,
+} from "@/lib/telemetry";
 import {
   normalizeUsageView,
   USAGE_RESET_KEY,
@@ -9,6 +16,8 @@ import {
 import { syncAcrossWindows } from "@/lib/window-sync";
 
 export const USAGE_IDLE_MS = 60000;
+export const WANDER_VIEWS = 5;
+export const WANDER_WINDOW_MS = 30_000;
 const ACTIVITY_CHECKPOINT_MS = 5000;
 
 interface TrackerOptions {
@@ -90,10 +99,33 @@ export function createUsageTracker({
   };
 }
 
+export function createWanderDetector(
+  emit: (view: string) => void,
+  now: () => number = () => performance.now(),
+) {
+  let visits: { view: string; at: number }[] = [];
+  return (view: string) => {
+    const at = now();
+    visits = visits.filter((visit) => visit.view !== view && at - visit.at < WANDER_WINDOW_MS);
+    visits.push({ view, at });
+    if (visits.length < WANDER_VIEWS) return;
+    visits = [];
+    emit(view);
+  };
+}
+
 syncAcrossWindows(USAGE_RESET_KEY, () => usageStatisticsStore.refresh());
 
 export function initUsageTracking() {
-  const tracker = createUsageTracker();
+  const wander = createWanderDetector((view) =>
+    recordPerformance([frustrationSample("wandering", view, "none")]),
+  );
+  const tracker = createUsageTracker({
+    open: (view, previous) => {
+      recordView(view, previous);
+      wander(view);
+    },
+  });
   let sessionRecorded = false;
   const session = () => {
     if (sessionRecorded || !useSettingsStore.getState().usageMetrics) return;

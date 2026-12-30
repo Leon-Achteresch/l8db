@@ -323,6 +323,7 @@ export function McpFlow({ enabled, clients, connections, busy, burst, onSelect }
   return (
     <div
       ref={rootRef}
+      data-tour="mcp-flow"
       style={impact ? hit("mcp-shake", burst, 0.45, SURGE_HIT) : undefined}
       className="mcp-flow relative transform-gpu overflow-hidden rounded-3xl bg-muted/30 [contain:layout_paint]"
     >

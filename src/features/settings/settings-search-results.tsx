@@ -1,10 +1,17 @@
-import { useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { HotkeyKbd } from "@/components/hotkey-kbd";
 import { CommandMatchText } from "@/components/motion/command-palette/command-match-text";
 import { NewBadge } from "@/components/new-badge";
+import { MissingButton } from "@/features/discovery/feedback/missing-button";
 import { hasNewFeatures, useSeenNewFeatures } from "@/lib/new-features";
 import { cn } from "@/lib/utils";
 import { type SettingHitGroup, titleHighlight } from "./settings-search-results/search-settings";
+
+const MissingDialog = lazy(() =>
+  import("@/features/discovery/feedback/missing-dialog").then(({ MissingDialog }) => ({
+    default: MissingDialog,
+  })),
+);
 
 interface SettingsSearchResultsProps {
   id: string;
@@ -22,6 +29,7 @@ export function SettingsSearchResults({
   onSelect,
 }: SettingsSearchResultsProps) {
   const seenFeatures = useSeenNewFeatures();
+  const [missingOpen, setMissingOpen] = useState(false);
   const activeRef = useRef<HTMLButtonElement>(null);
   const count = groups.reduce((sum, group) => sum + group.hits.length, 0);
 
@@ -82,6 +90,21 @@ export function SettingsSearchResults({
           </div>
         ))}
       </div>
+      {query.trim() ? (
+        <MissingButton
+          className="mt-3 rounded-md px-2.5 py-1 text-xs text-muted-foreground"
+          onClick={() => setMissingOpen(true)}
+        />
+      ) : null}
+      {missingOpen ? (
+        <Suspense fallback={null}>
+          <MissingDialog
+            query={query.trim()}
+            source="settings"
+            onClose={() => setMissingOpen(false)}
+          />
+        </Suspense>
+      ) : null}
     </>
   );
 }

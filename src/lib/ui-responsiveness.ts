@@ -1,6 +1,9 @@
+import { describeElement } from "@/lib/problem-reports/context";
+import { onProblemSignal } from "@/lib/problem-reports/dom";
 import { useSettingsStore } from "@/lib/settings";
 import {
   currentRoute,
+  frustrationSample,
   INTERACTION_TYPES,
   interactionSample,
   type MetricSample,
@@ -16,6 +19,7 @@ export const STALL_MAX_MS = 30_000;
 export const STALL_LIMIT = 20;
 export const INTERACTION_LIMIT = 30;
 export const INTERACTION_THRESHOLD_MS = 16;
+export const FRUSTRATION_LIMIT = 10;
 const INTERACTION_SEEN_LIMIT = 200;
 
 type PageState = Pick<Document, "visibilityState" | "addEventListener" | "removeEventListener"> & {
@@ -128,8 +132,44 @@ export function startInteractionMonitor({
   return () => observer.disconnect();
 }
 
+interface FrustrationOptions {
+  record?: (samples: MetricSample[]) => void;
+  enabled?: () => boolean;
+  now?: () => number;
+  subscribe?: typeof onProblemSignal;
+}
+
+export function startFrustrationMonitor({
+  record = recordPerformance,
+  enabled = performanceMetricsAllowed,
+  now = () => performance.now(),
+  subscribe = onProblemSignal,
+}: FrustrationOptions = {}): () => void {
+  const allow = performanceBudget(FRUSTRATION_LIMIT, now);
+  let stop: (() => void) | null = null;
+  const update = () => {
+    if (enabled() === (stop !== null)) return;
+    if (stop) {
+      stop();
+      stop = null;
+      return;
+    }
+    stop = subscribe(({ kind, target, reacted }) => {
+      if (kind !== "error" && !reacted && target && allow())
+        record([frustrationSample(kind, currentRoute(), describeElement(target, false))]);
+    });
+  };
+  const unsubscribe = useSettingsStore.subscribe(update);
+  update();
+  return () => {
+    unsubscribe();
+    stop?.();
+    stop = null;
+  };
+}
+
 export function startResponsivenessMetrics(): () => void {
-  const stops = [startStallMonitor(), startInteractionMonitor()];
+  const stops = [startStallMonitor(), startInteractionMonitor(), startFrustrationMonitor()];
   return () => {
     for (const stop of stops) stop();
   };

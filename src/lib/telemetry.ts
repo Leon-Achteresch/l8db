@@ -206,7 +206,7 @@ function coreClass(cores: number): string {
   return "16+";
 }
 
-function osName(): string {
+export function osName(): string {
   const platform = typeof navigator === "undefined" ? "" : navigator.platform;
   if (/Mac/i.test(platform)) return "macos";
   if (/Win/i.test(platform)) return "windows";
@@ -317,6 +317,22 @@ export function interactionSample(
     route: normalizeUsageView(view),
     type,
   });
+}
+
+export type FrustrationKind = "dead-click" | "rage-click" | "wandering";
+export type SearchSource = "palette" | "settings";
+export type SearchResult = "opened" | "ai" | "abandoned" | "empty";
+
+export function frustrationSample(
+  signal: FrustrationKind,
+  view: string,
+  element: string,
+): MetricSample {
+  return countSample("ui.frustration", { signal, route: normalizeUsageView(view), element });
+}
+
+export function searchSample(source: SearchSource, result: SearchResult): MetricSample {
+  return countSample("ui.search", { source, result, route });
 }
 
 export function viewLoadSample(ms: number, view: string): MetricSample {

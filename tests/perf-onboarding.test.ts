@@ -245,7 +245,7 @@ test.skipIf(!process.env.L8DB_PERF_APP)(
         sidebarLayout: "tree",
         tableStyle: "classic",
         usageMetrics: false,
-        usageMetricsAsked: 3,
+        usageMetricsAsked: 4,
       });
       await reportScenario(`onboarding-appearance-${engine}`, {
         browser: browser.version(),

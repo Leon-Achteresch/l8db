@@ -9,6 +9,7 @@ import { AnimatePresence, motion, useReducedMotion, useSpring } from "motion/rea
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { NewBadge } from "@/components/new-badge";
+import { MissingButton } from "@/features/discovery/feedback/missing-button";
 import {
   nestUnderParents,
   paletteSearchItems,
@@ -23,6 +24,7 @@ import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility"
 import { useOnOpen } from "@/lib/hooks/use-on-open";
 import { useRankedCommands } from "@/lib/hooks/use-ranked-commands";
 import { useRowCursor } from "@/lib/hooks/use-row-cursor";
+import { useSearchOutcome } from "@/lib/hooks/use-search-outcome";
 import { useTouchCapable } from "@/lib/hooks/use-touch-capable";
 import { markNewFeatureSeen } from "@/lib/new-features";
 import { observeVirtualScrollRect } from "@/lib/observe-virtual-scroll-rect";
@@ -59,6 +61,7 @@ export function CommandPalette({
   history = NO_HISTORY,
   onSelectItem,
   renderPreview,
+  onMissing,
 }: CommandPaletteProps) {
   const [internalOpen, setInternalOpen] = useState(false);
   const controlled = controlledOpen !== undefined;
@@ -187,26 +190,28 @@ export function CommandPalette({
       ),
     [items],
   );
-  const filtered = useMemo(() => {
-    const nested = withQueryItems(
-      nestUnderParents(ranked, itemsById),
-      queryItems && !commandsOnly && !objectsOnly
-        ? queryItems(rankedQuery.trim(), unusedOnly)
-        : NO_ITEMS,
-    );
-    return queryItem && !commandsOnly && !objectsOnly && !unusedOnly && rankedQuery.trim()
-      ? [...nested, queryItem(rankedQuery.trim())]
-      : paletteSearchItems(nested, commandsOnly, objectsOnly);
-  }, [
-    queryItem,
-    queryItems,
-    commandsOnly,
-    objectsOnly,
-    unusedOnly,
-    rankedQuery,
-    ranked,
-    itemsById,
-  ]);
+  const found = useMemo(
+    () =>
+      paletteSearchItems(
+        withQueryItems(
+          nestUnderParents(ranked, itemsById),
+          queryItems && !commandsOnly && !objectsOnly
+            ? queryItems(rankedQuery.trim(), unusedOnly)
+            : NO_ITEMS,
+        ),
+        commandsOnly,
+        objectsOnly,
+      ),
+    [queryItems, commandsOnly, objectsOnly, unusedOnly, rankedQuery, ranked, itemsById],
+  );
+  const filtered = useMemo(
+    () =>
+      queryItem && !commandsOnly && !objectsOnly && !unusedOnly && rankedQuery.trim()
+        ? [...found, queryItem(rankedQuery.trim())]
+        : found,
+    [queryItem, commandsOnly, objectsOnly, unusedOnly, rankedQuery, found],
+  );
+  const setOutcome = useSearchOutcome("palette", open ? search : "", found.length);
 
   // Reserve the icon column only when at least one item brings an icon, so
   // icon-less lists don't render a dead gap before every label.
@@ -306,6 +311,7 @@ export function CommandPalette({
     if (rankedQuery !== search) return;
     pendingEnter.current = null;
     if (item.featureId) markNewFeatureSeen(item.featureId);
+    setOutcome(found.includes(item) ? "opened" : "ai");
     onSelectItem?.(item);
     setOpen(false);
     item.onSelect();
@@ -580,6 +586,15 @@ export function CommandPalette({
                       >
                         neu: Noch nie genutzt
                       </button>
+                    ) : null}
+                    {onMissing && search.trim() ? (
+                      <MissingButton
+                        className="px-1 py-0.5"
+                        onClick={() => {
+                          setOpen(false);
+                          onMissing(search.trim());
+                        }}
+                      />
                     ) : null}
                   </div>
                 ) : null}

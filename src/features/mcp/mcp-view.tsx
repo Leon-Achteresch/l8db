@@ -39,9 +39,10 @@ import {
   saveMcpConfig,
   syncMcpConfig,
 } from "@/lib/mcp";
-import { GUIDED_CLIENT } from "@/lib/mcp-guide";
+import { GUIDED_CLIENT, mcpSetUp } from "@/lib/mcp-guide";
 import { useHasNewFeatures } from "@/lib/new-features";
 import { useOrganizationStore } from "@/lib/organization-state";
+import { useTourStore } from "@/lib/tour/store";
 
 export function McpView() {
   const { tab } = useSearch({ from: "/mcp" });
@@ -110,6 +111,16 @@ export function McpView() {
       .catch(() => setCommand(""));
     refreshAudit();
   }, [refreshAudit, loadConfig]);
+
+  const introduced = useRef(false);
+  useEffect(() => {
+    if (!config || !clients || introduced.current) return;
+    introduced.current = true;
+    const tour = useTourStore.getState();
+    if (tour.mcpGuideSeen || tour.active) return;
+    if (mcpSetUp(config, clients)) useTourStore.setState({ mcpGuideSeen: true });
+    else tour.startMcpGuide();
+  }, [config, clients]);
 
   const enabled = config?.enabled ?? false;
   useEffect(() => {
@@ -272,6 +283,7 @@ export function McpView() {
         <McpHeader
           enabled={config.enabled}
           onToggleEnabled={(enabled) => update((current) => ({ ...current, enabled }))}
+          onGuide={() => useTourStore.getState().startMcpGuide()}
         />
 
         {saveError ? (
@@ -319,7 +331,7 @@ export function McpView() {
               {active === "limits" && <McpLimitsSection config={config} onUpdateConfig={update} />}
               {active === "audit" && <McpAuditSection audit={audit} onRefresh={refreshAudit} />}
               {active === "advanced" && (
-                <section className="space-y-4">
+                <section data-tour="mcp-advanced" className="space-y-4">
                   <McpSectionHeader title="Erweitert" />
                   <div className="space-y-1">
                     <McpWorkflowsSection
