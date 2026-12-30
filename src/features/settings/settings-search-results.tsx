@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { HotkeyKbd } from "@/components/hotkey-kbd";
 import { CommandMatchText } from "@/components/motion/command-palette/command-match-text";
 import { NewBadge } from "@/components/new-badge";
 import { hasNewFeatures, useSeenNewFeatures } from "@/lib/new-features";
@@ -69,6 +70,11 @@ export function SettingsSearchResults({
                   </span>
                   {hasNewFeatures(`settings.${hit.tabId}.${hit.id}`, seenFeatures) ? (
                     <NewBadge />
+                  ) : null}
+                  {hit.command ? (
+                    <span className="ml-auto shrink-0">
+                      <HotkeyKbd command={hit.command} />
+                    </span>
                   ) : null}
                 </button>
               );

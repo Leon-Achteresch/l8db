@@ -17,6 +17,7 @@ import { SettingsSearch } from "@/features/settings/settings-search";
 import { SettingsSearchResults } from "@/features/settings/settings-search-results";
 import {
   groupSettingHits,
+  SETTING_HITS,
   searchSettings,
 } from "@/features/settings/settings-search-results/search-settings";
 import { SettingsSecurityTab } from "@/features/settings/settings-security-tab";
@@ -27,19 +28,19 @@ import { useModifiedSettings } from "@/lib/hooks/use-modified-settings";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { useRouterSelect } from "@/lib/hooks/use-router-select";
 import { useResolvedHotkey } from "@/lib/hotkeys";
-import { SETTINGS_BY_ID } from "@/lib/settings-catalog";
 import { resolveSettingsTab, useSettingsViewState } from "@/lib/settings-view-state";
 import { cn } from "@/lib/utils";
 
 const PREVIEW_DELAY_MS = 120;
 const SPOTLIGHT_MS = 2400;
+const SETTLE_MS = 400;
 const CONTROLS = "fieldset :is(input, button, select, textarea, a):not(:disabled)";
 
 function findSettingRow(root: HTMLElement | null, id: string | undefined): HTMLElement | null {
   if (!root || !id) return null;
   return (
     root.querySelector<HTMLElement>(`[data-setting-id="${CSS.escape(id)}"]`) ??
-    findSettingRow(root, SETTINGS_BY_ID.get(id)?.parentId)
+    findSettingRow(root, SETTING_HITS.get(id)?.parentId)
   );
 }
 
@@ -63,7 +64,7 @@ export function SettingsView() {
       : undefined,
   );
   const routeCategory =
-    (routeSetting && SETTINGS_BY_ID.get(routeSetting)?.tabId) ||
+    (routeSetting && SETTING_HITS.get(routeSetting)?.tabId) ||
     (routeTab && resolveSettingsTab(routeTab));
   const navigate = useNavigate();
   const { category, query, modifiedOnly, hit, setCategory, setQuery, setModifiedOnly } =
@@ -99,12 +100,12 @@ export function SettingsView() {
   }, [routeSetting, routeCategory, setCategory]);
 
   useEffect(() => {
-    const tabId = searching && previewId ? SETTINGS_BY_ID.get(previewId)?.tabId : undefined;
+    const tabId = searching && previewId ? SETTING_HITS.get(previewId)?.tabId : undefined;
     if (tabId) useSettingsViewState.setState({ category: tabId });
   }, [searching, previewId]);
 
   useEffect(() => {
-    if (!spotlightId || (SETTINGS_BY_ID.get(spotlightId)?.tabId ?? category) !== category) return;
+    if (!spotlightId || (SETTING_HITS.get(spotlightId)?.tabId ?? category) !== category) return;
     let target: HTMLElement | null = null;
     const frame = requestAnimationFrame(() => {
       target = findSettingRow(contentRef.current, spotlightId);
@@ -119,17 +120,20 @@ export function SettingsView() {
       )
         details.open = true;
       const page = target.querySelector("h2") !== null;
-      target.scrollIntoView({ block: page ? "start" : "center" });
+      const tall = target.offsetHeight > (mainRef.current?.clientHeight ?? 0) / 2;
+      target.scrollIntoView({ block: page || tall ? "start" : "center" });
       target.toggleAttribute("data-spotlight", !page);
       if (!searching) target.focus({ preventScroll: true });
       else if (focusControlNext.current) focusSettingControl(target);
       focusControlNext.current = false;
     });
+    const settle = setTimeout(() => target?.scrollIntoView({ block: "nearest" }), SETTLE_MS);
     const timer = searching
       ? undefined
       : setTimeout(() => useSettingsViewState.setState({ hit: null }), SPOTLIGHT_MS);
     return () => {
       cancelAnimationFrame(frame);
+      clearTimeout(settle);
       clearTimeout(timer);
       target?.removeAttribute("data-spotlight");
     };
@@ -222,7 +226,7 @@ export function SettingsView() {
               <div
                 className={cn(
                   "-mx-1 min-h-0 overflow-y-auto px-1 pb-1",
-                  searching && "max-md:max-h-32",
+                  searching && "max-md:h-32",
                 )}
               >
                 {searching ? (
@@ -261,7 +265,7 @@ export function SettingsView() {
               {category === "security" ? <SettingsSecurityTab /> : null}
               {category === "cli" ? <SettingsCliTab /> : null}
               {category === "extensions" ? <SettingsExtensionsTab /> : null}
-              {category === "hotkeys" ? <SettingsHotkeysTab /> : null}
+              {category === "hotkeys" ? <SettingsHotkeysTab focusId={spotlightId} /> : null}
               {category === "privacy" ? <SettingsPrivacyTab /> : null}
               {category === "about" ? <SettingsAboutTab /> : null}
             </ChangeSurface>

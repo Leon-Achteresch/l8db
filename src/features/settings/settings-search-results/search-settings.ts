@@ -1,8 +1,14 @@
 import { SETTINGS_TABS } from "@/features/settings/settings-sidebar";
 import { fold } from "@/lib/command-score";
+import { HOTKEY_COMMANDS, resolveHotkey } from "@/lib/hotkeys";
+import type { SettingDefinition } from "@/lib/settings-catalog";
+import { matchesKeys, parseKeys } from "./hotkey-keys";
 import { SEARCH_ITEMS } from "./search-items";
 
-export type SettingHit = (typeof SEARCH_ITEMS)[number];
+export interface SettingHit extends SettingDefinition {
+  tabLabel: string;
+  command?: string;
+}
 
 export interface SettingHitGroup {
   tabId: string;
@@ -28,7 +34,16 @@ function searchField(weight: number, texts: readonly string[]) {
 
 type SearchField = ReturnType<typeof searchField>;
 
-const INDEX = SEARCH_ITEMS.map((item) => ({
+interface IndexEntry {
+  item: SettingHit;
+  title: string;
+  fields: SearchField[];
+  minScore: number;
+}
+
+const HOTKEY_WORD_WEIGHT = 5;
+
+const SETTING_ENTRIES: IndexEntry[] = SEARCH_ITEMS.map((item) => ({
   item,
   title: fold(item.title),
   fields: [
@@ -38,7 +53,37 @@ const INDEX = SEARCH_ITEMS.map((item) => ({
     searchField(20, [item.description]),
     searchField(10, [item.info ?? ""]),
   ],
+  minScore: 0,
 }));
+
+const HOTKEY_ENTRIES: IndexEntry[] = HOTKEY_COMMANDS.map((command) => ({
+  item: {
+    id: `hotkey:${command.id}`,
+    parentId: "hotkeys",
+    tabId: "hotkeys",
+    tabLabel: SETTINGS_TABS.find((tab) => tab.id === "hotkeys")?.label ?? "",
+    title: command.label,
+    description: command.description,
+    keywords: [],
+    command: command.id,
+  },
+  title: fold(command.label),
+  fields: [
+    searchField(70, [command.label]),
+    searchField(14, [
+      command.description,
+      command.id.replace(/^[^.]+\./, "").replace(/[A-Z]/g, " $&"),
+    ]),
+    searchField(HOTKEY_WORD_WEIGHT, [
+      "Tastenkürzel Kürzel Tastenkombination Taste Shortcut Hotkey für",
+    ]),
+  ],
+  minScore: HOTKEY_WORD_WEIGHT,
+}));
+
+const INDEX = [...SETTING_ENTRIES, ...HOTKEY_ENTRIES];
+
+export const SETTING_HITS = new Map(INDEX.map(({ item }) => [item.id, item]));
 
 function typoDistance(needle: string, word: string) {
   const width = Math.min(word.length, needle.length + 2);
@@ -84,9 +129,9 @@ function matchQuality(needle: string, field: SearchField, tolerant: boolean) {
   return best;
 }
 
-function rank(index: typeof INDEX, needles: string[], tolerant: boolean) {
+function rank(index: IndexEntry[], needles: string[], tolerant: boolean) {
   const phrase = needles.join(" ");
-  const scored = index.map(({ item, title, fields }) => {
+  const scored = index.map(({ item, title, fields, minScore }) => {
     let matched = 0;
     let score = title === phrase ? 50 : 0;
     for (const needle of needles) {
@@ -96,7 +141,7 @@ function rank(index: typeof INDEX, needles: string[], tolerant: boolean) {
       if (best > 0) matched++;
       score += best;
     }
-    return { item, matched, score };
+    return { item, matched: score > minScore * needles.length ? matched : 0, score };
   });
   const required = tolerant ? Math.max(1, ...scored.map((entry) => entry.matched)) : needles.length;
   return scored
@@ -105,18 +150,31 @@ function rank(index: typeof INDEX, needles: string[], tolerant: boolean) {
     .map((entry) => entry.item);
 }
 
+function hitsByKeys(keys: ReadonlySet<string>): SettingHit[] {
+  return HOTKEY_ENTRIES.flatMap(({ item }) => {
+    const bound = parseKeys(resolveHotkey(item.command ?? ""));
+    return bound && matchesKeys(keys, bound) ? [{ item, size: bound.size }] : [];
+  })
+    .sort((a, b) => a.size - b.size)
+    .map(({ item }) => item);
+}
+
 export function searchSettings(query: string, only?: ReadonlySet<string>): SettingHit[] {
   const index = only ? INDEX.filter(({ item }) => only.has(item.id)) : INDEX;
   const all = words(fold(query));
   const meaningful = all.filter((word) => !FILLERS.has(word));
   const needles = meaningful.length > 0 ? meaningful : all;
+  const keys = only ? null : parseKeys(query);
+  const byKeys = keys ? hitsByKeys(keys) : [];
+  if (keys && keys.size > 1 && byKeys.length > 0) return byKeys;
   if (needles.length === 0) {
+    if (!only) return [];
     const order = SETTINGS_TABS.map((tab) => tab.id);
     return index
       .map(({ item }) => item)
       .sort((a, b) => order.indexOf(a.tabId) - order.indexOf(b.tabId));
   }
-  const exact = rank(index, needles, false);
+  const exact = [...new Set([...byKeys, ...rank(index, needles, false)])];
   return exact.length > 0 ? exact : rank(index, needles, true);
 }
 

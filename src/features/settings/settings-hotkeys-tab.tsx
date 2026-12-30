@@ -1,6 +1,6 @@
 import { AlertTriangleIcon, ArrowRightIcon, RotateCcwIcon, SearchIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { SegmentedControl } from "@/components/motion/segmented-control";
 import { Badge } from "@/components/ui/badge";
@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { HotkeyRecorderInput } from "@/components/ui/hotkey-recorder-input";
 import { Input } from "@/components/ui/input";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Switch } from "@/components/ui/switch";
 import { ModifierOverlaySetting } from "@/features/discovery/modifier-overlay/modifier-overlay-setting";
 import { SettingsGroup } from "@/features/settings/settings-group";
@@ -37,7 +36,7 @@ import { appear, presence } from "@/lib/motion-presets";
 import { useSettingsStore } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 
-export function SettingsHotkeysTab() {
+export function SettingsHotkeysTab({ focusId }: { focusId?: string | null }) {
   const [term, setTerm] = useState("");
   const overrides = useHotkeysStore((state) => state.overrides);
   const setOverride = useHotkeysStore((state) => state.setOverride);
@@ -46,6 +45,10 @@ export function SettingsHotkeysTab() {
   const connection = useActiveConnection();
   const shortcutHints = useSettingsStore((state) => state.shortcutHints);
   const setShortcutHints = useSettingsStore((state) => state.setShortcutHints);
+
+  useLayoutEffect(() => {
+    if (focusId) setTerm("");
+  }, [focusId]);
 
   const commands = useMemo(() => filterHotkeyCommands(term), [term]);
   const groups = useMemo(() => {
@@ -169,71 +172,72 @@ export function SettingsHotkeysTab() {
         )}
       </AnimatePresence>
 
-      <ScrollArea className="max-h-[58vh] w-full overflow-x-clip [&_[data-slot=scroll-area-viewport]>div]:!block">
-        <div className="flex flex-col gap-5 pr-4">
-          <AnimatePresence initial={false}>
-            {groups.length === 0 && (
-              <motion.p
-                key="presence"
-                {...appear("rise")}
-                className="py-6 text-center text-sm text-muted-foreground"
-              >
-                Keine Treffer
-              </motion.p>
-            )}
-          </AnimatePresence>
-          {groups.map((group) => (
-            <section key={group.area} className="flex flex-col gap-0.5">
-              <h3 className="px-3 pb-1 font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
-                {group.area}
-              </h3>
-              {group.commands.map((command) => {
-                const current = resolveHotkey(command.id, overrides);
-                const isDefault = overrides[command.id] === profileKeys[command.id];
-                const moved = current !== command.defaultHotkey;
-                const available = isHotkeyAvailable(command.id, {
-                  hasConnection: connection !== null,
-                });
-                const conflict = findHotkeyConflict(current, command.id, overrides);
-                return (
-                  <div
-                    key={command.id}
-                    title={[command.description, command.reference].filter(Boolean).join(" · ")}
-                    className={cn(
-                      "flex min-h-9 min-w-0 items-center justify-between gap-4 overflow-x-clip rounded-lg px-3 py-1 transition-colors hover:bg-muted/40",
-                      !available && "opacity-60",
-                    )}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm">
-                        {command.label}
-                        {command.id.startsWith("focus.") && (
-                          <HotkeyNewBadge featureId="settings.hotkeys.focus-regions" />
-                        )}
-                        {!available && (
-                          <span className="ml-2 text-xs text-muted-foreground">
-                            Verbindung erforderlich
-                          </span>
-                        )}
-                      </p>
-                      {conflict.length > 0 && (
-                        <p className="mt-0.5 flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400">
-                          <AlertTriangleIcon className="size-3" />
-                          Kollidiert mit{" "}
-                          {conflict.map((hit) => commandById(hit)?.label ?? hit).join(", ")}
-                        </p>
+      <div className="flex flex-col gap-5">
+        <AnimatePresence initial={false}>
+          {groups.length === 0 && (
+            <motion.p
+              key="presence"
+              {...appear("rise")}
+              className="py-6 text-center text-sm text-muted-foreground"
+            >
+              Keine Treffer
+            </motion.p>
+          )}
+        </AnimatePresence>
+        {groups.map((group) => (
+          <section key={group.area} className="flex flex-col gap-0.5">
+            <h3 className="px-3 pb-1 font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
+              {group.area}
+            </h3>
+            {group.commands.map((command) => {
+              const current = resolveHotkey(command.id, overrides);
+              const isDefault = overrides[command.id] === profileKeys[command.id];
+              const moved = current !== command.defaultHotkey;
+              const available = isHotkeyAvailable(command.id, {
+                hasConnection: connection !== null,
+              });
+              const conflict = findHotkeyConflict(current, command.id, overrides);
+              return (
+                <div
+                  key={command.id}
+                  data-setting-id={`hotkey:${command.id}`}
+                  title={[command.description, command.reference].filter(Boolean).join(" · ")}
+                  className={cn(
+                    "flex min-h-9 min-w-0 items-center justify-between gap-4 overflow-x-clip rounded-lg px-3 py-1 transition-colors hover:bg-muted/40",
+                    !available && "opacity-60",
+                  )}
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm">
+                      {command.label}
+                      {command.id.startsWith("focus.") && (
+                        <HotkeyNewBadge featureId="settings.hotkeys.focus-regions" />
                       )}
-                    </div>
-                    {moved && (
-                      <span className="flex shrink-0 items-center gap-2 text-muted-foreground opacity-60">
-                        <KbdGroup>
-                          {splitHotkeyForKbd(command.defaultHotkey).map((key) => (
-                            <Kbd key={key}>{key}</Kbd>
-                          ))}
-                        </KbdGroup>
-                        <ArrowRightIcon className="size-3" aria-label="jetzt" />
-                      </span>
+                      {!available && (
+                        <span className="ml-2 text-xs text-muted-foreground">
+                          Verbindung erforderlich
+                        </span>
+                      )}
+                    </p>
+                    {conflict.length > 0 && (
+                      <p className="mt-0.5 flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400">
+                        <AlertTriangleIcon className="size-3" />
+                        Kollidiert mit{" "}
+                        {conflict.map((hit) => commandById(hit)?.label ?? hit).join(", ")}
+                      </p>
                     )}
+                  </div>
+                  {moved && (
+                    <span className="flex shrink-0 items-center gap-2 text-muted-foreground opacity-60">
+                      <KbdGroup>
+                        {splitHotkeyForKbd(command.defaultHotkey).map((key) => (
+                          <Kbd key={key}>{key}</Kbd>
+                        ))}
+                      </KbdGroup>
+                      <ArrowRightIcon className="size-3" aria-label="jetzt" />
+                    </span>
+                  )}
+                  <fieldset className="contents">
                     <HotkeyRecorderInput
                       value={current}
                       isDefault={isDefault}
@@ -241,13 +245,13 @@ export function SettingsHotkeysTab() {
                       onRecord={(hotkey) => handleRecord(command.id, hotkey)}
                       onClear={() => setOverride(command.id, null)}
                     />
-                  </div>
-                );
-              })}
-            </section>
-          ))}
-        </div>
-      </ScrollArea>
+                  </fieldset>
+                </div>
+              );
+            })}
+          </section>
+        ))}
+      </div>
     </div>
   );
 }
