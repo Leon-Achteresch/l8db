@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import { useConnectionsStore } from "@/lib/connections";
 import { featureSelector } from "@/lib/discovery/anchors";
 import { featureAnchorId, featureById } from "@/lib/discovery/catalog";
-import { TOUR_CHAPTERS } from "@/lib/tour/chapters";
+import { tourChapters } from "@/lib/tour/chapters";
 import {
   clickSelector,
   firstTableTarget,
@@ -11,11 +11,12 @@ import {
   nextTourPosition,
   prevTourPosition,
   shouldSkipStep,
+  tourCovered,
   visibleElement,
   waitForSelector,
   watchLayout,
 } from "@/lib/tour/conditions";
-import { destroySpotlight, showSpotlight } from "@/lib/tour/spotlight";
+import { destroySpotlight, showSpotlight, useSpotlightStore } from "@/lib/tour/spotlight";
 import { useTourStore } from "@/lib/tour/store";
 import type { TourStep } from "@/lib/tour/types";
 import { useTransactionStore } from "@/lib/transactions";
@@ -31,7 +32,7 @@ async function goToStepRoute(step: TourStep, navigate: ReturnType<typeof useNavi
     }
   }
   if (step.route) {
-    await navigate({ to: step.route as never });
+    await navigate({ href: step.route });
   }
 }
 
@@ -54,16 +55,18 @@ async function presentDetour(
 }
 
 function currentTour() {
-  const { chapterIndex, stepIndex } = useTourStore.getState();
-  const chapter = TOUR_CHAPTERS[chapterIndex];
+  const { track, chapterIndex, stepIndex } = useTourStore.getState();
+  const chapters = tourChapters(track);
+  const chapter = chapters[chapterIndex];
   const step = chapter?.steps[stepIndex];
-  return { chapter, step, chapterIndex, stepIndex };
+  return { chapters, chapter, step, chapterIndex, stepIndex };
 }
 
 export function useAppTour() {
   const navigate = useNavigate();
   const active = useTourStore((s) => s.active);
   const pathname = useRouterState({ select: (s) => (active ? s.location.pathname : "") });
+  const track = useTourStore((s) => s.track);
   const chapterIndex = useTourStore((s) => s.chapterIndex);
   const stepIndex = useTourStore((s) => s.stepIndex);
   const autoPilot = useTourStore((s) => s.autoPilot);
@@ -87,7 +90,8 @@ export function useAppTour() {
         cancelled = true;
       };
     }
-    const step = TOUR_CHAPTERS[chapterIndex]?.steps[stepIndex];
+    const chapters = tourChapters(track);
+    const step = chapters[chapterIndex]?.steps[stepIndex];
     if (!step) return;
     if (useTourStore.getState().waiting) {
       showSpotlight(step, true);
@@ -106,7 +110,7 @@ export function useAppTour() {
 
     async function present() {
       if (shouldSkipStep(step.skipIf)) {
-        const nxt = nextTourPosition(chapterIndex, stepIndex);
+        const nxt = nextTourPosition(chapterIndex, stepIndex, chapters);
         if (nxt) useTourStore.getState().setPosition(nxt.chapterIndex, nxt.stepIndex);
         else useTourStore.getState().stop();
         return;
@@ -155,7 +159,7 @@ export function useAppTour() {
     return () => {
       cancelled = true;
     };
-  }, [active, minimized, chapterIndex, stepIndex, autoPilot, navigate, runId, detour]);
+  }, [active, minimized, track, chapterIndex, stepIndex, autoPilot, navigate, runId, detour]);
 
   useEffect(() => {
     if (!active || !waiting || minimized || detour) return;
@@ -192,6 +196,7 @@ export function useAppTour() {
       const target = event.target as HTMLElement | null;
       if (
         event.defaultPrevented ||
+        tourCovered(useSpotlightStore.getState().selector) ||
         target?.closest("input, textarea, [contenteditable], [role=combobox], [role=listbox]")
       )
         return;
@@ -224,11 +229,11 @@ export function useAppTour() {
 }
 
 export function advanceTour() {
-  const { chapter, chapterIndex, stepIndex } = currentTour();
+  const { chapters, chapter, chapterIndex, stepIndex } = currentTour();
   if (chapter && stepIndex === chapter.steps.length - 1) {
     useTourStore.getState().markChapterDone(chapter.id);
   }
-  const nxt = nextTourPosition(chapterIndex, stepIndex);
+  const nxt = nextTourPosition(chapterIndex, stepIndex, chapters);
   if (!nxt) {
     if (chapter) useTourStore.getState().markChapterDone(chapter.id);
     useTourStore.getState().stop();
@@ -239,8 +244,10 @@ export function advanceTour() {
 }
 
 export function rewindTour() {
-  const { chapterIndex, stepIndex } = currentTour();
-  const prev = prevTourPosition(chapterIndex, stepIndex);
+  const { chapters, chapterIndex, stepIndex } = currentTour();
+  let prev = prevTourPosition(chapterIndex, stepIndex, chapters);
+  while (prev && shouldSkipStep(chapters[prev.chapterIndex].steps[prev.stepIndex].skipIf))
+    prev = prevTourPosition(prev.chapterIndex, prev.stepIndex, chapters);
   if (prev) useTourStore.getState().setPosition(prev.chapterIndex, prev.stepIndex);
 }
 

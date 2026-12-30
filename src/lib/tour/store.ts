@@ -2,10 +2,12 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { createSafeJsonStorage } from "@/lib/buffered-storage";
 import { useSettingsStore } from "@/lib/settings";
+import type { TourTrack } from "@/lib/tour/types";
 import { syncAcrossWindows } from "@/lib/window-sync";
 
 interface TourState {
   active: boolean;
+  track: TourTrack;
   chapterIndex: number;
   stepIndex: number;
   completedChapterIds: string[];
@@ -18,10 +20,12 @@ interface TourState {
   minimized: boolean;
   offerOpen: boolean;
   offerDismissed: boolean;
+  mcpGuideSeen: boolean;
   detour: string | null;
   detourFrom: string | null;
   startFromBeginning: () => void;
   resumeOrStart: () => void;
+  startMcpGuide: () => void;
   stop: () => void;
   setAutoPilot: (value: boolean) => void;
   setPosition: (chapterIndex: number, stepIndex: number) => void;
@@ -37,8 +41,9 @@ interface TourState {
 
 export const useTourStore = create<TourState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       active: false,
+      track: "app",
       chapterIndex: 0,
       stepIndex: 0,
       completedChapterIds: [],
@@ -51,12 +56,14 @@ export const useTourStore = create<TourState>()(
       minimized: false,
       offerOpen: false,
       offerDismissed: false,
+      mcpGuideSeen: false,
       detour: null,
       detourFrom: null,
       startFromBeginning: () => {
         useSettingsStore.getState().setTourFinished(false);
         set((state) => ({
           active: true,
+          track: "app",
           chapterIndex: 0,
           stepIndex: 0,
           completedChapterIds: [],
@@ -85,8 +92,27 @@ export const useTourStore = create<TourState>()(
           runId: state.runId + 1,
         }));
       },
+      startMcpGuide: () =>
+        set((state) => ({
+          active: true,
+          track: "mcp",
+          chapterIndex: 0,
+          stepIndex: 0,
+          completedChapterIds: state.completedChapterIds.filter((id) => !id.startsWith("mcp-")),
+          autoPilot: false,
+          waiting: false,
+          waitHint: null,
+          waitBaseline: 0,
+          clickDone: false,
+          minimized: false,
+          offerOpen: false,
+          mcpGuideSeen: true,
+          detour: null,
+          detourFrom: null,
+          runId: state.runId + 1,
+        })),
       stop: () => {
-        useSettingsStore.getState().setTourFinished(true);
+        if (get().track === "app") useSettingsStore.getState().setTourFinished(true);
         set({
           active: false,
           waiting: false,
@@ -145,11 +171,13 @@ export const useTourStore = create<TourState>()(
       storage: createSafeJsonStorage(),
       partialize: (state) => ({
         active: state.active,
+        track: state.track,
         chapterIndex: state.chapterIndex,
         stepIndex: state.stepIndex,
         completedChapterIds: state.completedChapterIds,
         autoPilot: state.autoPilot,
         offerDismissed: state.offerDismissed,
+        mcpGuideSeen: state.mcpGuideSeen,
       }),
     },
   ),
@@ -164,6 +192,7 @@ syncAcrossWindows("l8db.tour", (value) => {
         ? saved.completedChapterIds
         : state.completedChapterIds,
       offerDismissed: saved.offerDismissed === true || state.offerDismissed,
+      mcpGuideSeen: saved.mcpGuideSeen === true || state.mcpGuideSeen,
     }));
   } catch {}
 });

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { flattenTour, TOUR_CHAPTERS, tourProgress } from "../src/lib/tour/chapters";
+import { MCP_TABS } from "../src/features/mcp/mcp-tabs";
+import { useSettingsStore } from "../src/lib/settings";
+import { flattenTour, MCP_CHAPTERS, TOUR_CHAPTERS, tourProgress } from "../src/lib/tour/chapters";
 import {
   clickSelector,
   isWaitMet,
@@ -8,6 +10,9 @@ import {
   selectorExists,
   shouldSkipStep,
 } from "../src/lib/tour/conditions";
+import { useTourStore } from "../src/lib/tour/store";
+
+const ALL_STEPS = [...flattenTour(), ...flattenTour(MCP_CHAPTERS)];
 
 describe("tour script", () => {
   test("hat eindeutige Kapitel- und Schritt-IDs", () => {
@@ -65,9 +70,56 @@ describe("tour skip", () => {
   });
 });
 
+describe("MCP-Einführung", () => {
+  const steps = flattenTour(MCP_CHAPTERS).map((entry) => entry.step);
+
+  test("führt durch Server, Datenbank, KI-Programm und alle MCP-Bereiche", () => {
+    const waits = steps.filter((step) => step.wait).map((step) => step.id);
+    expect(waits).toEqual(["mcp-server", "mcp-add-connection", "mcp-connections", "mcp-clients"]);
+    for (const tab of MCP_TABS)
+      expect(steps.some((step) => step.route === `/mcp?tab=${tab}`)).toBe(true);
+  });
+
+  test("teilt keine IDs mit der Produkttour und zählt eigenständig", () => {
+    const ids = [...flattenTour(), ...flattenTour(MCP_CHAPTERS)].map((entry) => entry.step.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const chapter of MCP_CHAPTERS) expect(chapter.id.startsWith("mcp-")).toBe(true);
+    const last = MCP_CHAPTERS.length - 1;
+    const lastStep = MCP_CHAPTERS[last].steps.length - 1;
+    expect(tourProgress(last, lastStep, MCP_CHAPTERS)).toEqual({
+      current: steps.length,
+      total: steps.length,
+    });
+    expect(nextTourPosition(last, lastStep, MCP_CHAPTERS)).toBeNull();
+    expect(prevTourPosition(1, 0, MCP_CHAPTERS)).toEqual({
+      chapterIndex: 0,
+      stepIndex: MCP_CHAPTERS[0].steps.length - 1,
+    });
+  });
+
+  test("Beenden lässt die Produkttour unberührt", () => {
+    useSettingsStore.setState({ tourFinished: false });
+    useTourStore.setState({ completedChapterIds: ["welcome", "mcp-intro"], autoPilot: true });
+    useTourStore.getState().startMcpGuide();
+    expect(useTourStore.getState()).toMatchObject({
+      active: true,
+      track: "mcp",
+      mcpGuideSeen: true,
+      autoPilot: false,
+      completedChapterIds: ["welcome"],
+    });
+    useTourStore.getState().stop();
+    expect(useSettingsStore.getState().tourFinished).toBe(false);
+    useTourStore.getState().startFromBeginning();
+    expect(useTourStore.getState()).toMatchObject({ track: "app", mcpGuideSeen: true });
+    useTourStore.getState().stop();
+    expect(useSettingsStore.getState().tourFinished).toBe(true);
+  });
+});
+
 describe("tour script vollständig", () => {
   test("jeder Schritt hat Titel und Body", () => {
-    for (const entry of flattenTour()) {
+    for (const entry of ALL_STEPS) {
       expect(entry.step.title.trim().length).toBeGreaterThan(0);
       expect(entry.step.body.trim().length).toBeGreaterThan(0);
       expect(entry.step.action.trim().length).toBeGreaterThan(0);
@@ -75,20 +127,20 @@ describe("tour script vollständig", () => {
   });
 
   test("jeder Warte-Schritt erklärt das Warten", () => {
-    for (const entry of flattenTour()) {
+    for (const entry of ALL_STEPS) {
       if (entry.step.wait) expect(entry.step.waitHint?.trim().length).toBeGreaterThan(0);
     }
   });
 
   test("alle Targets sind data-tour-Selektoren", () => {
-    for (const entry of flattenTour()) {
+    for (const entry of ALL_STEPS) {
       if (entry.step.target) expect(entry.step.target.startsWith("[data-tour=")).toBe(true);
       if (entry.step.autoClick) expect(entry.step.autoClick.startsWith("[data-tour=")).toBe(true);
     }
   });
 
   test("Info-Schritte ohne Target blockieren nichts", () => {
-    const over = flattenTour().filter((entry) => !entry.step.target || entry.step.side === "over");
+    const over = ALL_STEPS.filter((entry) => !entry.step.target || entry.step.side === "over");
     expect(over.length).toBeGreaterThan(0);
     for (const entry of over) expect(entry.step.wait?.type).not.toBe("element");
   });

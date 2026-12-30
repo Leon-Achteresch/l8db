@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { TourMascot } from "@/features/tour/tour-mascot";
 import { SPRING_PANEL } from "@/lib/ease";
 import { advanceTour } from "@/lib/hooks/use-app-tour";
-import { tourProgress } from "@/lib/tour/chapters";
+import { tourChapters, tourProgress } from "@/lib/tour/chapters";
 import { useTourStore } from "@/lib/tour/store";
 
 const ICON_BUTTON =
@@ -12,9 +12,10 @@ const ICON_BUTTON =
 
 export function TourMinimized() {
   const reduce = useReducedMotion();
+  const track = useTourStore((s) => s.track);
   const chapterIndex = useTourStore((s) => s.chapterIndex);
   const stepIndex = useTourStore((s) => s.stepIndex);
-  const progress = tourProgress(chapterIndex, stepIndex);
+  const progress = tourProgress(chapterIndex, stepIndex, tourChapters(track));
   const restore = () => useTourStore.getState().setMinimized(false);
 
   return (

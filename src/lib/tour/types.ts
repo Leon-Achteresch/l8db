@@ -1,3 +1,5 @@
+export type TourTrack = "app" | "mcp";
+
 export type TourSide = "top" | "right" | "bottom" | "left" | "over";
 
 export type TourWait =
@@ -24,6 +26,7 @@ export type TourStep = {
   skipIf?: TourSkipIf;
   side?: TourSide;
   openTx?: boolean;
+  prompts?: readonly string[];
 };
 
 export type TourChapter = {

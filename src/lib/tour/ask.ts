@@ -6,7 +6,7 @@ import { aiStatus } from "@/lib/db/ai";
 import { searchFeatures } from "@/lib/discovery/catalog";
 import { capabilitiesFor } from "@/lib/providers";
 import { useSettingsStore } from "@/lib/settings";
-import { TOUR_CHAPTERS } from "@/lib/tour/chapters";
+import { MCP_CHAPTERS, TOUR_CHAPTERS } from "@/lib/tour/chapters";
 import type { TourStep } from "@/lib/tour/types";
 
 export const TOUR_MASCOT_NAME = "Lumi";
@@ -36,10 +36,12 @@ const SYSTEM = `Du bist ${TOUR_MASCOT_NAME}, das Maskottchen und der Tour-Guide 
 let knowledge: string | null = null;
 
 export function tourKnowledge(): string {
-  knowledge ??= `<tour>\n${TOUR_CHAPTERS.map(
-    (chapter) =>
-      `# ${chapter.title}\n${chapter.steps.map((step) => `- ${step.title}: ${step.body}`).join("\n")}`,
-  ).join("\n")}\n</tour>`;
+  knowledge ??= `<tour>\n${[...TOUR_CHAPTERS, ...MCP_CHAPTERS]
+    .map(
+      (chapter) =>
+        `# ${chapter.title}\n${chapter.steps.map((step) => `- ${step.title}: ${step.body}`).join("\n")}`,
+    )
+    .join("\n")}\n</tour>`;
   return knowledge;
 }
 

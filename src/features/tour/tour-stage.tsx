@@ -4,12 +4,14 @@ import { TourFeaturePanel } from "@/features/tour/tour-feature-panel";
 import { type MascotMood, TourMascot } from "@/features/tour/tour-mascot";
 import { TourSpotlight } from "@/features/tour/tour-spotlight";
 import { TourStepPanel } from "@/features/tour/tour-step-panel";
+import { useTourCovered } from "@/lib/hooks/use-tour-covered";
 import { useTourTarget } from "@/lib/hooks/use-tour-target";
 import { TOUR_MASCOT_NAME, type TourLastAnswer, type TourTurn, tourAiReady } from "@/lib/tour/ask";
-import { TOUR_CHAPTERS } from "@/lib/tour/chapters";
+import { tourChapters } from "@/lib/tour/chapters";
 import { type Size, tourPlacement } from "@/lib/tour/placement";
 import { useSpotlightStore } from "@/lib/tour/spotlight";
 import { useTourStore } from "@/lib/tour/store";
+import { cn } from "@/lib/utils";
 
 const MASCOT: Size = { width: 60, height: 68 };
 const WALK = { type: "spring", stiffness: 70, damping: 16, mass: 1 } as const;
@@ -21,13 +23,15 @@ function viewportSize(): Size {
 
 export function TourStage() {
   const reduce = useReducedMotion();
+  const track = useTourStore((s) => s.track);
   const chapterIndex = useTourStore((s) => s.chapterIndex);
   const stepIndex = useTourStore((s) => s.stepIndex);
   const detour = useTourStore((s) => s.detour);
   const selector = useSpotlightStore((s) => s.selector);
   const waiting = useSpotlightStore((s) => s.waiting);
   const rect = useTourTarget(selector);
-  const step = TOUR_CHAPTERS[chapterIndex]?.steps[stepIndex];
+  const covered = useTourCovered(selector);
+  const step = tourChapters(track)[chapterIndex]?.steps[stepIndex];
   const bubbleRef = useRef<HTMLElement>(null);
   const history = useRef<TourTurn[]>([]);
   const lastAnswer = useRef<TourLastAnswer | null>(null);
@@ -99,7 +103,7 @@ export function TourStage() {
 
   const mood: MascotMood = thinking
     ? "thinking"
-    : step?.id === "finish" && !detour
+    : step?.id.endsWith("finish") && !detour
       ? "happy"
       : quietKey !== stepKey
         ? "talking"
@@ -111,12 +115,15 @@ export function TourStage() {
 
   return (
     <>
-      <TourSpotlight rect={rect} waiting={waiting} />
+      <TourSpotlight rect={covered ? null : rect} waiting={waiting} />
       <motion.div
         data-tour-ui="mascot"
         data-walking={walking || undefined}
         aria-hidden
-        className="pointer-events-none fixed top-0 left-0 z-[10000002] drop-shadow-[0_10px_18px_rgba(0,0,0,0.28)]"
+        className={cn(
+          "pointer-events-none fixed top-0 left-0 z-[10000002] drop-shadow-[0_10px_18px_rgba(0,0,0,0.28)]",
+          covered && "invisible",
+        )}
         initial={
           reduce
             ? false
@@ -145,7 +152,10 @@ export function TourStage() {
         ref={bubbleRef}
         data-tour-ui="overview"
         aria-label={`Tour mit ${TOUR_MASCOT_NAME}`}
-        className="pointer-events-auto fixed top-0 left-0 z-[10000002] flex max-h-[calc(100dvh-2rem)] w-[22rem] max-w-[calc(100vw-2rem)] flex-col rounded-2xl bg-card/95 text-card-foreground shadow-2xl ring-1 shadow-black/25 ring-border/60 backdrop-blur-xl"
+        className={cn(
+          "pointer-events-auto fixed top-0 left-0 z-[10000002] flex max-h-[calc(100dvh-2rem)] w-[22rem] max-w-[calc(100vw-2rem)] flex-col rounded-2xl bg-card/95 text-card-foreground shadow-2xl ring-1 shadow-black/25 ring-border/60 backdrop-blur-xl",
+          covered && "invisible",
+        )}
         initial={
           reduce ? false : { opacity: 0, scale: 0.94, x: placement.bubble.x, y: placement.bubble.y }
         }

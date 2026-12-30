@@ -1,23 +1,31 @@
 import { useConnectionsStore } from "@/lib/connections";
 import { TOUR_CHAPTERS } from "@/lib/tour/chapters";
-import type { TourSkipIf, TourWait } from "@/lib/tour/types";
+import type { TourChapter, TourSkipIf, TourWait } from "@/lib/tour/types";
 
-export function nextTourPosition(chapterIndex: number, stepIndex: number) {
-  const chapter = TOUR_CHAPTERS[chapterIndex];
+export function nextTourPosition(
+  chapterIndex: number,
+  stepIndex: number,
+  chapters: TourChapter[] = TOUR_CHAPTERS,
+) {
+  const chapter = chapters[chapterIndex];
   if (!chapter) return null;
   if (stepIndex + 1 < chapter.steps.length) {
     return { chapterIndex, stepIndex: stepIndex + 1 };
   }
-  if (chapterIndex + 1 < TOUR_CHAPTERS.length) {
+  if (chapterIndex + 1 < chapters.length) {
     return { chapterIndex: chapterIndex + 1, stepIndex: 0 };
   }
   return null;
 }
 
-export function prevTourPosition(chapterIndex: number, stepIndex: number) {
+export function prevTourPosition(
+  chapterIndex: number,
+  stepIndex: number,
+  chapters: TourChapter[] = TOUR_CHAPTERS,
+) {
   if (stepIndex > 0) return { chapterIndex, stepIndex: stepIndex - 1 };
   if (chapterIndex > 0) {
-    const prev = TOUR_CHAPTERS[chapterIndex - 1];
+    const prev = chapters[chapterIndex - 1];
     return { chapterIndex: chapterIndex - 1, stepIndex: prev.steps.length - 1 };
   }
   return null;
@@ -83,6 +91,15 @@ export function visibleElement(selector: string) {
       return style.visibility !== "hidden" && style.display !== "none";
     }) ?? null
   );
+}
+
+const OVERLAYS = "[role='dialog'][data-state='open'], [role='alertdialog'][data-state='open']";
+
+export function tourCovered(selector: string | null) {
+  const overlays = Array.from(document.querySelectorAll(OVERLAYS));
+  if (overlays.length === 0) return false;
+  const target = selector ? visibleElement(selector) : null;
+  return overlays.some((overlay) => !insideTourUi(overlay) && !overlay.contains(target));
 }
 
 export function firstTableTarget() {

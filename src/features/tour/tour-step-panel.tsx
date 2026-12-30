@@ -10,12 +10,13 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { type RefObject, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { McpGuidePrompt } from "@/features/mcp/mcp-guide-prompt";
 import { TourAsk } from "@/features/tour/tour-ask";
 import { TourChapterButton } from "@/features/tour/tour-chapter-button";
 import { useAiEnabled } from "@/lib/ai/access";
 import { advanceTour, jumpTourChapter, rewindTour } from "@/lib/hooks/use-app-tour";
 import type { TourLastAnswer, TourTurn } from "@/lib/tour/ask";
-import { TOUR_CHAPTERS, tourProgress } from "@/lib/tour/chapters";
+import { tourChapters, tourProgress } from "@/lib/tour/chapters";
 import { useTourStore } from "@/lib/tour/store";
 import { cn } from "@/lib/utils";
 
@@ -30,6 +31,7 @@ const ICON_BUTTON =
   "inline-flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground";
 
 export function TourStepPanel({ aiReady, history, lastAnswer, onThinking }: Props) {
+  const track = useTourStore((s) => s.track);
   const chapterIndex = useTourStore((s) => s.chapterIndex);
   const stepIndex = useTourStore((s) => s.stepIndex);
   const completed = useTourStore((s) => s.completedChapterIds);
@@ -38,9 +40,11 @@ export function TourStepPanel({ aiReady, history, lastAnswer, onThinking }: Prop
   const waitHint = useTourStore((s) => s.waitHint);
   const [chaptersOpen, setChaptersOpen] = useState(false);
   const aiOn = useAiEnabled();
-  const chapter = TOUR_CHAPTERS[chapterIndex];
+  const chapters = tourChapters(track);
+  const chapter = chapters[chapterIndex];
   const step = chapter?.steps[stepIndex];
-  const progress = tourProgress(chapterIndex, stepIndex);
+  const progress = tourProgress(chapterIndex, stepIndex, chapters);
+  const finishing = track === "mcp" && progress.current === progress.total;
 
   return (
     <>
@@ -98,6 +102,13 @@ export function TourStepPanel({ aiReady, history, lastAnswer, onThinking }: Prop
             >
               {step?.body}
             </p>
+            {step?.prompts ? (
+              <div data-tour-ui="step-prompts" className="mt-3 space-y-1.5">
+                {step.prompts.map((prompt) => (
+                  <McpGuidePrompt key={prompt} text={prompt} />
+                ))}
+              </div>
+            ) : null}
             {step?.action ? (
               <p
                 data-tour-ui="step-action"
@@ -130,7 +141,7 @@ export function TourStepPanel({ aiReady, history, lastAnswer, onThinking }: Prop
         ) : null}
         {chaptersOpen ? (
           <div className="mx-2 mt-3 space-y-0.5 rounded-xl bg-muted/40 p-1">
-            {TOUR_CHAPTERS.map((item, index) => (
+            {chapters.map((item, index) => (
               <TourChapterButton
                 key={item.id}
                 index={index}
@@ -159,23 +170,25 @@ export function TourStepPanel({ aiReady, history, lastAnswer, onThinking }: Prop
         >
           <ListTree className="size-3.5" />
         </button>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={autoPilot}
-          aria-label="Autopilot"
-          title="Autopilot: Die Tour klickt für dich"
-          onClick={() => useTourStore.getState().setAutoPilot(!autoPilot)}
-          className={cn(
-            "inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-medium transition-colors",
-            autoPilot
-              ? "bg-primary/15 text-foreground"
-              : "text-muted-foreground hover:bg-muted hover:text-foreground",
-          )}
-        >
-          <Wand2 className={cn("size-3.5", autoPilot && "text-primary")} />
-          Auto
-        </button>
+        {track === "app" ? (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={autoPilot}
+            aria-label="Autopilot"
+            title="Autopilot: Die Tour klickt für dich"
+            onClick={() => useTourStore.getState().setAutoPilot(!autoPilot)}
+            className={cn(
+              "inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-medium transition-colors",
+              autoPilot
+                ? "bg-primary/15 text-foreground"
+                : "text-muted-foreground hover:bg-muted hover:text-foreground",
+            )}
+          >
+            <Wand2 className={cn("size-3.5", autoPilot && "text-primary")} />
+            Auto
+          </button>
+        ) : null}
         <div className="flex-1" />
         <Button
           type="button"
@@ -194,8 +207,8 @@ export function TourStepPanel({ aiReady, history, lastAnswer, onThinking }: Prop
           className="h-8 rounded-full px-4"
           onClick={() => advanceTour()}
         >
-          {waiting ? "Überspringen" : "Weiter"}
-          <ChevronRight className="size-3.5" />
+          {finishing ? "Fertig" : waiting ? "Überspringen" : "Weiter"}
+          {finishing ? null : <ChevronRight className="size-3.5" />}
         </Button>
       </div>
     </>
