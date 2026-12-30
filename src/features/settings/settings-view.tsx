@@ -201,7 +201,10 @@ export function SettingsView() {
             <div className="sticky top-8 flex max-h-[calc(100cqh-4rem)] flex-col gap-3">
               <SettingsSearch
                 value={query}
-                onChange={setQuery}
+                onChange={(next) => {
+                  focusControlNext.current = false;
+                  setQuery(next);
+                }}
                 onKeyDown={onSearchKeyDown}
                 listId={listId}
                 expanded={searching}

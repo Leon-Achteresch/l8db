@@ -1,6 +1,8 @@
+import { useEffect } from "react";
 import { NewBadge } from "@/components/new-badge";
 import { feedbackAvailable } from "@/lib/feedback";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { markNewFeatureSeen } from "@/lib/new-features";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -10,7 +12,11 @@ interface Props {
 
 export function MissingButton({ onClick, className }: Props) {
   const { ref, isNew } = useNewFeatureVisibility<HTMLButtonElement>("search.missing");
-  if (!feedbackAvailable()) return null;
+  const available = feedbackAvailable();
+  useEffect(() => {
+    if (!available) markNewFeatureSeen("search.missing");
+  }, [available]);
+  if (!available) return null;
   return (
     <button
       ref={ref}

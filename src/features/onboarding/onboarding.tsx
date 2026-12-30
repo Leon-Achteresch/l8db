@@ -46,7 +46,7 @@ export function Onboarding() {
     ({ policy }) => !policy?.managed || policy.allowAi !== false,
   );
   const aiEnabled = useAiEnabled();
-  const [step, setStep] = useState(-1);
+  const [stepIndex, setStep] = useState(-1);
   const [consentSeen, setConsentSeen] = useState(false);
   const [tool, setTool] = useState<OnboardingTool | null>(null);
   const [importing, setImporting] = useState(false);
@@ -75,6 +75,7 @@ export function Onboarding() {
   const steps = STEPS.filter(
     ({ id }) => (id !== "ai" || aiAllowed) && (id !== "privacy" || !consentLocked),
   );
+  const step = Math.min(stepIndex, steps.length - 1);
   const welcome = step < 0;
   const current = steps[Math.max(step, 0)];
   const last = step === steps.length - 1;
