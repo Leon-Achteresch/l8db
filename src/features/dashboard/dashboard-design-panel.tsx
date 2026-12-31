@@ -27,7 +27,7 @@ import {
   validateDashboardDesign,
 } from "@/lib/dashboard-design";
 import { type DashboardTheme, sanitizeTheme, useDashboardsStore } from "@/lib/dashboards";
-import { saveDashboardForDesignAi } from "@/lib/db/dashboard-design";
+import { saveDashboardFile } from "@/lib/db/dashboard-files";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { presence } from "@/lib/motion-presets";
 import { cn } from "@/lib/utils";
@@ -96,7 +96,7 @@ export function DashboardDesignPanel({
     setBusy(true);
     try {
       const next = { ...current, design, theme: sanitizeTheme(theme) };
-      const stamp = await saveDashboardForDesignAi(next);
+      const stamp = await saveDashboardFile(next);
       useDashboardsStore.getState().update(current.id, {
         design,
         theme: next.theme,

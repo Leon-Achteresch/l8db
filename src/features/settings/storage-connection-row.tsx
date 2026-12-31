@@ -2,7 +2,7 @@ import { ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import { ProviderLogo } from "@/components/provider-logo";
 import { StorageConfirmButton } from "@/features/settings/storage-confirm-button";
-import { commitStorageAndReload } from "@/lib/app-storage";
+import { commitStorageEdits } from "@/lib/dashboards/storage-edits";
 import type { DatabaseKind } from "@/lib/db";
 import {
   CONNECTION_REMOVABLE_KEYS,
@@ -47,7 +47,7 @@ export function StorageConnectionRow({ id, name, kind, share, maxBytes, connecti
       const next = value === null ? null : withoutConnection(key, value, id, connectionIds);
       if (next !== null) changes[key] = next;
     }
-    void commitStorageAndReload(changes);
+    void commitStorageEdits(changes);
   };
 
   return (

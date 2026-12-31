@@ -1,4 +1,5 @@
 import satisfies from "semver/functions/satisfies";
+import { stableJson } from "@/lib/stable-json";
 import type { ExtensionEvents } from "../../../../packages/extension-api/src";
 import type {
   CoreServices,
@@ -26,18 +27,6 @@ import {
   ViewRegistry,
 } from "../registries";
 import { dispatchRpc } from "./dispatch-rpc";
-
-export function stableJson(value: unknown): string {
-  return JSON.stringify(value, (_key, item) =>
-    item && typeof item === "object" && !Array.isArray(item)
-      ? Object.fromEntries(
-          Object.keys(item)
-            .sort()
-            .map((key) => [key, item[key]]),
-        )
-      : item,
-  );
-}
 
 export class ExtensionManagerBase {
   readonly registry = new ExtensionRegistry();

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { IconButton } from "@/components/icon-button";
 import { StorageConfirmButton } from "@/features/settings/storage-confirm-button";
 import { StorageEntryDialog } from "@/features/settings/storage-entry-dialog";
-import { commitStorageAndReload } from "@/lib/app-storage";
+import { commitStorageEdits } from "@/lib/dashboards/storage-edits";
 import { formatBytes, PROTECTED_STORAGE_KEYS, type StorageArea } from "@/lib/storage-usage";
 
 interface Props {
@@ -53,7 +53,7 @@ export function StorageAreaRow({ area, value, maxBytes }: Props) {
             title={`${area.label} löschen?`}
             description="l8db lädt danach neu."
             confirm="Löschen"
-            onConfirm={() => void commitStorageAndReload({ [area.key]: null })}
+            onConfirm={() => void commitStorageEdits({ [area.key]: null })}
           />
         )}
       </div>

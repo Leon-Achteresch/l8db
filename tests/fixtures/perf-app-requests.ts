@@ -73,6 +73,8 @@ export const DATABASE_REQUEST_COMMANDS = [
 const IPC_COMMANDS = new Set([
   "mcp_take_open_requests",
   "mcp_dashboards",
+  "mcp_dashboard_save",
+  "mcp_dashboard_delete",
   "automation_ai_activity",
   "list_providers",
   "load_secret",

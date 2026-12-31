@@ -9,7 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { commitStorageAndReload } from "@/lib/app-storage";
+import { commitStorageEdits } from "@/lib/dashboards/storage-edits";
 import { formatBytes, PROTECTED_STORAGE_KEYS, storageLabel } from "@/lib/storage-usage";
 
 const EDIT_LIMIT = 1_000_000;
@@ -49,7 +49,7 @@ export function StorageEntryDialog({ storageKey, value, onOpenChange }: Props) {
         return;
       }
     }
-    void commitStorageAndReload({ [storageKey]: next });
+    void commitStorageEdits({ [storageKey]: next });
   };
 
   return (

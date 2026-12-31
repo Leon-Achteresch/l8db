@@ -60,6 +60,11 @@ const STORAGE_KEY = "l8db-dashboards";
 let syncedDashboards = new Map<string, string>();
 let unflushed = false;
 let adopting = false;
+let foreign = false;
+
+export function changedByOtherWindow(): boolean {
+  return foreign;
+}
 
 function dashboardsOf(value: string | null): Dashboard[] | undefined {
   try {
@@ -300,6 +305,26 @@ function mergeDashboards(
   return merged;
 }
 
+export function adoptFromFile(id: string, apply: () => void): void {
+  adopting = true;
+  try {
+    apply();
+  } finally {
+    adopting = false;
+  }
+  const adopted = useDashboardsStore.getState().dashboards.find((d) => d.id === id);
+  if (adopted) syncedDashboards.set(id, JSON.stringify(adopted));
+}
+
+export function dashboardsRemovedBy(changes: Record<string, string | null>): Dashboard[] {
+  const next = changes[STORAGE_KEY];
+  if (next === undefined) return [];
+  const kept = next === null ? [] : dashboardsOf(next);
+  if (!kept) return [];
+  const ids = new Set(kept.map((dashboard) => dashboard.id));
+  return useDashboardsStore.getState().dashboards.filter((dashboard) => !ids.has(dashboard.id));
+}
+
 function applyDashboardsFromOtherWindow(value: string | null): void {
   const incoming = dashboardsOf(value);
   if (!incoming) return;
@@ -310,10 +335,12 @@ function applyDashboardsFromOtherWindow(value: string | null): void {
   const settled = mergedJson === JSON.stringify(incoming);
   if (mergedJson !== JSON.stringify(state.dashboards)) {
     adopting = settled;
+    foreign = true;
     try {
       withoutDashboardHistory(() => useDashboardsStore.setState({ dashboards: merged }));
     } finally {
       adopting = false;
+      foreign = false;
     }
   } else if (!settled) {
     unflushed = true;

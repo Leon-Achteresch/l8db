@@ -203,7 +203,7 @@ export function DashboardToolbar({
           )}
         </AnimatePresence>
         <AnimatePresence initial={false}>
-          {dashboard.mcpId && (
+          {dashboard.mcpId && dashboard.mcpId !== dashboard.id && (
             <motion.span
               key="presence"
               {...appear("fade")}
