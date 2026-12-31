@@ -129,6 +129,8 @@ pub struct RunRequest {
     pub allow_ddl: bool,
     #[serde(default)]
     pub attachments: Vec<Attachment>,
+    #[serde(default)]
+    pub learn: Option<super::learned::Learn>,
 }
 
 #[derive(Clone, Serialize)]

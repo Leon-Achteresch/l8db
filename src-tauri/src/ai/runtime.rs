@@ -19,6 +19,7 @@ tokio::task_local! {
 
 #[derive(Default)]
 pub struct RunScope {
+    pub trace: Mutex<super::learned::Trace>,
     pub connections: Vec<ConnectionContext>,
     pub attachments: Vec<Attachment>,
 }
@@ -35,6 +36,11 @@ pub struct Run {
 
 impl Run {
     pub fn emit(&self, kind: &str, data: Value) {
+        if kind == "tool" {
+            if let Ok(mut trace) = self.scope.trace.lock() {
+                trace.observe(&data);
+            }
+        }
         if self
             .channel
             .send(Event {

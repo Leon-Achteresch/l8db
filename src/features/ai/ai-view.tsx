@@ -64,12 +64,18 @@ import {
   type AiDocument,
   type AiEvent,
   type AiImage,
+  type AiLearned,
+  type AiLearnedStatus,
   type AiMessage,
   type AiModels,
+  type AiRunRequest,
   type AiStatus,
   aiCancel,
   aiEnvironment,
   aiImagesPrune,
+  aiLearnedList,
+  aiLearnedRun,
+  aiLearnedSet,
   aiModels,
   aiRespond,
   aiRun,
@@ -266,6 +272,20 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
   const provider = AI_PROVIDERS.find((entry) => entry.id === profile.provider) ?? AI_PROVIDERS[0];
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
   const [setupNeeded, setSetupNeeded, readyIds] = useAiSetupNeeded(state.open || fullPage);
+  const [learnedFor, setLearnedFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (!setupNeeded || !activeId) return;
+    let live = true;
+    void aiLearnedList(activeId)
+      .then((entries) => {
+        if (live && entries.some((entry) => entry.status === "active")) setLearnedFor(activeId);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [setupNeeded, activeId]);
+  const blocked = setupNeeded && learnedFor !== activeId;
   const autoPick = useRef(true);
   useEffect(() => {
     if (!autoPick.current || !readyIds.length) return;
@@ -521,7 +541,16 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
   const runTurn = async (history: AiMessage[], user?: AiMessage, onStart?: () => void) => {
     const turn = user ? [...history, user] : history;
     if (!turn.length || run.current) return;
-    if (!(await requestAiConsent(profile)) || run.current) return;
+    const asked = turn[turn.length - 1];
+    const plain =
+      turn.length === 1 &&
+      !mentioned.length &&
+      !asked.attachments?.length &&
+      !asked.images?.length &&
+      !asked.documents?.length &&
+      (asked.contextLabels ?? []).every((label) => label.startsWith("@Editor: "));
+    const replay = Boolean(user) && plain;
+    if ((!replay && !(await requestAiConsent(profile))) || run.current) return;
     setError("");
     const id = crypto.randomUUID();
     const assistantId = crypto.randomUUID();
@@ -589,7 +618,7 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
         setProductionGrant((grant) =>
           grant && grant.sessionId === null ? { ...grant, sessionId: next.id } : grant,
         );
-      onStart?.();
+      if (!replay) onStart?.();
       setRunId(id);
       setApprovals([]);
       setUsage({});
@@ -609,157 +638,179 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
           })
           .catch(() => undefined);
       }
-      await aiRun(
-        {
-          runId: id,
-          profile: { ...profile, fast: Boolean(profile.fast) && fastSupported(profile, models) },
-          cwd,
-          sessionId: resume,
-          messages: wire.messages,
-          connections: selected,
-          activeId: current.activeId,
-          skills: selectedSkills.filter((path) => skills.some((skill) => skill.path === path)),
-          servers: state.servers.filter(
-            (server) => !server.deleted && selectedServers.includes(server.id),
-          ),
-          allowWrites: allowWrites && cap !== "read",
-          allowDdl: allowDdl && cap === "ddl",
-          attachments: files,
+      const request: AiRunRequest = {
+        runId: id,
+        profile: { ...profile, fast: Boolean(profile.fast) && fastSupported(profile, models) },
+        cwd,
+        sessionId: resume,
+        messages: wire.messages,
+        connections: selected,
+        activeId: current.activeId,
+        skills: selectedSkills.filter((path) => skills.some((skill) => skill.path === path)),
+        servers: state.servers.filter(
+          (server) => !server.deleted && selectedServers.includes(server.id),
+        ),
+        allowWrites: allowWrites && cap !== "read",
+        allowDdl: allowDdl && cap === "ddl",
+        attachments: files,
+        learn: {
+          question: asked.text,
+          clean: plain && !asked.context && !selectedSkills.length && !selectedServers.length,
+          fresh: Boolean(user),
         },
-        (event) => {
-          if (run.current !== id) return;
-          if (event.kind !== "status")
-            setRunStatus((status) => (status === "Startet …" ? "" : status));
-          const blocks = normalizeAiRich(event);
-          if (blocks.length)
-            updateLast((last) => ({
-              ...last,
-              rich: mergeAiRich(last.rich, blocks, last.text.length, Date.now()),
-            }));
-          if (event.kind === "text") {
-            updateLast((last) => ({
-              ...last,
-              text:
-                last.text +
-                (afterTool.current && last.text && !last.text.endsWith("\n") ? "\n\n" : "") +
-                String(event.data.delta ?? ""),
-            }));
-            afterTool.current = false;
-          } else if (event.kind === "reasoning")
-            updateLast((last) => ({
-              ...last,
-              reasoning: (last.reasoning ?? "") + String(event.data.delta ?? ""),
-            }));
-          else if (event.kind === "tool") {
-            afterTool.current = true;
-            if (event.data.name === "import_file" && event.data.status === "completed")
-              void queryClient.invalidateQueries({ queryKey: ["tables"] });
-          } else if (event.kind === "editor") {
-            const requestId = String(event.data.id);
-            void handleChatEditorRequest(event.data.details, editorTarget())
-              .catch((reason) => ({ ok: false, text: String(reason) }))
-              .then((answer) => aiRespond(id, requestId, answer))
-              .catch(() => undefined);
-          } else if (event.kind === "app") {
-            const requestId = String(event.data.id);
-            void handleAppRequest(event.data.details, {
-              signal: appSignal.signal,
-              openDocs: (path) => navigate({ to: "/docs", search: { path } }),
-              setTitle: (title, icon) => {
-                if (!liveSession.current) return;
-                liveSession.current = {
-                  ...liveSession.current,
-                  title,
-                  icon: icon ?? liveSession.current.icon,
-                };
-                saveLive();
-              },
-            })
-              .catch((reason) => ({ ok: false, text: String(reason) }))
-              .then((answer) => aiRespond(id, requestId, answer))
-              .catch(() => undefined);
-          } else if (event.kind === "notebook") {
-            const requestId = String(event.data.id);
-            void handleChatNotebookRequest(event.data.details, () => navigate({ to: "/notebook" }))
-              .catch((reason) => ({ ok: false, text: String(reason) }))
-              .then((answer) => aiRespond(id, requestId, answer))
-              .catch(() => undefined);
-          } else if (event.kind === "issue") {
-            const requestId = String(event.data.id);
-            void handleChatIssueRequest(
-              turn.filter((message) => message.role === "user").map((message) => message.text),
-            )
-              .catch(() => ({ diagnostics: "", screenshot: null }))
-              .then((answer) => aiRespond(id, requestId, answer))
-              .catch(() => undefined);
-          } else if (event.kind === "approval" || event.kind === "input") {
-            liveFrame.flush();
-            approvalTitles.current.set(
-              String(event.data.id),
-              String(event.data.title ?? "Agent-Entscheidung"),
-            );
-            setApprovals((entries) => [
-              ...entries.filter((entry) => entry.data.id !== event.data.id),
-              event,
-            ]);
-          } else if (event.kind === "approvalResolved") {
-            const approvalTitle = approvalTitles.current.get(String(event.data.id));
-            updateLast((last) => ({
-              ...last,
-              rich: mergeAiRich(
-                last.rich,
-                [
-                  {
-                    type: "decision",
-                    id: String(event.data.id),
-                    title: String(approvalTitle ?? "Agent-Entscheidung"),
-                    outcome:
-                      typeof event.data.allowed === "boolean"
-                        ? event.data.allowed
-                          ? "allowed"
-                          : "denied"
-                        : "answered",
-                  },
-                ],
-                last.text.length,
-              ),
-            }));
-            resolve(String(event.data.id));
-          } else if (event.kind === "session" && liveSession.current) {
-            synced = true;
-            liveSession.current = {
-              ...liveSession.current,
-              nativeId: String(event.data.sessionId),
-            };
+      };
+      const onEvent = (event: AiEvent) => {
+        if (run.current !== id) return;
+        if (event.kind !== "status")
+          setRunStatus((status) => (status === "Startet …" ? "" : status));
+        const blocks = normalizeAiRich(event);
+        if (blocks.length)
+          updateLast((last) => ({
+            ...last,
+            rich: mergeAiRich(last.rich, blocks, last.text.length, Date.now()),
+          }));
+        if (event.kind === "text") {
+          updateLast((last) => ({
+            ...last,
+            text:
+              last.text +
+              (afterTool.current && last.text && !last.text.endsWith("\n") ? "\n\n" : "") +
+              String(event.data.delta ?? ""),
+          }));
+          afterTool.current = false;
+        } else if (event.kind === "reasoning")
+          updateLast((last) => ({
+            ...last,
+            reasoning: (last.reasoning ?? "") + String(event.data.delta ?? ""),
+          }));
+        else if (event.kind === "tool") {
+          afterTool.current = true;
+          if (event.data.name === "import_file" && event.data.status === "completed")
+            void queryClient.invalidateQueries({ queryKey: ["tables"] });
+        } else if (event.kind === "editor") {
+          const requestId = String(event.data.id);
+          void handleChatEditorRequest(event.data.details, editorTarget())
+            .catch((reason) => ({ ok: false, text: String(reason) }))
+            .then((answer) => aiRespond(id, requestId, answer))
+            .catch(() => undefined);
+        } else if (event.kind === "app") {
+          const requestId = String(event.data.id);
+          void handleAppRequest(event.data.details, {
+            signal: appSignal.signal,
+            openDocs: (path) => navigate({ to: "/docs", search: { path } }),
+            setTitle: (title, icon) => {
+              if (!liveSession.current) return;
+              liveSession.current = {
+                ...liveSession.current,
+                title,
+                icon: icon ?? liveSession.current.icon,
+              };
+              saveLive();
+            },
+          })
+            .catch((reason) => ({ ok: false, text: String(reason) }))
+            .then((answer) => aiRespond(id, requestId, answer))
+            .catch(() => undefined);
+        } else if (event.kind === "notebook") {
+          const requestId = String(event.data.id);
+          void handleChatNotebookRequest(event.data.details, () => navigate({ to: "/notebook" }))
+            .catch((reason) => ({ ok: false, text: String(reason) }))
+            .then((answer) => aiRespond(id, requestId, answer))
+            .catch(() => undefined);
+        } else if (event.kind === "issue") {
+          const requestId = String(event.data.id);
+          void handleChatIssueRequest(
+            turn.filter((message) => message.role === "user").map((message) => message.text),
+          )
+            .catch(() => ({ diagnostics: "", screenshot: null }))
+            .then((answer) => aiRespond(id, requestId, answer))
+            .catch(() => undefined);
+        } else if (event.kind === "approval" || event.kind === "input") {
+          liveFrame.flush();
+          approvalTitles.current.set(
+            String(event.data.id),
+            String(event.data.title ?? "Agent-Entscheidung"),
+          );
+          setApprovals((entries) => [
+            ...entries.filter((entry) => entry.data.id !== event.data.id),
+            event,
+          ]);
+        } else if (event.kind === "approvalResolved") {
+          const approvalTitle = approvalTitles.current.get(String(event.data.id));
+          updateLast((last) => ({
+            ...last,
+            rich: mergeAiRich(
+              last.rich,
+              [
+                {
+                  type: "decision",
+                  id: String(event.data.id),
+                  title: String(approvalTitle ?? "Agent-Entscheidung"),
+                  outcome:
+                    typeof event.data.allowed === "boolean"
+                      ? event.data.allowed
+                        ? "allowed"
+                        : "denied"
+                      : "answered",
+                },
+              ],
+              last.text.length,
+            ),
+          }));
+          resolve(String(event.data.id));
+        } else if (event.kind === "session" && liveSession.current) {
+          synced = true;
+          liveSession.current = {
+            ...liveSession.current,
+            nativeId: String(event.data.sessionId),
+          };
+          saveLive();
+        } else if (event.kind === "metadata" && event.data.learned) {
+          const learned = event.data.learned as Omit<AiLearned, "connectionId">;
+          updateLast((last) => ({
+            ...last,
+            learned: { ...learned, connectionId: current.activeId ?? "" },
+          }));
+        } else if (event.kind === "metadata") {
+          setMetadata((previous) => ({ ...previous, ...event.data }));
+          setModels((previous) => mergeAiModels(previous, event.data));
+          const nativeModel = typeof event.data.model === "string" ? event.data.model : undefined;
+          if (nativeModel && liveSession.current && !profile.model) {
+            liveSession.current = { ...liveSession.current, usageModel: nativeModel };
             saveLive();
-          } else if (event.kind === "metadata") {
-            setMetadata((previous) => ({ ...previous, ...event.data }));
-            setModels((previous) => mergeAiModels(previous, event.data));
-            const nativeModel = typeof event.data.model === "string" ? event.data.model : undefined;
-            if (nativeModel && liveSession.current && !profile.model) {
-              liveSession.current = { ...liveSession.current, usageModel: nativeModel };
-              saveLive();
-            }
-          } else if (event.kind === "usage") {
-            useAiLimits.getState().capture(profile.id, event.data);
-            usageRef.current = mergeAiUsage(usageRef.current, event.data);
-            setUsage(usageRef.current);
-            if (liveSession.current) {
-              liveSession.current = { ...liveSession.current, usage: usageRef.current };
-              saveLive();
-            }
-          } else if (event.kind === "status") setRunStatus(String(event.data.status ?? ""));
-          else if (event.kind === "notice") toast.info(String(event.data.message ?? ""));
-          else if (event.kind === "error") {
-            if (liveSession.current) liveSession.current = { ...liveSession.current, failed: true };
-            updateLast((last) => ({
-              ...last,
-              error: String(event.data.message ?? "Agent fehlgeschlagen."),
-            }));
-            liveFrame.flush();
           }
-        },
-      );
+        } else if (event.kind === "usage") {
+          useAiLimits.getState().capture(profile.id, event.data);
+          usageRef.current = mergeAiUsage(usageRef.current, event.data);
+          setUsage(usageRef.current);
+          if (liveSession.current) {
+            liveSession.current = { ...liveSession.current, usage: usageRef.current };
+            saveLive();
+          }
+        } else if (event.kind === "status") setRunStatus(String(event.data.status ?? ""));
+        else if (event.kind === "notice") toast.info(String(event.data.message ?? ""));
+        else if (event.kind === "error") {
+          if (liveSession.current) liveSession.current = { ...liveSession.current, failed: true };
+          updateLast((last) => ({
+            ...last,
+            error: String(event.data.message ?? "Agent fehlgeschlagen."),
+          }));
+          liveFrame.flush();
+        }
+      };
+      if (replay) {
+        const answered = await aiLearnedRun(request, onEvent).catch(() => false);
+        if (!answered && !stopping.current && (setupNeeded || !(await requestAiConsent(profile)))) {
+          actions.saveSession({ ...base, deleted: !session, updatedAt: Date.now() });
+          if (!session) actions.selectSession(null);
+          liveSession.current = null;
+          setLearnedFor(null);
+          return;
+        }
+        onStart?.();
+        if (answered || stopping.current) return;
+      }
+      await aiRun(request, onEvent);
     } catch (error) {
       if (liveSession.current?.leafId === assistantId) {
         liveSession.current = { ...liveSession.current, failed: true };
@@ -971,7 +1022,7 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
     const context = state.pendingContext;
     useAiStore.setState({ pendingPrompt: "", pendingContext: [] });
     setView("chat");
-    if (setupNeeded) {
+    if (blocked) {
       setPrompt(pending);
       setContextItems(context);
     } else send(pending, [], context, [], [], false);
@@ -1020,6 +1071,23 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
   const retry = (message: AiMessage) => {
     const index = thread.indexOf(message);
     if (index > 0) void runTurn(thread.slice(0, index));
+  };
+  const markLearned = (message: AiMessage, status: AiLearnedStatus) => {
+    const learned = message.learned;
+    if (!learned || !session) return;
+    void aiLearnedSet(learned.connectionId, learned.id, status)
+      .then(() => {
+        const stored = useAiStore.getState().sessions.find((entry) => entry.id === session.id);
+        if (!stored) return;
+        actions.saveSession({
+          ...stored,
+          updatedAt: Date.now(),
+          messages: stored.messages.map((entry) =>
+            entry.id === message.id ? { ...entry, learned: { ...learned, state: status } } : entry,
+          ),
+        });
+      })
+      .catch((reason) => toast.error(String(reason)));
   };
   const switchBranch = (id: string | undefined) => {
     if (!session || run.current) return;
@@ -1479,7 +1547,7 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
       {!thread.length && !minimized && <AiIssueIntro />}
     </div>
   );
-  const chat = setupNeeded ? (
+  const chat = blocked ? (
     onboarding
   ) : (
     <>
@@ -1515,6 +1583,7 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
               onRetry={retry}
               onBranch={switchBranch}
               onAsk={ask}
+              onLearned={markLearned}
             />
           </div>
         )
@@ -1622,7 +1691,7 @@ export function AiView({ fullPage = false }: { fullPage?: boolean }) {
           aria-label="AI-Arbeitsbereich"
           className={`flex h-full min-h-0 w-full bg-background group-not-data-active/mini:bg-transparent ${fullPage ? "flex-row" : "flex-col"}`}
         >
-          {fullPage && setupNeeded && view === "chat" ? (
+          {fullPage && blocked && view === "chat" ? (
             onboarding
           ) : fullPage ? (
             <>

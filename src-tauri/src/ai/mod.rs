@@ -12,6 +12,7 @@ mod files;
 mod harness;
 mod integrations;
 pub mod knowledge;
+pub mod learned;
 mod rpc;
 mod rules;
 mod runtime;
@@ -369,6 +370,66 @@ fn skill_context(cwd: &str, profile: &Profile, selected: &[String]) -> Result<St
     Ok(content)
 }
 
+fn start_run(
+    window: &tauri::Window,
+    state: &Arc<AiState>,
+    request: &RunRequest,
+    events: Channel<Event>,
+) -> Result<(Arc<runtime::Run>, tokio::sync::watch::Receiver<bool>), String> {
+    let key = format!("{}:{}", window.label(), request.run_id);
+    let (cancel, cancelled) = tokio::sync::watch::channel(false);
+    {
+        let mut runs = state.runs.lock().map_err(|_| "KI-Lauf nicht verfügbar")?;
+        if runs
+            .keys()
+            .any(|key| key.starts_with(&format!("{}:", window.label())))
+        {
+            return Err("In diesem Fenster läuft bereits eine Anfrage".into());
+        }
+        runs.insert(key, cancel);
+    }
+    let run = Arc::new(runtime::Run {
+        scope: runtime::RunScope {
+            connections: request.connections.clone(),
+            attachments: request.attachments.clone(),
+            ..Default::default()
+        },
+        id: request.run_id.clone(),
+        owner: window.label().into(),
+        plan_only: context::is_plan(request),
+        approval: request.profile.approval.clone(),
+        state: state.clone(),
+        channel: events,
+    });
+    Ok((run, cancelled))
+}
+
+#[tauri::command]
+pub async fn ai_learned_run(
+    window: tauri::Window,
+    state: tauri::State<'_, Arc<AiState>>,
+    pool: tauri::State<'_, crate::db::pool::PoolState>,
+    request: RunRequest,
+    events: Channel<Event>,
+) -> Result<bool, String> {
+    validate_id(&request.run_id)?;
+    let config = crate::mcp::config::enforce_policy(context::scoped_config(
+        &request,
+        crate::mcp::config::load(),
+    )?);
+    let (run, mut cancelled) = start_run(&window, state.inner(), &request, events)?;
+    let server = tokio::sync::Mutex::new(crate::mcp::server::Server {
+        pool: pool.inner().clone(),
+        columns: Default::default(),
+    });
+    let answered = tokio::select! {
+        answered = learned::replay(&server, &config, &run, &request) => Ok(answered),
+        _ = cancelled.changed() => Err("Abgebrochen".into()),
+    };
+    run.finish();
+    answered
+}
+
 #[tauri::command]
 pub async fn ai_run(
     window: tauri::Window,
@@ -439,34 +500,15 @@ pub async fn ai_run(
         &skills,
         (config.auto_issues, config.auto_improvements),
     );
-    let key = format!("{}:{}", window.label(), request.run_id);
-    let (cancel, mut cancelled) = tokio::sync::watch::channel(false);
-    {
-        let mut runs = state.runs.lock().map_err(|_| "KI-Lauf nicht verfügbar")?;
-        if runs
-            .keys()
-            .any(|key| key.starts_with(&format!("{}:", window.label())))
-        {
-            return Err("In diesem Fenster läuft bereits eine Anfrage".into());
-        }
-        runs.insert(key, cancel);
-    }
-    let run = Arc::new(runtime::Run {
-        scope: runtime::RunScope {
-            connections: request.connections.clone(),
-            attachments: request.attachments.clone(),
-        },
-        id: request.run_id.clone(),
-        owner: window.label().into(),
-        plan_only: context::is_plan(&request),
-        approval: request.profile.approval.clone(),
-        state: state.inner().clone(),
-        channel: events,
-    });
+    let (run, mut cancelled) = start_run(&window, state.inner(), &request, events)?;
     let server = Arc::new(tokio::sync::Mutex::new(crate::mcp::server::Server {
         pool: pool.inner().clone(),
         columns: Default::default(),
     }));
+    let examples = learned::examples(&config, &request).await;
+    if let Some(message) = request.messages.last_mut() {
+        message.text.push_str(&examples);
+    }
     run.emit("status", json!({"status": "running"}));
     run.emit("usage", json!({"layout": layout}));
     let work = async {
@@ -481,9 +523,15 @@ pub async fn ai_run(
             )
             .await?;
             cli::run(&request, &instructions, &bridge, &run).await
+        } else if learned::adapt(&server, &config, &run, &request).await {
+            Ok(())
         } else {
             byok::run(&request, &instructions, &server, &config, external, &run).await
+        }?;
+        if let Ok(event) = learned::learn(&server, &config, &run, &request).await {
+            run.emit("metadata", event);
         }
+        Ok(())
     };
     let result = tokio::select! { result = work => result, _ = cancelled.changed() => { run.emit("status", json!({"status": "cancelled"})); Ok(()) } };
     if let Err(error) = &result {

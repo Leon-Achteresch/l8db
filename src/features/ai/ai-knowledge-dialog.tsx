@@ -20,6 +20,7 @@ import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility"
 import { appear, presence } from "@/lib/motion-presets";
 import { AiDataRules } from "./ai-data-rules";
 import { AiKnowledgeTable } from "./ai-knowledge-table";
+import { AiLearnedQuestions } from "./ai-learned-questions";
 
 const EMPTY: AiKnowledge = { notes: "", glossary: [], tables: {} };
 
@@ -180,6 +181,7 @@ export function AiKnowledgeDialog({
               : undefined
           }
         />
+        <AiLearnedQuestions connectionId={connectionId} open={open} />
         <section className="space-y-2" aria-label="Begriffe">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-medium">Begriffe</h3>

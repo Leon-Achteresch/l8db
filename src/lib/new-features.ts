@@ -10,6 +10,7 @@ export const NEW_FEATURES = {
   "settings.appearance.sidebar-layout": NEXT_FEATURE_VERSION,
   "settings.appearance.table-style.striped-focus": NEXT_FEATURE_VERSION,
   "table.history": NEXT_FEATURE_VERSION,
+  "ai.chat.plus.knowledge.learned": NEXT_FEATURE_VERSION,
   "settings.hotkeys.profile": NEXT_FEATURE_VERSION,
   "sidebar.connection.studio": NEXT_FEATURE_VERSION,
   "sidebar.studio": NEXT_FEATURE_VERSION,

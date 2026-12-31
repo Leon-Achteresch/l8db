@@ -714,7 +714,7 @@ impl Server {
                             "explain" => self.explain(config, connection, &args).await,
                             "relations" => self.relations(config, connection, &args).await,
                             "drilldown" => self.drilldown(config, connection, &args).await,
-                            "query" => self.query(config, connection, &args).await,
+                            "query" => self.query(config, connection, &args, None).await,
                             "script" => self.script(config, connection, &args).await,
                             "benchmark" => self.benchmark(config, connection, &args).await,
                             "health" => {
@@ -752,6 +752,37 @@ impl Server {
                 ),
                 true,
             ),
+            Err(error) => tool_text(scrub_error(&error), true),
+        }
+    }
+
+    pub(crate) async fn query_bound(
+        &mut self,
+        config: &McpConfig,
+        args: &Value,
+        bound: Option<(String, Vec<String>)>,
+    ) -> Value {
+        let started = Instant::now();
+        let connection = match find_connection(config, arg_str(args, "connection"))
+            .and_then(|connection| with_database(connection, args))
+        {
+            Ok(connection) => connection,
+            Err(error) => return tool_text(scrub_error(&error), true),
+        };
+        let shown = arg_str(args, "sql").to_string();
+        let result = match bound {
+            Some((sql, values)) => {
+                let values: Vec<Option<String>> = values.into_iter().map(Some).collect();
+                let mut args = args.clone();
+                args["sql"] = json!(sql);
+                self.query(config, &connection, &args, Some(&values)).await
+            }
+            None => self.query(config, &connection, args, None).await,
+        };
+        audit(&connection, "query", &shown, &result, started);
+        self.flush(config, &connection);
+        match result {
+            Ok(text) => tool_text(text, false),
             Err(error) => tool_text(scrub_error(&error), true),
         }
     }
@@ -939,6 +970,7 @@ impl Server {
         config: &McpConfig,
         connection: &McpConnection,
         args: &Value,
+        params: Option<&[Option<String>]>,
     ) -> Result<String, String> {
         let sql = arg_str(args, "sql").trim();
         if sql.is_empty() {
@@ -964,12 +996,18 @@ impl Server {
             ..connection.clone()
         };
         let adapter = open_adapter(&guarded, &self.pool).await?;
+        let statement = async {
+            match params {
+                Some(params) => adapter.execute_query_with_params(sql, params).await,
+                None => adapter.execute_query(sql).await,
+            }
+        };
         let result = db::execution::with_row_limit(
             limit + 1,
             run(
                 config,
                 connection.kind,
-                db::execution::with_parallel_reads(adapter.execute_query(sql)),
+                db::execution::with_parallel_reads(statement),
             ),
         )
         .await?;

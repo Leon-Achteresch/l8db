@@ -425,7 +425,7 @@ fn frame_delta(bytes: &[u8], provider: &str, result: &mut StreamResult) -> Resul
     result.feed(provider, &value)
 }
 
-async fn api(request: &CompleteRequest, sink: &Sink) -> Result<Value, String> {
+pub(super) async fn api(request: &CompleteRequest, sink: &Sink) -> Result<Value, String> {
     let key = byok::key(&request.profile).await?;
     let client = integrations::client()?;
     let mut profile = request.profile.clone();

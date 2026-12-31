@@ -161,6 +161,7 @@ function sanitizeMessage(message: AiMessage, index: number): AiMessage {
   if (typeof message.reasoning === "string" && message.reasoning) out.reasoning = message.reasoning;
   if (typeof message.error === "string" && message.error) out.error = message.error;
   if (message.stopped) out.stopped = true;
+  if (typeof message.learned?.id === "string") out.learned = message.learned;
   if (typeof message.createdAt === "number") out.createdAt = message.createdAt;
   if (typeof message.durationMs === "number") out.durationMs = message.durationMs;
   if (message.spend && typeof message.spend === "object") out.spend = cleanSpend(message.spend);
