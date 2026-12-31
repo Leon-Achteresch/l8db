@@ -818,7 +818,8 @@ pub async fn run(
         })
         .collect();
     let catalog =
-        super::tools::Catalog::new(config, !request.attachments.is_empty(), &external.tools);
+        super::tools::Catalog::new(config, !request.attachments.is_empty(), &external.tools)
+            .focus(&run.scope.asked);
     let external = tokio::sync::Mutex::new(external);
     let mut failures = super::tools::Failures::default();
     let mut plan = harness::Plan::default();
@@ -932,13 +933,20 @@ pub async fn run(
                 &call.arguments
             })
             .map_err(|_| "Provider lieferte ungültige Tool-Argumente")?;
-            let arguments =
-                crate::mcp::server::normalize_args(catalog.tools(), &call.name, arguments);
+            let listed = published.contains(&call.name);
+            let known = if listed {
+                catalog.tools()
+            } else {
+                catalog.available()
+            };
+            let arguments = crate::mcp::server::normalize_args(known, &call.name, arguments);
             let key = super::tools::Failures::key(&call.name, &arguments);
             let refusal = if failures.blocked(&key) {
                 Some("This exact call already failed twice. Change the arguments or use a different tool; do not repeat it unchanged.")
-            } else if !published.contains(&call.name) {
+            } else if !listed && call.name.starts_with("ext_") {
                 Some("This tool is not in your tool list. Call it inside code as await tools.name(args); search in=tools shows the signature.")
+            } else if !listed && !catalog.callable(&call.name) {
+                Some("This tool does not exist. Use a tool from your tool list; search in=tools lists more functions for code.")
             } else {
                 None
             };

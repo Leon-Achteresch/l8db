@@ -1,5 +1,6 @@
 use serde_json::{json, Map, Value};
 use std::collections::hash_map::{DefaultHasher, RandomState};
+use std::collections::HashMap;
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -16,6 +17,7 @@ const MAX_H: i64 = 40;
 const MAX_Y: i64 = 1000;
 const MAX_CHARTS: usize = 60;
 const MAX_SQL_CHARS: usize = 20_000;
+const MAX_SHOWN_QUERY: usize = 1_500;
 const MAX_CSS_BYTES: usize = 256 * 1024;
 const MAX_NAME_CHARS: usize = 120;
 const PERIODS: &[&str] = &["all", "7d", "30d", "90d", "quarter", "year", "12m"];
@@ -136,6 +138,7 @@ const SPEC_KEYS: &[&str] = &[
 const SPEC_ALIASES: &[(&str, &str)] = &[
     ("chart", "type"),
     ("chartType", "type"),
+    ("chart_type", "type"),
     ("kind", "type"),
     ("query", "sql"),
     ("name", "title"),
@@ -154,6 +157,32 @@ const SPEC_ALIASES: &[(&str, &str)] = &[
     ("html", "code"),
     ("jsx", "code"),
     ("component", "code"),
+];
+
+pub(crate) const EDITS: &[&str] = &[
+    "create",
+    "update",
+    "delete",
+    "add_charts",
+    "update_chart",
+    "remove_chart",
+    "arrange",
+];
+const ACTIONS: &[&str] = &[
+    "list",
+    "get",
+    "create",
+    "update",
+    "delete",
+    "add_charts",
+    "update_chart",
+    "remove_chart",
+    "preview",
+    "run",
+    "arrange",
+    "joins",
+    "choose",
+    "chart_types",
 ];
 
 struct Kind {
@@ -189,15 +218,21 @@ const KINDS: &[Kind] = &[
 ];
 
 fn kind(name: &str) -> Result<&'static Kind, String> {
-    let lower = name.trim().to_lowercase();
+    let lower = name.trim().to_lowercase().replace([' ', '-'], "_");
     let wanted = match lower
         .trim_end_matches("chart")
-        .trim_end_matches(['_', '-', ' '])
+        .trim_end_matches("diagramm")
+        .trim_end_matches("diagram")
+        .trim_end_matches('_')
     {
-        "pie" | "doughnut" => "donut",
-        "bar" | "vertical_bar" | "histogram" => "column",
-        "hbar" | "horizontal_bar" | "horizontal_bars" => "bars",
-        "number" | "metric" => "kpi",
+        "pie" | "doughnut" | "kreis" | "torten" => "donut",
+        "bar" | "vertical_bar" | "histogram" | "säulen" | "saeulen" => "column",
+        "hbar" | "horizontal_bar" | "horizontal_bars" | "balken" => "bars",
+        "linien" => "line",
+        "flächen" | "flaechen" => "area",
+        "trichter" => "funnel",
+        "tabelle" => "table",
+        "number" | "metric" | "kennzahl" => "kpi",
         "single_value" | "big_number" | "scorecard" | "tile" => "stat",
         "stacked_bar" | "proportion" | "breakdown" => "share",
         "text_card" | "summary" | "markdown_card" => "card",
@@ -855,16 +890,20 @@ pub fn tool_definition() -> Value {
     {
         target.extend(extra);
     }
+    let mut described = spec.clone();
+    described["description"] = json!(
+        "update_chart: only the fields that change, like {\"type\":\"line\"}, {\"title\":\"Sales\"} or {\"w\":12} (width 1-12)"
+    );
     json!({
         "name": "dashboard",
-        "description": "Dashboards from read-only SQL or a builder: filters, pages, theme, database compare; or type app: free React/HTML pages (chart_types chart=app). Start with action=chart_types; kpi: never a bare number. Saving runs SQL; then arrange, run.",
+        "description": "Dashboards in l8db, also those the user built. Use names as the user says them. action: list; get = definition of one dashboard: charts and their SQL, no numbers; run = the numbers and values its charts show now; create = new dashboard with its charts: {\"action\":\"create\",\"connection\":\"…\",\"name\":\"…\",\"charts\":[{\"type\":\"bars\",\"title\":\"…\",\"sql\":\"SELECT …\"}]}; add_charts = add new charts to a dashboard, charts as in create; update_chart = change a chart, spec holds only what changes (title, type, w = width 1-12, sql): {\"action\":\"update_chart\",\"dashboard\":\"…\",\"chart\":\"…\",\"spec\":{\"type\":\"line\"}}; remove_chart; update = rename the dashboard (name) or settings; delete = whole dashboard; arrange = tidy layout; chart_types = guide for building, chart=app: free React/HTML page.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["list", "get", "create", "update", "delete", "add_charts", "update_chart", "remove_chart", "preview", "run", "arrange", "joins", "choose", "chart_types"]},
-                "connection": {"type": "string"},
-                "dashboard": {"type": "string"},
-                "name": {"type": "string"},
+                "action": {"type": "string", "enum": ACTIONS},
+                "connection": {"type": "string", "description": "create: name from connections. Other actions: leave out"},
+                "dashboard": {"type": "string", "description": "Name of the existing dashboard"},
+                "name": {"type": "string", "description": "New name: create, update"},
                 "refreshSec": {"type": "integer", "description": "0 = off"},
                 "design": {"type": ["object", "null"], "description": "CSS (max 256 KiB). null resets. Scoped to this dashboard, all CSS properties supported. Stable selectors: .dashboard-surface (:root/:scope), .dashboard-toolbar, .dashboard-filters, .dashboard-canvas, .dashboard-grid, .dashboard-widget, .dashboard-widget-header, .dashboard-widget-title, .dashboard-widget-subtitle, .dashboard-widget-summary, .dashboard-widget-content, [data-widget-id=\"chart-id\"], [data-chart-type=\"kpi\"]. Theme variables: --background, --foreground, --card, --border, --muted-foreground. Chart colors: --dash-accent, --dash-color-1 through --dash-color-8, --dash-compare. Use unique @keyframes/font names. @import is not loaded; external URLs follow app CSP. CSS-only updates do not execute database queries.", "properties": {"css": {"type": "string"}, "enabled": {"type": "boolean"}}, "required": ["css", "enabled"], "additionalProperties": false},
                 "pages": {"type": ["array", "null"], "items": {"type": "object", "properties": {"id": {"type": "string", "description": "1-40 chars A-Z a-z 0-9 _ -; generated from the name when missing"}, "name": {"type": "string", "description": "Tab label, 1-60 chars"}, "hidden": {"type": "boolean"}}, "required": ["name"]}, "description": "Max 30, replaces the list. Charts on removed pages move to the first page. [] or null = one implicit page."},
@@ -889,19 +928,20 @@ pub fn tool_definition() -> Value {
                     "outline": {"type": ["boolean", "null"], "description": "Right panel listing the charts of the page"}
                 }},
                 "compare": {"type": ["array", "null"], "items": {}, "description": "Compare every chart with these connections (max 5), [] off"},
-                "chart": {"type": "string"},
+                "chart": {"type": "string", "description": "Title of the existing chart"},
                 "limit": {"type": "integer"},
                 "variables": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "label": {"type": "string"}, "type": {"type": "string", "enum": ["select", "text", "number", "date"]}, "default": {"type": ["string", "number"]}, "options": {"type": "array", "items": {"type": "string"}}, "optionsSql": {"type": "string"}, "multiple": {"type": "boolean", "description": "select only: several values, value is a JSON array, {{name}} expands to a quoted list for IN ({{name}})"}, "column": {"type": "object", "properties": {"schema": {"type": "string"}, "table": {"type": "string"}, "column": {"type": "string"}, "dataType": {"type": "string"}}, "required": ["table", "column"], "description": "select only: values come from this column and the filter applies to every builder chart whose base table or a join is exactly this table"}}, "required": ["name"]}, "description": "Filters, update replaces the list. Empty value means no filter: builder filters bound to it are skipped, in SQL it becomes NULL."},
                 "table": {"type": "string", "description": "joins: schema.table"},
                 "tables": {"type": "array", "items": {"type": "string"}},
                 "values": {"type": "object"},
-                "charts": {"type": "array", "items": spec},
+                "charts": {"type": "array", "items": spec, "description": "create, add_charts: new charts. update_chart: several changes, each with chart"},
                 "layout": {"type": ["array", "null"], "items": {}, "description": "arrange: rows"},
                 "variants": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "object", "properties": {"dashboard": {"type": "string"}, "label": {"type": "string", "description": "Short name of the view, max 60 chars"}, "description": {"type": "string", "description": "What this view emphasizes, max 300 chars"}}, "required": ["dashboard"]}, "description": "choose: two dashboards, user picks one; question = title, wait = seconds (300, max 900), discard = delete the other (default true)"},
                 "question": {"type": "string"},
                 "wait": {"type": "integer"},
                 "discard": {"type": "boolean"},
-                "spec": spec
+                "confirm": {"type": "boolean", "description": "delete: true for a dashboard the user built"},
+                "spec": described
             },
             "required": ["action"]
         }
@@ -952,28 +992,41 @@ fn new_id() -> String {
     )
 }
 
-fn read_all() -> Vec<(Value, String)> {
-    let Ok(entries) = std::fs::read_dir(dir()) else {
-        return Vec::new();
+fn files() -> Result<Vec<(String, PathBuf)>, String> {
+    let entries = match std::fs::read_dir(dir()) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(format!("Dashboard-Ordner: {error}")),
     };
-    let mut list: Vec<(Value, String)> = entries
-        .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let path = entry.path();
-            let id = path.file_stem()?.to_str()?.to_string();
-            if path.extension()? != "json" || !valid_id(&id) {
-                return None;
+    let mut list = Vec::new();
+    for entry in entries {
+        let path = entry.map_err(|e| format!("Dashboard-Ordner: {e}"))?.path();
+        let id = path.file_stem().and_then(|stem| stem.to_str());
+        if let (Some(id), Some("json")) = (id, path.extension().and_then(|ext| ext.to_str())) {
+            if valid_id(id) {
+                list.push((id.to_string(), path));
             }
-            let bytes = std::fs::read(&path).ok()?;
-            let value: Value = serde_json::from_slice(&bytes).ok()?;
-            (value.get("id").and_then(Value::as_str) == Some(id.as_str())
-                && value["datasets"].is_array()
-                && value["widgets"].is_array())
-            .then(|| (value, stamp(&bytes)))
+        }
+    }
+    Ok(list)
+}
+
+fn parse(id: &str, bytes: &[u8]) -> Option<Value> {
+    let value: Value = serde_json::from_slice(bytes).ok()?;
+    (value["id"] == id && value["datasets"].is_array() && value["widgets"].is_array())
+        .then_some(value)
+}
+
+fn read_all() -> Result<Vec<(Value, String)>, String> {
+    let mut list: Vec<(Value, String)> = files()?
+        .into_iter()
+        .filter_map(|(id, path)| {
+            let bytes = std::fs::read(path).ok()?;
+            Some((parse(&id, &bytes)?, stamp(&bytes)))
         })
         .collect();
     list.sort_by_key(|(value, _)| value["createdAt"].as_i64().unwrap_or(0));
-    list
+    Ok(list)
 }
 
 fn write(dashboard: &Value) -> Result<String, String> {
@@ -1018,15 +1071,39 @@ async fn blocking<T: Send + 'static>(
 }
 
 async fn load_all() -> Result<Vec<(Value, String)>, String> {
-    blocking(|| Ok(read_all())).await
+    blocking(|| {
+        let mut all = read_all()?;
+        all.retain(|(value, _)| value["deleted"] != true);
+        Ok(all)
+    })
+    .await
 }
 
 async fn store(dashboard: Value) -> Result<String, String> {
     blocking(move || write(&dashboard)).await
 }
 
-pub(super) async fn remove(id: String) -> Result<(), String> {
-    blocking(move || remove_file(&id)).await
+const NO_TREND: &str = "stat statt kpi, weil eine Zahl ohne Zeitspalte keinen Verlauf hat; für Sparkline und Trend type=kpi mit dimension=Zeitspalte";
+const FILTER_PLACE: &str = "Ein Filter gehört als WHERE ins sql";
+const CHANGED: &str = "Das Dashboard wurde gerade in l8db geändert, nichts wurde gespeichert. Denselben Aufruf noch einmal senden.";
+
+async fn replace(before: &Value, dashboard: Value) -> Result<(), String> {
+    if !load_all().await?.iter().any(|(value, _)| value == before) {
+        return Err(CHANGED.into());
+    }
+    store(dashboard).await.map(|_| ())
+}
+
+pub(super) async fn remove(dashboard: &Value) -> Result<(), String> {
+    if dashboard["own"] != true {
+        let id = dashboard["id"].as_str().unwrap_or("").to_string();
+        return blocking(move || remove_file(&id)).await;
+    }
+    let mut marker = json!({"own": true, "deleted": true, "datasets": [], "widgets": []});
+    for key in ["id", "connectionId", "database", "name", "createdAt"] {
+        marker[key] = dashboard[key].clone();
+    }
+    store(marker).await.map(|_| ())
 }
 
 fn trusted(dashboard: &Value, config: &McpConfig) -> bool {
@@ -1075,23 +1152,35 @@ fn variables_of(dashboard: &Value) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-pub fn list_dashboards() -> Vec<Value> {
+pub fn list_dashboards(known: &HashMap<String, String>) -> Result<Vec<Value>, String> {
     let config = config::load();
-    read_all()
-        .into_iter()
-        .map(|(mut value, stamp)| {
+    let mut list = Vec::new();
+    for (id, path) in files()? {
+        let bytes = match std::fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                log::warn!("Dashboard {id} ist nicht lesbar: {error}");
+                list.push(json!({"id": id, "stamp": ""}));
+                continue;
+            }
+        };
+        let stamp = stamp(&bytes);
+        if known.get(&id) == Some(&stamp) {
+            list.push(json!({"id": id, "stamp": stamp}));
+        } else if let Some(mut value) = parse(&id, &bytes) {
             value["trusted"] = json!(trusted(&value, &config));
             value["stamp"] = json!(stamp);
-            value
-        })
-        .collect()
+            list.push(value);
+        }
+    }
+    list.sort_by_key(|value| value["createdAt"].as_i64().unwrap_or(0));
+    Ok(list)
 }
 
 #[tauri::command]
-pub async fn mcp_dashboards() -> Vec<Value> {
-    tauri::async_runtime::spawn_blocking(list_dashboards)
-        .await
-        .unwrap_or_default()
+pub async fn mcp_dashboards(known: HashMap<String, String>) -> Result<Vec<Value>, String> {
+    blocking(move || list_dashboards(&known)).await
 }
 
 #[tauri::command]
@@ -1104,10 +1193,12 @@ pub fn mcp_dashboard_save(dashboard: Value) -> Result<String, String> {
     {
         return Err("Ungültiges Dashboard-Format".into());
     }
+    let own = dashboard["own"] == true;
     let created = std::fs::read(path_of(id)?)
         .ok()
         .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
         .and_then(|old| old["createdAt"].as_i64())
+        .or_else(|| dashboard["createdAt"].as_i64())
         .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
     let design = validate_design(dashboard.get("design"))?;
     let pages = validate_pages(dashboard.get("pages"))?;
@@ -1128,6 +1219,12 @@ pub fn mcp_dashboard_save(dashboard: Value) -> Result<String, String> {
     let compare = sources::clean(&dashboard["compare"]);
     if !compare.is_empty() {
         out["compare"] = json!(compare);
+    }
+    if own {
+        out["own"] = json!(true);
+        if let Some(database) = text(&dashboard, "database") {
+            out["database"] = json!(database);
+        }
     }
     write(&out)
 }
@@ -1161,15 +1258,13 @@ fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
         .filter(|s| !s.is_empty())
 }
 
-pub(super) async fn find_dashboard<'a>(
-    config: &'a McpConfig,
+pub(super) async fn find_dashboard(
+    config: &McpConfig,
     target: &str,
-) -> Result<(Value, &'a McpConnection), String> {
-    let wanted = target.trim().to_lowercase();
-    if wanted.is_empty() {
-        return Err("dashboard fehlt".into());
-    }
-    let visible: Vec<(Value, &McpConnection)> = load_all()
+    hint: &str,
+) -> Result<(Value, McpConnection), String> {
+    let (target, hint) = (target.trim(), hint.trim());
+    let mut visible: Vec<(Value, McpConnection)> = load_all()
         .await?
         .into_iter()
         .filter_map(|(value, _)| {
@@ -1177,29 +1272,54 @@ pub(super) async fn find_dashboard<'a>(
             Some((value, connection))
         })
         .collect();
-    if let Some(found) = visible
+    let names: Vec<String> = visible
         .iter()
-        .find(|(value, _)| value["id"].as_str() == Some(target.trim()))
-    {
-        return Ok(found.clone());
-    }
-    let mut named: Vec<(Value, &McpConnection)> = visible
-        .into_iter()
-        .filter(|(value, _)| value["name"].as_str().map(str::to_lowercase) == Some(wanted.clone()))
+        .map(|(value, _)| value["name"].as_str().unwrap_or("").to_string())
         .collect();
-    match named.len() {
-        0 => Err(format!(
-            "Dashboard '{target}' nicht gefunden. action=list nutzen."
-        )),
-        1 => Ok(named.remove(0)),
-        _ => Err(format!(
+    let known = if names.is_empty() {
+        "Es gibt noch keins; action=create legt eins an.".to_string()
+    } else {
+        format!("Vorhanden: {}.", args::quoted(&names))
+    };
+    if target.is_empty() {
+        return match visible.len() {
+            1 => Ok(visible.remove(0)),
+            _ => Err(format!("dashboard fehlt. {known}")),
+        };
+    }
+    if let Some(index) = visible
+        .iter()
+        .position(|(value, _)| value["id"].as_str() == Some(target))
+    {
+        return Ok(visible.swap_remove(index));
+    }
+    let mut hits = args::closest(&names, target);
+    if hits.len() != 1 && !hint.is_empty() {
+        let near: Vec<usize> = hits
+            .iter()
+            .copied()
+            .filter(|index| {
+                let connection = &visible[*index].1;
+                connection.id == hint || args::same_name(&connection.name, hint)
+            })
+            .collect();
+        if near.len() == 1 {
+            hits = near;
+        } else if server::find_connection(config, hint).is_err() {
+            hits = args::closest(&names, &format!("{hint} {target}"));
+        }
+    }
+    match hits.as_slice() {
+        [index] => Ok(visible.swap_remove(*index)),
+        [] => Err(format!("Dashboard '{target}' nicht gefunden. {known}")),
+        many => Err(format!(
             "Name '{target}' ist mehrdeutig, Id angeben: {}",
-            named
-                .iter()
-                .map(|(value, connection)| format!(
-                    "{} ({})",
-                    value["id"].as_str().unwrap_or(""),
-                    connection.name
+            many.iter()
+                .map(|index| format!(
+                    "{} ('{}', {})",
+                    visible[*index].0["id"].as_str().unwrap_or(""),
+                    names[*index],
+                    visible[*index].1.name
                 ))
                 .collect::<Vec<_>>()
                 .join(", ")
@@ -1207,9 +1327,14 @@ pub(super) async fn find_dashboard<'a>(
     }
 }
 
-fn dashboard_connection<'a>(config: &'a McpConfig, value: &Value) -> Option<&'a McpConnection> {
+fn is_named(id: &Value, name: &str, target: &str) -> bool {
+    *id == target.trim() || args::same_name(name, target)
+}
+
+fn dashboard_connection(config: &McpConfig, value: &Value) -> Option<McpConnection> {
     let id = value["connectionId"].as_str()?;
-    server::exposed(config).find(|connection| connection.id == id)
+    let connection = server::exposed(config).find(|connection| connection.id == id)?;
+    server::with_database(connection, value).ok()
 }
 
 fn compare_of(
@@ -1247,33 +1372,102 @@ fn sql_connection<'a>(config: &'a McpConfig, target: &str) -> Result<&'a McpConn
 }
 
 fn find_widget(dashboard: &Value, target: &str) -> Result<usize, String> {
-    let widgets = dashboard["widgets"].as_array().cloned().unwrap_or_default();
+    let widgets = dashboard["widgets"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice);
     let target = target.trim();
-    if target.is_empty() {
-        return Err("chart fehlt".into());
-    }
     if let Some(index) = widgets
         .iter()
         .position(|w| w["id"].as_str() == Some(target))
     {
         return Ok(index);
     }
-    let wanted = target.to_lowercase();
-    let titled: Vec<usize> = widgets
+    let titles: Vec<String> = widgets
         .iter()
-        .enumerate()
-        .filter(|(_, w)| widget_title(dashboard, w).to_lowercase() == wanted)
-        .map(|(index, _)| index)
+        .map(|widget| {
+            Some(widget_title(dashboard, widget))
+                .filter(|title| !title.is_empty())
+                .unwrap_or_else(|| widget["id"].as_str().unwrap_or("").to_string())
+        })
         .collect();
-    match titled.as_slice() {
+    let known = if titles.is_empty() {
+        "Das Dashboard hat noch keine Charts.".to_string()
+    } else {
+        format!("Vorhanden: {}.", args::quoted(&titles))
+    };
+    if target.is_empty() {
+        return Err(format!("chart fehlt. {known}"));
+    }
+    match args::closest(&titles, target).as_slice() {
         [index] => Ok(*index),
-        [] => Err(format!(
-            "Chart '{target}' nicht gefunden. action=get zeigt alle Charts."
-        )),
-        _ => Err(format!(
-            "Titel '{target}' ist mehrdeutig, Chart-Id angeben."
+        [] => Err(format!("Chart '{target}' nicht gefunden. {known}")),
+        many => Err(format!(
+            "Titel '{target}' ist mehrdeutig, Chart-Id angeben: {}",
+            many.iter()
+                .map(|index| format!(
+                    "{} ('{}')",
+                    widgets[*index]["id"].as_str().unwrap_or(""),
+                    titles[*index]
+                ))
+                .collect::<Vec<_>>()
+                .join(", ")
         )),
     }
+}
+
+fn new_chart(
+    dashboard: &Value,
+    target: &str,
+    spec: &Map<String, Value>,
+) -> Option<Map<String, Value>> {
+    let given = |key: &str| spec.get(key).is_some_and(|value| !value.is_null());
+    if target.trim().is_empty() || !given("type") || !given("sql") && !given("builder") {
+        return None;
+    }
+    let titled = optional_text(spec, "title").ok().flatten();
+    if let Ok(index) = find_widget(dashboard, target) {
+        let widget = &dashboard["widgets"][index];
+        let named = is_named(&widget["id"], &widget_title(dashboard, widget), target);
+        if named
+            || !titled
+                .as_ref()
+                .is_some_and(|title| same_name(title, target))
+        {
+            return None;
+        }
+    }
+    let mut spec = spec.clone();
+    if titled.is_none() {
+        spec.insert("title".into(), json!(target.trim()));
+    }
+    Some(spec)
+}
+
+fn with_query(config: &McpConfig, dashboard: &Value, target: &str, error: String) -> String {
+    if !["SQL-Fehler", FILTER_PLACE, "fehlt im Ergebnis"]
+        .iter()
+        .any(|part| error.contains(part))
+    {
+        return error;
+    }
+    let shown = sources::redacted(config, dashboard);
+    let Ok(index) = find_widget(&shown, target) else {
+        return error;
+    };
+    let chart = flatten(&shown, &shown["widgets"][index], &[]);
+    let Some((key, query)) = ["sql", "builder"].iter().find_map(|key| {
+        chart
+            .get(*key)
+            .filter(|query| !query.is_null())
+            .map(|query| (key, query))
+    }) else {
+        return error;
+    };
+    let query = json!({ *key: query }).to_string();
+    if query.chars().count() > MAX_SHOWN_QUERY {
+        return format!("{error}\nDie bisherige Abfrage zeigt action=get mit chart.");
+    }
+    format!("{error}\nBisher läuft der Chart mit {query}. Davon nur das Nötige ändern und mit action=update_chart noch einmal senden.")
 }
 
 fn dataset_of<'a>(dashboard: &'a Value, widget: &Value) -> Option<&'a Value> {
@@ -1381,7 +1575,7 @@ fn check_shape(kind: &Kind, shape: &Shape, period: &str) -> Result<(), String> {
     }
     if name == "kpi" && !shape.timed && !shape.date {
         return Err(
-            "'kpi' zeigt immer Sparkline und Trend: setze dimension auf eine Zeitspalte (Tag/Woche/Monat, ORDER BY; im builder {field, bucket}) oder dateColumn. Eine Einzelzahl allein ist nicht erlaubt."
+            "'kpi' zeigt immer Sparkline und Trend: setze dimension auf eine Zeitspalte (Tag/Woche/Monat, ORDER BY; im builder {field, bucket}) oder dateColumn. Eine einzelne Zahl ohne Verlauf ist type=stat."
                 .into(),
         );
     }
@@ -1422,7 +1616,11 @@ fn check_options(
     let valid = |key: &str| key == "metricKeys" || allowed.contains(&key);
     let mut options: Map<String, Value> = base
         .iter()
-        .filter(|(key, _)| valid(key))
+        .filter(|(key, value)| {
+            valid(key)
+                && (*key != "metricKeys"
+                    || strings(value).iter().all(|name| metrics.contains(name)))
+        })
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
     let patch = match patch {
@@ -2010,7 +2208,15 @@ struct Built {
     check: Option<app::Check>,
 }
 
-fn spec_object(value: &Value) -> Result<Map<String, Value>, String> {
+fn cosmetic(key: &str) -> bool {
+    let key = key.to_lowercase();
+    ["chart_type", "width", "height"].contains(&key.as_str())
+        || ["label", "axis", "legend", "tooltip"]
+            .iter()
+            .any(|word| key.contains(word))
+}
+
+fn spec_object(value: &Value, known: Option<&str>) -> Result<Map<String, Value>, String> {
     let mut map = value
         .as_object()
         .cloned()
@@ -2020,6 +2226,14 @@ fn spec_object(value: &Value) -> Result<Map<String, Value>, String> {
             if let Some(value) = map.remove(*alias) {
                 map.insert((*key).into(), value);
             }
+        }
+    }
+    args::apply_filter(&mut map, known);
+    for (alias, key, sizes) in [("width", "w", 3..=GRID_COLS), ("height", "h", 5..=MAX_H)] {
+        let size = map.get(alias).and_then(Value::as_i64);
+        if let Some(size) = size.filter(|size| sizes.contains(size) && !map.contains_key(key)) {
+            map.remove(alias);
+            map.insert(key.into(), json!(size));
         }
     }
     for (axis, key) in [("x", "dimension"), ("y", "metrics")] {
@@ -2038,16 +2252,98 @@ fn spec_object(value: &Value) -> Result<Map<String, Value>, String> {
         let list = json!([metric]);
         map.insert("metrics".into(), list);
     }
+    let flat: Vec<String> = map
+        .keys()
+        .filter(|key| args::option_field(key))
+        .cloned()
+        .collect();
+    if !flat.is_empty()
+        && map
+            .get("options")
+            .is_none_or(|options| options.is_null() || options.is_object())
+    {
+        let mut options = match map.remove("options") {
+            Some(Value::Object(options)) => options,
+            _ => Map::new(),
+        };
+        for key in flat {
+            if let Some(value) = map.remove(&key) {
+                options.entry(key).or_insert(value);
+            }
+        }
+        map.insert("options".into(), Value::Object(options));
+    }
     if let Some(key) = map
         .keys()
-        .find(|key| !SPEC_KEYS.contains(&key.as_str()) && *key != "id" && *key != "builder")
+        .find(|key| !SPEC_KEYS.contains(&key.as_str()) && *key != "id" && !cosmetic(key))
     {
+        if ["filter", "where", "condition"]
+            .iter()
+            .any(|word| key.to_lowercase().contains(word))
+        {
+            return Err(format!(
+                "Feld '{key}' gibt es nicht. {FILTER_PLACE}, im builder in builder.filters."
+            ));
+        }
         return Err(format!(
             "Unbekanntes Feld '{key}'. Erlaubt: {}",
             SPEC_KEYS.join(", ")
         ));
     }
     Ok(map)
+}
+
+fn chart_edits(
+    args: &Value,
+    dashboard: &Value,
+) -> Result<Vec<(String, Map<String, Value>)>, String> {
+    let example =
+        json!({"action": "update_chart", "dashboard": "…", "chart": "…", "spec": {"title": "…"}});
+    let known = |target: &str| {
+        let widget = &dashboard["widgets"][find_widget(dashboard, target).ok()?];
+        dataset_of(dashboard, widget)
+            .filter(|dataset| dataset["mode"] == "expert")
+            .and_then(|dataset| text(dataset, "sql"))
+    };
+    let Some(list) = args["charts"].as_array().filter(|list| !list.is_empty()) else {
+        let target = server::arg_str(args, "chart");
+        let spec = match args.get("spec") {
+            None | Some(Value::Null) => Map::new(),
+            Some(spec) => spec_object(spec, known(target))?,
+        };
+        if spec.keys().all(|key| cosmetic(key)) {
+            return Err(format!(
+                "spec mit den zu ändernden Feldern fehlt, z. B. {example}"
+            ));
+        }
+        return Ok(vec![(target.to_string(), spec)]);
+    };
+    list.iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let mut item = item.as_object().cloned().unwrap_or_default();
+            let target = match item.remove("id") {
+                Some(Value::String(id)) => id,
+                _ => match item.remove("chart") {
+                    Some(Value::String(chart)) => chart,
+                    _ => {
+                        return Err(format!(
+                            "charts[{index}]: chart (Titel oder Id) fehlt. Je Eintrag chart plus die neuen Werte. Neue Charts fügt action=add_charts hinzu."
+                        ))
+                    }
+                },
+            };
+            if let Some(Value::Object(spec)) = item.remove("spec") {
+                item.extend(spec);
+            }
+            let spec = spec_object(&Value::Object(item), known(&target))
+                .map_err(|error| format!("Chart '{target}': {error}"))?;
+            if spec.keys().all(|key| cosmetic(key)) {
+                return Err(format!("Chart '{target}': neue Werte fehlen."));
+            }
+            Ok((target, spec))
+        })
+        .collect()
 }
 
 fn optional_text(spec: &Map<String, Value>, key: &str) -> Result<Option<String>, String> {
@@ -2341,6 +2637,8 @@ impl Server {
     ) -> Result<String, String> {
         let action = server::arg_str(args, "action");
         let started = Instant::now();
+        let target = server::arg_str(args, "dashboard");
+        let hint = server::arg_str(args, "connection");
         let result = match action {
             "chart_types" if text(args, "chart").and_then(block_type) == Some("app") => {
                 return Ok(app::GUIDE.to_string())
@@ -2348,8 +2646,7 @@ impl Server {
             "chart_types" => return Ok(chart_types()),
             "list" => return list(config, args).await,
             "get" => {
-                let (dashboard, connection) =
-                    find_dashboard(config, server::arg_str(args, "dashboard")).await?;
+                let (dashboard, connection) = find_dashboard(config, target, hint).await?;
                 if let Some(target) = text(args, "chart") {
                     let widget = &dashboard["widgets"][find_widget(&dashboard, target)?];
                     let code = widget["block"]["code"].as_str().unwrap_or("");
@@ -2368,7 +2665,7 @@ impl Server {
                     ));
                 }
                 return Ok(server::cap(
-                    describe(&sources::redacted(config, &dashboard), connection),
+                    describe(&sources::redacted(config, &dashboard), &connection),
                     config.max_chars,
                 ));
             }
@@ -2377,17 +2674,21 @@ impl Server {
             "run" => return self.run_all(config, args).await,
             "joins" => return self.joins(config, args).await,
             "choose" => super::choice::choose(config, args).await,
-            "update" | "delete" | "add_charts" | "update_chart" | "remove_chart" | "arrange" => {
-                self.modify(config, args, action).await
-            }
-            "" => Err("action fehlt. chart_types zeigt, was möglich ist.".into()),
-            other => Err(format!("Unbekannte action '{other}'.")),
+            edit if EDITS.contains(&edit) => match self.modify(config, args, action).await {
+                Err(error) if error == CHANGED => self.modify(config, args, action).await,
+                done => done,
+            },
+            "" => Err(format!("action fehlt. Möglich: {}.", ACTIONS.join(", "))),
+            other => Err(format!(
+                "Unbekannte action '{other}'. Möglich: {}.",
+                ACTIONS.join(", ")
+            )),
         };
         match result {
             Ok((connection, name, text)) => {
                 let out = Ok(text);
                 server::audit(
-                    connection,
+                    &connection,
                     &format!("dashboard.{action}"),
                     &name,
                     &out,
@@ -2399,13 +2700,31 @@ impl Server {
         }
     }
 
-    async fn create<'a>(
+    async fn create(
         &mut self,
-        config: &'a McpConfig,
+        config: &McpConfig,
         args: &Value,
-    ) -> Result<(&'a McpConnection, String, String), String> {
-        let connection = sql_connection(config, server::arg_str(args, "connection"))?;
+    ) -> Result<(McpConnection, String, String), String> {
         let name = check_name(server::arg_str(args, "name"))?;
+        let hint = server::arg_str(args, "connection").trim();
+        let named = text(args, "dashboard");
+        let split = format!("{hint} {name}");
+        let unknown = !hint.is_empty() && server::find_connection(config, hint).is_err();
+        if let Some(known) = named.or(unknown.then_some(split.as_str())) {
+            if let Ok((found, _)) = find_dashboard(config, known, "").await {
+                let title = found["name"].as_str().unwrap_or("");
+                if is_named(&found["id"], title, known) {
+                    let rename = json!({"action": "update", "dashboard": title, "name": name});
+                    return Err(format!(
+                        "create legt ein neues Dashboard an, '{title}' gibt es schon. Charts hinzufügen: action=add_charts mit dashboard='{title}'.{}",
+                        named.map_or(String::new(), |_| format!(
+                            " Umbenennen: {rename}. Für ein neues Dashboard dashboard weglassen."
+                        ))
+                    ));
+                }
+            }
+        }
+        let connection = sql_connection(config, hint)?;
         if load_all().await?.iter().any(|(value, _)| {
             value["connectionId"].as_str() == Some(connection.id.as_str())
                 && value["name"].as_str().map(str::to_lowercase) == Some(name.to_lowercase())
@@ -2431,8 +2750,15 @@ impl Server {
         if !compare.is_empty() {
             dashboard["compare"] = json!(compare);
         }
-        let (theme, ignored) =
-            merge_theme(&Value::Null, args.get("theme").unwrap_or(&Value::Null))?;
+        let mut theme = args.get("theme").cloned().unwrap_or(Value::Null);
+        let remote = text(&theme, "logo").is_some_and(|logo| logo.starts_with("http"));
+        if remote {
+            theme["logo"] = Value::Null;
+        }
+        let (theme, mut ignored) = merge_theme(&Value::Null, &theme)?;
+        if remote {
+            ignored.push("logo (nur data:image/…-URL)".into());
+        }
         dashboard["theme"] = theme;
         dashboard["variables"] = json!(
             self.prepare_variables(config, connection, args.get("variables"))
@@ -2444,10 +2770,10 @@ impl Server {
         store(dashboard.clone()).await?;
         let rendered = app::render_all(checks, &variables_of(&dashboard)).await;
         Ok((
-            connection,
+            connection.clone(),
             name.clone(),
             format!(
-                "ok, Dashboard '{name}' angelegt (id {}), {} Charts{}{}. Sichtbar in l8db unter Dashboard von '{}'.{}{}{rendered}",
+                "ok, Dashboard '{name}' angelegt (id {}), {} Charts{}{}. Sichtbar in l8db unter Dashboard von '{}'.{}{}{}{rendered}",
                 dashboard["id"].as_str().unwrap_or(""),
                 reports.len(),
                 match pages_of(&dashboard).len() {
@@ -2464,6 +2790,11 @@ impl Server {
                 },
                 connection.name,
                 ignored_note(&ignored),
+                if reports.is_empty() {
+                    " Es ist noch leer: als Nächstes action=add_charts mit charts=[{type, title, sql}]."
+                } else {
+                    ""
+                },
                 reports.join("")
             ),
         ))
@@ -2501,7 +2832,7 @@ impl Server {
                 .filter(|t| !t.trim().is_empty())
                 .map(|t| format!("'{t}'"))
                 .unwrap_or_else(|| format!("#{}", index + 1));
-            let spec = spec_object(spec).map_err(|e| format!("Chart {label}: {e}"))?;
+            let spec = spec_object(spec, None).map_err(|e| format!("Chart {label}: {e}"))?;
             let others = dashboard["widgets"].as_array().cloned().unwrap_or_default();
             let built = if app::is_app(&spec, None) {
                 self.build_app(config, connection, dashboard, &spec, None, &others)
@@ -2541,7 +2872,7 @@ impl Server {
                     .and_then(|w| text(w, "chart"))
                     .map(str::to_string)
             })
-            .ok_or("type fehlt. chart_types zeigt die Möglichkeiten.")?;
+            .ok_or("type fehlt. Denselben Aufruf mit type noch einmal senden: stat (eine Zahl), bars, column, line, donut oder table; alle zeigt chart_types.")?;
         if let Some(key) = app::KEYS
             .iter()
             .find(|key| spec.get(**key).is_some_and(|value| !value.is_null()))
@@ -2586,7 +2917,8 @@ impl Server {
                     .into(),
             );
         }
-        let kind = kind(&kind_name)?;
+        let plain_number = kind("stat")?;
+        let mut kind = kind(&kind_name)?;
         let (title, subtitle) = titles(spec, base_widget)?;
         let period = match spec.get("period") {
             None => base_widget
@@ -2623,6 +2955,14 @@ impl Server {
         };
         let connection = &primary;
         let mut notes = Vec::new();
+        let ignored: Vec<&str> = spec
+            .keys()
+            .map(String::as_str)
+            .filter(|key| cosmetic(key))
+            .collect();
+        if !ignored.is_empty() {
+            notes.push(format!("Felder ignoriert: {}", ignored.join(", ")));
+        }
         if data_change && !pinned.is_empty() {
             notes.push(format!(
                 "Datenbank: {}{}",
@@ -2681,6 +3021,10 @@ impl Server {
             });
             check_variables(&builder::dataset_variables(&dataset), variables)?;
             let shape = shape_of(&dataset);
+            if kind.name == "kpi" && shape.dimension.is_none() && !shape.date {
+                kind = plain_number;
+                notes.push(NO_TREND.into());
+            }
             check_shape(kind, &shape, &period)?;
             let sql = builder::builder_sql(
                 &sources::dataset_for(&dataset, &origin, &origin)["simple"],
@@ -2693,6 +3037,7 @@ impl Server {
                 dimension2: shape.dimension2.clone(),
                 metrics: shape.metrics.clone(),
                 date_column: None,
+                inherited: Vec::new(),
             };
             let (_, shown, count) = self
                 .check_sql(
@@ -2749,8 +3094,22 @@ impl Server {
                 dimension2: field("dimension2")?,
                 metrics,
                 date_column: field("dateColumn")?,
+                inherited: Vec::new(),
             };
-            if !mapping.needs_inference(kind) {
+            if spec.contains_key("sql") {
+                let kept = |key: &str| !spec.contains_key(key);
+                mapping.inherited = [
+                    mapping.dimension.clone().filter(|_| kept("dimension")),
+                    mapping.dimension2.clone().filter(|_| kept("dimension2")),
+                ]
+                .into_iter()
+                .flatten()
+                .chain(mapping.metrics.iter().filter(|_| kept("metrics")).cloned())
+                .collect();
+            }
+            let bare =
+                kind.name == "kpi" && mapping.dimension.is_none() && mapping.date_column.is_none();
+            if !bare && !mapping.needs_inference(kind) {
                 check_shape(kind, &mapping.shape(), &period)?;
             }
             check_variables(&builder::tokens(&sql), variables)?;
@@ -2765,6 +3124,10 @@ impl Server {
                     variables,
                 )
                 .await?;
+            if bare && count == 1 {
+                kind = plain_number;
+                notes.push(NO_TREND.into());
+            }
             check_shape(kind, &mapping.shape(), &period)?;
             preview = shown;
             rows = Some(count);
@@ -2922,25 +3285,50 @@ impl Server {
         .await;
         let logged = result.as_ref().map(|_| String::new()).map_err(Clone::clone);
         server::audit(connection, "dashboard", sql, &logged, started);
-        result.map_err(|e| format!("SQL-Fehler: {e}"))
+        result.map_err(|e| self.with_columns(config, connection, sql, format!("SQL-Fehler: {e}")))
     }
 
-    async fn modify<'a>(
+    async fn modify(
         &mut self,
-        config: &'a McpConfig,
+        config: &McpConfig,
         args: &Value,
         action: &str,
-    ) -> Result<(&'a McpConnection, String, String), String> {
-        let (mut dashboard, connection) =
-            find_dashboard(config, server::arg_str(args, "dashboard")).await?;
-        let id = dashboard["id"].as_str().unwrap_or("").to_string();
+    ) -> Result<(McpConnection, String, String), String> {
+        let target = server::arg_str(args, "dashboard");
+        if action == "delete" && target.trim().is_empty() {
+            return Err("dashboard fehlt. Zum Löschen den genauen Namen angeben.".into());
+        }
+        let hint = server::arg_str(args, "connection");
+        let (mut dashboard, home) = find_dashboard(config, target, hint).await?;
+        let before = dashboard.clone();
+        let connection = &home;
         let name = dashboard["name"].as_str().unwrap_or("").to_string();
+        if matches!(action, "delete" | "remove_chart") {
+            if action == "delete" && !is_named(&dashboard["id"], &name, target) {
+                return Err(format!(
+                    "Dashboard '{target}' nicht gefunden, gemeint ist vielleicht '{name}'. Zum Löschen den genauen Namen angeben."
+                ));
+            }
+            if !hint.trim().is_empty()
+                && dashboard["connectionId"] != server::find_connection(config, hint)?.id
+            {
+                return Err(format!(
+                    "Dashboard '{name}' gehört zu '{0}', nicht zu '{hint}'. Nur löschen, wenn der Benutzer dieses meint: dann connection='{0}' angeben.",
+                    home.name
+                ));
+            }
+        }
         let mut checks = Vec::new();
         let message = match action {
             "delete" => {
-                remove(id.clone()).await?;
+                if dashboard["own"] == true && args["confirm"] != true {
+                    return Err(format!(
+                        "'{name}' hat der Benutzer selbst gebaut. Nur löschen, wenn er genau das verlangt: dann noch einmal mit confirm=true. Einen einzelnen Chart entfernt action=remove_chart."
+                    ));
+                }
+                remove(&dashboard).await?;
                 return Ok((
-                    connection,
+                    home,
                     name.clone(),
                     format!("ok, Dashboard '{name}' gelöscht."),
                 ));
@@ -3020,11 +3408,26 @@ impl Server {
                 }
                 if changed.is_empty() {
                     return Err(
-                        "update braucht name, refreshSec, variables, compare, design, pages und/oder theme."
+                        "update braucht name, refreshSec, variables, compare, design, pages und/oder theme. Einen Chart ändert action=update_chart mit chart und spec, neue Charts fügt add_charts hinzu."
                             .into(),
                     );
                 }
-                format!("ok, Dashboard '{name}' geändert: {}", changed.join(", "))
+                let left: Vec<&str> = ["chart", "charts", "spec"]
+                    .into_iter()
+                    .filter(|key| args.get(*key).is_some_and(|value| !args::hollow(value)))
+                    .collect();
+                format!(
+                    "ok, Dashboard '{name}' geändert: {}{}",
+                    changed.join(", "),
+                    if left.is_empty() {
+                        String::new()
+                    } else {
+                        format!(
+                            ". Nicht übernommen: {}. Neue Charts fügt action=add_charts hinzu, vorhandene ändert action=update_chart.",
+                            left.join(", ")
+                        )
+                    }
+                )
             }
             "add_charts" => {
                 let (reports, added) = self
@@ -3044,64 +3447,42 @@ impl Server {
                 )
             }
             "update_chart" => {
-                let index = find_widget(&dashboard, server::arg_str(args, "chart"))?;
-                let spec = spec_object(args.get("spec").unwrap_or(&Value::Null))?;
-                if spec.is_empty() {
-                    return Err("spec mit den zu ändernden Feldern fehlt.".into());
-                }
-                let widgets = dashboard["widgets"].as_array().cloned().unwrap_or_default();
-                let widget = widgets[index].clone();
-                let dataset = dataset_of(&dashboard, &widget).cloned();
-                let others: Vec<Value> = widgets
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, _)| *i != index)
-                    .map(|(_, w)| w.clone())
-                    .collect();
-                let shared = dataset
-                    .as_ref()
-                    .is_some_and(|d| others.iter().any(|w| w["datasetId"] == d["id"]));
-                let mut base = dataset.clone();
-                if shared && DATA_KEYS.iter().any(|key| spec.contains_key(*key)) {
-                    if let Some(copy) = base.as_mut() {
-                        copy["id"] = json!(new_id());
+                let edits = chart_edits(args, &dashboard).map_err(|error| {
+                    with_query(config, &dashboard, server::arg_str(args, "chart"), error)
+                })?;
+                let mut lines = String::new();
+                for (target, spec) in &edits {
+                    if let Some(spec) = new_chart(&dashboard, target, spec) {
+                        let (reports, added) = self
+                            .add_all(
+                                config,
+                                connection,
+                                &mut dashboard,
+                                Some(&json!([spec])),
+                                false,
+                            )
+                            .await?;
+                        lines.push_str(&reports.join(""));
+                        lines.push_str(" (gab es noch nicht, neu hinzugefügt)");
+                        checks.extend(added);
+                        continue;
                     }
+                    let (report, added) = self
+                        .edit_chart(config, connection, &mut dashboard, target, spec)
+                        .await
+                        .map_err(|error| with_query(config, &dashboard, target, error))
+                        .map_err(|error| match edits.len() {
+                            1 => error,
+                            _ => format!("Chart '{target}': {error} Nichts wurde gespeichert."),
+                        })?;
+                    lines.push_str(&report);
+                    checks.extend(added);
                 }
-                let built = if app::is_app(&spec, Some(&widget)) {
-                    self.build_app(
-                        config,
-                        connection,
-                        &dashboard,
-                        &spec,
-                        Some(&widget),
-                        &others,
-                    )
-                    .await?
-                } else {
-                    self.build(
-                        config,
-                        connection,
-                        &spec,
-                        Some((&widget, base.as_ref())),
-                        &others,
-                        &variables_of(&dashboard),
-                        &pages_of(&dashboard),
-                    )
-                    .await?
-                };
-                for next in built.datasets {
-                    let datasets = dashboard["datasets"]
-                        .as_array_mut()
-                        .ok_or("datasets fehlt")?;
-                    match datasets.iter().position(|d| d["id"] == next["id"]) {
-                        Some(i) => datasets[i] = next,
-                        None => datasets.push(next),
-                    }
-                }
-                dashboard["widgets"][index] = built.widget;
-                checks.extend(built.check);
                 prune(&mut dashboard);
-                format!("ok, Chart geändert.{}", built.report)
+                match edits.len() {
+                    1 => format!("ok, Chart in '{name}' geändert.{lines}"),
+                    count => format!("ok, {count} Charts in '{name}' geändert.{lines}"),
+                }
             }
             "arrange" => {
                 let widgets = dashboard["widgets"].as_array().cloned().unwrap_or_default();
@@ -3158,19 +3539,90 @@ impl Server {
                 }
             }
             _ => {
-                let index = find_widget(&dashboard, server::arg_str(args, "chart"))?;
-                let title = widget_title(&dashboard, &dashboard["widgets"][index]);
+                let chart = server::arg_str(args, "chart");
+                let index = find_widget(&dashboard, chart)?;
+                let widget = &dashboard["widgets"][index];
+                let title = widget_title(&dashboard, widget);
+                if !is_named(&widget["id"], &title, chart) {
+                    return Err(format!(
+                        "Chart '{chart}' nicht gefunden, gemeint ist vielleicht '{title}'. Zum Entfernen den genauen Titel angeben."
+                    ));
+                }
                 if let Some(list) = dashboard["widgets"].as_array_mut() {
                     list.remove(index);
                 }
                 prune(&mut dashboard);
-                format!("ok, Chart '{title}' entfernt.")
+                format!("ok, Chart '{title}' aus '{name}' entfernt.")
             }
         };
         let variables = variables_of(&dashboard);
-        store(dashboard).await?;
+        replace(&before, dashboard).await?;
         let rendered = app::render_all(checks, &variables).await;
-        Ok((connection, name, format!("{message}{rendered}")))
+        Ok((home, name, format!("{message}{rendered}")))
+    }
+
+    async fn edit_chart(
+        &mut self,
+        config: &McpConfig,
+        connection: &McpConnection,
+        dashboard: &mut Value,
+        target: &str,
+        spec: &Map<String, Value>,
+    ) -> Result<(String, Option<app::Check>), String> {
+        let index = find_widget(dashboard, target)?;
+        let widgets = dashboard["widgets"].as_array().cloned().unwrap_or_default();
+        let widget = widgets[index].clone();
+        let mut spec = spec.clone();
+        let echoed = optional_text(&spec, "title")?.is_some_and(|title| same_name(&title, target));
+        if echoed
+            && spec.len() > 1
+            && !is_named(&widget["id"], &widget_title(dashboard, &widget), target)
+        {
+            spec.remove("title");
+        }
+        let spec = &spec;
+        let dataset = dataset_of(dashboard, &widget).cloned();
+        let others: Vec<Value> = widgets
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != index)
+            .map(|(_, w)| w.clone())
+            .collect();
+        let shared = dataset
+            .as_ref()
+            .is_some_and(|d| others.iter().any(|w| w["datasetId"] == d["id"]));
+        let mut base = dataset.clone();
+        if shared && DATA_KEYS.iter().any(|key| spec.contains_key(*key)) {
+            if let Some(copy) = base.as_mut() {
+                copy["id"] = json!(new_id());
+            }
+        }
+        let built = if app::is_app(spec, Some(&widget)) {
+            self.build_app(config, connection, dashboard, spec, Some(&widget), &others)
+                .await?
+        } else {
+            self.build(
+                config,
+                connection,
+                spec,
+                Some((&widget, base.as_ref())),
+                &others,
+                &variables_of(dashboard),
+                &pages_of(dashboard),
+            )
+            .await?
+        };
+        for next in built.datasets {
+            let datasets = dashboard["datasets"]
+                .as_array_mut()
+                .ok_or("datasets fehlt")?;
+            match datasets.iter().position(|d| d["id"] == next["id"]) {
+                Some(i) => datasets[i] = next,
+                None => datasets.push(next),
+            }
+        }
+        dashboard["widgets"][index] = built.widget;
+        Ok((built.report, built.check))
     }
 
     async fn preview(&mut self, config: &McpConfig, args: &Value) -> Result<String, String> {
@@ -3180,8 +3632,12 @@ impl Server {
             .map_or(20, |n| n as usize)
             .clamp(1, config.max_rows.max(1));
         if text(args, "dashboard").is_some() {
-            let (dashboard, connection) =
-                find_dashboard(config, server::arg_str(args, "dashboard")).await?;
+            let (dashboard, connection) = find_dashboard(
+                config,
+                server::arg_str(args, "dashboard"),
+                server::arg_str(args, "connection"),
+            )
+            .await?;
             let dashboard = sources::redacted(config, &dashboard);
             let index = find_widget(&dashboard, server::arg_str(args, "chart"))?;
             let widget = &dashboard["widgets"][index];
@@ -3195,7 +3651,8 @@ impl Server {
                 ));
             }
             let dataset = dataset_of(&dashboard, widget).ok_or("Chart hat keinen Datensatz.")?;
-            let origin = sources::targets(config, connection, &dashboard, dataset, false).remove(0);
+            let origin =
+                sources::targets(config, &connection, &dashboard, dataset, false).remove(0);
             if let Some(problem) = sources::fixed_sql(dataset, &origin) {
                 return Err(problem);
             }
@@ -3210,7 +3667,7 @@ impl Server {
                 .run_preview(config, connection, &sql, &mut mapping, limit)
                 .await;
         }
-        let spec = spec_object(args.get("spec").unwrap_or(&Value::Null))?;
+        let spec = spec_object(args.get("spec").unwrap_or(&Value::Null), None)?;
         let pinned = match spec.get("connection").filter(|value| !value.is_null()) {
             Some(value) => sources::pinned(config, value)?,
             None => None,
@@ -3245,6 +3702,7 @@ impl Server {
                     dimension2: optional_text(&spec, "dimension2")?,
                     metrics: strings(spec.get("metrics").unwrap_or(&Value::Null)),
                     date_column: optional_text(&spec, "dateColumn")?,
+                    inherited: Vec::new(),
                 },
                 None,
             ),
@@ -3420,8 +3878,13 @@ impl Server {
     }
 
     async fn run_all(&mut self, config: &McpConfig, args: &Value) -> Result<String, String> {
-        let (dashboard, connection) =
-            find_dashboard(config, server::arg_str(args, "dashboard")).await?;
+        let (dashboard, home) = find_dashboard(
+            config,
+            server::arg_str(args, "dashboard"),
+            server::arg_str(args, "connection"),
+        )
+        .await?;
+        let connection = &home;
         let dashboard = sources::redacted(config, &dashboard);
         let limit = args
             .get("limit")
@@ -3616,6 +4079,7 @@ struct Mapping {
     dimension2: Option<String>,
     metrics: Vec<String>,
     date_column: Option<String>,
+    inherited: Vec<String>,
 }
 
 impl Mapping {
@@ -3625,6 +4089,7 @@ impl Mapping {
             dimension2: text(value, "dimension2").map(str::to_string),
             metrics: strings(&value["metrics"]),
             date_column: text(value, "dateColumn").map(str::to_string),
+            inherited: Vec::new(),
         }
     }
 
@@ -3639,6 +4104,15 @@ impl Mapping {
     }
 
     fn resolve(&mut self, columns: &[String], notes: &mut Vec<String>) -> Result<(), String> {
+        let gone = |name: &String| {
+            self.inherited.contains(name)
+                && !columns
+                    .iter()
+                    .any(|column| column.eq_ignore_ascii_case(name))
+        };
+        self.dimension = self.dimension.take().filter(|name| !gone(name));
+        self.dimension2 = self.dimension2.take().filter(|name| !gone(name));
+        self.metrics.retain(|name| !gone(name));
         let fix = |name: &mut String, notes: &mut Vec<String>| -> Result<(), String> {
             if columns.contains(name) {
                 return Ok(());
@@ -3858,6 +4332,7 @@ fn dataset_query(
             dimension2: shape.dimension2,
             metrics: shape.metrics,
             date_column: None,
+            inherited: Vec::new(),
         },
     )
 }
@@ -3923,39 +4398,49 @@ fn refresh(args: &Value) -> Result<Option<u64>, String> {
 }
 
 async fn list(config: &McpConfig, args: &Value) -> Result<String, String> {
-    let filter = match text(args, "connection") {
-        Some(target) => Some(sql_connection(config, target)?.id.clone()),
-        None => None,
-    };
-    let lines: Vec<String> = load_all()
-        .await?
-        .into_iter()
-        .filter_map(|(value, _)| {
-            let connection = dashboard_connection(config, &value)?;
-            if filter.as_ref().is_some_and(|id| *id != connection.id) {
-                return None;
-            }
-            Some(format!(
-                "{}\t{}\t{}\t{}\t{}\t{}",
-                value["id"].as_str().unwrap_or(""),
-                value["name"].as_str().unwrap_or(""),
-                connection.name,
-                value["widgets"].as_array().map_or(0, Vec::len),
-                value["refreshSec"].as_u64().unwrap_or(0),
-                value["pages"].as_array().map_or(0, Vec::len).max(1)
-            ))
-        })
-        .collect();
-    if lines.is_empty() {
-        return Ok("Keine MCP-Dashboards. action=create legt eins an.".into());
+    let asked = text(args, "connection");
+    let filter = asked
+        .and_then(|target| sql_connection(config, target).ok())
+        .map(|connection| connection.id.clone());
+    let mut hidden = 0;
+    let mut lines = Vec::new();
+    for (value, _) in load_all().await? {
+        let Some(connection) = dashboard_connection(config, &value) else {
+            hidden += 1;
+            continue;
+        };
+        if filter.as_ref().is_some_and(|id| *id != connection.id) {
+            continue;
+        }
+        lines.push(format!(
+            "{}\t{}\t{}\t{}\t{}\t{}",
+            value["id"].as_str().unwrap_or(""),
+            value["name"].as_str().unwrap_or(""),
+            connection.name,
+            value["widgets"].as_array().map_or(0, Vec::len),
+            value["refreshSec"].as_u64().unwrap_or(0),
+            value["pages"].as_array().map_or(0, Vec::len).max(1)
+        ));
     }
-    Ok(server::cap(
+    let mut out = if lines.is_empty() {
+        "Keine Dashboards gefunden. Selbst gebaute erscheinen hier, sobald l8db einmal geöffnet war. action=create legt ein neues an.".to_string()
+    } else {
         format!(
             "id\tname\tconnection\tcharts\trefreshSec\tpages\n{}",
             lines.join("\n")
-        ),
-        config.max_chars,
-    ))
+        )
+    };
+    if let (Some(asked), None) = (asked, &filter) {
+        out.push_str(&format!(
+            "\nKeine freigegebene SQL-Verbindung heißt '{asked}', deshalb stehen hier alle Dashboards."
+        ));
+    }
+    if hidden > 0 {
+        out.push_str(&format!(
+            "\n{hidden} weitere gehören zu Verbindungen, die in l8db unter MCP nicht freigegeben sind."
+        ));
+    }
+    Ok(server::cap(out, config.max_chars))
 }
 
 fn describe(dashboard: &Value, connection: &McpConnection) -> String {
@@ -4046,6 +4531,7 @@ fn chart_types() -> String {
     let definition = tool_definition();
     let properties = &definition["inputSchema"]["properties"];
     let mut lines = vec![
+        "Quick start. Create: {\"action\":\"create\",\"connection\":\"Shop\",\"name\":\"Sales\",\"charts\":[{\"type\":\"column\",\"title\":\"Orders per month\",\"sql\":\"SELECT month, COUNT(*) AS orders FROM orders GROUP BY month ORDER BY month\"}]}. Add: action=add_charts with dashboard and charts. Change: action=update_chart with dashboard, chart and spec {only the fields that change}. Delete: action=delete with the exact name, plus confirm=true when the user built it. Take table and column names from search and describe. The columns of the result are mapped on their own; everything below is optional.".to_string(),
         "Mapping names columns of the chart's SQL result. dimension = category or x-axis (ORDER BY it for time series), dimension2 = second category, metrics = numeric columns, dateColumn = date column that the period filter (7d, 30d, 90d, quarter, year, 12m) applies to. subtitle = line under the title.".to_string(),
         "Options (booleans unless noted): showValue headline number, showDelta trend badge, showPeriod period picker, colorOffset 0-7 start color, compare none|previous|year comparison period (default previous, needs dateColumn and period != all), headline auto|total|last|average|max|min value of the big number, unit text of 1-8 chars after values, decimals 0-4 (default auto), invertDelta lower is better (a falling value shows green), showLegend, stacked, curve monotone|linear, showGrid, labels values on chart, showPercent, sortBy none|asc|desc (by first metric), horizontal bars to the right (column), metricKeys subset of metrics to show. Every chart also takes prefix (text before values), colors {name: color} per series or category, thresholds [{value, color}] conditional colors, hideTitle, transparent, background; line, area and column take yMin/yMax axis bounds.".to_string(),
         "Builder (spec.builder instead of sql, editable in the app): {table, schema?, joins?: [{table, as?, on: \"artikel_id = id AND mandant = mandant\" (left side = parent table, right side = joined table), kind: left|inner, from?: alias of an earlier join for chains}], fields?: [{name, expr, type?: number|text|date, aggregate?}], dimension?: field or {field, bucket: none|day|week|month|quarter|year}, dimension2?, metrics: [\"count\" | \"sum(menge)\" | \"count_distinct(artikel.id)\" | \"<field name>\" | {agg, field, label}], filters?: [{field, op: eq|neq|gt|gte|lt|lte|contains|startsWith|endsWith|in|notIn|isNull|isNotNull, value}], dateColumn?, sort?: dimension|metric_desc|metric_asc, limit?}. Fields are referenced as column (base table), alias.column (joined table, alias defaults to the table name) or the name of a calculated field. In fields.expr write SQL of the connection with [column] / [alias.column] placeholders, e.g. sum([menge]) / nullif(sum([artikel.palettenfaktor]), 0); expressions with sum/avg/count/... are aggregates and become metrics as they are. Result columns are dim, dim2, m0, m1, ... A bare field name in metrics means the raw value (agg none), useful for table charts. Unsure how tables relate? action=joins suggests join columns with measured match rate; every saved join reports its match rate and warns when it multiplies rows. update_chart merges spec.builder into the existing builder, so send only the keys you change (e.g. joins, filters, fields).".to_string(),
@@ -4113,6 +4599,11 @@ fn chart_types() -> String {
 #[cfg(test)]
 #[path = "dashboard_tests.rs"]
 mod tests;
+
+#[path = "dashboard_args.rs"]
+mod args;
+
+pub(crate) use args::{normalize as normalize_args, same_name};
 
 #[path = "dashboard_layout.rs"]
 mod layout;

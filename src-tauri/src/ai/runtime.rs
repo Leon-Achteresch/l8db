@@ -21,6 +21,7 @@ tokio::task_local! {
 pub struct RunScope {
     pub connections: Vec<ConnectionContext>,
     pub attachments: Vec<Attachment>,
+    pub asked: String,
 }
 
 pub struct Run {

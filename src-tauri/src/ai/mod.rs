@@ -455,6 +455,7 @@ pub async fn ai_run(
         scope: runtime::RunScope {
             connections: request.connections.clone(),
             attachments: request.attachments.clone(),
+            asked: context::asked(&request),
         },
         id: request.run_id.clone(),
         owner: window.label().into(),

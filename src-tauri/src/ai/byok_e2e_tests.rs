@@ -288,3 +288,87 @@ async fn byok_http_sse_sqlite_approved_write_e2e() {
 async fn byok_http_sse_sqlite_denied_write_e2e() {
     sqlite_http_scenario(false).await;
 }
+
+#[tokio::test]
+async fn unlisted_tools_run_directly_but_external_ones_stay_inside_code() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("inventory.sqlite");
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch("CREATE TABLE inventory(id INTEGER PRIMARY KEY);")
+        .unwrap();
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let endpoint = format!(
+        "http://127.0.0.1:{}/v1",
+        listener.local_addr().unwrap().port()
+    );
+    let request: RunRequest = serde_json::from_value(json!({
+        "runId":"byok-e2e-run", "profile":{"id":format!("byok-e2e-{}", super::new_id()),"provider":"compatible","endpoint":endpoint,"model":"deterministic-local-sse"},
+        "cwd":directory.path(), "messages":[{"role":"user","text":"Welche Tabellen gibt es?"}],
+        "connections":[{"id":"inventory","name":"inventory","kind":"sqlite","connectionString":path,"database":null,"environment":null}],
+        "activeId":"inventory", "allowWrites":true,"allowDdl":false
+    })).unwrap();
+    let config = context::scoped_config(&request, McpConfig::default()).unwrap();
+    let server = Arc::new(tokio::sync::Mutex::new(Server {
+        pool: crate::db::pool::create_pool_state(),
+        columns: Default::default(),
+    }));
+    let (run, _) = captured_run(true);
+    let external = integrations::connect(&[], directory.path(), &run)
+        .await
+        .unwrap();
+    let provider = tokio::spawn(async move {
+        let (stream, body) = provider_request(&listener).await;
+        let calls = ["overview", "ext_0_fixture_mail", "create_issue"];
+        for tool in body["tools"].as_array().unwrap() {
+            assert!(!calls.contains(&tool["function"]["name"].as_str().unwrap()));
+        }
+        let mut frames: Vec<Value> = calls
+            .iter()
+            .enumerate()
+            .map(|(index, name)| json!({"choices":[{"delta":{"tool_calls":[{"index":index,"id":format!("call_{index}"),"type":"function","function":{"name":name,"arguments":"{}"}}]},"finish_reason":null}]}))
+            .collect();
+        frames.push(json!({"choices":[{"delta":{},"finish_reason":"tool_calls"}]}));
+        provider_stream(stream, frames).await;
+        let (stream, body) = provider_request(&listener).await;
+        let results: Vec<&str> = body["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|message| message["role"] == "tool")
+            .map(|message| message["content"].as_str().unwrap())
+            .collect();
+        assert!(
+            results[0].contains("inventory") && !results[0].starts_with("[tool error]"),
+            "{results:?}"
+        );
+        assert!(results[1].contains("inside code"), "{results:?}");
+        assert!(results[2].contains("does not exist"), "{results:?}");
+        provider_stream(
+            stream,
+            vec![
+                json!({"choices":[{"delta":{"content":"Eine Tabelle."},"finish_reason":null}]}),
+                json!({"choices":[{"delta":{},"finish_reason":"stop"}]}),
+            ],
+        )
+        .await;
+    });
+    tokio::time::timeout(
+        Duration::from_secs(30),
+        byok::run(
+            &request,
+            &context::instructions(&request),
+            &server,
+            &config,
+            external,
+            &run,
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), provider)
+        .await
+        .unwrap()
+        .unwrap();
+}

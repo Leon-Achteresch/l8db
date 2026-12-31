@@ -10,8 +10,10 @@ const CORE: &[&str] = &[
     "execute",
     "visualize",
     "chat_title",
+    "report_issue",
 ];
 const LISTED: usize = 600;
+const NAMED: usize = 6;
 
 pub(crate) struct Catalog {
     available: Vec<Value>,
@@ -53,7 +55,7 @@ impl Catalog {
                     .any(|entry| entry.kind.capabilities().health_advisor),
                 _ => true,
             })
-            .map(|tool| crate::issues::adapt(tool, config))
+            .map(|tool| crate::issues::adapt(tool, config, true))
             .collect();
         available.extend_from_slice(external);
         let functions: Vec<String> = available
@@ -74,6 +76,20 @@ impl Catalog {
             .collect();
         loaded.push(super::harness::plan_definition());
         Self { available, loaded }
+    }
+
+    pub fn focus(mut self, asked: &str) -> Self {
+        let listed = published(&self.loaded);
+        let named = self.available.iter().filter(|tool| {
+            tool["name"].as_str().is_some_and(|name| {
+                name.len() >= NAMED
+                    && !name.starts_with("ext_")
+                    && !listed.contains(name)
+                    && asked.contains(name)
+            })
+        });
+        self.loaded.extend(named.cloned().collect::<Vec<_>>());
+        self
     }
 
     pub fn full(mut self) -> Self {

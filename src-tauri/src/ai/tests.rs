@@ -1469,6 +1469,26 @@ fn byok_catalog_stays_small_and_documents_the_other_tools_as_functions() {
     assert!(!listing.contains("tools.code"), "{listing}");
     assert!(text(json!({"in":"tools","term":"zzzz"})).starts_with("No matching functions"));
     assert_eq!(catalog.tools(), initial.as_slice());
+    let focused = |asked: &str| Catalog::new(&config, false, &external).focus(asked);
+    let unnamed = focused("wie viele bestellungen gab es im mai?");
+    assert_eq!(unnamed.tools(), initial.as_slice());
+    let named = focused("öffne mein dashboard und nutze ext_fixture_mail");
+    let shown = published(named.tools());
+    assert_eq!(shown.len(), names.len() + 1, "{shown:?}");
+    assert!(shown.contains("dashboard") && !shown.contains("ext_fixture_mail"));
+    let messages = json!([
+        {"role":"user","text":"Baue ein DASHBOARD"},
+        {"role":"assistant","text":"workflow"},
+        {"role":"user","text":"jetzt blau"}
+    ]);
+    let conversation = RunRequest {
+        messages: serde_json::from_value(messages).unwrap(),
+        ..request()
+    };
+    assert_eq!(
+        context::asked(&conversation),
+        "baue ein dashboard\njetzt blau"
+    );
     assert!(catalog.callable("dashboard") && catalog.callable("ext_fixture_mail"));
     assert!(!catalog.callable("code") && !catalog.callable("plan") && !catalog.callable("script"));
 }
@@ -2146,7 +2166,7 @@ async fn byok_discovery_and_failure_recovery_preserve_real_query_results() {
             results[0]
         );
         assert!(
-            results[1].contains("inside code as await tools.name(args)"),
+            results[1].starts_with("Quick start. Create: "),
             "{}",
             results[1]
         );

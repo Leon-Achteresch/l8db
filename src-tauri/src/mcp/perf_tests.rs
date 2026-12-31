@@ -2,11 +2,12 @@ use std::time::Instant;
 
 use serde_json::{json, Map, Value};
 
+use super::catalog::Catalog;
 use super::code::rows_json;
 use super::config::McpConfig;
 use super::redact::{Redactor, COLUMN_CHECKS};
 use super::server::{format_result, tool_definitions, Server};
-use crate::db::QueryResult;
+use crate::db::{ColumnInfo, QueryResult};
 
 fn sample<T>(runs: usize, mut run: impl FnMut() -> T) -> (f64, f64) {
     let mut times: Vec<f64> = (0..runs)
@@ -194,6 +195,33 @@ fn results_check_each_column_once_and_borrow_plain_cells() {
         format.0, format.1, rows.0, rows.1
     );
     assert!(format.1 < 2_000.0 && rows.1 < 2_000.0);
+}
+
+#[test]
+fn column_hints_stay_short_in_large_schemas() {
+    let columns: Vec<ColumnInfo> = (0..3_000)
+        .flat_map(|table| {
+            (0..80).map(move |index| ColumnInfo {
+                schema: "app".into(),
+                table: format!("table_{table}"),
+                name: format!("column_{index}"),
+                data_type: "int".into(),
+            })
+        })
+        .collect();
+    let catalog = Catalog::new(std::sync::Arc::new(columns));
+    let sql = "SELECT nope FROM app.table_7 JOIN table_8 USING (id) JOIN table_9 USING (id) JOIN table_10 USING (id)";
+    assert!(catalog.columns_in(sql, &["other".to_string()]).is_none());
+    let hint = catalog.columns_in(sql, &[]).unwrap();
+    assert_eq!(hint.matches("app.table_").count(), 3);
+    assert_eq!(hint.matches("column_").count(), 180);
+    let (median, p95) = sample(100, || catalog.columns_in(sql, &[]));
+    eprintln!(
+        "perf mcp column hint: 3000 tables with 240000 columns, {} bytes, median {median:.3} ms, p95 {p95:.3} ms",
+        hint.len()
+    );
+    assert!(hint.len() < 4_000);
+    assert!(p95 < 100.0, "{p95:.3} ms");
 }
 
 #[test]

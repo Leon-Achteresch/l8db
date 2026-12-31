@@ -101,6 +101,16 @@ Tools missing from your tool list are functions inside code when its description
 At the start of a new conversation call chat_title with a short title and a fitting Lucide icon. Reply in the user's language. Lead with the answer in plain words, explain numbers and avoid jargon unless the user uses it. For lists, rankings, trends, comparisons or breakdowns, use visualize and summarize the finding in one to three sentences instead of repeating rows. After a data answer, end with a fenced followups block containing two or three short related questions, one per line.
 "#;
 
+pub fn asked(request: &RunRequest) -> String {
+    request
+        .messages
+        .iter()
+        .filter(|message| message.role == "user")
+        .map(|message| message.text.to_lowercase())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 #[cfg(test)]
 pub fn instructions(request: &RunRequest) -> String {
     instructions_with_skills(request, "")
@@ -284,18 +294,9 @@ pub(crate) async fn call_in(
         args["confirm"] = json!(true);
     }
     if name == "dashboard"
-        && matches!(
-            args["action"].as_str(),
-            Some(
-                "create"
-                    | "update"
-                    | "delete"
-                    | "add_charts"
-                    | "update_chart"
-                    | "remove_chart"
-                    | "arrange"
-            )
-        )
+        && args["action"]
+            .as_str()
+            .is_some_and(|action| crate::mcp::dashboard::EDITS.contains(&action))
     {
         if run.plan_only {
             return json!({"content": [{"type": "text", "text": "Dashboard-Änderungen sind im Plan-Modus gesperrt."}], "isError": true});
@@ -312,6 +313,9 @@ pub(crate) async fn call_in(
         {
             return json!({"content": [{"type": "text", "text": "Benutzer hat die Dashboard-Änderung abgelehnt."}], "isError": true});
         }
+        if args["action"] == "delete" && !run.auto(true) {
+            args["confirm"] = json!(true);
+        }
     }
     if matches!(name, "app_search" | "app_execute" | "chat_title") {
         return super::app::call(run, name, args).await;
@@ -323,10 +327,7 @@ pub(crate) async fn call_in(
         return notebook(config, run, args).await;
     }
     if name == "report_issue" {
-        if crate::issues::improvement(&args, config) {
-            return suggest_improvement(run, args).await;
-        }
-        return report_issue(run, args, config.auto_issues).await;
+        return report_issue(run, args, config).await;
     }
     if name == "sandbox" {
         return sandbox(server, config, run, args).await;
@@ -530,44 +531,23 @@ async fn notebook(config: &McpConfig, run: &Run, mut args: Value) -> Value {
     result
 }
 
-async fn suggest_improvement(run: &Run, args: Value) -> Value {
+async fn report_issue(run: &Run, args: Value, config: &McpConfig) -> Value {
+    use crate::issues::{compose_direct, kind_of, route, submit_direct, Route};
     if run.plan_only {
         return text_result(Err("Issues melden ist im Plan-Modus gesperrt.".into()));
     }
-    let (title, body) =
-        match crate::issues::compose_improvement(&args, "Automatisch im KI-Chat vorgeschlagen") {
+    let (route, kind) = (route(&args, config), kind_of(&args));
+    if route != Route::Ask {
+        let (title, body) = match compose_direct(&args, route, "im KI-Chat") {
             Ok(issue) => issue,
             Err(error) => return text_result(Err(error)),
         };
-    let id = super::new_id();
-    run.emit(
-        "tool",
-        json!({"id": id, "name": "report_issue", "arguments": {"title": title, "body": body}, "status": "running"}),
-    );
-    let result = text_result(crate::issues::submit_improvement(&title, &body).await);
-    run.emit(
-        "tool",
-        json!({"id": id, "name": "report_issue", "result": result, "status": status(&result)}),
-    );
-    result
-}
-
-async fn report_issue(run: &Run, args: Value, auto: bool) -> Value {
-    if run.plan_only {
-        return text_result(Err("Issues melden ist im Plan-Modus gesperrt.".into()));
-    }
-    if auto {
-        let (title, body) =
-            match crate::issues::compose_automatic(&args, "Automatisch im KI-Chat gemeldet") {
-                Ok(issue) => issue,
-                Err(error) => return text_result(Err(error)),
-            };
         let id = super::new_id();
         run.emit(
             "tool",
             json!({"id": id, "name": "report_issue", "arguments": {"title": title, "body": body}, "status": "running"}),
         );
-        let result = text_result(crate::issues::submit_automatic(&title, &body).await);
+        let result = text_result(submit_direct(route, kind, &title, &body).await);
         run.emit(
             "tool",
             json!({"id": id, "name": "report_issue", "result": result, "status": status(&result)}),
@@ -604,7 +584,7 @@ async fn report_issue(run: &Run, args: Value, auto: bool) -> Value {
         "tool",
         json!({"id": id, "name": "report_issue", "arguments": {"title": title, "body": body}, "status": "running"}),
     );
-    let result = text_result(crate::issues::submit(&title, &body, screenshot).await);
+    let result = text_result(crate::issues::submit(&title, &body, screenshot, kind).await);
     run.emit(
         "tool",
         json!({"id": id, "name": "report_issue", "result": result, "status": status(&result)}),

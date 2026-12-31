@@ -29,9 +29,9 @@ const WRITERS: [&str; 3] = ["billing", "fin", "erp"];
 const BIG_LINES: usize = 5_200;
 
 pub(super) const BUDGET: &[(&str, usize)] = &[
-    ("tools/list", 10_780),
+    ("tools/list", 12_400),
     ("bridge tools/list", 5_750),
-    ("instructions", 950),
+    ("instructions", 1_150),
     ("byok start catalog", 5_900),
     ("shop.revenue_per_customer", 1_450),
     ("shop.overview", 1_000),

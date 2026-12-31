@@ -120,7 +120,7 @@ impl Lab {
     }
 
     fn only(&self) -> Value {
-        let all = read_all();
+        let all = stored();
         assert_eq!(all.len(), 1, "expected exactly one dashboard file");
         all[0].0.clone()
     }
@@ -146,6 +146,14 @@ impl Lab {
             .unwrap()
             .to_string()
     }
+}
+
+fn stored() -> Vec<(Value, String)> {
+    read_all().unwrap()
+}
+
+fn listed() -> Vec<Value> {
+    list_dashboards(&HashMap::new()).unwrap()
 }
 
 fn widget<'a>(dashboard: &'a Value, title: &str) -> &'a Value {
@@ -205,7 +213,7 @@ fn dashboard_css_design_validates_bytes_and_desktop_save_roundtrip() {
     assert_eq!(lab.only()["design"], saved["design"]);
     assert_eq!(lab.only()["datasets"], saved["datasets"]);
     lab.ok(json!({"action": "create", "connection": "Shop", "name": "Styled", "charts": [], "design": {"css": ".dashboard-widget { padding: 20px; }", "enabled": false}}));
-    let created = read_all()
+    let created = stored()
         .into_iter()
         .find(|(value, _)| value["name"] == "Styled")
         .unwrap()
@@ -241,7 +249,7 @@ fn dashboard_css_design_large_update_performance() {
     assert!(p95 < 100.0, "p95 {p95} ms exceeds 100 ms");
     assert_eq!(lab.only()["datasets"], original["datasets"]);
     assert_eq!(lab.only()["widgets"], original["widgets"]);
-    assert_eq!(read_all().len(), 1);
+    assert_eq!(stored().len(), 1);
     assert!(std::fs::metadata(path_of(&id).unwrap()).unwrap().len() < 512 * 1024);
 }
 
@@ -277,8 +285,12 @@ fn tool_definition_matches_kinds() {
     );
     assert_eq!(schema["action"]["enum"].as_array().unwrap().len(), 14);
     let description = definition["description"].as_str().unwrap();
-    assert!(description.contains("arrange"));
-    assert!(description.contains("never a bare number"));
+    for action in ACTIONS
+        .iter()
+        .filter(|action| !matches!(**action, "preview" | "joins" | "choose"))
+    {
+        assert!(description.contains(action), "{action}");
+    }
     let help = chart_types();
     assert!(help.contains("\nDesign (professional dashboards):\n- Layout"));
     assert_eq!(help.matches("never a bare number").count(), 2);
@@ -617,8 +629,7 @@ fn keeps_app_edits_shared_datasets_and_builder_charts() {
         ]
     }))
     .unwrap();
-    let listed = list_dashboards();
-    assert_eq!(listed[0]["stamp"], stamp);
+    assert_eq!(listed()[0]["stamp"], stamp);
 
     lab.ok(json!({"action": "update_chart", "dashboard": "From app", "chart": "Two", "spec": {"sql": "SELECT status, SUM(amount) AS total FROM orders GROUP BY status", "metrics": ["total"]}}));
     let dashboard = lab.only();
@@ -745,7 +756,7 @@ fn manages_dashboard_lifecycle() {
     }
 
     lab.ok(json!({"action": "remove_chart", "dashboard": "Revenue board", "chart": "revenue"}));
-    let board = read_all()
+    let board = stored()
         .into_iter()
         .find(|(d, _)| d["id"] == id.as_str())
         .unwrap()
@@ -757,7 +768,7 @@ fn manages_dashboard_lifecycle() {
     assert!(lab
         .ok(json!({"action": "delete", "dashboard": id}))
         .contains("gelöscht"));
-    assert_eq!(read_all().len(), 1);
+    assert_eq!(stored().len(), 1);
     assert!(lab
         .err(json!({"action": "get", "dashboard": id}))
         .contains("nicht gefunden"));
@@ -768,14 +779,18 @@ fn hides_dashboards_of_unexposed_connections() {
     let mut lab = lab();
     mcp_dashboard_save(json!({"id": "secret", "connectionId": "hidden", "name": "Secret", "datasets": [], "widgets": []})).unwrap();
     mcp_dashboard_save(json!({"id": "gone", "connectionId": "deleted", "name": "Gone", "datasets": [], "widgets": []})).unwrap();
-    assert!(lab.ok(json!({"action": "list"})).contains("Keine"));
+    let text = lab.ok(json!({"action": "list"}));
+    assert!(
+        text.contains("Keine") && text.contains("2 weitere") && !text.contains("Secret"),
+        "{text}"
+    );
     assert!(lab
         .err(json!({"action": "get", "dashboard": "secret"}))
         .contains("nicht gefunden"));
     assert!(lab
         .err(json!({"action": "delete", "dashboard": "Secret"}))
         .contains("nicht gefunden"));
-    assert_eq!(list_dashboards().len(), 2);
+    assert_eq!(listed().len(), 2);
 }
 
 #[test]
@@ -839,15 +854,15 @@ fn app_commands_guard_paths_and_keep_created_at() {
         json!({"id": "ok", "connectionId": "shop", "name": "A", "datasets": [], "widgets": []}),
     )
     .unwrap();
-    let created = list_dashboards()[0]["createdAt"].as_i64().unwrap();
+    let created = listed()[0]["createdAt"].as_i64().unwrap();
     std::thread::sleep(std::time::Duration::from_millis(5));
     let second = mcp_dashboard_save(json!({"id": "ok", "connectionId": "shop", "name": "B", "datasets": [], "widgets": [], "extra": "dropped"})).unwrap();
     assert_ne!(first, second);
-    let listed = list_dashboards();
-    assert_eq!(listed[0]["createdAt"].as_i64().unwrap(), created);
-    assert_eq!(listed[0]["name"], "B");
-    assert_eq!(listed[0]["stamp"], second);
-    assert!(listed[0].get("extra").is_none());
+    let files = listed();
+    assert_eq!(files[0]["createdAt"].as_i64().unwrap(), created);
+    assert_eq!(files[0]["name"], "B");
+    assert_eq!(files[0]["stamp"], second);
+    assert!(files[0].get("extra").is_none());
     std::fs::write(dir().join("broken.json"), "{nope").unwrap();
     std::fs::write(
         dir().join("mismatch.json"),
@@ -855,10 +870,10 @@ fn app_commands_guard_paths_and_keep_created_at() {
     )
     .unwrap();
     std::fs::write(dir().join("notes.txt"), "x").unwrap();
-    assert_eq!(list_dashboards().len(), 1);
+    assert_eq!(listed().len(), 1);
     mcp_dashboard_delete("ok".into()).unwrap();
     mcp_dashboard_delete("ok".into()).unwrap();
-    assert!(list_dashboards().is_empty());
+    assert!(listed().is_empty());
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -1110,7 +1125,7 @@ fn builds_editable_builder_charts_with_joins_fields_and_variables() {
         "{preview}"
     );
 
-    assert_eq!(list_dashboards()[0]["trusted"], true);
+    assert_eq!(listed()[0]["trusted"], true);
 }
 
 #[test]
@@ -1675,14 +1690,13 @@ fn reports_design_notes_without_failing() {
 
 #[test]
 fn kpi_needs_a_time_dimension_or_date_column() {
-    let rule = "'kpi' zeigt immer Sparkline und Trend: setze dimension auf eine Zeitspalte (Tag/Woche/Monat, ORDER BY; im builder {field, bucket}) oder dateColumn. Eine Einzelzahl allein ist nicht erlaubt.";
+    let rule = "'kpi' zeigt immer Sparkline und Trend: setze dimension auf eine Zeitspalte (Tag/Woche/Monat, ORDER BY; im builder {field, bucket}) oder dateColumn. Eine einzelne Zahl ohne Verlauf ist type=stat.";
     let mut lab = lab();
     lab.create_sales();
     let before = lab.only();
     for spec in [
-        json!({"type": "kpi", "title": "Zahl", "sql": "SELECT COUNT(*) AS n FROM orders", "metrics": ["n"]}),
-        json!({"type": "kpi", "title": "Zahl", "sql": "SELECT COUNT(*) AS n FROM orders"}),
-        json!({"type": "kpi", "title": "Zahl", "builder": {"table": "orders", "metrics": ["count"]}}),
+        json!({"type": "kpi", "title": "Zahl", "sql": "SELECT region, COUNT(*) AS n FROM orders GROUP BY region", "metrics": ["n"]}),
+        json!({"type": "kpi", "title": "Zahl", "sql": "SELECT region, COUNT(*) AS n FROM orders GROUP BY region"}),
         json!({"type": "kpi", "title": "Zahl", "builder": {"table": "orders", "dimension": "status", "metrics": ["count"]}}),
         json!({"type": "kpi", "title": "Zahl", "builder": {"table": "orders", "dimension": {"field": "created_at", "bucket": "none"}, "metrics": ["count"]}}),
     ] {
@@ -1887,7 +1901,7 @@ fn pages_and_theme_roundtrip_through_desktop_save() {
     assert_eq!(saved["theme"]["radius"], 8);
     assert!(saved["theme"].get("unknown").is_none());
     assert_eq!(saved["widgets"][0]["block"]["type"], "text");
-    assert_eq!(list_dashboards()[0]["pages"].as_array().unwrap().len(), 2);
+    assert_eq!(listed()[0]["pages"].as_array().unwrap().len(), 2);
     let got: Value =
         serde_json::from_str(&lab.ok(json!({"action": "get", "dashboard": "Marke"}))).unwrap();
     assert_eq!(got["pages"][1]["id"], "sales_2");
@@ -2679,23 +2693,26 @@ fn choose_waits_for_the_users_pick_and_drops_the_other_variant() {
         ]})
     };
     lab.ok(table("Variante B"));
-    let picker = std::thread::spawn(|| {
-        for _ in 0..200 {
-            if let Some(request) = crate::mcp::open::mcp_take_open_requests()
-                .into_iter()
-                .find(|request| request["kind"] == "choose")
-            {
-                crate::mcp::choice::mcp_answer_choice(
-                    request["id"].as_str().unwrap().to_string(),
-                    Some(1),
-                )
-                .unwrap();
-                return request;
+    let pick_second = || {
+        std::thread::spawn(|| {
+            for _ in 0..200 {
+                if let Some(request) = crate::mcp::open::mcp_take_open_requests()
+                    .into_iter()
+                    .find(|request| request["kind"] == "choose")
+                {
+                    crate::mcp::choice::mcp_answer_choice(
+                        request["id"].as_str().unwrap().to_string(),
+                        Some(1),
+                    )
+                    .unwrap();
+                    return request;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
             }
-            std::thread::sleep(std::time::Duration::from_millis(25));
-        }
-        panic!("keine Auswahl-Anfrage");
-    });
+            panic!("keine Auswahl-Anfrage");
+        })
+    };
+    let picker = pick_second();
     let text = lab.ok(
         json!({"action": "choose", "question": "Welche Ansicht?", "wait": 20, "variants": [
             {"dashboard": "Sales", "label": "Kompakt"},
@@ -2716,7 +2733,7 @@ fn choose_waits_for_the_users_pick_and_drops_the_other_variant() {
     let text =
         lab.ok(json!({"action": "choose", "variants": ["Variante B", "Variante C"], "wait": 1}));
     assert!(text.contains("Keine Auswahl nach 1 s"), "{text}");
-    assert_eq!(read_all().len(), 2);
+    assert_eq!(stored().len(), 2);
     assert!(crate::mcp::choice::mcp_answer_choice("../x".into(), Some(0)).is_err());
     assert!(crate::mcp::choice::mcp_answer_choice("abc".into(), Some(2)).is_err());
     for (variants, expected) in [
@@ -2730,6 +2747,727 @@ fn choose_waits_for_the_users_pick_and_drops_the_other_variant() {
     let help = lab.ok(json!({"action": "chart_types"}));
     assert!(help.contains("Choosing the chart"));
     assert!(help.contains("action=choose"));
+
+    mcp_dashboard_save(own_board("eigen")).unwrap();
+    crate::mcp::open::mcp_take_open_requests();
+    let picker = pick_second();
+    let text =
+        lab.ok(json!({"action": "choose", "variants": ["Mein Umsatz", "Variante B"], "wait": 20}));
+    picker.join().unwrap();
+    assert!(
+        text.contains("'Variante B' gewählt") && !text.contains("gelöscht"),
+        "{text}"
+    );
+    assert_eq!(stored().len(), 3);
+}
+
+fn own_board(id: &str) -> Value {
+    json!({
+        "id": id,
+        "own": true,
+        "connectionId": "shop",
+        "database": "main",
+        "createdAt": 1_700_000_000_000_i64,
+        "name": "Mein Umsatz",
+        "refreshSec": 0,
+        "datasets": [
+            {"id": "d1", "name": "Status", "mode": "expert", "simple": empty_simple(), "sql": "SELECT status, COUNT(*) AS n FROM orders GROUP BY status", "mapping": {"dimension": "status", "dimension2": null, "metrics": ["n"], "dateColumn": null}},
+            {"id": "d2", "name": "Region", "mode": "expert", "simple": empty_simple(), "sql": "SELECT region, SUM(amount) AS total FROM orders GROUP BY region", "mapping": {"dimension": "region", "dimension2": null, "metrics": ["total"], "dateColumn": null}}
+        ],
+        "widgets": [
+            {"id": "w1", "chart": "donut", "datasetId": "d1", "title": "Bestellungen je Status", "period": "all", "x": 0, "y": 0, "w": 6, "h": 8},
+            {"id": "w2", "chart": "bars", "datasetId": "d2", "title": "Umsatz je Region", "period": "all", "x": 6, "y": 0, "w": 6, "h": 8}
+        ]
+    })
+}
+
+#[test]
+fn dashboards_built_by_the_user_are_found_edited_and_only_deleted_on_request() {
+    let mut lab = lab();
+    mcp_dashboard_save(own_board("eigen")).unwrap();
+    let text = lab.ok(json!({"action": "list"}));
+    assert!(text.contains("eigen\tMein Umsatz\tShop\t2\t0\t1"), "{text}");
+    let run = lab.ok(json!({"action": "run", "dashboard": "mein umsatz"}));
+    assert!(run.starts_with("2 ok, 0 mit Problemen"), "{run}");
+    let text = lab.ok(json!({"action": "update_chart", "dashboard": "Umsatz-Dashboard", "chart": "Status", "type": "balken"}));
+    assert!(text.contains("Chart in 'Mein Umsatz' geändert"), "{text}");
+    let saved = lab.only();
+    assert_eq!(widget(&saved, "Bestellungen je Status")["chart"], "bars");
+    assert_eq!(
+        (&saved["own"], &saved["database"], &saved["createdAt"]),
+        (&json!(true), &json!("main"), &json!(1_700_000_000_000_i64))
+    );
+
+    for args in [
+        json!({"action": "delete", "dashboard": "Umsatz", "confirm": true}),
+        json!({"action": "delete", "dashboard": "Mein Umsatz"}),
+        json!({"action": "delete", "confirm": true}),
+    ] {
+        lab.err(args);
+    }
+    assert_eq!(lab.only(), saved);
+    lab.ok(json!({"action": "delete", "dashboard": "mein umsatz", "confirm": true}));
+    let marker = lab.only();
+    assert_eq!(
+        marker,
+        json!({
+            "id": "eigen", "own": true, "deleted": true, "connectionId": "shop", "database": "main",
+            "name": "Mein Umsatz", "createdAt": 1_700_000_000_000_i64, "datasets": [], "widgets": []
+        })
+    );
+    assert_eq!(listed()[0]["deleted"], true);
+    let text = lab.ok(json!({"action": "list"}));
+    assert!(
+        text.contains("Keine") && !text.contains("weitere"),
+        "{text}"
+    );
+    assert!(lab
+        .err(json!({"action": "get", "dashboard": "eigen"}))
+        .contains("nicht gefunden"));
+    mcp_dashboard_save(own_board("eigen")).unwrap();
+    assert!(lab
+        .ok(json!({"action": "list"}))
+        .contains("Mein Umsatz\tShop\t2"));
+}
+
+#[test]
+fn finds_dashboards_and_charts_the_way_users_name_them() {
+    let mut lab = lab();
+    lab.create_sales();
+    for name in [
+        "sales",
+        " SALES ",
+        "Sales Dashboard",
+        "das Sales-Dashboard",
+        "\"Sales\"",
+        "Sale",
+        "",
+    ] {
+        let text = lab.ok(json!({"action": "get", "dashboard": name, "chart": ""}));
+        assert!(text.contains("\"Revenue\""), "{name}: {text}");
+    }
+    let error = lab.err(json!({"action": "get", "dashboard": "Lager"}));
+    assert!(
+        error.contains("nicht gefunden") && error.contains("'Sales'"),
+        "{error}"
+    );
+    let error = lab.err(
+        json!({"action": "update_chart", "dashboard": "Sales", "chart": "Gewinn", "title": "x"}),
+    );
+    assert!(
+        error.contains("nicht gefunden") && error.contains("'Revenue'"),
+        "{error}"
+    );
+
+    lab.ok(json!({"action": "create", "connection": "Shop", "name": "Sales Ops"}));
+    lab.ok(json!({"action": "create", "connection": "shop-copy", "name": "Sales"}));
+    let error = lab.err(json!({"action": "get", "dashboard": "Sales Dashboard"}));
+    assert!(
+        error.contains("mehrdeutig") && !error.contains("Sales Ops"),
+        "{error}"
+    );
+    for (connection, dashboard, charts) in [
+        ("Shop", "Sales", 1),
+        ("Shop Copy", "sales dashboard", 0),
+        ("Sales Ops", "Dashboard", 0),
+    ] {
+        let text =
+            lab.ok(json!({"action": "get", "connection": connection, "dashboard": dashboard}));
+        let found: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            found["charts"].as_array().map_or(0, Vec::len),
+            charts,
+            "{connection}/{dashboard}: {text}"
+        );
+    }
+    let error = lab.err(json!({"action": "delete", "dashboard": "Ops"}));
+    assert!(error.contains("'Sales Ops'"), "{error}");
+    assert_eq!(stored().len(), 3);
+
+    let error = lab.err(json!({"action": "create", "connection": "Shop", "dashboard": "Sales Ops", "name": "Vertrieb"}));
+    assert!(
+        error.contains("\"action\":\"update\"") && error.contains("\"name\":\"Vertrieb\""),
+        "{error}"
+    );
+}
+
+#[test]
+fn removing_needs_the_exact_title_and_the_right_connection() {
+    let mut lab = lab();
+    mcp_dashboard_save(own_board("eigen")).unwrap();
+    let before = lab.only();
+    for (args, expected) in [
+        (
+            json!({"action": "remove_chart", "dashboard": "Mein Umsatz", "chart": "Umsatz"}),
+            "'Umsatz je Region'",
+        ),
+        (
+            json!({"action": "delete", "dashboard": "Umsatz", "confirm": true}),
+            "'Mein Umsatz'",
+        ),
+        (
+            json!({"action": "remove_chart", "connection": "Shop Copy", "dashboard": "Mein Umsatz", "chart": "Umsatz je Region"}),
+            "gehört zu 'Shop'",
+        ),
+        (
+            json!({"action": "delete", "connection": "shop-copy", "dashboard": "Mein Umsatz", "confirm": true}),
+            "gehört zu 'Shop'",
+        ),
+        (
+            json!({"action": "delete", "connection": "Lager", "dashboard": "Mein Umsatz", "confirm": true}),
+            "Shop, Shop Copy",
+        ),
+    ] {
+        let error = lab.err(args);
+        assert!(error.contains(expected), "{error}");
+    }
+    assert_eq!(lab.only(), before);
+    lab.ok(json!({"action": "remove_chart", "connection": "shop", "dashboard": "mein umsatz", "chart": "umsatz-je-region"}));
+    assert_eq!(lab.only()["widgets"].as_array().unwrap().len(), 1);
+    let text = lab.ok(json!({"action": "remove_chart", "dashboard": "Umsatz-Dashboard", "chart": "Bestellungen je Status"}));
+    assert!(text.contains("aus 'Mein Umsatz' entfernt"), "{text}");
+    let text = lab.ok(
+        json!({"action": "create", "connection": "Shop", "dashboard": "Umsatz", "name": "Umsatz"}),
+    );
+    assert!(text.contains("'Umsatz' angelegt"), "{text}");
+}
+
+#[test]
+fn a_change_made_in_the_app_meanwhile_is_not_overwritten() {
+    let lab = lab();
+    mcp_dashboard_save(own_board("eigen")).unwrap();
+    let before = lab.only();
+    let mut renamed = own_board("eigen");
+    renamed["name"] = json!("Umbenannt");
+    mcp_dashboard_save(renamed).unwrap();
+    let save = |base: &Value| {
+        let mut edited = base.clone();
+        edited["refreshSec"] = json!(60);
+        lab.runtime.block_on(replace(base, edited))
+    };
+    assert_eq!(save(&before), Err(CHANGED.to_string()));
+    let current = lab.only();
+    assert_eq!(current["name"], "Umbenannt");
+    save(&current).unwrap();
+    assert_eq!(lab.only()["name"], "Umbenannt");
+    assert_eq!(lab.only()["refreshSec"], 60);
+}
+
+#[test]
+fn update_chart_changes_several_charts_or_none() {
+    let mut lab = lab();
+    mcp_dashboard_save(own_board("eigen")).unwrap();
+    let before = lab.only();
+    let error = lab.err(
+        json!({"action": "update_chart", "dashboard": "Mein Umsatz", "charts": [
+            {"chart": "Bestellungen je Status", "title": "Status"},
+            {"chart": "Umsatz je Region", "spec": {"metrics": ["fehlt"]}}
+        ]}),
+    );
+    assert!(
+        error.contains("Umsatz je Region") && error.contains("Nichts wurde gespeichert"),
+        "{error}"
+    );
+    let error = lab.err(
+        json!({"action": "update_chart", "dashboard": "Mein Umsatz", "charts": [
+            {"type": "line", "title": "Neu"},
+            {"type": "bars", "title": "Neu 2"}
+        ]}),
+    );
+    assert!(error.contains("add_charts"), "{error}");
+    assert_eq!(lab.only(), before);
+    let text = lab.ok(
+        json!({"action": "update_chart", "dashboard": "Mein Umsatz", "charts": [
+            {"chart": "Bestellungen je Status", "title": "Status"},
+            {"id": "w2", "spec": {"type": "column"}, "showLegend": false}
+        ]}),
+    );
+    assert!(
+        text.contains("2 Charts in 'Mein Umsatz' geändert"),
+        "{text}"
+    );
+    let after = lab.only();
+    assert_eq!(widget(&after, "Status")["chart"], "donut");
+    assert_eq!(widget(&after, "Umsatz je Region")["chart"], "column");
+    assert_eq!(
+        widget(&after, "Umsatz je Region")["options"]["showLegend"],
+        false
+    );
+}
+
+#[test]
+fn loose_arguments_reach_the_action_the_model_meant() {
+    let sales = |rest: Value| {
+        let mut args = json!({"dashboard": "Sales"});
+        for (key, value) in rest.as_object().unwrap() {
+            args[key] = value.clone();
+        }
+        args
+    };
+    for (loose, meant) in [
+        (
+            sales(json!({"action": "update", "chart": "Orders", "title": "Bestellungen"})),
+            sales(
+                json!({"action": "update_chart", "chart": "Orders", "spec": {"title": "Bestellungen"}}),
+            ),
+        ),
+        (
+            sales(
+                json!({"action": "update_chart", "chart": "Orders", "type": "line", "showLegend": true, "connection": ""}),
+            ),
+            sales(
+                json!({"action": "update_chart", "chart": "Orders", "spec": {"type": "line", "showLegend": true}}),
+            ),
+        ),
+        (
+            sales(json!({"action": "update_chart", "chart": "Orders", "name": "Bestellungen"})),
+            sales(
+                json!({"action": "update_chart", "chart": "Orders", "spec": {"title": "Bestellungen"}}),
+            ),
+        ),
+        (
+            sales(
+                json!({"action": "update_chart", "chart": "Orders", "charts": [{"type": "line"}]}),
+            ),
+            sales(json!({"action": "update_chart", "chart": "Orders", "spec": {"type": "line"}})),
+        ),
+        (
+            json!({"action": "update_chart", "name": "Sales", "chart": "Orders", "values": {"type": "line"}}),
+            sales(json!({"action": "update_chart", "chart": "Orders", "spec": {"type": "line"}})),
+        ),
+        (
+            sales(json!({"action": "delete", "chart": "Orders"})),
+            sales(json!({"action": "remove_chart", "chart": "Orders"})),
+        ),
+        (
+            sales(json!({"action": "delete", "chart": "", "name": ""})),
+            sales(json!({"action": "delete"})),
+        ),
+        (
+            sales(json!({"action": "create", "connection": "Shop"})),
+            json!({"action": "create", "connection": "Shop", "name": "Sales"}),
+        ),
+        (
+            sales(json!({"action": "add_charts", "spec": {"type": "line", "sql": "SELECT 1"}})),
+            sales(json!({"action": "add_charts", "charts": [{"type": "line", "sql": "SELECT 1"}]})),
+        ),
+        (
+            sales(json!({"action": "add_charts", "type": "line", "title": "T", "sql": "SELECT 1"})),
+            sales(
+                json!({"action": "add_charts", "charts": [{"type": "line", "title": "T", "sql": "SELECT 1"}]}),
+            ),
+        ),
+        (
+            sales(
+                json!({"action": "add_charts", "limit": 10, "chart": "{\"type\": \"bars\", \"title\": \"T\", \"sql\": \"SELECT 1\"}"}),
+            ),
+            sales(
+                json!({"action": "add_charts", "limit": 10, "charts": [{"type": "bars", "title": "T", "sql": "SELECT 1"}]}),
+            ),
+        ),
+        (
+            json!({"action": "create", "connection": "Shop", "name": "Neu", "chart": {"type": "bars", "sql": "SELECT 1"}}),
+            json!({"action": "create", "connection": "Shop", "name": "Neu", "charts": [{"type": "bars", "sql": "SELECT 1"}]}),
+        ),
+        (
+            json!({"action": "create", "connection": "Shop", "name": "Neu", "chart": "Orte", "values": {"type": "bars", "sql": "SELECT 1"}}),
+            json!({"action": "create", "connection": "Shop", "name": "Neu", "charts": [{"title": "Orte", "type": "bars", "sql": "SELECT 1"}]}),
+        ),
+        (
+            sales(
+                json!({"action": "add_charts", "chart": "bars", "title": "T", "sql": "SELECT 1"}),
+            ),
+            sales(
+                json!({"action": "add_charts", "charts": [{"type": "bars", "title": "T", "sql": "SELECT 1"}]}),
+            ),
+        ),
+        (
+            sales(json!({"action": "run", "refreshSec": 60, "compare": [], "limit": 5})),
+            sales(json!({"action": "update", "refreshSec": 60})),
+        ),
+        (
+            sales(json!({"action": "run", "layout": [12]})),
+            sales(json!({"action": "arrange", "layout": [12]})),
+        ),
+        (
+            sales(
+                json!({"action": "update_chart", "chart": "Orders", "filter": "status = 'paid'"}),
+            ),
+            sales(
+                json!({"action": "update_chart", "chart": "Orders", "spec": {"filter": "status = 'paid'"}}),
+            ),
+        ),
+        (
+            json!({"action": " GET ", "name": "Sales", "limit": 0, "chart": "", "charts": [], "wait": 0}),
+            sales(json!({"action": "get"})),
+        ),
+        (
+            sales(json!({"action": "update", "refreshSec": 0, "connection": ""})),
+            sales(json!({"action": "update", "refreshSec": 0})),
+        ),
+        (
+            sales(json!({"action": "update", "name": "Vertrieb", "refreshSec": 0, "chart": ""})),
+            sales(json!({"action": "update", "name": "Vertrieb"})),
+        ),
+        (
+            sales(
+                json!({"action": "update", "chart": "Orders", "title": "Neu", "refreshSec": 0, "connection": ""}),
+            ),
+            sales(json!({"action": "update_chart", "chart": "Orders", "spec": {"title": "Neu"}})),
+        ),
+        (
+            sales(
+                json!({"action": "update", "name": "Sales", "spec": {"charts": [{"title": "T", "sql": "SELECT 1"}]}}),
+            ),
+            sales(
+                json!({"action": "add_charts", "name": "Sales", "charts": [{"title": "T", "sql": "SELECT 1"}]}),
+            ),
+        ),
+        (
+            sales(json!({"action": "update", "charts": [{"chart": "Orders", "type": "line"}]})),
+            sales(
+                json!({"action": "update_chart", "charts": [{"chart": "Orders", "type": "line"}]}),
+            ),
+        ),
+    ] {
+        let once = normalize_args(loose.clone());
+        assert_eq!(once, meant, "{loose}");
+        assert_eq!(normalize_args(once.clone()), once, "{loose}");
+    }
+    for strict in [
+        sales(json!({"action": "update", "theme": null})),
+        sales(json!({"action": "update", "pages": [], "variables": [], "design": null})),
+        sales(json!({"action": "update", "chart": "Orders", "theme": {"card": "flat"}})),
+        sales(json!({"action": "update_chart", "chart": "Orders", "spec": {"dimension2": null}})),
+        sales(json!({"action": "arrange", "layout": null})),
+        sales(
+            json!({"action": "update", "name": "Neu", "charts": [{"title": "T", "sql": "SELECT 1"}]}),
+        ),
+        sales(json!({"action": "update", "charts": [{"title": "Orders", "type": "line"}]})),
+        json!({"action": "create", "connection": "Shop", "name": "Leer", "charts": []}),
+        json!({"action": "chart_types", "chart": "app"}),
+        sales(json!({"action": "run", "refreshSec": 0})),
+        sales(json!({"action": "add_charts", "chart": "Orders"})),
+        json!({"dashboard": "", "chart": ""}),
+    ] {
+        assert_eq!(normalize_args(strict.clone()), strict);
+    }
+    for action in ACTIONS {
+        for extra in [
+            json!({}),
+            json!({"chart": "A"}),
+            json!({"chart": "A", "spec": {"title": "B"}}),
+            json!({"charts": [{"title": "B"}], "name": "", "connection": ""}),
+            json!({"name": "B", "sql": "SELECT 1"}),
+        ] {
+            let mut args = extra.clone();
+            args["action"] = json!(action.to_uppercase());
+            let after = normalize_args(args);
+            let after = after["action"].as_str().unwrap();
+            assert_eq!(
+                EDITS.contains(action),
+                EDITS.contains(&after),
+                "{action} {extra} -> {after}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_unknown_chart_never_hits_a_similar_one() {
+    let mut lab = lab();
+    mcp_dashboard_save(own_board("eigen")).unwrap();
+    let before = lab.only();
+    for chart in ["Gesamtumsatz", "Umsatzziel", "Regionalleiter"] {
+        for spec in [json!({"type": "table"}), json!({"title": "Neu"})] {
+            let error = lab.err(json!({"action": "update_chart", "dashboard": "Mein Umsatz", "chart": chart, "spec": spec}));
+            assert!(error.contains("'Umsatz je Region'"), "{chart}: {error}");
+        }
+    }
+    assert_eq!(lab.only(), before);
+    let text = lab.ok(json!({"action": "update_chart", "dashboard": "Mein Umsatz", "chart": "Gesamtumsatz", "spec": {"type": "kpi", "sql": "SELECT SUM(amount) AS umsatz FROM orders"}}));
+    assert!(
+        text.contains("'Gesamtumsatz' stat") && text.contains("neu hinzugefügt"),
+        "{text}"
+    );
+    lab.ok(json!({"action": "update_chart", "dashboard": "Mein Umsatz", "chart": "Umsatz", "spec": {"type": "bars", "title": "Umsatz", "sql": "SELECT status, SUM(amount) AS umsatz FROM orders GROUP BY status"}}));
+    let after = lab.only();
+    assert_eq!(after["widgets"].as_array().unwrap().len(), 4);
+    for (old, new) in before["widgets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(after["widgets"].as_array().unwrap())
+    {
+        assert_eq!(old, new);
+    }
+    lab.ok(json!({"action": "update_chart", "dashboard": "Mein Umsatz", "chart": "Region", "spec": {"type": "table", "title": "Region"}}));
+    assert_eq!(widget(&lab.only(), "Umsatz je Region")["chart"], "table");
+    lab.ok(json!({"action": "update_chart", "dashboard": "Mein Umsatz", "chart": "Region", "spec": {"title": "Region"}}));
+    assert_eq!(widget(&lab.only(), "Region")["chart"], "table");
+}
+
+#[test]
+fn a_failed_edit_shows_the_working_query_and_the_real_columns() {
+    let mut lab = lab();
+    mcp_dashboard_save(own_board("eigen")).unwrap();
+    let before = lab.only();
+    let mut edit = |spec: Value| {
+        lab.err(json!({"action": "update_chart", "dashboard": "Mein Umsatz", "chart": "Umsatz je Region", "spec": spec}))
+    };
+    let working = "SELECT region, SUM(amount) AS total FROM orders GROUP BY region";
+    let error =
+        edit(json!({"sql": "SELECT region, SUM(price) AS total FROM orders GROUP BY region"}));
+    assert!(error.contains(working), "{error}");
+    assert!(
+        error.contains("Vorhandene Spalten: main.orders (id, created_at, status, region, amount, target, customer_email)"),
+        "{error}"
+    );
+    let error = edit(json!({"filter": {"status": "paid"}}));
+    assert!(
+        error.contains(FILTER_PLACE) && error.contains(working),
+        "{error}"
+    );
+    let error = edit(json!({"filter": "city = 'Bremen'"}));
+    assert!(
+        error.contains("customer_email") && error.contains(working),
+        "{error}"
+    );
+    let error = edit(json!({"metrics": ["price"]}));
+    assert!(
+        error.contains("Spalten: region, total") && error.contains(working),
+        "{error}"
+    );
+    let error = edit(json!({"colour": "red"}));
+    assert!(!error.contains(working), "{error}");
+    assert_eq!(lab.only(), before);
+
+    let long = format!("{working} -- {}", "x".repeat(MAX_SHOWN_QUERY));
+    lab.ok(json!({"action": "update_chart", "dashboard": "Mein Umsatz", "chart": "Umsatz je Region", "spec": {"sql": long}}));
+    let error = lab.err(json!({"action": "update_chart", "dashboard": "Mein Umsatz", "chart": "Umsatz je Region", "spec": {"sql": "SELECT price FROM orders"}}));
+    assert!(
+        error.contains("action=get") && !error.contains(working),
+        "{error}"
+    );
+}
+
+#[test]
+fn new_sql_brings_its_own_columns_and_unknown_looks_are_skipped() {
+    let mut lab = lab();
+    mcp_dashboard_save(own_board("eigen")).unwrap();
+    let text = lab.ok(json!({"action": "update_chart", "dashboard": "Mein Umsatz", "chart": "Umsatz je Region", "spec": {
+        "chart_type": "table", "width": 12, "height": 400, "x_label": "Status", "yAxisLabel": "Euro",
+        "type": "column", "sql": "SELECT status AS lage, SUM(amount) AS summe FROM orders GROUP BY status"
+    }}));
+    assert!(
+        text.contains("Mapping ergänzt: dimension=lage, metrics=summe")
+            && text.contains("Felder ignoriert: ")
+            && text.contains("x_label"),
+        "{text}"
+    );
+    let board = lab.only();
+    let changed = widget(&board, "Umsatz je Region");
+    assert_eq!(
+        (&changed["chart"], &changed["w"], &changed["h"]),
+        (&json!("column"), &json!(12), &json!(8))
+    );
+    let mapping = &dataset_for(&board, "Umsatz je Region")["mapping"];
+    assert_eq!(mapping["dimension"], "lage");
+    assert_eq!(mapping["metrics"], json!(["summe"]));
+    lab.ok(json!({"action": "update_chart", "dashboard": "Mein Umsatz", "chart": "Umsatz je Region", "spec": {"sql": "SELECT status AS lage, region, SUM(amount) AS summe FROM orders GROUP BY 1, 2"}}));
+    let board = lab.only();
+    assert_eq!(
+        dataset_for(&board, "Umsatz je Region")["mapping"]["dimension"],
+        "lage"
+    );
+    let error = lab.err(json!({"action": "update_chart", "dashboard": "Mein Umsatz", "chart": "Umsatz je Region", "spec": {"x_label": "Status"}}));
+    assert!(error.contains("spec mit den zu ändernden"), "{error}");
+}
+
+#[test]
+fn a_loose_filter_becomes_the_where_of_the_chart() {
+    let mut lab = lab();
+    mcp_dashboard_save(own_board("eigen")).unwrap();
+    let stored = |lab: &Lab| lab.only()["datasets"][1]["sql"].clone();
+    for key in ["filter", "where", "condition"] {
+        lab.ok(json!({"action": "update_chart", "dashboard": "Mein Umsatz", "chart": "Region", "spec": {key: "status = 'paid'"}}));
+        assert_eq!(
+            stored(&lab),
+            "SELECT region, SUM(amount) AS total FROM orders WHERE status = 'paid' GROUP BY region"
+        );
+    }
+    lab.ok(json!({"action": "update_chart", "dashboard": "Mein Umsatz", "charts": [{"chart": "Umsatz je Region", "filter": "amount > 100"}]}));
+    assert_eq!(
+        stored(&lab),
+        "SELECT region, SUM(amount) AS total FROM orders WHERE (status = 'paid') AND (amount > 100) GROUP BY region"
+    );
+    lab.ok(json!({"action": "add_charts", "dashboard": "Mein Umsatz", "charts": [{"type": "stat", "title": "Bezahlt", "sql": "SELECT COUNT(*) AS n FROM orders", "filter": "WHERE status = 'paid'"}]}));
+    assert_eq!(
+        lab.only()["datasets"][2]["sql"],
+        "SELECT COUNT(*) AS n FROM orders WHERE status = 'paid'"
+    );
+
+    let paid = |sql: &str| args::with_filter(sql, "s = 1");
+    for (sql, filtered) in [
+        (
+            "select a from t order by a limit 5;",
+            "select a from t WHERE s = 1 order by a limit 5",
+        ),
+        (
+            "SELECT a, 'x where y' AS \"group\" FROM t WHERE a = 1 OR b = {{order}} GROUP BY 1",
+            "SELECT a, 'x where y' AS \"group\" FROM t WHERE (a = 1 OR b = {{order}}) AND (s = 1) GROUP BY 1",
+        ),
+        (
+            "SELECT m, SUM(n) FROM (SELECT m, n FROM t WHERE x = 2 GROUP BY 1) q GROUP BY m",
+            "SELECT m, SUM(n) FROM (SELECT m, n FROM t WHERE x = 2 GROUP BY 1) q WHERE s = 1 GROUP BY m",
+        ),
+        (
+            "SELECT o.limit FROM o JOIN c ON c.id = o.c WHERE s = 1 OR s = 2",
+            "SELECT o.limit FROM o JOIN c ON c.id = o.c WHERE (s = 1 OR s = 2) AND (s = 1)",
+        ),
+        ("SELECT a FROM t WHERE s = 1", "SELECT a FROM t WHERE s = 1"),
+        (
+            "SELECT a FROM t WHERE (b = 2) AND (s = 1) ORDER BY 1",
+            "SELECT a FROM t WHERE (b = 2) AND (s = 1) ORDER BY 1",
+        ),
+    ] {
+        assert_eq!(paid(sql).as_deref(), Some(filtered));
+    }
+    for unclear in [
+        "SELECT a FROM t UNION SELECT a FROM u",
+        "WITH q AS (SELECT 1 AS a) SELECT a FROM q",
+        "SELECT a FROM t -- where",
+        "SELECT a FROM t # where",
+        "SELECT 'it\\'s' AS a FROM t",
+        "SELECT 1 AS a",
+        "SHOW TABLES",
+        "",
+    ] {
+        assert_eq!(paid(unclear), None, "{unclear}");
+    }
+    assert_eq!(args::with_filter("SELECT a FROM t", "  "), None);
+}
+
+#[test]
+fn list_and_create_survive_invented_values() {
+    let mut lab = lab();
+    let text = lab.ok(json!({"action": "create", "connection": "Shop", "name": "Firma", "theme": {"brand": "Nordfrost", "logo": "https://example.com/logo.png", "footer": "x"}}));
+    assert!(text.contains("logo (nur data:image"), "{text}");
+    assert_eq!(lab.only()["theme"]["brand"], "Nordfrost");
+    let error = lab.err(json!({"action": "create", "connection": "Shop", "name": "Zwei", "theme": {"logo": "data:text/html,x"}}));
+    assert!(error.contains("data:image"), "{error}");
+    let all = lab.ok(json!({"action": "list", "connection": "my_connection"}));
+    assert!(
+        all.contains("Firma") && all.contains("'my_connection'"),
+        "{all}"
+    );
+    let other = lab.ok(json!({"action": "list", "connection": "Shop Copy"}));
+    assert!(!other.contains("Firma"), "{other}");
+
+    mcp_dashboard_save(own_board("eigen")).unwrap();
+    let error = lab.err(json!({"action": "create", "connection": "Mein", "name": "Umsatz", "charts": [{"type": "table", "sql": "SELECT 1 AS n"}]}));
+    assert!(
+        error.contains("add_charts mit dashboard='Mein Umsatz'") && !error.contains("Umbenennen"),
+        "{error}"
+    );
+    let error = lab.err(json!({"action": "create", "connection": "Mein", "name": "Bestand"}));
+    assert!(error.contains("Shop, Shop Copy"), "{error}");
+}
+
+#[test]
+fn update_with_charts_adds_them_or_says_what_was_left_out() {
+    let mut lab = lab();
+    mcp_dashboard_save(own_board("eigen")).unwrap();
+    let chart = json!({"title": "Zahl", "type": "stat", "sql": "SELECT COUNT(*) AS n FROM orders"});
+    let text = lab.ok(json!({"action": "update", "dashboard": "Mein Umsatz", "spec": {"charts": [chart.clone()]}}));
+    assert!(text.contains("1 Charts zu 'Mein Umsatz'"), "{text}");
+    let text = lab.ok(json!({"action": "update", "dashboard": "Mein Umsatz", "name": "Umsatz", "charts": [chart]}));
+    assert!(
+        text.contains("name='Umsatz'") && text.contains("Nicht übernommen: charts"),
+        "{text}"
+    );
+    assert_eq!(lab.only()["widgets"].as_array().unwrap().len(), 3);
+    let error = lab.err(json!({"action": "add_charts", "dashboard": "Umsatz", "charts": [{"title": "Ort", "sql": "SELECT region, COUNT(*) AS n FROM orders GROUP BY region"}]}));
+    assert!(error.contains("stat (eine Zahl)"), "{error}");
+}
+
+#[test]
+fn a_single_number_becomes_a_plain_tile() {
+    let mut lab = lab();
+    lab.create_sales();
+    for spec in [
+        json!({"type": "kpi", "title": "Zahl", "sql": "SELECT COUNT(*) AS n FROM orders", "metrics": ["n"]}),
+        json!({"type": "kennzahl", "title": "Zahl", "sql": "SELECT COUNT(*) AS n FROM orders"}),
+        json!({"type": "kpi", "title": "Zahl", "builder": {"table": "orders", "metrics": ["count"]}}),
+    ] {
+        let text =
+            lab.ok(json!({"action": "add_charts", "dashboard": "Sales", "charts": [spec.clone()]}));
+        assert!(text.contains(NO_TREND), "{spec}: {text}");
+        assert_eq!(widget(&lab.only(), "Zahl")["chart"], "stat");
+        lab.ok(json!({"action": "remove_chart", "dashboard": "Sales", "chart": "Zahl"}));
+    }
+    assert_eq!(widget(&lab.only(), "Revenue")["chart"], "kpi");
+}
+
+#[test]
+fn unchanged_dashboards_cost_a_stub_and_stay_fast() {
+    const FILES: usize = 200;
+    const WIDGETS: usize = 30;
+    let _lab = lab();
+    for file in 0..FILES {
+        let mut board = own_board(&format!("board-{file}"));
+        let dataset = board["datasets"][0].clone();
+        let widget = board["widgets"][0].clone();
+        let copies = |item: &Value, key: &str| -> Vec<Value> {
+            (0..WIDGETS)
+                .map(|index| {
+                    let mut copy = item.clone();
+                    copy["id"] = json!(format!("{key}{index}"));
+                    copy
+                })
+                .collect()
+        };
+        board["datasets"] = json!(copies(&dataset, "d"));
+        board["widgets"] = json!(copies(&widget, "w"));
+        mcp_dashboard_save(board).unwrap();
+    }
+    let all = listed();
+    assert_eq!(all.len(), FILES);
+    let mut known: HashMap<String, String> = all
+        .iter()
+        .map(|board| {
+            (
+                board["id"].as_str().unwrap().to_string(),
+                board["stamp"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    known.insert("board-7".into(), "veraltet".into());
+    let mut samples: Vec<f64> = (0..20)
+        .map(|_| {
+            let started = Instant::now();
+            let list = list_dashboards(&known).unwrap();
+            let millis = started.elapsed().as_secs_f64() * 1000.0;
+            assert_eq!(list.len(), FILES);
+            millis
+        })
+        .collect();
+    samples.sort_by(f64::total_cmp);
+    let list = list_dashboards(&known).unwrap();
+    let full: Vec<&Value> = list
+        .iter()
+        .filter(|board| board["widgets"].is_array())
+        .collect();
+    assert_eq!(full.len(), 1);
+    assert_eq!(full[0]["id"], "board-7");
+    let bytes = serde_json::to_string(&list).unwrap().len();
+    let before = serde_json::to_string(&all).unwrap().len();
+    eprintln!(
+        "perf dashboard sync: {FILES} files x {WIDGETS} widgets, median {:.1} ms, p95 {:.1} ms, {bytes} instead of {before} bytes",
+        samples[10], samples[18]
+    );
+    assert!(bytes * 20 < before, "{bytes} of {before}");
+    assert!(samples[18] < 1_000.0, "{samples:?}");
 }
 
 fn add_databases(lab: &Lab) {
@@ -3431,7 +4169,7 @@ fn app_mistakes_are_explained_before_anything_is_saved() {
         {"type": "bars", "title": "B", "code": "<p>x</p>", "sql": "SELECT region, amount FROM orders", "dimension": "region", "metrics": ["amount"]}
     ]}));
     assert!(error.contains("nur bei type app"), "{error}");
-    assert!(read_all().is_empty());
+    assert!(stored().is_empty());
 
     let guide = lab.ok(json!({"action": "chart_types", "chart": "app"}));
     for needle in [

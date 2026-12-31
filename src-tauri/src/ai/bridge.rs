@@ -165,7 +165,11 @@ impl Bridge {
             .map_err(|_| "Bridge-Datei konnte nicht gespeichert werden")?;
         let catalog =
             super::tools::Catalog::new(&config, !run.scope.attachments.is_empty(), &external.tools);
-        let catalog = Arc::new(if full { catalog.full() } else { catalog });
+        let catalog = Arc::new(if full {
+            catalog.full()
+        } else {
+            catalog.focus(&run.scope.asked)
+        });
         let external = Arc::new(tokio::sync::Mutex::new(external));
         let task = tokio::spawn(async move {
             let mut requests = tokio::task::JoinSet::new();

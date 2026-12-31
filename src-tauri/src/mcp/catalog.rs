@@ -725,6 +725,36 @@ impl Catalog {
         self.tables.get_or_init(|| Tables::build(&self.columns))
     }
 
+    pub(crate) fn columns_in(&self, sql: &str, allowed: &[String]) -> Option<String> {
+        const TABLES: usize = 3;
+        const COLUMNS: usize = 60;
+        let words: std::collections::HashSet<String> = sql
+            .split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '$' | '#')))
+            .map(str::to_lowercase)
+            .collect();
+        let tables = self.tables();
+        let known: Vec<String> = tables
+            .list
+            .iter()
+            .filter(|table| words.contains(&tables.table_names[table.name as usize].lower))
+            .filter(|table| tables.visible(table, allowed))
+            .take(TABLES)
+            .map(|table| {
+                let mut names: Vec<&str> = table
+                    .columns
+                    .iter()
+                    .take(COLUMNS)
+                    .map(|&index| self.columns[index as usize].name.as_str())
+                    .collect();
+                if table.columns.len() > COLUMNS {
+                    names.push("…");
+                }
+                format!("{} ({})", tables.qualified(table), names.join(", "))
+            })
+            .collect();
+        (!known.is_empty()).then(|| known.join("; "))
+    }
+
     pub(crate) fn index(&self, redactor: &Redactor, allowed: &[String]) -> Arc<SchemaIndex> {
         let listed = self.listed().flatten();
         let key = format!(
@@ -924,6 +954,32 @@ mod tests {
         ));
         assert_eq!(reply["isError"], false, "{reply}");
         assert!(Arc::ptr_eq(&server.columns.at(&key), &listed));
+    }
+
+    #[test]
+    fn unknown_columns_name_the_real_ones() {
+        let (_dir, mut config, connection, mut server) = super::super::sandbox::sqlite_fixture(
+            "CREATE TABLE orders(id INTEGER, amount REAL); CREATE TABLE other(id INTEGER);",
+        );
+        let runtime = runtime();
+        let mut ask = |config: &super::super::config::McpConfig, sql: &str| {
+            let reply = runtime.block_on(server.call_with_config(
+                &serde_json::json!({"name": "query", "arguments": {"connection": connection.name, "sql": sql}}),
+                config,
+            ));
+            reply["content"][0]["text"].as_str().unwrap().to_string()
+        };
+        let text = ask(&config, "SELECT price FROM orders");
+        assert!(
+            text.contains("Vorhandene Spalten: main.orders (id, amount)"),
+            "{text}"
+        );
+        assert!(!text.contains("main.other"), "{text}");
+        let text = ask(&config, "SELECT id FROM missing");
+        assert!(!text.contains("Vorhandene Spalten"), "{text}");
+        config.connections[0].schemas = vec!["shared".into()];
+        let text = ask(&config, "SELECT price FROM orders");
+        assert!(!text.contains("amount"), "{text}");
     }
 
     #[test]

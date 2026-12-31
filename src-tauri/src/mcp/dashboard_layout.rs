@@ -167,7 +167,11 @@ pub(super) fn arrange_layout(
                 int(map.get("h"), &format!("{at}.h"))?,
             ),
             Value::String(_) | Value::Object(_) => (vec![row.clone()], None),
-            _ => return Err(format!("{at}: Liste von Charts")),
+            _ => {
+                return Err(format!(
+                    "{at}: je Zeile eine Liste von Titeln, z. B. [[\"A\",\"B\"],[\"C\"]]. Die Breite eines Charts ändert action=update_chart mit spec={{\"w\":12}}."
+                ))
+            }
         };
         if items.is_empty() || items.len() > GRID_COLS as usize {
             return Err(format!("{at}: 1 bis {GRID_COLS} Charts je Zeile."));

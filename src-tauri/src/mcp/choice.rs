@@ -48,18 +48,19 @@ fn text(value: &Value, key: &str, max: usize) -> Result<Option<String>, String> 
     }
 }
 
-struct Variant<'a> {
+struct Variant {
+    dashboard: Value,
     id: String,
     name: String,
-    connection: &'a McpConnection,
+    connection: McpConnection,
     label: String,
     description: Option<String>,
 }
 
-pub(super) async fn choose<'a>(
-    config: &'a McpConfig,
+pub(super) async fn choose(
+    config: &McpConfig,
     args: &Value,
-) -> Result<(&'a McpConnection, String, String), String> {
+) -> Result<(McpConnection, String, String), String> {
     let list = args
         .get("variants")
         .and_then(Value::as_array)
@@ -71,7 +72,7 @@ pub(super) async fn choose<'a>(
             .as_str()
             .or_else(|| entry["dashboard"].as_str())
             .ok_or("variants: jeder Eintrag braucht dashboard (Name oder Id).")?;
-        let (dashboard, connection) = find_dashboard(config, target).await?;
+        let (dashboard, connection) = find_dashboard(config, target, "").await?;
         let name = dashboard["name"].as_str().unwrap_or_default().to_string();
         variants.push(Variant {
             id: dashboard["id"].as_str().unwrap_or_default().to_string(),
@@ -79,6 +80,7 @@ pub(super) async fn choose<'a>(
             description: text(entry, "description", MAX_DESCRIPTION)?,
             connection,
             name,
+            dashboard,
         });
     }
     if variants[0].id == variants[1].id {
@@ -111,7 +113,7 @@ pub(super) async fn choose<'a>(
         })).collect::<Vec<_>>(),
         "at": stamp.as_millis(),
     }))?;
-    let connection = variants[0].connection;
+    let connection = variants[0].connection.clone();
     let subject = format!("{} / {}", variants[0].name, variants[1].name);
     let deadline = Instant::now() + Duration::from_secs(wait);
     let answer = loop {
@@ -148,7 +150,8 @@ pub(super) async fn choose<'a>(
     };
     let chosen = &variants[index];
     let other = &variants[1 - index];
-    let removed = discard && remove(other.id.clone()).await.is_ok();
+    let removed =
+        discard && other.dashboard["own"] != true && remove(&other.dashboard).await.is_ok();
     let text = format!(
         "Der Nutzer hat '{}' gewählt (Dashboard '{}', id {}).{}",
         chosen.label,
