@@ -89,7 +89,23 @@ export interface AiKnowledge {
   glossary: { term: string; meaning: string }[];
   tables: Record<string, { description: string; columns: Record<string, string> }>;
 }
+export type AiLearnedStatus = "candidate" | "active" | "blocked";
+export interface AiLearned {
+  id: string;
+  connectionId: string;
+  state: "answer" | AiLearnedStatus;
+  ms?: number;
+}
+export interface AiLearnedQuestion {
+  id: string;
+  title: string;
+  sql: string;
+  status: AiLearnedStatus;
+  uses: number;
+  learnedAt: number;
+}
 export interface AiMessage {
+  learned?: AiLearned;
   id?: string;
   parentId?: string | null;
   role: "user" | "assistant";
@@ -138,6 +154,7 @@ export interface AiRunRequest {
   allowWrites: boolean;
   allowDdl: boolean;
   attachments: AiAttachment[];
+  learn?: { question: string; clean: boolean; fresh: boolean };
 }
 export interface AiEvent {
   kind: string;
@@ -187,13 +204,55 @@ export const aiSkills = (cwd: string, profile: AiProfile) =>
   guarded(profile, false, () =>
     invoke<{ name: string; path: string }[]>("ai_skills", { cwd, profile }),
   );
-export function aiRun(request: AiRunRequest, onEvent: (event: AiEvent) => void, consent = true) {
-  return guarded(request.profile, consent, () => {
-    const events = new Channel<AiEvent>();
-    events.onmessage = onEvent;
-    return invoke<void>("ai_run", { request, events });
+const DELIVERY_MS = 2_000;
+async function streamed<T>(
+  command: string,
+  request: AiRunRequest,
+  onEvent: (event: AiEvent) => void,
+  ends: (event: AiEvent) => boolean,
+): Promise<T> {
+  const events = new Channel<AiEvent>();
+  let started = false;
+  let finish = () => {};
+  const delivered = new Promise<void>((resolve) => {
+    finish = resolve;
   });
+  events.onmessage = (event) => {
+    started = started || event.kind === "status";
+    onEvent(event);
+    if (ends(event)) finish();
+  };
+  const result = await invoke<T>(command, { request, events });
+  if (started || result === true)
+    await Promise.race([delivered, new Promise((resolve) => setTimeout(resolve, DELIVERY_MS))]);
+  return result;
 }
+export function aiRun(request: AiRunRequest, onEvent: (event: AiEvent) => void, consent = true) {
+  return guarded(request.profile, consent, () =>
+    streamed<void>(
+      "ai_run",
+      request,
+      onEvent,
+      (event) => event.kind === "status" && event.data.status !== "running",
+    ),
+  );
+}
+export function aiLearnedRun(request: AiRunRequest, onEvent: (event: AiEvent) => void) {
+  return guarded(request.profile, false, () =>
+    streamed<boolean>(
+      "ai_learned_run",
+      request,
+      onEvent,
+      (event) => event.kind === "metadata" && Boolean(event.data.learned),
+    ),
+  );
+}
+export const aiLearnedList = (connectionId: string) =>
+  invoke<AiLearnedQuestion[]>("ai_learned_list", { connectionId });
+export const aiLearnedSet = (connectionId: string, id: string, status: AiLearnedStatus) =>
+  invoke<void>("ai_learned_set", { connectionId, id, status });
+export const aiLearnedDelete = (connectionId: string, id: string) =>
+  invoke<void>("ai_learned_delete", { connectionId, id });
 export const aiCancel = (runId: string) => invoke<void>("ai_cancel", { runId });
 export const aiApprove = (runId: string, approvalId: string, allow: boolean) =>
   invoke<void>("ai_approve", { runId, approvalId, allow });

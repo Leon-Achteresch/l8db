@@ -48,6 +48,7 @@ function transcript(messages: typeof conversation, runId: string | null = null, 
       onRetry={noop}
       onBranch={noop}
       onAsk={noop}
+      onLearned={noop}
     />
   );
 }

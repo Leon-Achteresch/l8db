@@ -2,7 +2,7 @@ import { ChevronDown } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AiSession } from "@/lib/ai/store";
 import { aiBranches } from "@/lib/ai/thread";
-import type { AiMessage } from "@/lib/db/ai";
+import type { AiLearnedStatus, AiMessage } from "@/lib/db/ai";
 import { scrollBehavior } from "@/lib/scroll-behavior";
 import { AiAssistantMessage } from "./ai-assistant-message";
 import { AiUserMessage } from "./ai-user-message";
@@ -32,6 +32,7 @@ interface Props {
   onRetry: (message: AiMessage) => void;
   onBranch: (id: string | undefined) => void;
   onAsk: (question: string) => void;
+  onLearned: (message: AiMessage, status: AiLearnedStatus) => void;
 }
 export function AiTranscript({
   messages,
@@ -42,12 +43,13 @@ export function AiTranscript({
   onRetry,
   onBranch,
   onAsk,
+  onLearned,
 }: Props) {
   const viewport = useRef<HTMLElement>(null);
   const [following, setFollowing] = useState(true);
-  const latest = useRef({ onEdit, onRetry, onBranch, onAsk });
+  const latest = useRef({ onEdit, onRetry, onBranch, onAsk, onLearned });
   useLayoutEffect(() => {
-    latest.current = { onEdit, onRetry, onBranch, onAsk };
+    latest.current = { onEdit, onRetry, onBranch, onAsk, onLearned };
   });
   const handlers = useMemo(
     () => ({
@@ -55,6 +57,8 @@ export function AiTranscript({
       retry: (message: AiMessage) => latest.current.onRetry(message),
       branch: (id: string | undefined) => latest.current.onBranch(id),
       ask: (question: string) => latest.current.onAsk(question),
+      learned: (message: AiMessage, status: AiLearnedStatus) =>
+        latest.current.onLearned(message, status),
     }),
     [],
   );
@@ -96,6 +100,7 @@ export function AiTranscript({
               onRetry={handlers.retry}
               onBranch={handlers.branch}
               onFollowup={!runId && last ? handlers.ask : undefined}
+              onLearned={handlers.learned}
             />
           );
         })}

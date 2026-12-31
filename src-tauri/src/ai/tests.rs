@@ -37,6 +37,7 @@ fn request() -> RunRequest {
         allow_writes: true,
         allow_ddl: true,
         attachments: vec![],
+        learn: None,
     }
 }
 

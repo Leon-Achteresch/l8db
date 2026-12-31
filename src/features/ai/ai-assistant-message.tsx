@@ -3,11 +3,12 @@ import { Fragment, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { stripAiFollowups } from "@/lib/ai/result";
 import { interleaveAiRich } from "@/lib/ai/rich";
-import type { AiMessage } from "@/lib/db/ai";
+import type { AiLearnedStatus, AiMessage } from "@/lib/db/ai";
 import { useSettingsStore } from "@/lib/settings";
 import { AiAnswer } from "./ai-answer";
 import { AiBranchSwitcher } from "./ai-branch-switcher";
 import { AiCopyAction } from "./ai-copy-action";
+import { AiLearnedBar } from "./ai-learned-bar";
 import { AiMessageCost } from "./ai-message-cost";
 import { AiMessageTime } from "./ai-message-time";
 import { AiRichContent } from "./ai-rich-content";
@@ -24,6 +25,7 @@ export function AiAssistantMessage({
   onRetry,
   onBranch,
   onFollowup,
+  onLearned,
 }: {
   message: AiMessage;
   siblings?: (string | undefined)[];
@@ -33,6 +35,7 @@ export function AiAssistantMessage({
   onRetry: (message: AiMessage) => void;
   onBranch: (id: string | undefined) => void;
   onFollowup?: (question: string) => void;
+  onLearned?: (message: AiMessage, status: AiLearnedStatus) => void;
 }) {
   const easyMode = useSettingsStore((state) => state.easyMode);
   const [open, setOpen] = useState(false);
@@ -119,6 +122,14 @@ export function AiAssistantMessage({
       )}
       {!streaming && !message.text && !message.rich?.length && !message.error && (
         <p className="text-sm text-muted-foreground">(Keine Antwort)</p>
+      )}
+      {!streaming && message.learned && onLearned && (
+        <AiLearnedBar
+          learned={message.learned}
+          disabled={disabled}
+          onAskAi={() => onRetry(message)}
+          onChange={(status) => onLearned(message, status)}
+        />
       )}
       {!streaming && (
         <div className="-ml-1.5 flex items-center gap-0.5 pt-0.5">
