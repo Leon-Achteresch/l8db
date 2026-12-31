@@ -2,7 +2,7 @@ use serde_json::{json, Map, Value};
 
 use super::{KINDS, SPEC_ALIASES, SPEC_KEYS, STYLE_OPTIONS};
 
-const SETTINGS: &[&str] = &[
+pub(super) const SETTINGS: &[&str] = &[
     "refreshSec",
     "design",
     "pages",
@@ -16,6 +16,7 @@ const COMPOUND: &[&str] = &["with", "union", "intersect", "except", "minus"];
 const AFTER_WHERE: &[&str] = &[
     "group", "having", "window", "qualify", "order", "limit", "offset", "fetch", "for", "option",
 ];
+const TYPO_MIN: usize = 8;
 const FILLER: &[&str] = &[
     "dashboard",
     "dashboards",
@@ -28,7 +29,12 @@ const FILLER: &[&str] = &[
     "das",
     "die",
     "der",
+    "den",
+    "dem",
+    "mit",
+    "im",
     "the",
+    "with",
     "mein",
     "meine",
     "my",
@@ -123,13 +129,9 @@ fn charts_action(args: &Map<String, Value>) -> Option<&'static str> {
         list.iter()
             .all(|chart| keys.iter().any(|key| chart.get(*key).is_some()))
     };
-    let none = |keys: &[&str]| {
-        list.iter()
-            .all(|chart| keys.iter().all(|key| chart.get(*key).is_none()))
-    };
-    if all(&["chart", "id"]) {
+    if all(&["chart", "id", "title"]) {
         Some("update_chart")
-    } else if all(&["sql", "query", "builder"]) && none(&["chart", "id"]) {
+    } else if all(&["sql", "query", "builder"]) {
         Some("add_charts")
     } else {
         None
@@ -397,6 +399,49 @@ pub(crate) fn same_name(a: &str, b: &str) -> bool {
         || !squash(a).is_empty() && squash(a) == squash(b)
 }
 
+pub(super) fn same_words(a: &str, b: &str) -> bool {
+    let known = words(a);
+    !known.is_empty() && known == words(b)
+}
+
+pub(super) fn before_rename<'a>(target: &'a str, name: &str) -> Option<&'a str> {
+    let (target, name) = (target.trim(), name.trim());
+    let at = target.len().checked_sub(name.len())?;
+    let (start, end) = (target.get(..at)?, target.get(at..)?);
+    let (old, link) = start.trim_end().rsplit_once(char::is_whitespace)?;
+    let joined = ["in", "to", "zu", "nach", "auf", "als", "into", "->", "→"];
+    (!name.is_empty()
+        && end.to_lowercase() == name.to_lowercase()
+        && joined.contains(&link.to_lowercase().as_str()))
+    .then_some(old)
+}
+
+pub(super) fn mentioned(text: &str, names: Vec<String>) -> Option<String> {
+    let fold = |text: &str| squash(text).replace(['ä', 'ö'], "ü");
+    let text = fold(text);
+    names.into_iter().find(|name| {
+        let known = fold(name);
+        words(name).len() > 1 && known.chars().count() >= TYPO_MIN && text.contains(&known)
+    })
+}
+
+pub(super) fn mistyped(asked: &str, known: &str) -> bool {
+    let digits = |text: &str| -> String { text.chars().filter(|c| c.is_numeric()).collect() };
+    let (asked, known) = (squash(asked), squash(known));
+    let a: Vec<char> = asked.chars().collect();
+    let b: Vec<char> = known.chars().collect();
+    let start = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let end = a[start..]
+        .iter()
+        .rev()
+        .zip(b[start..].iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
+    a.len().min(b.len()) >= TYPO_MIN
+        && a.len().max(b.len()) - start - end <= 1
+        && digits(&asked) == digits(&known)
+}
+
 pub(super) fn closest(names: &[String], wanted: &str) -> Vec<usize> {
     let lower = wanted.trim().to_lowercase();
     let asked = words(wanted);
@@ -420,12 +465,16 @@ pub(super) fn closest(names: &[String], wanted: &str) -> Vec<usize> {
     if !plain.is_empty() {
         return plain;
     }
-    hits(&|name| {
+    let near = hits(&|name| {
         let known = words(name);
         asked
             .iter()
             .all(|word| known.iter().any(|other| alike(word, other)))
-    })
+    });
+    if !near.is_empty() {
+        return near;
+    }
+    hits(&|name| mistyped(wanted, name))
 }
 
 pub(super) fn quoted(names: &[String]) -> String {

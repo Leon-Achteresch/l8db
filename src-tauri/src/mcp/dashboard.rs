@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 use std::time::Instant;
 
 use super::config::{self, McpConfig, McpConnection};
@@ -1281,16 +1282,20 @@ pub(super) async fn find_dashboard(
     } else {
         format!("Vorhanden: {}.", args::quoted(&names))
     };
+    let by_id = |id: &str| visible.iter().position(|(value, _)| value["id"] == id);
     if target.is_empty() {
-        return match visible.len() {
-            1 => Ok(visible.remove(0)),
-            _ => Err(format!("dashboard fehlt. {known}")),
+        let hit = match args::closest(&names, hint)[..] {
+            _ if visible.len() == 1 => Some(0),
+            _ if server::find_connection(config, hint).is_ok() => None,
+            [index] => Some(index),
+            _ => by_id(hint),
+        };
+        return match hit {
+            Some(index) => Ok(visible.swap_remove(index)),
+            None => Err(format!("dashboard fehlt. {known}")),
         };
     }
-    if let Some(index) = visible
-        .iter()
-        .position(|(value, _)| value["id"].as_str() == Some(target))
-    {
+    if let Some(index) = by_id(target) {
         return Ok(visible.swap_remove(index));
     }
     let mut hits = args::closest(&names, target);
@@ -1307,7 +1312,13 @@ pub(super) async fn find_dashboard(
             hits = near;
         } else if server::find_connection(config, hint).is_err() {
             hits = args::closest(&names, &format!("{hint} {target}"));
+            if hits.is_empty() {
+                hits = args::closest(&names, hint);
+            }
         }
+    }
+    if hits.is_empty() {
+        hits.extend(renamed(&visible, target));
     }
     match hits.as_slice() {
         [index] => Ok(visible.swap_remove(*index)),
@@ -1329,6 +1340,76 @@ pub(super) async fn find_dashboard(
 
 fn is_named(id: &Value, name: &str, target: &str) -> bool {
     *id == target.trim() || args::same_name(name, target)
+}
+
+fn is_meant(id: &Value, name: &str, target: &str) -> bool {
+    is_named(id, name, target) || args::same_words(name, target)
+}
+
+static RENAMED: Mutex<Vec<(String, Value)>> = Mutex::new(Vec::new());
+const RENAMES_KEPT: usize = 20;
+const NEW_CHART: &str = " Soll er neu dazu: denselben Aufruf mit sql und type noch einmal senden, type=stat für eine Zahl, sonst bars, column, line, donut oder table.";
+
+fn remember_name(name: &str, id: &Value) {
+    let mut list = RENAMED.lock().unwrap_or_else(|error| error.into_inner());
+    list.push((name.to_string(), id.clone()));
+    let extra = list.len().saturating_sub(RENAMES_KEPT);
+    list.drain(..extra);
+}
+
+fn renamed(visible: &[(Value, McpConnection)], target: &str) -> Option<usize> {
+    let list = RENAMED.lock().unwrap_or_else(|error| error.into_inner());
+    let names: Vec<String> = list.iter().map(|(name, _)| name.clone()).collect();
+    let (_, id) = &list[*args::closest(&names, target).last()?];
+    visible.iter().position(|(value, _)| value["id"] == *id)
+}
+
+fn repeats_name(dashboard: &Value, args: &Value, target: &str) -> bool {
+    let wanted = server::arg_str(args, "name");
+    let current = dashboard["name"].as_str().unwrap_or("");
+    let given = args["charts"].as_array().into_iter().flatten();
+    if given.clone().next().is_none() {
+        let others = args::SETTINGS.iter().any(|key| args.get(*key).is_some());
+        return others && wanted == target && wanted != current;
+    }
+    same_name(wanted, target)
+        || same_name(&format!("{target} {wanted}"), current)
+        || args::mistyped(wanted, current)
+        || given
+            .filter_map(|chart| chart["title"].as_str())
+            .chain(chart_titles(dashboard).iter().map(String::as_str))
+            .any(|title| same_name(title, wanted))
+}
+
+fn unclear_name(dashboard: &Value, args: &Value) -> Option<String> {
+    let [chart] = args["charts"].as_array()?.as_slice() else {
+        return None;
+    };
+    let target = ["id", "chart", "title"]
+        .iter()
+        .find_map(|key| text(chart, key))?;
+    let widget = &dashboard["widgets"][find_widget(dashboard, target).ok()?];
+    let (name, wanted) = (&dashboard["name"], server::arg_str(args, "name"));
+    let title = widget_title(dashboard, widget);
+    let single = json!({"action": "update_chart", "dashboard": name, "chart": title, "spec": {"title": wanted}});
+    let whole = json!({"action": "update", "dashboard": name, "name": wanted});
+    Some(format!(
+        "Nichts geändert, weil name das ganze Dashboard umbenennt. Soll der Chart '{title}' so heißen: {single}. Soll das Dashboard so heißen: {whole}, ohne charts."
+    ))
+}
+
+pub(crate) async fn mentioned(config: &McpConfig, text: &str) -> Option<String> {
+    let mut names: Vec<String> = server::exposed(config)
+        .map(|connection| connection.name.clone())
+        .collect();
+    for (dashboard, _) in load_all().await.ok()? {
+        if dashboard_connection(config, &dashboard).is_none() {
+            continue;
+        }
+        names.extend(chart_titles(&dashboard));
+        names.extend(dashboard["name"].as_str().map(str::to_string));
+    }
+    args::mentioned(text, names)
 }
 
 fn dashboard_connection(config: &McpConfig, value: &Value) -> Option<McpConnection> {
@@ -1371,6 +1452,17 @@ fn sql_connection<'a>(config: &'a McpConfig, target: &str) -> Result<&'a McpConn
     Ok(connection)
 }
 
+fn chart_titles(dashboard: &Value) -> Vec<String> {
+    let widgets = dashboard["widgets"].as_array().into_iter().flatten();
+    widgets
+        .map(|widget| {
+            Some(widget_title(dashboard, widget))
+                .filter(|title| !title.is_empty())
+                .unwrap_or_else(|| widget["id"].as_str().unwrap_or("").to_string())
+        })
+        .collect()
+}
+
 fn find_widget(dashboard: &Value, target: &str) -> Result<usize, String> {
     let widgets = dashboard["widgets"]
         .as_array()
@@ -1382,14 +1474,7 @@ fn find_widget(dashboard: &Value, target: &str) -> Result<usize, String> {
     {
         return Ok(index);
     }
-    let titles: Vec<String> = widgets
-        .iter()
-        .map(|widget| {
-            Some(widget_title(dashboard, widget))
-                .filter(|title| !title.is_empty())
-                .unwrap_or_else(|| widget["id"].as_str().unwrap_or("").to_string())
-        })
-        .collect();
+    let titles = chart_titles(dashboard);
     let known = if titles.is_empty() {
         "Das Dashboard hat noch keine Charts.".to_string()
     } else {
@@ -1419,15 +1504,20 @@ fn new_chart(
     dashboard: &Value,
     target: &str,
     spec: &Map<String, Value>,
+    by_title: bool,
 ) -> Option<Map<String, Value>> {
     let given = |key: &str| spec.get(key).is_some_and(|value| !value.is_null());
-    if target.trim().is_empty() || !given("type") || !given("sql") && !given("builder") {
+    if target.trim().is_empty()
+        || !by_title && !given("type")
+        || !["sql", "builder", "text", "code"].into_iter().any(given)
+    {
         return None;
     }
     let titled = optional_text(spec, "title").ok().flatten();
     if let Ok(index) = find_widget(dashboard, target) {
         let widget = &dashboard["widgets"][index];
-        let named = is_named(&widget["id"], &widget_title(dashboard, widget), target);
+        let known = widget_title(dashboard, widget);
+        let named = is_meant(&widget["id"], &known, target) || args::mistyped(target, &known);
         if named
             || !titled
                 .as_ref()
@@ -2293,10 +2383,13 @@ fn spec_object(value: &Value, known: Option<&str>) -> Result<Map<String, Value>,
     Ok(map)
 }
 
-fn chart_edits(
-    args: &Value,
-    dashboard: &Value,
-) -> Result<Vec<(String, Map<String, Value>)>, String> {
+struct Edit {
+    target: String,
+    spec: Map<String, Value>,
+    by_title: bool,
+}
+
+fn chart_edits(args: &Value, dashboard: &Value) -> Result<Vec<Edit>, String> {
     let example =
         json!({"action": "update_chart", "dashboard": "…", "chart": "…", "spec": {"title": "…"}});
     let known = |target: &str| {
@@ -2316,32 +2409,44 @@ fn chart_edits(
                 "spec mit den zu ändernden Feldern fehlt, z. B. {example}"
             ));
         }
-        return Ok(vec![(target.to_string(), spec)]);
+        return Ok(vec![Edit {
+            target: target.to_string(),
+            spec,
+            by_title: false,
+        }]);
     };
     list.iter()
         .enumerate()
         .map(|(index, item)| {
             let mut item = item.as_object().cloned().unwrap_or_default();
-            let target = match item.remove("id") {
-                Some(Value::String(id)) => id,
-                _ => match item.remove("chart") {
-                    Some(Value::String(chart)) => chart,
-                    _ => {
-                        return Err(format!(
-                            "charts[{index}]: chart (Titel oder Id) fehlt. Je Eintrag chart plus die neuen Werte. Neue Charts fügt action=add_charts hinzu."
-                        ))
-                    }
-                },
-            };
+            let named = ["id", "chart"]
+                .iter()
+                .filter_map(|key| item.remove(*key))
+                .find_map(|name| name.as_str().map(str::to_string));
+            let by_title = named.is_none();
+            let target = named
+                .or_else(|| item.get("title")?.as_str().map(str::to_string))
+                .ok_or_else(|| format!(
+                    "charts[{index}]: chart (Titel oder Id) fehlt. Je Eintrag chart plus die neuen Werte. Neue Charts fügt action=add_charts hinzu."
+                ))?;
             if let Some(Value::Object(spec)) = item.remove("spec") {
                 item.extend(spec);
             }
             let spec = spec_object(&Value::Object(item), known(&target))
                 .map_err(|error| format!("Chart '{target}': {error}"))?;
-            if spec.keys().all(|key| cosmetic(key)) {
-                return Err(format!("Chart '{target}': neue Werte fehlen."));
+            if spec
+                .keys()
+                .all(|key| cosmetic(key) || by_title && key == "title")
+            {
+                return Err(format!(
+                    "Chart '{target}': neue Werte fehlen. Zum Umbenennen chart (bisheriger Titel) und title (neuer Titel) angeben."
+                ));
             }
-            Ok((target, spec))
+            Ok(Edit {
+                target,
+                spec,
+                by_title,
+            })
         })
         .collect()
 }
@@ -2644,9 +2749,12 @@ impl Server {
                 return Ok(app::GUIDE.to_string())
             }
             "chart_types" => return Ok(chart_types()),
-            "list" => return list(config, args).await,
-            "get" => {
-                let (dashboard, connection) = find_dashboard(config, target, hint).await?;
+            "list" if target.trim().is_empty() => return list(config, args).await,
+            "get" | "list" => {
+                let (dashboard, connection) = match find_dashboard(config, target, hint).await {
+                    Err(_) if action == "list" => return list(config, args).await,
+                    found => found?,
+                };
                 if let Some(target) = text(args, "chart") {
                     let widget = &dashboard["widgets"][find_widget(&dashboard, target)?];
                     let code = widget["block"]["code"].as_str().unwrap_or("");
@@ -2708,23 +2816,39 @@ impl Server {
         let name = check_name(server::arg_str(args, "name"))?;
         let hint = server::arg_str(args, "connection").trim();
         let named = text(args, "dashboard");
+        let connection = sql_connection(config, hint);
         let split = format!("{hint} {name}");
-        let unknown = !hint.is_empty() && server::find_connection(config, hint).is_err();
-        if let Some(known) = named.or(unknown.then_some(split.as_str())) {
-            if let Ok((found, _)) = find_dashboard(config, known, "").await {
+        let guesses = match named {
+            Some(named) => vec![named],
+            None if connection.is_err() => vec![split.trim(), name.as_str()],
+            None => Vec::new(),
+        };
+        for known in guesses {
+            let Ok((found, _)) = find_dashboard(config, known, "").await else {
+                continue;
+            };
+            let title = found["name"].as_str().unwrap_or("");
+            if is_named(&found["id"], title, known) {
+                let rename = json!({"action": "update", "dashboard": title, "name": name});
+                return Err(format!(
+                    "create legt ein neues Dashboard an, '{title}' gibt es schon. Charts hinzufügen: action=add_charts mit dashboard='{title}'.{}",
+                    named.map_or(String::new(), |_| format!(
+                        " Umbenennen: {rename}. Für ein neues Dashboard dashboard weglassen."
+                    ))
+                ));
+            }
+        }
+        if let Err(error) = &connection {
+            if let Ok((found, _)) = find_dashboard(config, hint, "").await {
                 let title = found["name"].as_str().unwrap_or("");
-                if is_named(&found["id"], title, known) {
-                    let rename = json!({"action": "update", "dashboard": title, "name": name});
+                if is_meant(&found["id"], title, hint) {
                     return Err(format!(
-                        "create legt ein neues Dashboard an, '{title}' gibt es schon. Charts hinzufügen: action=add_charts mit dashboard='{title}'.{}",
-                        named.map_or(String::new(), |_| format!(
-                            " Umbenennen: {rename}. Für ein neues Dashboard dashboard weglassen."
-                        ))
+                        "'{hint}' ist ein Dashboard, keine Verbindung. Charts hinzufügen: action=add_charts mit dashboard='{title}'. Für ein neues Dashboard: {error}"
                     ));
                 }
             }
         }
-        let connection = sql_connection(config, hint)?;
+        let connection = connection?;
         if load_all().await?.iter().any(|(value, _)| {
             value["connectionId"].as_str() == Some(connection.id.as_str())
                 && value["name"].as_str().map(str::to_lowercase) == Some(name.to_lowercase())
@@ -3243,6 +3367,12 @@ impl Server {
         if sql.is_empty() {
             return Err("sql fehlt.".into());
         }
+        if sql
+            .trim_end_matches(['.', '…', ' '])
+            .eq_ignore_ascii_case("select")
+        {
+            return Err("sql ist nur der Platzhalter aus dem Beispiel, nichts gespeichert. Ein echtes SELECT angeben oder sql weglassen, wenn die Daten gleich bleiben.".into());
+        }
         if sql.chars().count() > MAX_SQL_CHARS {
             return Err(format!("sql ist länger als {MAX_SQL_CHARS} Zeichen."));
         }
@@ -3299,7 +3429,14 @@ impl Server {
             return Err("dashboard fehlt. Zum Löschen den genauen Namen angeben.".into());
         }
         let hint = server::arg_str(args, "connection");
-        let (mut dashboard, home) = find_dashboard(config, target, hint).await?;
+        let found = find_dashboard(config, target, hint).await;
+        let old = args::before_rename(target, server::arg_str(args, "name"));
+        let (mut dashboard, home) = match old {
+            Some(old) if action == "update" && found.is_err() => {
+                find_dashboard(config, old, hint).await?
+            }
+            _ => found?,
+        };
         let before = dashboard.clone();
         let connection = &home;
         let name = dashboard["name"].as_str().unwrap_or("").to_string();
@@ -3309,9 +3446,13 @@ impl Server {
                     "Dashboard '{target}' nicht gefunden, gemeint ist vielleicht '{name}'. Zum Löschen den genauen Namen angeben."
                 ));
             }
-            if !hint.trim().is_empty()
-                && dashboard["connectionId"] != server::find_connection(config, hint)?.id
-            {
+            let given = match server::find_connection(config, hint) {
+                _ if hint.trim().is_empty() => None,
+                Ok(given) => Some(&given.id),
+                Err(error) if action == "delete" => return Err(error),
+                Err(_) => None,
+            };
+            if given.is_some_and(|id| dashboard["connectionId"] != *id) {
                 return Err(format!(
                     "Dashboard '{name}' gehört zu '{0}', nicht zu '{hint}'. Nur löschen, wenn der Benutzer dieses meint: dann connection='{0}' angeben.",
                     home.name
@@ -3322,8 +3463,12 @@ impl Server {
         let message = match action {
             "delete" => {
                 if dashboard["own"] == true && args["confirm"] != true {
+                    let charts = chart_titles(&dashboard);
+                    let single = json!({"action": "remove_chart", "dashboard": name, "chart": "…"});
                     return Err(format!(
-                        "'{name}' hat der Benutzer selbst gebaut. Nur löschen, wenn er genau das verlangt: dann noch einmal mit confirm=true. Einen einzelnen Chart entfernt action=remove_chart."
+                        "Nichts gelöscht: '{name}' ist ein ganzes Dashboard mit {} Charts, das der Benutzer selbst gebaut hat. Soll nur ein Chart weg: {single}, vorhanden: {}. Nur wenn der Benutzer das ganze Dashboard löschen will: noch einmal mit confirm=true.",
+                        charts.len(),
+                        args::quoted(&charts)
                     ));
                 }
                 remove(&dashboard).await?;
@@ -3334,8 +3479,13 @@ impl Server {
                 ));
             }
             "update" => {
+                let given = |key: &str| args.get(key).is_some_and(|value| !args::hollow(value));
                 let mut changed = Vec::new();
-                if args.get("name").is_some() {
+                let mut lines = String::new();
+                if args.get("name").is_some() && !repeats_name(&dashboard, args, target) {
+                    if let Some(error) = unclear_name(&dashboard, args) {
+                        return Err(error);
+                    }
                     let next = check_name(server::arg_str(args, "name"))?;
                     dashboard["name"] = json!(next);
                     changed.push(format!("name='{next}'"));
@@ -3406,18 +3556,31 @@ impl Server {
                     dashboard["theme"] = theme;
                     changed.push(format!("theme{}", ignored_note(&ignored)));
                 }
+                let listed = given("charts");
+                let single = given("chart") && given("spec");
+                if listed || single {
+                    let (count, report, added) = self
+                        .upsert(config, connection, &mut dashboard, args)
+                        .await?;
+                    changed.push(match count {
+                        1 => "1 Chart".to_string(),
+                        count => format!("{count} Charts"),
+                    });
+                    lines = report;
+                    checks = added;
+                }
                 if changed.is_empty() {
                     return Err(
                         "update braucht name, refreshSec, variables, compare, design, pages und/oder theme. Einen Chart ändert action=update_chart mit chart und spec, neue Charts fügt add_charts hinzu."
                             .into(),
                     );
                 }
-                let left: Vec<&str> = ["chart", "charts", "spec"]
+                let left: Vec<&str> = ["chart", "spec"]
                     .into_iter()
-                    .filter(|key| args.get(*key).is_some_and(|value| !args::hollow(value)))
+                    .filter(|key| given(key) && (listed || !single))
                     .collect();
                 format!(
-                    "ok, Dashboard '{name}' geändert: {}{}",
+                    "ok, Dashboard '{name}' geändert: {}{}{lines}",
                     changed.join(", "),
                     if left.is_empty() {
                         String::new()
@@ -3447,39 +3610,11 @@ impl Server {
                 )
             }
             "update_chart" => {
-                let edits = chart_edits(args, &dashboard).map_err(|error| {
-                    with_query(config, &dashboard, server::arg_str(args, "chart"), error)
-                })?;
-                let mut lines = String::new();
-                for (target, spec) in &edits {
-                    if let Some(spec) = new_chart(&dashboard, target, spec) {
-                        let (reports, added) = self
-                            .add_all(
-                                config,
-                                connection,
-                                &mut dashboard,
-                                Some(&json!([spec])),
-                                false,
-                            )
-                            .await?;
-                        lines.push_str(&reports.join(""));
-                        lines.push_str(" (gab es noch nicht, neu hinzugefügt)");
-                        checks.extend(added);
-                        continue;
-                    }
-                    let (report, added) = self
-                        .edit_chart(config, connection, &mut dashboard, target, spec)
-                        .await
-                        .map_err(|error| with_query(config, &dashboard, target, error))
-                        .map_err(|error| match edits.len() {
-                            1 => error,
-                            _ => format!("Chart '{target}': {error} Nichts wurde gespeichert."),
-                        })?;
-                    lines.push_str(&report);
-                    checks.extend(added);
-                }
-                prune(&mut dashboard);
-                match edits.len() {
+                let (count, lines, added) = self
+                    .upsert(config, connection, &mut dashboard, args)
+                    .await?;
+                checks = added;
+                match count {
                     1 => format!("ok, Chart in '{name}' geändert.{lines}"),
                     count => format!("ok, {count} Charts in '{name}' geändert.{lines}"),
                 }
@@ -3543,7 +3678,7 @@ impl Server {
                 let index = find_widget(&dashboard, chart)?;
                 let widget = &dashboard["widgets"][index];
                 let title = widget_title(&dashboard, widget);
-                if !is_named(&widget["id"], &title, chart) {
+                if !is_meant(&widget["id"], &title, chart) {
                     return Err(format!(
                         "Chart '{chart}' nicht gefunden, gemeint ist vielleicht '{title}'. Zum Entfernen den genauen Titel angeben."
                     ));
@@ -3556,9 +3691,65 @@ impl Server {
             }
         };
         let variables = variables_of(&dashboard);
+        let renamed = dashboard["name"] != before["name"];
         replace(&before, dashboard).await?;
+        if renamed {
+            remember_name(&name, &before["id"]);
+        }
         let rendered = app::render_all(checks, &variables).await;
         Ok((home, name, format!("{message}{rendered}")))
+    }
+
+    async fn upsert(
+        &mut self,
+        config: &McpConfig,
+        connection: &McpConnection,
+        dashboard: &mut Value,
+        args: &Value,
+    ) -> Result<(usize, String, Vec<app::Check>), String> {
+        let edits = chart_edits(args, dashboard).map_err(|error| {
+            with_query(config, dashboard, server::arg_str(args, "chart"), error)
+        })?;
+        let mut lines = String::new();
+        let mut checks = Vec::new();
+        let several = edits.len() > 1;
+        let fail = |error: String| match several {
+            true => format!("{error} Nichts wurde gespeichert."),
+            false => error,
+        };
+        for edit in &edits {
+            let target = &edit.target;
+            if let Some(spec) = new_chart(dashboard, target, &edit.spec, edit.by_title) {
+                let (reports, added) = self
+                    .add_all(config, connection, dashboard, Some(&json!([spec])), false)
+                    .await
+                    .map_err(fail)?;
+                lines.push_str(&reports.join(""));
+                lines.push_str(" (gab es noch nicht, neu hinzugefügt)");
+                checks.extend(added);
+                continue;
+            }
+            if let Err(error) = find_widget(dashboard, target) {
+                let hint = if error.contains("nicht gefunden") {
+                    NEW_CHART
+                } else {
+                    ""
+                };
+                return Err(fail(format!("{error}{hint}")));
+            }
+            let (report, added) = self
+                .edit_chart(config, connection, dashboard, target, &edit.spec)
+                .await
+                .map_err(|error| with_query(config, dashboard, target, error))
+                .map_err(|error| match several {
+                    true => fail(format!("Chart '{target}': {error}")),
+                    false => error,
+                })?;
+            lines.push_str(&report);
+            checks.extend(added);
+        }
+        prune(dashboard);
+        Ok((edits.len(), lines, checks))
     }
 
     async fn edit_chart(
@@ -4153,8 +4344,13 @@ impl Mapping {
 
     fn needs_inference(&self, kind: &Kind) -> bool {
         (self.metrics.is_empty() && kind.metrics.0 > 0)
+            || self.has_extra_metric(kind)
             || (self.dimension.is_none() && matches!(kind.dim, "required" | "two"))
             || (self.dimension2.is_none() && kind.dim == "two")
+    }
+
+    fn has_extra_metric(&self, kind: &Kind) -> bool {
+        kind.metrics.1 == 1 && self.metrics.len() == 2
     }
 
     fn uses(&self, column: &str) -> bool {
@@ -4171,6 +4367,19 @@ impl Mapping {
                 .peekable();
             values.peek().is_some() && values.all(numeric)
         };
+        let is_text = |metric: &String| column_values(result, metric).any(|value| !numeric(value));
+        let (texts, numbers): (Vec<_>, Vec<_>) = self.metrics.iter().cloned().partition(is_text);
+        if let [text] = texts.as_slice() {
+            let fits = match &self.dimension {
+                Some(known) => known == text,
+                None => kind.dim != "none",
+            };
+            if fits && !numbers.is_empty() {
+                notes.push(format!("'{text}' ist Text, also dimension statt metric"));
+                self.dimension = Some(text.clone());
+                self.metrics = numbers;
+            }
+        }
         let mut free: Vec<&String> = result
             .columns
             .iter()

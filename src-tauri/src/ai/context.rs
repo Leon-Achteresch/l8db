@@ -532,12 +532,15 @@ async fn notebook(config: &McpConfig, run: &Run, mut args: Value) -> Value {
 }
 
 async fn report_issue(run: &Run, args: Value, config: &McpConfig) -> Value {
-    use crate::issues::{compose_direct, kind_of, route, submit_direct, Route};
+    use crate::issues::{check_names, compose_direct, kind_of, route, submit_direct, Route};
     if run.plan_only {
         return text_result(Err("Issues melden ist im Plan-Modus gesperrt.".into()));
     }
     let (route, kind) = (route(&args, config), kind_of(&args));
     if route != Route::Ask {
+        if let Err(error) = check_names(&args, route, config).await {
+            return text_result(Err(error));
+        }
         let (title, body) = match compose_direct(&args, route, "im KI-Chat") {
             Ok(issue) => issue,
             Err(error) => return text_result(Err(error)),

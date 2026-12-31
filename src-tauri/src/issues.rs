@@ -145,7 +145,7 @@ fn recent_log(dir: &Path, limit: usize) -> String {
 
 const FORMAT: &str = "title: under 80 characters, \"<area>: <what is wrong or wanted>\". body: Markdown in the user's language. Bug: ### Beschreibung, ### Schritte (numbered, repeatable on another database, with database family and version), ### Erwartet, ### Tatsächlich (exact error text in a ```text block). Wish: ### Beschreibung, ### Vorschlag, ### Nutzen. Facts only. The issue is public: never passwords, hosts, row values or names of tables, columns, schemas, connections or customers. l8db adds version, system and a few log lines without names.";
 const NEVER: &str =
-    "Never for the user's own SQL errors, permissions, network, data or database design.";
+    "Never for the user's own SQL errors, permissions, network, data, dashboards or database design, nor for your own wrong calls.";
 
 pub fn tool_definition() -> Value {
     json!({
@@ -417,6 +417,19 @@ fn admit(
     Ok(())
 }
 
+pub async fn check_names(args: &Value, route: Route, config: &McpConfig) -> Result<(), String> {
+    if route != Route::Auto {
+        return Ok(());
+    }
+    let text = [&args["title"], &args["body"]].map(|part| part.as_str().unwrap_or(""));
+    match crate::mcp::dashboard::mentioned(config, &text.join("\n")).await {
+        None => Ok(()),
+        Some(name) => Err(format!(
+            "Nicht gesendet: '{name}' gehört dem Benutzer, das Issue wäre öffentlich. Ungefragt nur Fehler in l8db selbst melden, nichts zu seinen Dashboards und Daten. Mach jetzt mit seiner Aufgabe weiter. Hat er dieses Issue verlangt: ohne seine Namen und mit requested=true noch einmal senden."
+        )),
+    }
+}
+
 pub fn compose_direct(args: &Value, route: Route, place: &str) -> Result<(String, String), String> {
     let who = if route == Route::Requested {
         "Auf Wunsch"
@@ -454,6 +467,7 @@ pub async fn submit_direct(
 pub async fn from_mcp(args: &Value, config: &McpConfig) -> Result<String, String> {
     let (route, kind) = (route(args, config), kind_of(args));
     if route != Route::Ask {
+        check_names(args, route, config).await?;
         let (title, body) = compose_direct(args, route, "über MCP")?;
         return submit_direct(route, kind, &title, &body).await;
     }
