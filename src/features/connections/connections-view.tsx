@@ -23,6 +23,7 @@ import { ConnectionEditor } from "./connection-editor";
 import { ConnectionExportDialog } from "./connection-export-dialog";
 import { ConnectionImportDialog } from "./connection-import-dialog";
 import { ConnectionPickCard } from "./connection-pick-card";
+import { cardGridKeyDown } from "./connections-view/card-keys";
 import { CloudProjectCards } from "./connections-view/cloud-project-cards";
 import { ConnectionCardSlot } from "./connections-view/connection-card-slot";
 import { createConnectionListing } from "./connections-view/connection-listing";
@@ -193,6 +194,7 @@ export function ConnectionsView() {
       <ConnectionCardSlot
         key={connection.id}
         eager={eagerIds.has(connection.id)}
+        name={connection.name}
         scrollRoot={scrollRoot}
       >
         {renderCard(connection)}
@@ -252,6 +254,7 @@ export function ConnectionsView() {
   return (
     <main
       data-tour="connections-page"
+      onKeyDown={cardGridKeyDown}
       className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-background"
     >
       <div className="relative flex h-full min-h-0 w-full flex-col p-4 md:p-6">

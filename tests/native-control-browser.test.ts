@@ -31,7 +31,7 @@ afterAll(async () => {
   await server?.close();
 });
 
-function scenario(name: string, run: (page: Page) => Promise<void>, tables = 50) {
+function scenario(name: string, run: (page: Page) => Promise<void>, tables = 50, connections = 1) {
   for (const engine of engines) {
     test.skipIf(!ENABLED)(
       `${engine.name()}: ${name}`,
@@ -56,6 +56,20 @@ function scenario(name: string, run: (page: Page) => Promise<void>, tables = 50)
               return invoke(name, args);
             };
           });
+          await page.addInitScript((count) => {
+            const saved = JSON.parse(localStorage.getItem("l8db.connections") ?? "{}");
+            const [first] = saved.state.connections;
+            for (let index = saved.state.connections.length; index < count; index++) {
+              const number = String(index).padStart(2, "0");
+              saved.state.connections.push({
+                ...first,
+                id: `demo-${number}`,
+                name: `Lager ${number}`,
+                connectionString: `postgresql://demo@db${index % 3}.example.com:5432/lager`,
+              });
+            }
+            localStorage.setItem("l8db.connections", JSON.stringify(saved));
+          }, connections);
           await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
           await row(page, "table_0000").waitFor({ timeout: 60_000 });
           await run(page);
@@ -397,3 +411,124 @@ scenario("Strg+A markiert nur in Textfeldern", async (page) => {
   await page.locator('[data-focus-region="sidebar"] input').first().fill("abc");
   expect(await taken()).toBe(false);
 });
+
+scenario(
+  "Pfeil auf lässt die Zeile unter der festen Kopfzeile hervorkommen",
+  async (page) => {
+    await row(page, "table_0030").click();
+    await expectSelected(page, "table_0030");
+    for (let step = 0; step < 25; step++) await page.keyboard.press("ArrowUp");
+    await frames(page, 6);
+    expect(await focusedName(page)).toBe("table_0005");
+    expect(
+      await page.evaluate(() => {
+        const box = (document.activeElement as HTMLElement).getBoundingClientRect();
+        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return document.activeElement?.contains(hit);
+      }),
+    ).toBe(true);
+  },
+  400,
+);
+
+scenario("Kachel der Startseite öffnet beim Drücken", async (page) => {
+  const tile = page.locator("[data-atlas-index='0']");
+  await tile.waitFor({ timeout: 10_000 });
+  const name = ((await tile.getAttribute("aria-label")) ?? "").split(",")[0];
+  const box = await tile.boundingBox();
+  if (!box) throw new Error("Kachel fehlt");
+  await page.mouse.move(box.x + 20, box.y + 20);
+  await page.mouse.down();
+  await expectSelected(page, name);
+  await page.mouse.up();
+  await inGrid(page);
+});
+
+scenario(
+  "Verbindungen: Gruppe wählt beim Drücken, Karten folgen der Tastatur",
+  async (page) => {
+    await page.goto(`${base}/connections`, { waitUntil: "domcontentloaded" });
+    const groups = page.getByRole("navigation", { name: "Servergruppen" }).locator("button");
+    await groups.nth(1).waitFor({ timeout: 20_000 });
+    const box = await groups.nth(1).boundingBox();
+    if (!box) throw new Error("Gruppe fehlt");
+    await page.mouse.move(box.x + 30, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelectorAll("nav[aria-label='Servergruppen'] button")[1]
+          ?.className.includes("bg-accent font-semibold"),
+      undefined,
+      { timeout: 3000 },
+    );
+    await page.mouse.up();
+    const focusedGroup = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll("nav[aria-label='Servergruppen'] button")].indexOf(
+          document.activeElement as Element,
+        ),
+      );
+    expect(await focusedGroup()).toBe(1);
+    await page.keyboard.press("ArrowDown");
+    expect(await focusedGroup()).toBe(2);
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Enter");
+    const card = () =>
+      page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.card ?? null);
+    const reach = (name: string) =>
+      page.waitForFunction(
+        (wanted) => (document.activeElement as HTMLElement | null)?.dataset.card === wanted,
+        name,
+        { timeout: 4000 },
+      );
+    const first = page.locator("article[data-card]").first();
+    await first.locator("h3").click();
+    const start = await first.getAttribute("data-card");
+    expect(await card()).toBe(start);
+    await page.keyboard.press("ArrowRight");
+    expect(await card()).not.toBe(start);
+    await page.keyboard.type("lager 58");
+    await reach("Lager 58");
+    await page.keyboard.press("Home");
+    await reach(start ?? "");
+  },
+  50,
+  60,
+);
+
+scenario(
+  "Erweiterte Suche: Treffer wählt beim Drücken, Ende erreicht den letzten",
+  async (page) => {
+    await page.getByRole("button", { name: "Erweiterte Suche" }).click();
+    const hits = page.getByRole("region", { name: "Suchergebnisse" }).locator("button");
+    await hits.nth(3).waitFor({ timeout: 20_000 });
+    const box = await hits.nth(2).boundingBox();
+    if (!box) throw new Error("Treffer fehlt");
+    await page.mouse.move(box.x + 40, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelectorAll("section[aria-label='Suchergebnisse'] button")[2]
+          ?.classList.contains("bg-muted"),
+      undefined,
+      { timeout: 3000 },
+    );
+    await page.mouse.up();
+    const text = () => page.evaluate(() => document.activeElement?.textContent ?? "");
+    const third = await text();
+    await page.keyboard.press("ArrowDown");
+    expect(await text()).not.toBe(third);
+    await page.keyboard.press("End");
+    await page.waitForFunction(
+      () => {
+        const active = document.activeElement?.closest<HTMLElement>("[data-index]");
+        return Number(active?.dataset.index) > 1000;
+      },
+      undefined,
+      { timeout: 4000 },
+    );
+  },
+  2000,
+);

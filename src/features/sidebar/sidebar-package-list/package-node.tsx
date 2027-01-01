@@ -71,6 +71,11 @@ export const PackageNode = memo(function PackageNode({
           })}
         >
           <SidebarMenuButton
+            onKeyDown={(event) => {
+              if (event.key !== (open ? "ArrowLeft" : "ArrowRight")) return;
+              event.preventDefault();
+              setOpen(!open);
+            }}
             {...onPress(() => onOpen(schema, name))}
             {...middleClick(hasTarget ? undefined : () => onOpenBackground(schema, name))}
           >

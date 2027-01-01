@@ -163,6 +163,15 @@ function labelOf(stop: Stop): string {
   return rowWindows.get(stop.list)?.label(stop.index) ?? "";
 }
 
+export function typedMatch(event: KeyboardEvent, labels: string[], current: number): number | null {
+  const going = event.timeStamp - typedAt <= 700;
+  if (event.key.length !== 1 || (event.key === " " && !going)) return null;
+  if (event.key === " ") event.preventDefault();
+  typed = going ? typed + event.key : event.key;
+  typedAt = event.timeStamp;
+  return typeAheadIndex(labels, typed.length > 1 ? current - 1 : current, typed);
+}
+
 function moveThrough(event: KeyboardEvent<HTMLElement>, stops: Stop[], current: number): void {
   const step = stepIndex(current, stops.length, event.key, "vertical");
   if (step !== null) {
@@ -170,11 +179,7 @@ function moveThrough(event: KeyboardEvent<HTMLElement>, stops: Stop[], current: 
     focusStop(stops[step]);
     return;
   }
-  if (event.key.length !== 1 || event.key === " ") return;
-  const now = event.timeStamp;
-  typed = now - typedAt > 700 ? event.key : typed + event.key;
-  typedAt = now;
-  const match = typeAheadIndex(stops.map(labelOf), typed.length > 1 ? current - 1 : current, typed);
+  const match = event.key.length === 1 ? typedMatch(event, stops.map(labelOf), current) : null;
   if (match === null) return;
   event.preventDefault();
   focusStop(stops[match]);
@@ -195,7 +200,7 @@ function stopIndex(stops: Stop[], target: HTMLElement): number {
   );
 }
 
-const ignoresList = (event: KeyboardEvent<HTMLElement>) =>
+export const ignoresList = (event: KeyboardEvent<HTMLElement>) =>
   event.defaultPrevented ||
   event.altKey ||
   event.ctrlKey ||

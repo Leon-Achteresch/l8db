@@ -116,7 +116,7 @@ export function SidebarMatviewList({
       </AnimatePresence>
       <SidebarWindow
         count={items?.length ?? 0}
-        label={(index) => `${items![index].schema}.${items![index].name}`}
+        label={(index) => (items ? `${items[index].schema}.${items[index].name}` : "")}
       >
         {(index) => {
           const item = items![index];

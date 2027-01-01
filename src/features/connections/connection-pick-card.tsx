@@ -66,6 +66,13 @@ export function ConnectionPickCard({
         <ConnectionCardShell
           connection={connection}
           active={active}
+          tabIndex={-1}
+          data-card={connection.name}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.target !== event.currentTarget || active) return;
+            event.preventDefault();
+            onOpen();
+          }}
           onDoubleClick={(event) => {
             if (active || (event.target as HTMLElement).closest("button")) return;
             onOpen();
@@ -291,7 +298,7 @@ function ConnectionCardShell({
       animate={{ opacity: 1, scale: 1 }}
       {...rest}
       className={cn(
-        "group relative flex flex-col justify-between overflow-hidden rounded-xl p-4 transition-colors duration-150",
+        "group relative flex flex-col justify-between overflow-hidden rounded-xl p-4 outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring",
         active
           ? "bg-primary/10 ring-1 ring-primary/25 ring-inset"
           : "bg-muted/80 ring-1 ring-foreground/5 ring-inset hover:bg-muted",
