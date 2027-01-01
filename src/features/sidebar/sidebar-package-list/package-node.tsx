@@ -19,6 +19,7 @@ import { formatMenuShortcut, MENU_KEYS, menuKeyHandler } from "@/lib/hotkeys";
 import { middleClick } from "@/lib/middle-click";
 import { PACKAGE_TYPES } from "@/lib/object-times";
 import type { PackagePart } from "@/lib/plsql";
+import { onPress } from "@/lib/press";
 import { PackageMatchingMembers } from "./package-matching-members";
 import { PartNode } from "./part-node";
 
@@ -70,12 +71,13 @@ export const PackageNode = memo(function PackageNode({
           })}
         >
           <SidebarMenuButton
-            onClick={() => onOpen(schema, name)}
+            {...onPress(() => onOpen(schema, name))}
             {...middleClick(hasTarget ? undefined : () => onOpenBackground(schema, name))}
           >
             <ChevronRightIcon
               aria-expanded={open}
               className={open ? "rotate-90 transition-transform" : "transition-transform"}
+              onMouseDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
                 setOpen(!open);

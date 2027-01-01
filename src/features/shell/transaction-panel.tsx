@@ -13,6 +13,7 @@ import { useActiveConnection } from "@/lib/connections";
 import { EASE_OUT, SPRING_PANEL } from "@/lib/ease";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { appear, presence } from "@/lib/motion-presets";
+import { behindModal } from "@/lib/open-layers";
 import { useCapabilities } from "@/lib/providers";
 import { useSettingsStore } from "@/lib/settings";
 import { dockIntent } from "@/lib/transaction-dock";
@@ -68,7 +69,7 @@ export function TransactionPanel() {
         target === document.body ||
         (!!target.closest("[data-grid-scroll]") &&
           !target.closest("input, textarea, select, [contenteditable]"));
-      if (!inPanel && !fromGrid) return;
+      if ((!inPanel && !fromGrid) || behindModal(panel)) return;
       if (!commitFrom(inPanel ? target : null, panel)) return;
       event.preventDefault();
       event.stopPropagation();

@@ -1,6 +1,7 @@
 import { useHotkeys } from "@tanstack/react-hotkeys";
 import { memo, useMemo } from "react";
 import { commandById, EASY_MODE_HIDDEN_HOTKEYS } from "@/lib/hotkeys";
+import { inFront } from "@/lib/open-layers";
 
 type Props = {
   bindings: { id: string; requiresConnection?: boolean }[];
@@ -29,7 +30,7 @@ export const AppHotkeyBindings = memo(function AppHotkeyBindings({
           (!entry.requiresConnection || connected);
         const refreshEnabled = baseEnabled && !(inQueryRoute && connected);
         const options = (enabled: boolean) => ({
-          enabled,
+          enabled: enabled && inFront,
           ignoreInputs: command.ignoreInputs ?? false,
           preventDefault: true,
           stopPropagation: true,

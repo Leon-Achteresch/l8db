@@ -1,0 +1,399 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { type Browser, chromium, type Page, webkit } from "playwright";
+import { createServer, type ViteDevServer } from "vite";
+import { seedApp } from "./fixtures/perf-app";
+
+const ENABLED = process.env.L8DB_KEYBOARD_BROWSER === "1";
+const engines = [chromium, webkit].filter((engine) =>
+  (process.env.L8DB_BROWSER_ENGINES ?? "chromium,webkit").split(",").includes(engine.name()),
+);
+const browsers = new Map<string, Promise<Browser>>();
+let server: ViteDevServer | undefined;
+let base = "";
+
+beforeAll(async () => {
+  if (!ENABLED) return;
+  base = process.env.L8DB_KEYBOARD_BROWSER_URL ?? "";
+  if (base) return;
+  server = await createServer({
+    cacheDir: "node_modules/.vite-native-control-browser",
+    logLevel: "error",
+    server: { host: "127.0.0.1", port: 0, strictPort: false, watch: null, hmr: false },
+  });
+  await server.listen();
+  const address = server.httpServer?.address();
+  if (!address || typeof address === "string") throw new Error("Vite-Server ohne Port");
+  base = `http://127.0.0.1:${address.port}`;
+}, 120_000);
+
+afterAll(async () => {
+  for (const browser of browsers.values()) await (await browser).close();
+  await server?.close();
+});
+
+function scenario(name: string, run: (page: Page) => Promise<void>, tables = 50) {
+  for (const engine of engines) {
+    test.skipIf(!ENABLED)(
+      `${engine.name()}: ${name}`,
+      async () => {
+        const started = browsers.get(engine.name()) ?? engine.launch({ headless: true });
+        browsers.set(engine.name(), started);
+        const page = await (await started).newPage({ viewport: { width: 1440, height: 900 } });
+        const errors: string[] = [];
+        page.on("pageerror", (error) => errors.push(error.message));
+        try {
+          await seedApp(page, tables);
+          await page.addInitScript(() => {
+            const internals = (
+              window as unknown as {
+                __TAURI_INTERNALS__: { invoke: (name: string, args?: unknown) => unknown };
+              }
+            ).__TAURI_INTERNALS__;
+            const { invoke } = internals;
+            internals.invoke = async (name, args) => {
+              if (name === "preview_object_ddl") return "DROP TABLE public.orders";
+              if (name === "object_audit_info") return { dependents: [] };
+              return invoke(name, args);
+            };
+          });
+          await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
+          await row(page, "table_0000").waitFor({ timeout: 60_000 });
+          await run(page);
+          expect(errors).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      },
+      120_000,
+    );
+  }
+}
+
+const row = (page: Page, name: string) => page.locator(`a[data-name="${name}"]`);
+const tab = (page: Page, name: string) =>
+  page.locator('[data-drop-zone="master"] [role="tab"]', { hasText: name });
+const selectedTab = (page: Page) =>
+  page.locator('[data-drop-zone="master"] [role="tab"][aria-selected="true"]');
+const focusedName = (page: Page) =>
+  page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.name ?? null);
+const inGrid = (page: Page) =>
+  page.waitForFunction(() => Boolean(document.activeElement?.closest('[role="grid"]')), undefined, {
+    timeout: 5000,
+  });
+const scroller = (page: Page) =>
+  page.locator('[data-focus-region="sidebar"] [data-slot="sidebar-content"]');
+
+async function frames(page: Page, count = 3) {
+  await page.evaluate(
+    (left) =>
+      new Promise<void>((resolve) => {
+        const step = (rest: number) =>
+          rest ? requestAnimationFrame(() => step(rest - 1)) : resolve();
+        step(left);
+      }),
+    count,
+  );
+}
+
+async function pressMod(page: Page, key: string) {
+  const mac = await page.evaluate(() => /mac/i.test(navigator.userAgent));
+  await page.keyboard.press(`${mac ? "Meta" : "Control"}+${key}`);
+  await frames(page);
+}
+
+async function hold(page: Page, name: string) {
+  const box = await row(page, name).boundingBox();
+  if (!box) throw new Error(`${name} ist nicht sichtbar`);
+  await page.mouse.move(box.x + 60, box.y + box.height / 2);
+  await page.mouse.down();
+}
+
+async function openTables(page: Page, count: number) {
+  for (let index = 0; index < count; index++) {
+    await row(page, `table_000${index}`).click();
+    await tab(page, `table_000${index}`).waitFor({ timeout: 5000 });
+    await expectSelected(page, `table_000${index}`);
+  }
+}
+
+async function expectSelected(page: Page, name: string) {
+  await page.waitForFunction(
+    (wanted) =>
+      document
+        .querySelector('[data-drop-zone="master"] [role="tab"][aria-selected="true"]')
+        ?.textContent?.trim() === wanted,
+    name,
+    { timeout: 5000 },
+  );
+}
+
+async function openDropDialog(page: Page, name: string) {
+  await row(page, name).click();
+  await expectSelected(page, name);
+  await frames(page, 4);
+  await row(page, name).click({ button: "right" });
+  await page.getByRole("menuitem", { name: /^(Tabelle )?löschen/i }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.waitFor({ timeout: 5000 });
+  return dialog;
+}
+
+scenario("Zeile öffnet beim Drücken und behält die Tastatur", async (page) => {
+  await hold(page, "table_0002");
+  await expectSelected(page, "table_0002");
+  await page.mouse.up();
+  await page.locator('[role="grid"]').first().waitFor({ timeout: 5000 });
+  await frames(page, 6);
+  expect(await page.locator('[data-drop-zone="master"] [role="tab"]').count()).toBe(1);
+  expect(await focusedName(page)).toBe("table_0002");
+  await page.keyboard.press("ArrowDown");
+  expect(await focusedName(page)).toBe("table_0003");
+  await page.keyboard.type("table_0007");
+  expect(await focusedName(page)).toBe("table_0007");
+  await page.keyboard.press("Enter");
+  await expectSelected(page, "table_0007");
+  await frames(page, 6);
+  expect(await focusedName(page)).toBe("table_0007");
+});
+
+scenario("Rechte Taste, Strg und Knöpfe in der Zeile öffnen beim Drücken nichts", async (page) => {
+  const tabs = page.locator('[data-drop-zone="master"] [role="tab"]');
+  const box = await row(page, "table_0001").boundingBox();
+  if (!box) throw new Error("Zeile fehlt");
+  await page.mouse.move(box.x + 60, box.y + box.height / 2);
+  await page.mouse.down({ button: "right" });
+  await frames(page, 6);
+  expect(await tabs.count()).toBe(0);
+  await page.mouse.up({ button: "right" });
+  await page.keyboard.press("Escape");
+  await page.keyboard.down("Control");
+  await page.mouse.down();
+  await frames(page, 6);
+  expect(await tabs.count()).toBe(0);
+  await page.mouse.move(5, 5);
+  await page.mouse.up();
+  await page.keyboard.up("Control");
+  await page.keyboard.press("Escape");
+  const expander = row(page, "table_0001").locator("xpath=../button").first();
+  const inner = await expander.boundingBox();
+  if (!inner) throw new Error("Aufklapper fehlt");
+  await page.mouse.move(inner.x + inner.width / 2, inner.y + inner.height / 2);
+  await page.mouse.down();
+  await frames(page, 6);
+  expect(await tabs.count()).toBe(0);
+  expect(await row(page, "table_0001").getAttribute("aria-expanded")).toBe("false");
+  await page.mouse.up();
+  await frames(page, 6);
+  expect(await row(page, "table_0001").getAttribute("aria-expanded")).toBe("true");
+});
+
+scenario("Tab wechselt beim Drücken, lässt sich ziehen und gibt den Fokus weiter", async (page) => {
+  await openTables(page, 3);
+  const box = await tab(page, "table_0000").boundingBox();
+  const last = await tab(page, "table_0002").boundingBox();
+  if (!box || !last) throw new Error("Tabs fehlen");
+  await page.mouse.move(box.x + 40, box.y + box.height / 2);
+  await page.mouse.down();
+  await expectSelected(page, "table_0000");
+  await page.mouse.move(box.x + 60, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.move(last.x + last.width - 10, last.y + last.height / 2, { steps: 12 });
+  await page.waitForTimeout(250);
+  await page.mouse.up();
+  await page.waitForTimeout(250);
+  const names = await page.locator('[data-drop-zone="master"] [role="tab"]').allInnerTexts();
+  expect(names.map((name) => name.trim()).indexOf("table_0000")).toBeGreaterThan(0);
+  await expectSelected(page, "table_0000");
+  await tab(page, "table_0001").click();
+  await expectSelected(page, "table_0001");
+  await inGrid(page);
+  await row(page, "table_0001").focus();
+  await tab(page, "table_0001").click();
+  await inGrid(page);
+});
+
+scenario("Schließen-Knopf im Tab wirkt erst beim Loslassen", async (page) => {
+  await openTables(page, 2);
+  const close = page.getByRole("button", { name: "table_0000 schließen" });
+  const box = await close.boundingBox();
+  if (!box) throw new Error("Knopf fehlt");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await frames(page, 6);
+  await expectSelected(page, "table_0001");
+  expect(await tab(page, "table_0000").count()).toBe(1);
+  await page.mouse.up();
+  await tab(page, "table_0000").waitFor({ state: "detached", timeout: 5000 });
+});
+
+scenario("Alles Anklickbare bekommt in WebKit den Fokus", async (page) => {
+  await openTables(page, 1);
+  const missing = await page.evaluate(() =>
+    [
+      ...document.querySelectorAll(
+        '[data-press], [data-sidebar="menu-button"], [data-sidebar="menu-sub-button"]',
+      ),
+    ]
+      .filter((element) => !element.hasAttribute("tabindex"))
+      .map((element) => element.outerHTML.slice(0, 120)),
+  );
+  expect(missing).toEqual([]);
+});
+
+scenario(
+  "Große Liste: Ende, Pos1 und Buchstaben erreichen Zeilen außerhalb des Fensters",
+  async (page) => {
+    await row(page, "table_0001").click();
+    await expectSelected(page, "table_0001");
+    const reach = async (name: string) => {
+      await page.waitForFunction(
+        (wanted) => (document.activeElement as HTMLElement | null)?.dataset.name === wanted,
+        name,
+        { timeout: 3000 },
+      );
+    };
+    await page.keyboard.type("table_3456");
+    await reach("table_3456");
+    await page.keyboard.press("ArrowDown");
+    await reach("table_3457");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("ArrowUp");
+    await reach("table_3455");
+  },
+  5000,
+);
+
+scenario(
+  "Große Liste: Wegscrollen verliert weder Scrollstand noch Tastatur",
+  async (page) => {
+    await row(page, "table_0003").click();
+    await expectSelected(page, "table_0003");
+    await frames(page, 6);
+    await row(page, "table_0003").hover();
+    for (let step = 0; step < 12; step++) {
+      await page.mouse.wheel(0, 900);
+      await frames(page, 2);
+    }
+    await frames(page, 6);
+    const before = await scroller(page).evaluate((element) => element.scrollTop);
+    expect(before).toBeGreaterThan(5000);
+    await page.waitForTimeout(300);
+    expect(await scroller(page).evaluate((element) => element.scrollTop)).toBe(before);
+    await page.keyboard.press("ArrowDown");
+    await page.waitForFunction(
+      () => (document.activeElement as HTMLElement | null)?.dataset.name === "table_0004",
+      undefined,
+      { timeout: 3000 },
+    );
+  },
+  5000,
+);
+
+scenario("Kürzel wirken nicht hinter einem Dialog", async (page) => {
+  await openTables(page, 2);
+  const dialog = await openDropDialog(page, "table_0001");
+  const tabs = page.locator('[data-drop-zone="master"] [role="tab"]');
+  const before = await tabs.count();
+  for (const key of ["t", "w", "1", "b", "k", "e", "f"]) await pressMod(page, key);
+  await page.waitForTimeout(300);
+  expect(await tabs.count()).toBe(before);
+  expect((await selectedTab(page).innerText()).trim()).toBe("table_0001");
+  expect(await page.getByRole("dialog").count()).toBe(1);
+  expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+  expect(
+    await page.evaluate(
+      () =>
+        document
+          .querySelector<HTMLElement>('[data-focus-region="sidebar"]')
+          ?.getBoundingClientRect().width ?? 0,
+    ),
+  ).toBeGreaterThan(100);
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached", timeout: 5000 });
+  await pressMod(page, "t");
+  await page.waitForFunction(
+    (count) =>
+      document.querySelectorAll('[data-drop-zone="master"] [role="tab"]').length === count + 1,
+    before,
+    { timeout: 5000 },
+  );
+});
+
+scenario("Nach dem Schließen ist der Fokus sofort wieder auf der Zeile", async (page) => {
+  const dialog = await openDropDialog(page, "table_0004");
+  await page.keyboard.press("Escape");
+  await frames(page, 1);
+  expect(await focusedName(page)).toBe("table_0004");
+  await dialog.waitFor({ state: "detached", timeout: 5000 });
+  await frames(page, 4);
+  expect(await focusedName(page)).toBe("table_0004");
+});
+
+scenario("Pfeil ab im Eingabefeld eines Dialogs bleibt im Dialog", async (page) => {
+  const dialog = await openDropDialog(page, "table_0004");
+  const input = dialog.getByRole("textbox").first();
+  await input.fill("x");
+  await page.evaluate(() =>
+    window.addEventListener("keydown", (event) =>
+      Object.assign(window, { __prevented: event.defaultPrevented }),
+    ),
+  );
+  await page.keyboard.press("ArrowDown");
+  expect(
+    await page.evaluate(() => (window as unknown as { __prevented: boolean }).__prevented),
+  ).toBe(false);
+  expect(await input.evaluate((element) => element === document.activeElement)).toBe(true);
+});
+
+scenario("Meldungen bleiben bei offenem Dialog klickbar", async (page) => {
+  const dialog = await openDropDialog(page, "table_0004");
+  await dialog.getByRole("textbox").first().fill("halb");
+  await page.evaluate(async () => {
+    const path = "/src/lib/result-toast.ts";
+    const { resultToast } = (await import(path)) as {
+      resultToast: (text: string, options: object) => void;
+    };
+    resultToast("Verbindung steht", {
+      duration: 20_000,
+      action: {
+        label: "Details",
+        onClick: () => Object.assign(window, { __toastUsed: true }),
+      },
+    });
+  });
+  await page.locator("[data-sonner-toast]").getByRole("button", { name: "Details" }).click({
+    timeout: 5000,
+  });
+  await page.waitForTimeout(300);
+  expect(
+    await page.evaluate(() => (window as unknown as { __toastUsed?: boolean }).__toastUsed),
+  ).toBe(true);
+  expect(await dialog.count()).toBe(1);
+  expect(await dialog.getByRole("textbox").first().inputValue()).toBe("halb");
+});
+
+scenario("Strg+A markiert nur in Textfeldern", async (page) => {
+  const taken = async () => {
+    const prevented = page.evaluate(
+      () =>
+        new Promise<boolean>((resolve) =>
+          document.addEventListener(
+            "keydown",
+            function read(event) {
+              if (event.key.toLowerCase() !== "a") return;
+              document.removeEventListener("keydown", read, true);
+              setTimeout(() => resolve(event.defaultPrevented));
+            },
+            true,
+          ),
+        ),
+    );
+    const mac = await page.evaluate(() => /mac/i.test(navigator.platform));
+    await page.keyboard.press(`${mac ? "Meta" : "Control"}+a`);
+    return prevented;
+  };
+  await row(page, "table_0001").focus();
+  expect(await taken()).toBe(true);
+  expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).toBe("");
+  await page.locator('[data-focus-region="sidebar"] input').first().fill("abc");
+  expect(await taken()).toBe(false);
+});

@@ -12,6 +12,7 @@ import { openSqlFileAsTab } from "@/lib/hooks/use-query-file";
 import { useRouterSelect } from "@/lib/hooks/use-router-select";
 import { emitHotkeyAction, HOTKEY_ACTION_EVENT, useHotkeysStore } from "@/lib/hotkeys";
 import { cycleFocusRegion, focusRegionByName, installFocusRescue } from "@/lib/keyboard-nav";
+import { inFront } from "@/lib/open-layers";
 import { useRefreshConnection } from "@/lib/queries/schema-queries";
 import { UI_SCALE_STEP, useSettingsStore } from "@/lib/settings";
 import {
@@ -268,9 +269,9 @@ export function AppHotkeys() {
   useEffect(installFocusRescue, []);
 
   useEffect(() => {
-    const unlisten = listen<string>("menu-action", (event) =>
-      emitHotkeyAction(event.payload),
-    ).catch(() => null);
+    const unlisten = listen<string>("menu-action", (event) => {
+      if (inFront()) emitHotkeyAction(event.payload);
+    }).catch(() => null);
     return () => {
       void unlisten.then((stop) => stop?.());
     };

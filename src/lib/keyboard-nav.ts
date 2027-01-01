@@ -94,60 +94,150 @@ export function focusRegionByName(name: string): boolean {
 }
 
 const SIDEBAR_ITEMS = '[data-sidebar="menu-button"], [data-sidebar="menu-sub-button"]';
+const PRESS_ITEMS = "[data-press]";
 let typed = "";
 let typedAt = 0;
 
-export function sidebarListKeyDown(event: KeyboardEvent<HTMLElement>): void {
-  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
-  const target = event.target as HTMLElement;
-  const items = [...event.currentTarget.querySelectorAll<HTMLElement>(SIDEBAR_ITEMS)].filter(
-    visible,
-  );
-  if (items.length === 0) return;
-  const inInput = target.matches("input, textarea, [contenteditable='true']");
-  if (inInput) {
-    if (event.key !== "ArrowDown") return;
-    event.preventDefault();
-    items[0].focus();
+export interface RowWindow {
+  first: number;
+  last: number;
+  count: number;
+  focused: number | null;
+  label: (index: number) => string;
+  reveal: (index: number) => void;
+}
+
+type Stop = HTMLElement | { list: HTMLElement; index: number };
+
+const rowWindows = new WeakMap<Element, RowWindow>();
+
+function listOf(element: HTMLElement): HTMLElement | null {
+  let list = element.parentElement;
+  while (list && !rowWindows.has(list)) list = list.parentElement;
+  return list;
+}
+
+export function trackRows(list: HTMLElement, rows: RowWindow): void {
+  rowWindows.set(list, rows);
+}
+
+function stopsIn(root: HTMLElement, selector: string): Stop[] {
+  const stops: Stop[] = [];
+  let list: HTMLElement | null = null;
+  const addHidden = (from: number, to: number) => {
+    if (list) for (let index = from; index < to; index++) stops.push({ list, index });
+  };
+  const finish = () => {
+    const rows = list && rowWindows.get(list);
+    if (rows) addHidden(rows.last, rows.count);
+  };
+  for (const item of root.querySelectorAll<HTMLElement>(selector)) {
+    if (!visible(item)) continue;
+    const next = listOf(item);
+    if (next !== list) {
+      finish();
+      list = next;
+      addHidden(0, (list && rowWindows.get(list)?.first) ?? 0);
+    }
+    stops.push(item);
+  }
+  finish();
+  return stops;
+}
+
+function focusStop(stop: Stop): void {
+  if (stop instanceof HTMLElement) {
+    stop.focus({ preventScroll: true });
+    stop.scrollIntoView({ block: "nearest" });
     return;
   }
-  const current = items.findIndex((item) => item === target || item.contains(target));
+  const rows = rowWindows.get(stop.list);
+  if (!rows) return;
+  rows.focused = stop.index;
+  stop.list.focus({ preventScroll: true });
+  rows.reveal(stop.index);
+}
+
+function labelOf(stop: Stop): string {
+  if (stop instanceof HTMLElement) return stop.textContent ?? "";
+  return rowWindows.get(stop.list)?.label(stop.index) ?? "";
+}
+
+function moveThrough(event: KeyboardEvent<HTMLElement>, stops: Stop[], current: number): void {
+  const step = stepIndex(current, stops.length, event.key, "vertical");
+  if (step !== null) {
+    event.preventDefault();
+    focusStop(stops[step]);
+    return;
+  }
+  if (event.key.length !== 1 || event.key === " ") return;
+  const now = event.timeStamp;
+  typed = now - typedAt > 700 ? event.key : typed + event.key;
+  typedAt = now;
+  const match = typeAheadIndex(stops.map(labelOf), typed.length > 1 ? current - 1 : current, typed);
+  if (match === null) return;
+  event.preventDefault();
+  focusStop(stops[match]);
+}
+
+function stopIndex(stops: Stop[], target: HTMLElement): number {
+  const parked = rowWindows.get(target);
+  if (!parked)
+    return stops.findIndex(
+      (stop) => stop instanceof HTMLElement && (stop === target || stop.contains(target)),
+    );
+  const index = parked.focused ?? parked.first;
+  const row = target.children[index - parked.first];
+  return stops.findIndex((stop) =>
+    stop instanceof HTMLElement
+      ? row?.contains(stop)
+      : stop.list === target && stop.index === index,
+  );
+}
+
+const ignoresList = (event: KeyboardEvent<HTMLElement>) =>
+  event.defaultPrevented ||
+  event.altKey ||
+  event.ctrlKey ||
+  event.metaKey ||
+  !event.currentTarget.contains(event.target as Node);
+
+export function rowListKeyDown(event: KeyboardEvent<HTMLElement>): void {
+  if (ignoresList(event)) return;
+  const stops = stopsIn(event.currentTarget, PRESS_ITEMS);
+  const current = stopIndex(stops, event.target as HTMLElement);
+  if (current >= 0) moveThrough(event, stops, current);
+}
+
+export function sidebarListKeyDown(event: KeyboardEvent<HTMLElement>): void {
+  if (ignoresList(event)) return;
+  const target = event.target as HTMLElement;
+  const inInput = target.matches("input, textarea, [contenteditable='true']");
+  if (inInput && event.key !== "ArrowDown") return;
+  const stops = stopsIn(event.currentTarget, SIDEBAR_ITEMS);
+  if (stops.length === 0) return;
+  if (inInput) {
+    event.preventDefault();
+    focusStop(stops[0]);
+    return;
+  }
+  const current = stopIndex(stops, target);
   if (current < 0) return;
-  const item = items[current];
-  const expanded = item.getAttribute("aria-expanded");
+  const item = stops[current];
   if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+    if (!(item instanceof HTMLElement)) return;
     const open = event.key === "ArrowRight";
+    const expanded = item.getAttribute("aria-expanded");
     if (expanded === (open ? "false" : "true")) {
       event.preventDefault();
       item.click();
-    } else if (open && expanded === "true" && items[current + 1]) {
+    } else if (open && expanded === "true" && stops[current + 1]) {
       event.preventDefault();
-      items[current + 1].focus();
+      focusStop(stops[current + 1]);
     }
     return;
   }
-  const step = stepIndex(current, items.length, event.key, "vertical");
-  if (step !== null) {
-    event.preventDefault();
-    items[step].focus();
-    items[step].scrollIntoView({ block: "nearest" });
-    return;
-  }
-  if (event.key.length === 1 && event.key !== " ") {
-    const now = event.timeStamp;
-    typed = now - typedAt > 700 ? event.key : typed + event.key;
-    typedAt = now;
-    const match = typeAheadIndex(
-      items.map((entry) => entry.textContent ?? ""),
-      typed.length > 1 ? current - 1 : current,
-      typed,
-    );
-    if (match !== null) {
-      event.preventDefault();
-      items[match].focus();
-      items[match].scrollIntoView({ block: "nearest" });
-    }
-  }
+  moveThrough(event, stops, current);
 }
 
 export function tabListKeyDown(event: KeyboardEvent<HTMLElement>): void {
@@ -166,20 +256,37 @@ const OVERLAY =
   '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]';
 
 let lastOutside: HTMLElement | null = null;
+let lastList: HTMLElement | null = null;
+let pressed: Element | null = null;
+
+function outsideFocus(): HTMLElement | null {
+  if (lastOutside?.isConnected) return lastOutside;
+  const rows = lastList?.isConnected && rowWindows.get(lastList);
+  if (!lastList || !rows || rows.focused === null) return null;
+  const row = lastList.children[rows.focused - rows.first];
+  return row?.querySelector<HTMLElement>(PRESS_ITEMS) ?? lastList;
+}
+
+export function keepsPressedFocus(active: Element | null): boolean {
+  const holder = active && active !== document.body ? active : outsideFocus();
+  if (!pressed || !holder) return false;
+  return holder.closest('[data-focus-region="sidebar"]')?.contains(pressed) ?? false;
+}
 
 export function focusOrigin(): HTMLElement | null {
   const active = document.activeElement;
   const passing = '[role="menu"], [data-state="closed"]';
   if (active instanceof HTMLElement && active !== document.body && !active.closest(passing))
     return active;
-  return lastOutside;
+  return outsideFocus();
 }
 
 export function installFocusRescue(): () => void {
   let frame = 0;
   const onFocusIn = (event: FocusEvent) => {
-    if (event.target instanceof HTMLElement && !event.target.closest(OVERLAY))
-      lastOutside = event.target;
+    if (!(event.target instanceof HTMLElement) || event.target.closest(OVERLAY)) return;
+    lastOutside = event.target;
+    lastList = listOf(event.target);
   };
   const onFocusOut = (event: FocusEvent) => {
     if (event.relatedTarget || !(event.target instanceof HTMLElement)) return;
@@ -190,8 +297,9 @@ export function installFocusRescue(): () => void {
     frame = requestAnimationFrame(() => {
       if (document.activeElement !== document.body || !document.hasFocus()) return;
       if (lost.isConnected && !fromOverlay) return;
-      if (fromOverlay && lastOutside?.isConnected && visible(lastOutside)) {
-        lastOutside.focus();
+      const outside = fromOverlay || lost === lastOutside ? outsideFocus() : null;
+      if (outside && visible(outside)) {
+        outside.focus({ preventScroll: true });
         return;
       }
       const target =
@@ -201,10 +309,21 @@ export function installFocusRescue(): () => void {
       if (target) focusInto(target);
     });
   };
+  const onMouseDown = (event: MouseEvent) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target?.closest('[role="menu"]')) pressed = target;
+  };
+  const onKeyDown = () => {
+    pressed = null;
+  };
   document.addEventListener("focusin", onFocusIn);
   document.addEventListener("focusout", onFocusOut);
+  document.addEventListener("mousedown", onMouseDown, true);
+  document.addEventListener("keydown", onKeyDown, true);
   return () => {
     cancelAnimationFrame(frame);
+    document.removeEventListener("mousedown", onMouseDown, true);
+    document.removeEventListener("keydown", onKeyDown, true);
     document.removeEventListener("focusin", onFocusIn);
     document.removeEventListener("focusout", onFocusOut);
   };

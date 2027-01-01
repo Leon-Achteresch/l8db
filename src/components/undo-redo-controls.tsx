@@ -2,6 +2,7 @@ import { useHotkeys } from "@tanstack/react-hotkeys";
 import { Redo2Icon, Undo2Icon } from "lucide-react";
 import { IconButton } from "@/components/icon-button";
 import { commandById, useHotkeysStore, useResolvedHotkey } from "@/lib/hotkeys";
+import { inFront } from "@/lib/open-layers";
 import { useWorkspacePane } from "@/lib/workspace-pane";
 
 export function UndoRedoControls({
@@ -23,7 +24,7 @@ export function UndoRedoControls({
   const redoHotkey = useResolvedHotkey("edit.redo");
   const redoOverridden = useHotkeysStore((state) => state.overrides["edit.redo"] !== undefined);
   const redoAliases = redoOverridden ? [] : (commandById("edit.redo")?.aliases ?? []);
-  const options = { enabled: active, ignoreInputs: true, preventDefault: true };
+  const options = { enabled: active && inFront, ignoreInputs: true, preventDefault: true };
 
   useHotkeys([
     { hotkey: undoHotkey, callback: () => canUndo && onUndo(), options },

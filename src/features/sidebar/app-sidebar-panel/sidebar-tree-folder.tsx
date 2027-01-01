@@ -1,5 +1,6 @@
 import { ChevronRightIcon, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { onPress } from "@/lib/press";
 import { cn } from "@/lib/utils";
 
 export function SidebarTreeFolder({
@@ -29,7 +30,8 @@ export function SidebarTreeFolder({
           data-sidebar="menu-button"
           data-size="default"
           aria-expanded={open}
-          onClick={onToggle}
+          tabIndex={0}
+          {...onPress(onToggle)}
           className="flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md pr-2 pl-1 text-sm outline-hidden transition-colors duration-150 hover:bg-sidebar-accent hover:duration-0 focus-visible:ring-2 focus-visible:ring-sidebar-ring"
         >
           <ChevronRightIcon

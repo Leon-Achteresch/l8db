@@ -1,4 +1,6 @@
 import { Eye, Star, Table2 } from "lucide-react";
+import { rowListKeyDown } from "@/lib/keyboard-nav";
+import { onPress } from "@/lib/press";
 import { cn } from "@/lib/utils";
 import { formatAgo } from "./atlas-format";
 import type { TrailEntry } from "./use-atlas-trail";
@@ -15,7 +17,7 @@ export function TrailList({ schema, entries, onSpotlight, onOpen }: TrailListPro
   if (!entries.length)
     return <p className="px-2.5 pt-1 pb-2 text-xs text-muted-foreground">Noch nichts geöffnet</p>;
   return (
-    <ul onPointerLeave={() => onSpotlight(null)}>
+    <ul onPointerLeave={() => onSpotlight(null)} onKeyDown={rowListKeyDown}>
       {entries.map((entry) => {
         const here = entry.schema === schema;
         const Icon = entry.state === "favorite" ? Star : entry.view ? Eye : Table2;
@@ -24,7 +26,8 @@ export function TrailList({ schema, entries, onSpotlight, onOpen }: TrailListPro
             <button
               type="button"
               title={here ? entry.name : `${entry.schema}.${entry.name}`}
-              onClick={() => onOpen(entry.schema, entry.name, entry.view)}
+              tabIndex={0}
+              {...onPress(() => onOpen(entry.schema, entry.name, entry.view))}
               onPointerEnter={() => onSpotlight(here ? entry.key : null)}
               onFocus={() => onSpotlight(here ? entry.key : null)}
               onBlur={() => onSpotlight(null)}

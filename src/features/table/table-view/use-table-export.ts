@@ -12,6 +12,7 @@ import { buildInsertStatements, UnsupportedValueError } from "@/lib/export";
 import type { DataExportFormat } from "@/lib/export-formats";
 import { onHotkeyAction, useResolvedHotkey } from "@/lib/hotkeys";
 import { applyMasks, type ColumnMask } from "@/lib/masking";
+import { inFront } from "@/lib/open-layers";
 import { useTableExportRequest } from "@/lib/table-export-request";
 
 type Options = {
@@ -25,6 +26,7 @@ type Options = {
   data: TableData | undefined;
   connection: ReturnType<typeof useActiveConnection>;
   masks?: ColumnMask[];
+  inDrawer: boolean;
 };
 
 export function useTableExport({
@@ -38,6 +40,7 @@ export function useTableExport({
   data,
   connection,
   masks = [],
+  inDrawer,
 }: Options) {
   const [exporting, setExporting] = useState(false);
   const [csvExportOpen, setCsvExportOpen] = useState(false);
@@ -52,7 +55,7 @@ export function useTableExport({
       event.preventDefault();
       setCsvExportOpen(true);
     },
-    { ignoreInputs: false },
+    { enabled: () => inDrawer || inFront(), ignoreInputs: false },
   );
   useEffect(() => onHotkeyAction("grid.export", () => setCsvExportOpen(true)), []);
   const exportRequest = useTableExportRequest((state) => state.request);

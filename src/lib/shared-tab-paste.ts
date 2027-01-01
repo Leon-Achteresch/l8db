@@ -1,5 +1,6 @@
 import { pasteText } from "@/lib/clipboard";
 import { onHotkeyAction } from "@/lib/hotkeys/actions";
+import { behindModal } from "@/lib/open-layers";
 import { hasSharedTabLink, useSharedTabRequest } from "@/lib/shared-tab-request";
 
 const EDITABLE =
@@ -36,6 +37,7 @@ function handlePaste(event: ClipboardEvent) {
 function handlePasteKeyDown(event: KeyboardEvent) {
   if (event.key.toLowerCase() !== "v" || !(event.metaKey || event.ctrlKey)) return;
   if (event.altKey || event.shiftKey || useSharedTabRequest.getState().pending) return;
+  if (behindModal()) return;
   const target = event.target instanceof Element ? event.target : null;
   if (target?.closest(KEY_PASTE_EDITABLE) || target?.closest('[role="dialog"]')) return;
   void pasteText()

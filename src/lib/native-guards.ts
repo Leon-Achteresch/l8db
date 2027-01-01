@@ -13,10 +13,19 @@ export function isBlockedNativeShortcut(
   return mod && BLOCKED_MOD_KEYS.has(event.key.toLowerCase());
 }
 
+const EDITABLE =
+  "input, textarea, [contenteditable]:not([contenteditable='false']), .monaco-editor, .cm-editor";
+
+function selectsPage(event: KeyboardEvent) {
+  const mod = IS_MAC ? event.metaKey : event.ctrlKey;
+  if (!mod || event.altKey || event.shiftKey || event.key.toLowerCase() !== "a") return false;
+  return !(event.target instanceof Element && event.target.closest(EDITABLE));
+}
+
 export function installNativeGuards() {
   const onContextMenu = (event: MouseEvent) => event.preventDefault();
   const onKeyDown = (event: KeyboardEvent) => {
-    if (isBlockedNativeShortcut(event)) event.preventDefault();
+    if (isBlockedNativeShortcut(event) || selectsPage(event)) event.preventDefault();
   };
   const onMouseUp = (event: MouseEvent) => {
     if (event.button === 3 || event.button === 4) event.preventDefault();

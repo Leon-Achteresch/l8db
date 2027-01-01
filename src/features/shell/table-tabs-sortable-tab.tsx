@@ -34,6 +34,7 @@ import type { ConnectionEnvironment } from "@/lib/connections";
 import { EASE_OUT, SPRING_PRESS, SPRING_TAB } from "@/lib/ease";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { focusNeighborTab } from "@/lib/keyboard-nav";
+import { onPress } from "@/lib/press";
 import { useSettingsStore } from "@/lib/settings";
 import type { SplitEdge } from "@/lib/split-layout";
 import { isBoundToSplit, useSplitView } from "@/lib/split-view";
@@ -45,6 +46,7 @@ import { canPopOut, popOutTab, returnTab, useTabPoppedOut } from "@/lib/tab-wind
 import { isQueryTabDirty, type Tab, tabKey } from "@/lib/table-tabs";
 import { TOOL_TABS } from "@/lib/tool-tabs";
 import { useTransactionStore } from "@/lib/transactions";
+import { claimContentFocus } from "@/lib/use-tab-content-focus";
 import { cn } from "@/lib/utils";
 
 export interface TableTabActions {
@@ -270,7 +272,10 @@ export const TableTabsSortableTab = memo(function TableTabsSortableTab({
             transition={SPRING_PRESS}
             onPointerEnter={onPreload}
             onFocus={onPreload}
-            onClick={() => actions.current.navigate(tab)}
+            {...onPress<HTMLButtonElement>((event) => {
+              actions.current.navigate(tab);
+              if (isActive && event.detail > 0) claimContentFocus();
+            })}
             onKeyDown={(event) => {
               if (event.key !== "Delete" || event.altKey || event.ctrlKey || event.metaKey) return;
               event.preventDefault();

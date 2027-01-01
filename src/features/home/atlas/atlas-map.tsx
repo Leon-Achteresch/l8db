@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useElementSize } from "@/lib/hooks/use-element-size";
 import {
   type AtlasDirection,
@@ -64,6 +64,13 @@ export function AtlasMap({
     ref.current?.querySelector<HTMLButtonElement>(`[data-atlas-index="${index}"]`)?.focus();
   };
 
+  const latest = useRef({ tiles, onOpen });
+  latest.current = { tiles, onOpen };
+  const openTile = useCallback((index: number) => {
+    const { tiles, onOpen } = latest.current;
+    onOpen(tiles[index]);
+  }, []);
+
   const tone = (tile: Tile): AtlasTone => {
     if (tile.key === focus.key) return "active";
     return related.has(tile.key) ? "neighbor" : "idle";
@@ -98,10 +105,6 @@ export function AtlasMap({
         if (!event.currentTarget.contains(event.relatedTarget as Node | null))
           onFocus({ key: focus.key, live: false });
       }}
-      onClick={(event) => {
-        const hit = tileAt(event.target);
-        if (hit) onOpen(hit.tile);
-      }}
       onKeyDown={(event) => {
         const hit = tileAt(event.target);
         if (!hit) return;
@@ -130,6 +133,7 @@ export function AtlasMap({
             mark={marks.get(tile.key) ?? null}
             metric={metric}
             focusable={index === focusable}
+            onOpen={openTile}
           />
         ))}
       {more && (

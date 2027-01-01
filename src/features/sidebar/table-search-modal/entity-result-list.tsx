@@ -2,6 +2,9 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { ColumnsIcon, EyeIcon, TableIcon } from "lucide-react";
 import { useCallback, useMemo, useRef } from "react";
 import { Badge } from "@/components/ui/badge";
+import { useRowFocus } from "@/lib/hooks/use-row-focus";
+import { rowListKeyDown } from "@/lib/keyboard-nav";
+import { onPress } from "@/lib/press";
 import { cn } from "@/lib/utils";
 import type { MatchedEntity } from "./types";
 
@@ -47,23 +50,15 @@ export function EntityResultList({
     useAnimationFrameWithResizeObserver: true,
     useFlushSync: false,
   });
-  const focusResult = (index: number) => {
-    if (index < 0 || index >= filteredEntities.length) return;
-    const focus = (attempts: number) => {
-      const button = scrollRef.current?.querySelector<HTMLButtonElement>(
-        `[data-index="${index}"] button`,
-      );
-      if (button) button.focus();
-      else if (attempts > 0) requestAnimationFrame(() => focus(attempts - 1));
-    };
-    const visible = scrollRef.current?.querySelector(`[data-index="${index}"]`);
-    if (visible) {
-      focus(0);
-      return;
-    }
-    virtualizer.scrollToIndex(index, { align: "auto" });
-    requestAnimationFrame(() => focus(20));
-  };
+  const items = virtualizer.getVirtualItems();
+  const listRef = useRef<HTMLDivElement>(null);
+  const focusRows = useRowFocus(listRef, {
+    first: items[0]?.index ?? 0,
+    last: (items.at(-1)?.index ?? -1) + 1,
+    count: filteredEntities.length,
+    label: (index) => filteredEntities[index].name,
+    reveal: (index) => virtualizer.scrollToIndex(index, { align: "auto" }),
+  });
 
   return (
     <div className="flex min-h-0 w-1/2 flex-col border-r">
@@ -87,14 +82,21 @@ export function EntityResultList({
       <section
         ref={scrollRef}
         aria-label="Suchergebnisse"
+        onKeyDown={rowListKeyDown}
         className="min-h-0 flex-1 overflow-auto"
         style={{ contain: "strict" }}
       >
         {filteredEntities.length === 0 ? (
           <p className="px-3 py-4 text-center text-xs text-muted-foreground">Keine Treffer</p>
         ) : (
-          <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
-            {virtualizer.getVirtualItems().map((item) => {
+          <div
+            ref={listRef}
+            tabIndex={-1}
+            {...focusRows}
+            className="relative w-full outline-none"
+            style={{ height: virtualizer.getTotalSize() }}
+          >
+            {items.map((item) => {
               const entity = filteredEntities[item.index];
               const isSelected =
                 selectedEntity?.schema === entity.schema &&
@@ -110,23 +112,9 @@ export function EntityResultList({
                 >
                   <button
                     type="button"
-                    onClick={() => onSelect(entity)}
+                    tabIndex={0}
+                    {...onPress(() => onSelect(entity))}
                     onDoubleClick={() => onOpenDirect(entity)}
-                    onKeyDown={(event) => {
-                      const next =
-                        event.key === "ArrowDown"
-                          ? item.index + 1
-                          : event.key === "ArrowUp"
-                            ? item.index - 1
-                            : event.key === "Home"
-                              ? 0
-                              : event.key === "End"
-                                ? filteredEntities.length - 1
-                                : null;
-                      if (next === null) return;
-                      event.preventDefault();
-                      focusResult(next);
-                    }}
                     className={cn(
                       "flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors hover:bg-muted/80",
                       isSelected && "bg-muted",

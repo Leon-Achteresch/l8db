@@ -4,6 +4,7 @@ import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui
 import { Spinner } from "@/components/ui/spinner";
 import { SidebarQueryError } from "@/features/sidebar/sidebar-query-error";
 import { usePaneTabTarget } from "@/lib/pane-tab-target";
+import { onPress } from "@/lib/press";
 import { useTableTabs } from "@/lib/table-tabs";
 
 export interface SidebarExtensionListProps {
@@ -43,7 +44,7 @@ export function SidebarExtensionList({
     return (
       <SidebarMenu>
         <SidebarMenuItem>
-          <SidebarMenuButton onClick={() => navigate({ to: "/available-extensions" })}>
+          <SidebarMenuButton {...onPress(() => navigate({ to: "/available-extensions" }))}>
             <SearchIcon className="text-muted-foreground" />
             <span className="truncate">Extensions durchsuchen</span>
           </SidebarMenuButton>
@@ -56,7 +57,7 @@ export function SidebarExtensionList({
     <SidebarMenu>
       {target ? null : (
         <SidebarMenuItem>
-          <SidebarMenuButton onClick={() => navigate({ to: "/available-extensions" })}>
+          <SidebarMenuButton {...onPress(() => navigate({ to: "/available-extensions" }))}>
             <SearchIcon className="text-muted-foreground" />
             <span className="truncate">Extensions durchsuchen</span>
           </SidebarMenuButton>
@@ -65,7 +66,7 @@ export function SidebarExtensionList({
       {items.map((item) => (
         <SidebarMenuItem key={item.name}>
           <SidebarMenuButton
-            onClick={() => {
+            {...onPress(() => {
               if (target) {
                 target.open({ kind: "extension", name: item.name });
                 return;
@@ -75,7 +76,7 @@ export function SidebarExtensionList({
                 to: "/extensions/$name",
                 params: { name: item.name },
               });
-            }}
+            })}
           >
             <PackageIcon className="text-muted-foreground" />
             <span className="truncate">

@@ -1,9 +1,10 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { EyeIcon, TableIcon } from "lucide-react";
-import type { ComponentProps, MouseEvent } from "react";
+import type { ComponentProps } from "react";
 import { SidebarMenuButton } from "@/components/ui/sidebar";
 import { InvalidMarker } from "@/features/sidebar/invalid-marker";
 import { useRouteActive } from "@/lib/hooks/use-route-active";
+import { onLinkPress, onPress } from "@/lib/press";
 import { cn } from "@/lib/utils";
 import { EntityExpandButton } from "./entity-expand-button";
 import { EntityStarButton } from "./entity-star-button";
@@ -20,7 +21,6 @@ export function SidebarEntityButton({
   onToggleExpanded,
   onTogglePin,
   onOpenView,
-  onClick,
   className,
   ...props
 }: ComponentProps<"button"> & {
@@ -36,6 +36,7 @@ export function SidebarEntityButton({
   onTogglePin: () => void;
   onOpenView: () => void;
 }) {
+  const navigate = useNavigate();
   const isActive = useRouteActive(
     entity === "view"
       ? "/_app/_workspace/view-editor/$schema/$view"
@@ -63,10 +64,7 @@ export function SidebarEntityButton({
           data-schema={schema}
           data-name={name}
           aria-expanded={expander ? Boolean(expanded) : undefined}
-          onClick={(event: MouseEvent<HTMLButtonElement>) => {
-            onClick?.(event);
-            onOpenView();
-          }}
+          {...onPress(onOpenView)}
         >
           <EyeIcon className="text-muted-foreground" />
           <span className="truncate">{name}</span>
@@ -83,7 +81,13 @@ export function SidebarEntityButton({
       {expander}
       <SidebarMenuButton
         {...props}
-        onClick={onClick}
+        {...onLinkPress(() =>
+          navigate({
+            to: "/tables/$schema/$table",
+            params: { schema, table: name },
+            search: { type: entity },
+          }),
+        )}
         asChild
         isActive={isActive}
         className={cn(className, "pr-8", expander && "pl-6.5")}

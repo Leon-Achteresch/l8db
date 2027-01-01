@@ -37,6 +37,7 @@ import {
 } from "@/lib/dashboards";
 import { useDbSelectionStore } from "@/lib/db-selection";
 import { useHasNewFeatures } from "@/lib/new-features";
+import { behindModal } from "@/lib/open-layers";
 import { cn } from "@/lib/utils";
 import { type ChartDraft, preferredChart } from "./chart-draft";
 import { ChartLibraryDrawer } from "./chart-library-drawer";
@@ -120,6 +121,7 @@ export function DashboardEditor({
   useEffect(() => {
     const recover = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.code !== "KeyD") return;
+      if (behindModal()) return;
       event.preventDefault();
       setDesignSuspended(true);
       setDesignDraft((draft) => draft ?? { ...(dashboard.design ?? DEFAULT_DASHBOARD_DESIGN) });

@@ -228,7 +228,11 @@ export function SidebarPackageList({ items, isLoading, isError, error }: Sidebar
           <p className="py-1 text-sm text-muted-foreground">Keine Treffer.</p>
         ) : null
       ) : (
-        <SidebarWindow count={filtered.length} measured={measured}>
+        <SidebarWindow
+          count={filtered.length}
+          label={(index) => filtered[index].name}
+          measured={measured}
+        >
           {(index) => {
             const item = filtered[index];
             return (

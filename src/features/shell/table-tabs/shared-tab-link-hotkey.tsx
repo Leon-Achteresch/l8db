@@ -1,6 +1,7 @@
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useEffect } from "react";
 import { useResolvedHotkey } from "@/lib/hotkeys";
+import { inFront } from "@/lib/open-layers";
 import { listenForSharedTabLinks } from "@/lib/shared-tab-paste";
 
 export function SharedTabLinkHotkey() {
@@ -12,7 +13,7 @@ export function SharedTabLinkHotkey() {
         openLinkFromClipboard(),
       );
     },
-    { ignoreInputs: true },
+    { enabled: inFront, ignoreInputs: true },
   );
   useEffect(listenForSharedTabLinks, []);
   return null;

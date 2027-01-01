@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import type { ScriptRunEntry } from "@/features/query/script-result-list";
 import type { QueryResult } from "@/lib/db";
 import { onHotkeyAction, useResolvedHotkey } from "@/lib/hotkeys";
+import { inFront } from "@/lib/open-layers";
 import {
   EMPTY_RESULT_RUNS,
   nextResultRuns,
@@ -52,7 +53,7 @@ export function useQueryExecutionState(tabId: string) {
   useEffect(() => onHotkeyAction("query.cancel", stopActiveJob), [stopActiveJob]);
   const cancelHotkey = useResolvedHotkey("query.cancel");
   useHotkey(cancelHotkey, stopActiveJob, {
-    enabled: Boolean(activeJob?.cancellable),
+    enabled: Boolean(activeJob?.cancellable) && inFront,
     ignoreInputs: false,
   });
   const runningKey = key("running");

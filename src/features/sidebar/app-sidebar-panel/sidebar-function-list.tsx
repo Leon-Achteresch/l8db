@@ -37,6 +37,7 @@ import { middleClick } from "@/lib/middle-click";
 import { FUNCTION_TYPES } from "@/lib/object-times";
 import { usePaneTabTarget } from "@/lib/pane-tab-target";
 import { packageOid } from "@/lib/plsql";
+import { onPress } from "@/lib/press";
 import { useInvalidObjectsQuery } from "@/lib/queries";
 import { compileSearchPatterns, searchMatcher } from "@/lib/regex-search";
 import { useRegexEnabled, useRegexSearchPrefs } from "@/lib/regex-search-prefs";
@@ -158,7 +159,10 @@ export function SidebarFunctionList({
       {filtered && filtered.length === 0 ? (
         <p className="py-1 text-sm text-muted-foreground">Keine Treffer.</p>
       ) : (
-        <SidebarWindow count={filtered?.length ?? 0}>
+        <SidebarWindow
+          count={filtered?.length ?? 0}
+          label={(index) => filtered?.[index].name ?? ""}
+        >
           {(index) => {
             const item = filtered![index];
             const invalid =
@@ -174,7 +178,7 @@ export function SidebarFunctionList({
                     onKeyDown={menuKeyHandler(copyNameActions(item.name, qualifiedName))}
                   >
                     <SidebarMenuButton
-                      onClick={() => open(item)}
+                      {...onPress(() => open(item))}
                       {...middleClick(
                         target
                           ? undefined

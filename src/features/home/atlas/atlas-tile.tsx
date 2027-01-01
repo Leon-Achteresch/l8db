@@ -1,5 +1,6 @@
 import { Star } from "lucide-react";
 import { memo } from "react";
+import { onPress } from "@/lib/press";
 import { cn } from "@/lib/utils";
 import { atlasFacts, breakableName, describeAtlasTable } from "./atlas-format";
 import type { AtlasMetric, Rect, AtlasTile as Tile } from "./atlas-layout";
@@ -35,6 +36,7 @@ interface AtlasTileProps {
   mark: AtlasMark;
   metric: AtlasMetric;
   focusable: boolean;
+  onOpen: (index: number) => void;
 }
 
 export const AtlasTile = memo(function AtlasTile({
@@ -46,6 +48,7 @@ export const AtlasTile = memo(function AtlasTile({
   mark,
   metric,
   focusable,
+  onOpen,
 }: AtlasTileProps) {
   const area = tile.w * tile.h;
   const narrow = tile.w < 96;
@@ -62,6 +65,7 @@ export const AtlasTile = memo(function AtlasTile({
         type="button"
         data-atlas-index={index}
         tabIndex={focusable ? 0 : -1}
+        {...onPress(() => onOpen(index))}
         aria-label={[
           tile.name,
           facts,

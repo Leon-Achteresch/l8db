@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { TableView } from "@/features/table/table-view";
 import { ConnectionScopeContext } from "@/lib/connections";
 import { type FkDrawerEntry, openScopedTable, useFkDrawerStack } from "@/lib/fk-drawer-stack";
+import { behindModal } from "@/lib/open-layers";
 import { useTableTabs } from "@/lib/table-tabs";
 import { DrawerChrome } from "./fk-drawer-stack/drawer-chrome";
 import { clampWidth, defaultWidth, FOCUSABLE } from "./fk-drawer-stack/drawer-width";
@@ -50,6 +51,7 @@ export function FkDrawerStack() {
     const first = focusables()[0];
     if (first && root && !root.contains(document.activeElement)) first.focus();
     const onKey = (event: KeyboardEvent) => {
+      if (behindModal(root)) return;
       if (event.key === "Escape") {
         event.stopPropagation();
         useFkDrawerStack.getState().pop();

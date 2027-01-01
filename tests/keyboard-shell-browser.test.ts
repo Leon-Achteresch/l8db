@@ -4,13 +4,17 @@ import { createServer, type ViteDevServer } from "vite";
 import { seedApp } from "./fixtures/perf-app";
 
 const ENABLED = process.env.L8DB_KEYBOARD_BROWSER === "1";
-const engines = process.env.L8DB_BROWSER_ENGINES === "chromium" ? [chromium] : [chromium, webkit];
+const engines = [chromium, webkit].filter((engine) =>
+  (process.env.L8DB_BROWSER_ENGINES ?? "chromium,webkit").split(",").includes(engine.name()),
+);
 const browsers = new Map<string, Browser>();
 let server: ViteDevServer | undefined;
 let base = "";
 
 beforeAll(async () => {
   if (!ENABLED) return;
+  base = process.env.L8DB_KEYBOARD_BROWSER_URL ?? "";
+  if (base) return;
   server = await createServer({
     cacheDir: "node_modules/.vite-keyboard-browser",
     logLevel: "error",
@@ -174,7 +178,8 @@ async function frames(page: Page, count = 2) {
 }
 
 async function pressMod(page: Page, key: string) {
-  await page.keyboard.press(`ControlOrMeta+${key}`);
+  const mac = await page.evaluate(() => /mac/i.test(navigator.userAgent));
+  await page.keyboard.press(`${mac ? "Meta" : "Control"}+${key}`);
   await frames(page, 3);
 }
 

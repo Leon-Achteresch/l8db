@@ -97,7 +97,7 @@ export function PaneSidebarPanel({ index }: { index: number }) {
           {objectsFeature.isNew && <NewBadge />}
         </div>
       ) : null}
-      <SidebarContent ref={contentRef}>
+      <SidebarContent ref={contentRef} className="scroll-pt-[72px]">
         <SidebarGroup>
           {tabs.length > 1 && objectNav === "select" ? (
             <div ref={objectsFeature.ref} className="flex min-w-0 items-center gap-1">

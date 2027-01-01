@@ -12,6 +12,7 @@ import {
   useHotkeysStore,
 } from "@/lib/hotkeys";
 
+import { inFront, openModal } from "@/lib/open-layers";
 import type { RunActions } from "./use-run-actions";
 
 interface UseQueryViewHotkeysParams {
@@ -78,7 +79,7 @@ export function useQueryViewHotkeys({
             if (id === "query.check" || id === "query.preview") void runAction();
             else (runAction as () => void)();
           },
-          options: { enabled: connected, ignoreInputs: false },
+          options: { enabled: connected && inFront, ignoreInputs: false },
         },
       ];
       if (!hotkeyOverrides[id]) {
@@ -89,7 +90,7 @@ export function useQueryViewHotkeys({
               if (id === "query.check" || id === "query.preview") void runAction();
               else (runAction as () => void)();
             },
-            options: { enabled: connected, ignoreInputs: false },
+            options: { enabled: connected && inFront, ignoreInputs: false },
           });
         }
       }
@@ -109,69 +110,73 @@ export function useQueryViewHotkeys({
       {
         hotkey: hotkeyFor("query.runScript", "Mod+Alt+Shift+Enter"),
         callback: editorCommand(handleRunScript),
-        options: { enabled: connected, ignoreInputs: false },
+        options: { enabled: connected && inFront, ignoreInputs: false },
       },
       {
         hotkey: hotkeyFor("query.explain", "Mod+Shift+X"),
         callback: editorCommand(handleExplain),
-        options: { enabled: canExplain, ignoreInputs: false },
+        options: { enabled: canExplain && inFront, ignoreInputs: false },
       },
       {
         hotkey: hotkeyFor("query.describe", "F4"),
         callback: editorCommand(() =>
           editorApiRef.current?.action("editor.action.revealDefinition"),
         ),
-        options: { enabled: connected, ignoreInputs: false },
+        options: { enabled: connected && inFront, ignoreInputs: false },
       },
       {
         hotkey: hotkeyFor("query.save", "Mod+S"),
         callback: editorCommand(() => void handleFileSave(false)),
-        options: { ignoreInputs: false },
+        options: { enabled: inFront, ignoreInputs: false },
       },
       {
         hotkey: hotkeyFor("query.saveAs", "Mod+Shift+S"),
         callback: () => void handleFileSave(true),
-        options: { ignoreInputs: false },
+        options: { enabled: inFront, ignoreInputs: false },
       },
       {
         hotkey: hotkeyFor("query.format", "Shift+Alt+F"),
         callback: editorCommand(() => editorApiRef.current?.format()),
-        options: { ignoreInputs: false },
+        options: { enabled: inFront, ignoreInputs: false },
       },
       {
         hotkey: hotkeyFor("query.comment", "Mod+/"),
         callback: editorCommand(() => editorApiRef.current?.toggleComment()),
-        options: { ignoreInputs: false },
+        options: { enabled: inFront, ignoreInputs: false },
       },
       {
         hotkey: hotkeyFor("query.packageMembers", "Control+Shift+G"),
         callback: editorCommand(() => editorApiRef.current?.action("editor.action.quickOutline")),
-        options: { ignoreInputs: false },
+        options: { enabled: inFront, ignoreInputs: false },
       },
       {
         hotkey: hotkeyFor("query.bookmark", "Mod+Alt+B"),
         callback: editorCommand(() => editorApiRef.current?.toggleBookmark()),
-        options: { ignoreInputs: false },
+        options: { enabled: inFront, ignoreInputs: false },
       },
       {
         hotkey: hotkeyFor("query.nextBookmark", "F2"),
         callback: editorCommand(() => editorApiRef.current?.gotoBookmark("next")),
-        options: { ignoreInputs: false },
+        options: { enabled: inFront, ignoreInputs: false },
       },
       {
         hotkey: hotkeyFor("query.prevBookmark", "Shift+F2"),
         callback: editorCommand(() => editorApiRef.current?.gotoBookmark("previous")),
-        options: { ignoreInputs: false },
+        options: { enabled: inFront, ignoreInputs: false },
       },
       {
         hotkey: hotkeyFor("query.history", "Mod+H"),
         callback: editorCommand(toggleHistory),
-        options: { ignoreInputs: false },
+        options: {
+          enabled: () =>
+            inFront() || openModal()?.getAttribute("data-slot") === "query-history-dialog",
+          ignoreInputs: false,
+        },
       },
       {
         hotkey: hotkeyFor("grid.export", "Mod+E"),
         callback: openCsvExport,
-        options: { enabled: connected, ignoreInputs: false },
+        options: { enabled: connected && inFront, ignoreInputs: false },
       },
     ],
     { preventDefault: true, stopPropagation: true },

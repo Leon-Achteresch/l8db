@@ -160,7 +160,7 @@ export function AppSidebarPanel() {
           <SidebarObjectTabs tabs={sidebarTabs} value={sidebarTab} onValueChange={changeTab} />
         </div>
       ) : null}
-      <SidebarContent ref={contentRef}>
+      <SidebarContent ref={contentRef} className="scroll-pt-[72px]">
         {tree && activeConnection ? (
           <SidebarGroup className="pt-0">
             <SidebarTreeContext value={searching ? "search" : "browse"}>

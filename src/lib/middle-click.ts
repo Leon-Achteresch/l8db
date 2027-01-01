@@ -4,7 +4,7 @@ import { openDetached } from "@/lib/split-view";
 export function middleClick(open: (() => void) | undefined) {
   if (!open) return {};
   return {
-    onMouseDown: (event: MouseEvent) => {
+    onMouseDownCapture: (event: MouseEvent) => {
       if (event.button === 1) event.preventDefault();
     },
     onAuxClick: (event: MouseEvent) => {

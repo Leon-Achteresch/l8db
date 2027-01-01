@@ -34,6 +34,7 @@ import { buildInvalidSet, isProcedureInvalid } from "@/lib/invalid-objects";
 import { middleClick } from "@/lib/middle-click";
 import { PROCEDURE_TYPES } from "@/lib/object-times";
 import { usePaneTabTarget } from "@/lib/pane-tab-target";
+import { onPress } from "@/lib/press";
 import { useInvalidObjectsQuery } from "@/lib/queries";
 import { useTableTabs } from "@/lib/table-tabs";
 
@@ -98,7 +99,7 @@ export function SidebarProcedureList({
           <CopyToSchemaDialog target={copyTarget} onClose={() => setCopyTarget(null)} />
         </Suspense>
       )}
-      <SidebarWindow count={items.length}>
+      <SidebarWindow count={items.length} label={(index) => items[index].name}>
         {(index) => {
           const item = items[index];
           const qualifiedName = `${item.schema}.${item.name}`;
@@ -110,7 +111,7 @@ export function SidebarProcedureList({
                   onKeyDown={menuKeyHandler(copyNameActions(item.name, qualifiedName))}
                 >
                   <SidebarMenuButton
-                    onClick={() => open(item)}
+                    {...onPress(() => open(item))}
                     {...middleClick(
                       target
                         ? undefined

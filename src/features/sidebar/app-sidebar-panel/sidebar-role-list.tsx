@@ -5,6 +5,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { SidebarQueryError } from "@/features/sidebar/sidebar-query-error";
 import { SidebarWindow } from "@/features/sidebar/sidebar-window";
 import { usePaneTabTarget } from "@/lib/pane-tab-target";
+import { onPress } from "@/lib/press";
 import { useTableTabs } from "@/lib/table-tabs";
 
 export interface SidebarRoleListProps {
@@ -37,11 +38,11 @@ export function SidebarRoleList({ items, isLoading, isError, error }: SidebarRol
   }
 
   return (
-    <SidebarWindow count={items.length}>
+    <SidebarWindow count={items.length} label={(index) => items[index].name}>
       {(index) => (
         <SidebarMenuItem key={items[index].name}>
           <SidebarMenuButton
-            onClick={() => {
+            {...onPress(() => {
               if (target) {
                 target.open({ kind: "role", name: items[index].name });
                 return;
@@ -51,7 +52,7 @@ export function SidebarRoleList({ items, isLoading, isError, error }: SidebarRol
                 to: "/users/$name",
                 params: { name: items[index].name },
               });
-            }}
+            })}
           >
             <UsersIcon className="text-muted-foreground" />
             <span className="truncate">

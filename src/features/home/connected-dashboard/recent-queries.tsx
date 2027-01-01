@@ -2,6 +2,8 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowUpRight } from "lucide-react";
 import { formatDuration } from "@/lib/automation/format";
 import { useActiveDatabase } from "@/lib/db-selection";
+import { rowListKeyDown } from "@/lib/keyboard-nav";
+import { onPress } from "@/lib/press";
 import type { QueryHistoryEntry } from "@/lib/query-history";
 import { useTableTabs } from "@/lib/table-tabs";
 import { cn } from "@/lib/utils";
@@ -45,6 +47,7 @@ export function RecentQueries({
       {recent.length ? (
         <ul
           aria-label="Letzte Abfragen"
+          onKeyDown={rowListKeyDown}
           className="max-h-80 min-h-0 flex-1 overflow-auto pb-6 [mask-image:linear-gradient(to_top,transparent,black_2rem)] [scrollbar-width:none] @4xl/home:max-h-none"
         >
           {recent.map((entry) => (
@@ -59,7 +62,8 @@ export function RecentQueries({
                       ? "Lief in einer anderen Datenbank"
                       : (entry.error ?? entry.sql.slice(0, 400))
                 }
-                onClick={() => reopen(entry)}
+                tabIndex={0}
+                {...onPress(() => reopen(entry))}
                 className="block w-full rounded-lg px-2.5 py-2 text-left transition-colors enabled:cursor-pointer enabled:hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-default"
               >
                 <span className="block truncate font-mono text-[11.5px] leading-4">

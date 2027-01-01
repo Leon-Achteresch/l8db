@@ -140,7 +140,11 @@ export const SidebarEntityResults = memo(function SidebarEntityResults({
       {filtered.length === 0 ? (
         <p className="py-1 text-sm text-muted-foreground">Keine Treffer.</p>
       ) : (
-        <SidebarWindow count={filtered.length} measured={measured}>
+        <SidebarWindow
+          count={filtered.length}
+          label={(index) => filtered[index].name}
+          measured={measured}
+        >
           {(index) => {
             const item = filtered[index];
             const rename = caps.object_admin ? () => setRenameTarget(item) : undefined;

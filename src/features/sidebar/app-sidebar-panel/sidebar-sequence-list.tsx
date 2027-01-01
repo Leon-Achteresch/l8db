@@ -20,6 +20,7 @@ import { copyNameActions } from "@/lib/clipboard";
 import { formatMenuShortcut, MENU_KEYS, menuKeyHandler } from "@/lib/hotkeys";
 import { SEQUENCE_TYPES } from "@/lib/object-times";
 import { usePaneTabTarget } from "@/lib/pane-tab-target";
+import { onPress } from "@/lib/press";
 
 export interface SidebarSequenceListProps {
   items: { schema: string; name: string }[] | undefined;
@@ -55,7 +56,7 @@ export function SidebarSequenceList({
   }
 
   return (
-    <SidebarWindow count={items.length}>
+    <SidebarWindow count={items.length} label={(index) => items[index].name}>
       {(index) => {
         const item = items[index];
         const qualifiedName = `${item.schema}.${item.name}`;
@@ -70,7 +71,7 @@ export function SidebarSequenceList({
                 asChild
                 onKeyDown={menuKeyHandler(copyNameActions(item.name, qualifiedName))}
               >
-                <SidebarMenuButton onClick={open}>
+                <SidebarMenuButton {...onPress(open)}>
                   <ListOrderedIcon className="text-muted-foreground" />
                   <span className="truncate">{item.name}</span>
                 </SidebarMenuButton>

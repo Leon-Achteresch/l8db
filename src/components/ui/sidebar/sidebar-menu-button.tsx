@@ -27,6 +27,7 @@ export function SidebarMenuButton({
       data-sidebar="menu-button"
       data-size={size}
       data-active={isActive}
+      tabIndex={0}
       className={cn(sidebarMenuButtonVariants({ variant, size }), className)}
       {...props}
     />

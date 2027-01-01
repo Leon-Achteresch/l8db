@@ -13,6 +13,15 @@ function pressedOnRow({ currentTarget, ctrlKey, metaKey, detail, target }: Mouse
   );
 }
 
+export function onLinkPress<T extends Element>(run: (event: MouseEvent<T>) => void) {
+  return {
+    ...onPress(run),
+    onClick: (event: MouseEvent<T>) => {
+      if (pressedOnRow(event)) event.preventDefault();
+    },
+  };
+}
+
 export function onPress<T extends Element>(run: (event: MouseEvent<T>) => void) {
   return {
     "data-press": "",

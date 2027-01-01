@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { focusRegions } from "@/lib/keyboard-nav";
+import { focusRegions, keepsPressedFocus } from "@/lib/keyboard-nav";
 import { useSplitView } from "@/lib/split-view";
 
 const READY = '[role="grid"], [role="treegrid"], .monaco-editor textarea';
@@ -19,6 +19,7 @@ export function contentFocusTarget(): HTMLElement | null {
 }
 
 export function shouldTakeContentFocus(active: Element | null, target: HTMLElement): boolean {
+  if (keepsPressedFocus(active)) return false;
   if (!active || active === document.body || active === document.documentElement) return true;
   if (!active.isConnected || active.closest("[inert]")) return true;
   if (target.contains(active)) return false;

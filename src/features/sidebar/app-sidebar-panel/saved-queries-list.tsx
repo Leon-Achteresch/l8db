@@ -7,6 +7,7 @@ import { SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 import { SavedQueryOriginLabel } from "@/features/query/saved-query-origin-label";
 import { SidebarWindow } from "@/features/sidebar/sidebar-window";
 import { useConnectionsStore } from "@/lib/connections";
+import { onPress } from "@/lib/press";
 import { useSavedQueriesStore } from "@/lib/saved-queries";
 import { savedQueryConnectionNames, savedQueryOriginInfo } from "@/lib/saved-query-origin";
 import { type Tab, useTableTabs } from "@/lib/table-tabs";
@@ -37,7 +38,7 @@ export function SavedQueriesList() {
   }
 
   return (
-    <SidebarWindow count={queries.length}>
+    <SidebarWindow count={queries.length} label={(index) => queries[index].name}>
       {(index) => {
         const query = queries[index];
         const existingTab = open.has(query.id);
@@ -45,12 +46,12 @@ export function SavedQueriesList() {
           <SidebarMenuItem key={query.id}>
             <SidebarMenuButton
               isActive={existingTab}
-              onClick={() => {
+              {...onPress(() => {
                 if (!existingTab) {
                   openSavedQueryTab({ id: query.id, title: query.name, sql: query.sql });
                 }
                 navigate({ to: "/query/$id", params: { id: query.id } });
-              }}
+              })}
             >
               <FileCodeIcon className="text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate">{query.name}</span>
