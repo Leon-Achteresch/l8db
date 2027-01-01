@@ -1,11 +1,12 @@
 import { Columns2Icon, FilterIcon } from "lucide-react";
-import { lazy, Suspense, useDeferredValue, useMemo, useState } from "react";
+import { Suspense, useDeferredValue, useMemo, useState } from "react";
 import { SidebarSearchInput } from "@/components/sidebar-search-input";
 import { Button } from "@/components/ui/button";
 import { Toggle } from "@/components/ui/toggle";
 import { usePackageFilter } from "@/features/sidebar/sidebar-package-list/use-package-filter";
 import { useActiveCapabilities } from "@/lib/db-selection";
 import { INVALID_GROUP_TYPES } from "@/lib/invalid-objects";
+import { lazy } from "@/lib/lazy";
 import { compileSearchPatterns, searchMatcher } from "@/lib/regex-search";
 import { useRegexEnabled, useRegexSearchPrefs } from "@/lib/regex-search-prefs";
 import { useSettingsStore } from "@/lib/settings";

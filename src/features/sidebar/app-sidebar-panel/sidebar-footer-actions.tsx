@@ -71,7 +71,7 @@ export function SidebarFooterActions({ caps }: SidebarFooterActionsProps) {
   const [first, ...more] = actions;
 
   return (
-    <div className="flex shrink-0 items-center gap-1 border-t px-2 py-1.5">
+    <div data-startup="" className="flex shrink-0 items-center gap-1 border-t px-2 py-1.5">
       <Button
         asChild
         variant="ghost"

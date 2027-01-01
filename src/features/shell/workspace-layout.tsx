@@ -7,8 +7,8 @@ import {
 } from "@dnd-kit/dom";
 import { DragDropProvider, PointerSensor } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
-import { useNavigate } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useRef, useSyncExternalStore } from "react";
+import { useNavigate, useRouter } from "@tanstack/react-router";
+import { Suspense, useEffect, useRef, useSyncExternalStore } from "react";
 import { ChangeSurface } from "@/components/motion/change-surface";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { DeferredOutlet } from "@/features/shell/deferred-outlet";
@@ -19,9 +19,11 @@ import { TableTabs } from "@/features/shell/table-tabs";
 import { WorkspacePendingView } from "@/features/shell/workspace-pending-view";
 import { isEasyModeTabVisible } from "@/lib/easy-mode";
 import { useFkDrawerStack } from "@/lib/fk-drawer-stack";
+import { useDebounced } from "@/lib/hooks/use-debounced";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { useRouterSelect } from "@/lib/hooks/use-router-select";
 import { useWriteModeExpiry } from "@/lib/hooks/use-write-mode-expiry";
+import { lazy } from "@/lib/lazy";
 import { usePaneSourceKey } from "@/lib/master-detail";
 import { useSettingsStore } from "@/lib/settings";
 import {
@@ -47,8 +49,9 @@ import { useActiveWorkspaceTab } from "@/lib/use-active-workspace-tab";
 import { useTabContentFocus } from "@/lib/use-tab-content-focus";
 import { popoutTabKey } from "@/lib/window-role";
 
-const SplitWorkspace = lazy(() =>
-  import("./split-workspace").then(({ SplitWorkspace }) => ({ default: SplitWorkspace })),
+const SplitWorkspace = lazy(
+  () => import("./split-workspace").then(({ SplitWorkspace }) => ({ default: SplitWorkspace })),
+  <WorkspacePendingView label="Geteilte Ansicht" />,
 );
 
 const FkDrawerStack = lazy(() =>
@@ -114,6 +117,8 @@ const plugins = defaultPreset.plugins
   .filter((plugin) => plugin !== AutoScroller)
   .map((plugin) => (plugin === Feedback ? Feedback.configure({ dropAnimation: null }) : plugin));
 
+const tableTabs = <TableTabs />;
+
 export function WorkspaceLayout() {
   const { ref: motionRef } = useNewFeatureVisibility<HTMLDivElement>("workspace.motion");
   const pathname = useRouterSelect((state) => state.location.pathname);
@@ -129,7 +134,9 @@ export function WorkspaceLayout() {
   const activeTab = useActiveWorkspaceTab();
   const pendingTab = useActiveWorkspaceTab(true);
   const switchingTab = pendingTab && (!activeTab || tabKey(pendingTab) !== tabKey(activeTab));
+  const slowSwitch = useDebounced(Boolean(switchingTab), 150);
   const navigate = useNavigate();
+  const router = useRouter();
   const split = useSplitView((state) => state.panes.length > 1);
   const routeKey = activeTab ? tabKey(activeTab) : "";
   const shown = useSplitShown(routeKey || null);
@@ -144,6 +151,11 @@ export function WorkspaceLayout() {
   const selectionKey = usePaneSourceKey(routeKey || null);
   const previousKey = useRef("");
   const dropped = useRef(false);
+  const beforePress = useRef<{
+    route: string;
+    href: string;
+    split: Pick<ReturnType<typeof useSplitView.getState>, "panes" | "focusedPane" | "away">;
+  } | null>(null);
   const previewFrame = useRef<number | null>(null);
   const pendingPreview = useRef<{ operation: Operation; to?: { x: number; y: number } } | null>(
     null,
@@ -202,9 +214,16 @@ export function WorkspaceLayout() {
     <DragDropProvider
       sensors={sensors}
       plugins={plugins}
-      onDragStart={() => {
+      onDragStart={({ operation }) => {
         dropped.current = false;
         cancelScheduledPreview();
+        const key = tabDragData(operation.source?.data)?.key;
+        const last = beforePress.current;
+        if (!key || !last || last.route === key) return;
+        const tab = useTableTabs.getState().tabs.find((entry) => tabKey(entry) === last.route);
+        useSplitView.setState(last.split);
+        if (tab) navigateToTab(navigate, tab);
+        else void navigate({ href: last.href });
       }}
       onDragOver={(event) => {
         if (dropped.current) event.preventDefault();
@@ -258,14 +277,23 @@ export function WorkspaceLayout() {
           <SqlIntellisenseSync />
         </Suspense>
       )}
-      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <div
+        onPointerDownCapture={() => {
+          const { panes, focusedPane, away } = useSplitView.getState();
+          const route = pendingTab ? tabKey(pendingTab) : routeKey;
+          const { href } = router.state.location;
+          beforePress.current = { route, href, split: { panes, focusedPane, away } };
+        }}
+        className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+      >
         {popoutTabKey === null && (
           <header
+            data-startup=""
             data-focus-region="tabs"
             className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border/70 bg-primary/[0.035] px-1.5"
           >
             <SidebarTrigger className="size-7 rounded-full" />
-            <TableTabs />
+            {tableTabs}
           </header>
         )}
         <div
@@ -275,12 +303,10 @@ export function WorkspaceLayout() {
           <div
             data-focus-region="content"
             inert={Boolean(switchingTab)}
-            className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+            className="absolute inset-0 flex flex-col overflow-hidden"
           >
             {splitActive ? (
-              <Suspense fallback={<WorkspacePendingView label="Geteilte Ansicht" />}>
-                <SplitWorkspace />
-              </Suspense>
+              <SplitWorkspace />
             ) : poppedOut && activeTab ? (
               <PoppedOutTabView tab={activeTab} />
             ) : (
@@ -301,7 +327,7 @@ export function WorkspaceLayout() {
               </>
             )}
           </div>
-          {switchingTab && <WorkspacePendingView label={tabLabel(pendingTab)} />}
+          {switchingTab && slowSwitch && <WorkspacePendingView label={tabLabel(pendingTab)} />}
           {fkDrawerUsed.current && (
             <Suspense fallback={null}>
               <FkDrawerStack />

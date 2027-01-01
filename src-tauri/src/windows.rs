@@ -26,6 +26,8 @@ pub const MAIN_LABEL: &str = "main";
 const TAB_PREFIX: &str = "tab-";
 const TAB_WINDOWS_EVENT: &str = "tab-windows";
 const TAB_WINDOW_SIZE: (f64, f64) = (1040.0, 720.0);
+#[cfg(target_os = "macos")]
+const QUIT_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(
@@ -215,13 +217,13 @@ pub fn connection_url(id: &str) -> String {
     format!("/?connection={encoded}")
 }
 
-fn focus<R: Runtime>(window: &WebviewWindow<R>) {
+pub fn focus<R: Runtime>(window: &WebviewWindow<R>) {
     let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();
 }
 
-fn focused_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
+pub fn focused_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
     app.webview_windows()
         .into_values()
         .find(|window| window.is_focused().unwrap_or(false))
@@ -252,17 +254,8 @@ pub fn main_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
     if !recreate_main(existing.is_some(), app.webview_windows().len()) {
         return existing;
     }
-    let mut config = app
-        .config()
-        .app
-        .windows
-        .iter()
-        .find(|config| config.label == MAIN_LABEL)
-        .or_else(|| app.config().app.windows.first())
-        .cloned()
-        .unwrap_or_default();
-    config.label = MAIN_LABEL.to_string();
-    match WebviewWindowBuilder::from_config(app, &config).and_then(|builder| builder.build()) {
+    let config = crate::startup::main_config(app);
+    match crate::startup::build_main(app, &config, None) {
         Ok(window) => Some(window),
         Err(error) => {
             log::error!("main window failed: {error}");
@@ -350,13 +343,11 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
     let Some(window) = target_window(app) else {
         return;
     };
-    let action = match id.strip_prefix(DOCK_PREFIX) {
-        Some(action) => {
-            focus(&window);
-            action
-        }
-        None => id,
-    };
+    let from_dock = id.strip_prefix(DOCK_PREFIX);
+    if from_dock.is_some() || !window.is_visible().unwrap_or(true) {
+        focus(&window);
+    }
+    let action = from_dock.unwrap_or(id);
     let _ = app.emit_to(window.label(), "menu-action", action);
 }
 
@@ -508,7 +499,10 @@ pub fn connection_in_other_window(
 #[tauri::command]
 pub fn set_dock_recents(app: AppHandle, recents: Vec<DockEntry>) {
     #[cfg(target_os = "macos")]
-    let _ = app.run_on_main_thread(move || dock::rebuild(&recents));
+    let _ = app.run_on_main_thread(move || {
+        dock::rebuild(&recents);
+        crate::app_menu::set_recents(&dock::recent_items(&recents));
+    });
     #[cfg(windows)]
     let _ = app.run_on_main_thread(move || jump_list::rebuild(&recents));
     #[cfg(not(any(target_os = "macos", windows)))]
@@ -517,6 +511,9 @@ pub fn set_dock_recents(app: AppHandle, recents: Vec<DockEntry>) {
 
 pub fn request_quit<R: Runtime>(app: &AppHandle<R>) -> bool {
     let windows = app.webview_windows();
+    if windows.contains_key(MAIN_LABEL) {
+        crate::startup::quit_requested();
+    }
     for window in windows.values() {
         if let Err(error) = window.close() {
             log::error!("closing {} for quit failed: {error}", window.label());
@@ -525,11 +522,22 @@ pub fn request_quit<R: Runtime>(app: &AppHandle<R>) -> bool {
     windows.is_empty()
 }
 
+#[cfg(target_os = "macos")]
+pub use dock::answer_quit;
+
 pub fn install_quick_menu<R: Runtime>(app: &AppHandle<R>) {
     #[cfg(target_os = "macos")]
     {
         let app = app.clone();
-        dock::install(Box::new(move || request_quit(&app)));
+        dock::install(Box::new(move || {
+            let app = app.clone();
+            let quit = request_quit(&app);
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(QUIT_LIMIT).await;
+                app.run_on_main_thread(dock::give_up)
+            });
+            quit
+        }));
         dock::rebuild(&[]);
     }
     #[cfg(not(target_os = "macos"))]
@@ -538,18 +546,20 @@ pub fn install_quick_menu<R: Runtime>(app: &AppHandle<R>) {
 
 #[cfg(target_os = "macos")]
 mod dock {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::ffi::c_void;
     use std::sync::OnceLock;
+    use std::time::Instant;
 
     use muda::{ContextMenu, Menu, MenuItem, PredefinedMenuItem};
     use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
     use objc2::{class, msg_send, sel};
 
-    use super::{DockEntry, DOCK_CONNECTION_PREFIX, QUICK_ACTIONS, RECENTS_TITLE};
+    use super::{DockEntry, DOCK_CONNECTION_PREFIX, QUICK_ACTIONS, QUIT_LIMIT, RECENTS_TITLE};
 
     thread_local! {
         static MENU: RefCell<Option<Menu>> = const { RefCell::new(None) };
+        pub(super) static WAITING: Cell<Option<Instant>> = const { Cell::new(None) };
     }
 
     type QuitRequest = Box<dyn Fn() -> bool + Send + Sync>;
@@ -558,14 +568,54 @@ mod dock {
 
     const TERMINATE_CANCEL: usize = 0;
     const TERMINATE_NOW: usize = 1;
+    const TERMINATE_LATER: usize = 2;
+
+    fn session_ends() -> bool {
+        // SAFETY: AppKit asks on the main thread; the event and its descriptor are live or null
+        unsafe {
+            let manager: *mut AnyObject =
+                msg_send![class!(NSAppleEventManager), sharedAppleEventManager];
+            let event: *mut AnyObject = msg_send![manager, currentAppleEvent];
+            event.as_ref().is_some_and(|event| {
+                let reason: *mut AnyObject = msg_send![
+                    event,
+                    attributeDescriptorForKeyword: u32::from_be_bytes(*b"why?")
+                ];
+                !reason.is_null()
+            })
+        }
+    }
+
+    pub fn answer_quit(quit: bool) {
+        if WAITING.take().is_some() {
+            // SAFETY: runs on the main thread and answers the one open applicationShouldTerminate:
+            unsafe {
+                let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+                let _: () = msg_send![app, replyToApplicationShouldTerminate: quit];
+            }
+        }
+    }
+
+    pub fn give_up() {
+        if WAITING
+            .get()
+            .is_some_and(|asked| asked.elapsed() >= QUIT_LIMIT)
+        {
+            answer_quit(false);
+        }
+    }
 
     extern "C-unwind" fn should_terminate(
         _this: &AnyObject,
         _cmd: Sel,
         _sender: &AnyObject,
     ) -> usize {
+        let asked = Instant::now();
         if QUIT.get().is_none_or(|request| request()) {
             TERMINATE_NOW
+        } else if session_ends() {
+            WAITING.set(Some(asked));
+            TERMINATE_LATER
         } else {
             TERMINATE_CANCEL
         }
@@ -610,6 +660,15 @@ mod dock {
         }
     }
 
+    pub fn recent_items(recents: &[DockEntry]) -> Vec<MenuItem> {
+        let title = (!recents.is_empty()).then(|| MenuItem::new(RECENTS_TITLE, false, None));
+        let entries = recents.iter().map(|entry| {
+            let id = format!("{DOCK_CONNECTION_PREFIX}{}", entry.id);
+            MenuItem::with_id(id, entry.name.replace('&', "&&"), true, None)
+        });
+        title.into_iter().chain(entries).collect()
+    }
+
     pub fn rebuild(recents: &[DockEntry]) {
         let menu = Menu::new();
         for (id, label) in QUICK_ACTIONS {
@@ -617,14 +676,8 @@ mod dock {
         }
         if !recents.is_empty() {
             let _ = menu.append(&PredefinedMenuItem::separator());
-            let _ = menu.append(&MenuItem::new(RECENTS_TITLE, false, None));
-            for entry in recents {
-                let _ = menu.append(&MenuItem::with_id(
-                    format!("{DOCK_CONNECTION_PREFIX}{}", entry.id),
-                    entry.name.replace('&', "&&"),
-                    true,
-                    None,
-                ));
+            for item in recent_items(recents) {
+                let _ = menu.append(&item);
             }
         }
         MENU.set(Some(menu));
@@ -753,6 +806,15 @@ mod tests {
         assert!(recreate_main(false, 3));
         assert!(!recreate_main(true, 2));
         assert!(!recreate_main(false, 0));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_earlier_quit_request_does_not_answer_a_later_one() {
+        let asked = std::time::Instant::now();
+        dock::WAITING.set(Some(asked));
+        dock::give_up();
+        assert_eq!(dock::WAITING.take(), Some(asked));
     }
 
     #[test]

@@ -22,7 +22,11 @@ export function HomeActions({ editing, onEdit }: { editing: boolean; onEdit: () 
   }
 
   return (
-    <div className="flex shrink-0 items-center gap-0.5" data-tour="dashboard-actions">
+    <div
+      data-startup=""
+      className="flex shrink-0 items-center gap-0.5"
+      data-tour="dashboard-actions"
+    >
       <DisconnectButton
         variant="ghost"
         size="icon-sm"

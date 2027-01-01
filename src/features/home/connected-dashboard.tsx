@@ -21,7 +21,11 @@ export function ConnectedDashboard({ connection }: { connection: SavedConnection
   }
 
   return (
-    <main className="workspace-canvas relative flex-1 overflow-auto" data-tour="dashboard">
+    <main
+      data-startup="box"
+      className="workspace-canvas relative flex-1 overflow-auto"
+      data-tour="dashboard"
+    >
       <motion.div
         initial={reduce ? false : { opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}

@@ -38,6 +38,7 @@ import { formatMenuShortcut, MENU_KEYS, menuKeyHandler } from "@/lib/hotkeys";
 import { appear } from "@/lib/motion-presets";
 import { MATVIEW_TYPES } from "@/lib/object-times";
 import { usePaneTabTarget } from "@/lib/pane-tab-target";
+import { onPress } from "@/lib/press";
 import { effectiveConnectionString } from "@/lib/ssh";
 
 export function SidebarMatviewList({
@@ -113,7 +114,10 @@ export function SidebarMatviewList({
           </motion.p>
         )}
       </AnimatePresence>
-      <SidebarWindow count={items?.length ?? 0}>
+      <SidebarWindow
+        count={items?.length ?? 0}
+        label={(index) => (items ? `${items[index].schema}.${items[index].name}` : "")}
+      >
         {(index) => {
           const item = items![index];
           const isActive = Boolean(
@@ -135,7 +139,7 @@ export function SidebarMatviewList({
                   asChild
                   onKeyDown={menuKeyHandler(copyNameActions(item.name, qualifiedName))}
                 >
-                  <SidebarMenuButton isActive={isActive} onClick={open}>
+                  <SidebarMenuButton isActive={isActive} {...onPress(open)}>
                     <LayersIcon className="text-muted-foreground" />
                     <span className="truncate">
                       {item.schema}.{item.name}

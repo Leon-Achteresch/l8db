@@ -1,5 +1,6 @@
 import { BracesIcon } from "lucide-react";
 import { SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem } from "@/components/ui/sidebar";
+import { onPress } from "@/lib/press";
 import { usePackageNavigate } from "./use-package-navigate";
 
 export function PackageMatchingMembers({
@@ -16,13 +17,11 @@ export function PackageMatchingMembers({
     <SidebarMenuSub>
       {members.map((member) => (
         <SidebarMenuSubItem key={member}>
-          <SidebarMenuSubButton
-            size="sm"
-            className="cursor-pointer"
-            onClick={() => go("body", member)}
-          >
-            <BracesIcon className="text-muted-foreground" />
-            <span className="truncate">{member}</span>
+          <SidebarMenuSubButton size="sm" asChild {...onPress(() => go("body", member))}>
+            <button type="button" className="w-full cursor-pointer">
+              <BracesIcon className="text-muted-foreground" />
+              <span className="truncate">{member}</span>
+            </button>
           </SidebarMenuSubButton>
         </SidebarMenuSubItem>
       ))}

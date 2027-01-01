@@ -8,7 +8,10 @@ import "@/lib/result-toast";
 const OFFSET = { top: "calc(var(--app-header-height) + 24px)", bottom: "40px" };
 const MAX_TOASTS = 5;
 
-const WIDTH = { "--width": "min(380px, calc(100vw - 32px))" } as CSSProperties;
+const TOASTER_STYLE = {
+  "--width": "min(380px, calc(100vw - 32px))",
+  pointerEvents: "auto",
+} as CSSProperties;
 
 function dismissOnClick(event: MouseEvent<HTMLDivElement>) {
   if (event.defaultPrevented || !(event.target instanceof Element)) return;
@@ -50,7 +53,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
         <Sonner
           theme={theme as ToasterProps["theme"]}
           className="l8-toaster"
-          style={WIDTH}
+          style={TOASTER_STYLE}
           position="top-center"
           duration={3000}
           closeButton

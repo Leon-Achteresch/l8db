@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { watchQuiet } from "@/lib/blog-suggestions/quiet";
 import { FEATURE_CATALOG, featureAvailable } from "@/lib/discovery/catalog";
 import { requestSurface } from "@/lib/discovery/coordinator";
@@ -8,6 +8,7 @@ import {
   SPOTLIGHT_SURFACE_ID,
   useSpotlightStore,
 } from "@/lib/discovery/spotlight/store";
+import { lazy } from "@/lib/lazy";
 import { useSettingsStore } from "@/lib/settings";
 import { getAppVersion } from "@/lib/updater";
 

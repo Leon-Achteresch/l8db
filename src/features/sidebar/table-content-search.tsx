@@ -10,6 +10,8 @@ import { cancelExecution } from "@/lib/db/core";
 import { countTableRowsCapped } from "@/lib/db/rows";
 import type { RowCount } from "@/lib/db/types";
 import { useActiveDatabase } from "@/lib/db-selection";
+import { rowListKeyDown } from "@/lib/keyboard-nav";
+import { onPress } from "@/lib/press";
 import { useColumnsQuery, useTablesQuery, useViewsQuery } from "@/lib/queries";
 import { shortRowCount } from "@/lib/row-count";
 import { compileContentFilter } from "@/lib/sql-filter";
@@ -211,7 +213,7 @@ export function TableContentSearch({ onClose }: { onClose: () => void }) {
         </span>
       </div>
       <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:!block">
-        <div className="py-1">
+        <div role="group" className="py-1" onKeyDown={rowListKeyDown}>
           {list.length === 0 ? (
             <p className="px-3 py-4 text-center text-xs text-muted-foreground">Keine Treffer</p>
           ) : (
@@ -219,7 +221,8 @@ export function TableContentSearch({ onClose }: { onClose: () => void }) {
               <button
                 key={`${hit.type}:${hit.schema}.${hit.name}`}
                 type="button"
-                onClick={() => open(hit)}
+                tabIndex={0}
+                {...onPress(() => open(hit))}
                 className={cn(
                   "flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors hover:bg-muted/80",
                   hit.error && "text-destructive",

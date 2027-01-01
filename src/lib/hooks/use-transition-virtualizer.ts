@@ -4,7 +4,6 @@ import {
   observeElementRect,
   type PartialKeys,
   useVirtualizer,
-  type VirtualItem,
   Virtualizer,
   type VirtualizerOptions,
 } from "@tanstack/react-virtual";
@@ -12,6 +11,18 @@ import { startTransition, useEffect, useLayoutEffect, useReducer, useRef, useSta
 import { IS_CHROMIUM } from "@/lib/platform";
 
 const useIsomorphicLayoutEffect = typeof document === "undefined" ? useEffect : useLayoutEffect;
+
+function virtualizerSnapshot<TScrollElement extends Element, TItemElement extends Element>(
+  instance: Virtualizer<TScrollElement, TItemElement>,
+) {
+  return {
+    items: instance.getVirtualItems(),
+    width: instance.scrollRect?.width,
+    height: instance.scrollRect?.height,
+    totalSize: instance.getTotalSize(),
+    isScrolling: instance.isScrolling,
+  };
+}
 
 function flushLayout(element: Element | null) {
   element?.getBoundingClientRect();
@@ -27,13 +38,8 @@ export function useTransitionVirtualizer<
   > & { useFlushSync?: boolean },
 ): Virtualizer<TScrollElement, TItemElement> {
   const rerender = useReducer((value: number) => value + 1, 0)[1];
-  const snapshot = useRef<{
-    items: VirtualItem[];
-    width: number | undefined;
-    height: number | undefined;
-    totalSize: number;
-    isScrolling: boolean;
-  } | null>(null);
+  const snapshot = useRef<ReturnType<typeof virtualizerSnapshot> | null>(null);
+  const inLayout = useRef(false);
   const resolvedOptions: VirtualizerOptions<TScrollElement, TItemElement> = {
     observeElementRect,
     observeElementOffset,
@@ -41,13 +47,7 @@ export function useTransitionVirtualizer<
     ...options,
     onChange: (instance, sync) => {
       options.onChange?.(instance, sync);
-      const next = {
-        items: instance.getVirtualItems(),
-        width: instance.scrollRect?.width,
-        height: instance.scrollRect?.height,
-        totalSize: instance.getTotalSize(),
-        isScrolling: instance.isScrolling,
-      };
+      const next = virtualizerSnapshot(instance);
       const previous = snapshot.current;
       if (
         previous?.items === next.items &&
@@ -58,7 +58,8 @@ export function useTransitionVirtualizer<
       )
         return;
       snapshot.current = next;
-      startTransition(rerender);
+      if (inLayout.current) rerender();
+      else startTransition(rerender);
     },
   };
   const [instance] = useState(() => new Virtualizer<TScrollElement, TItemElement>(resolvedOptions));
@@ -66,7 +67,10 @@ export function useTransitionVirtualizer<
   useIsomorphicLayoutEffect(() => instance._didMount(), []);
   const committed = useRef(snapshot.current);
   useIsomorphicLayoutEffect(() => {
+    snapshot.current ??= virtualizerSnapshot(instance);
+    inLayout.current = true;
     instance._willUpdate();
+    inLayout.current = false;
     if (committed.current === snapshot.current) return;
     committed.current = snapshot.current;
     flushLayout(instance.scrollElement);

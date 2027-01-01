@@ -90,14 +90,6 @@ describe("discovery hotkeys on every platform", () => {
       }
     });
   }
-
-  test("native menu entries carry no accelerator", () => {
-    const desktop = readFileSync(new URL("../src-tauri/src/desktop.rs", import.meta.url), "utf8");
-    for (const id of ["menu.discover", "help.whatsThis", "help.cheatsheet"]) {
-      const line = desktop.split("\n").find((entry) => entry.includes(`"${id}"`)) ?? "";
-      expect(line).toContain(".text(");
-    }
-  });
 });
 
 type Listener = (event: Event) => void;

@@ -6,7 +6,7 @@ import {
   queryTabBookmarkSlots,
   queryTabBookmarks,
 } from "./query-tabs";
-import type { QueryTab, TabsGet, TabsSet, TabsState } from "./types";
+import type { QueryTab, Tab, TabsGet, TabsSet, TabsState } from "./types";
 
 export function createQueryActions(
   set: TabsSet,
@@ -28,24 +28,22 @@ export function createQueryActions(
   return {
     updateQuerySql: (id, sql) =>
       set((state) => {
-        const tabs = state.tabs;
-        let index = -1;
-        for (let i = 0; i < tabs.length; i++) {
-          const entry = tabs[i];
-          if (entry.kind === "query" && entry.id === id) {
-            index = i;
-            break;
-          }
+        const edit = (tabs: Tab[]) => {
+          const tab = tabs.find((entry) => entry.kind === "query" && entry.id === id) as
+            | QueryTab
+            | undefined;
+          if (!tab) return tabs;
+          const patch = tab.lastExecutedSql === undefined ? { lastExecutedSql: tab.sql } : {};
+          return patchQueryTab(tabs, id, { ...patch, sql });
+        };
+        const tabs = edit(state.tabs);
+        if (tabs !== state.tabs) return storeFor(tabs, state);
+        for (const [key, list] of Object.entries(state.tabsByConnection)) {
+          const next = edit(list);
+          if (next !== list)
+            return { tabsByConnection: { ...state.tabsByConnection, [key]: next } };
         }
-        if (index === -1) return state;
-        const tab = tabs[index] as QueryTab;
-        const updated: QueryTab =
-          tab.lastExecutedSql === undefined
-            ? { ...tab, sql, lastExecutedSql: tab.sql }
-            : { ...tab, sql };
-        const next = tabs.slice();
-        next[index] = updated;
-        return storeFor(next, state);
+        return state;
       }),
 
     markQueryTabExecuted: (id, sql) =>

@@ -226,6 +226,7 @@ export function QueryView({ tabId }: QueryViewProps) {
   };
 
   const hasSelection = cursor.selectedSql.trim().length > 0;
+  const canRun = connection !== null && Boolean(sql.trim()) && !exec.isRunning;
 
   const explain = useExplainPlan({
     sql,
@@ -255,6 +256,14 @@ export function QueryView({ tabId }: QueryViewProps) {
     handleExplain: showPlan,
     toggleHistory,
     openCsvExport: exportState.openCsvExport,
+    possible: {
+      run: canRun,
+      runSelection: canRun && hasSelection,
+      check: canRun && !exec.isChecking,
+      explain: Boolean(sql.trim()),
+      bookmarks: bookmarks.normalizedBookmarks.length > 0,
+      export: exec.result !== null,
+    },
   });
 
   useAutoAssessment({

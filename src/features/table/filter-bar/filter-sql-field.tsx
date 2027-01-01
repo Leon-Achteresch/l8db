@@ -1,14 +1,16 @@
 import { Maximize2Icon, PlayIcon } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
+import { lazy } from "@/lib/lazy";
 import { IS_MAC } from "@/lib/platform";
 import { FilterGroupingPreview } from "./filter-grouping-preview";
 
-const SqlEditor = lazy(() =>
-  import("@/features/table/sql-editor").then((module) => ({ default: module.SqlEditor })),
+const SqlEditor = lazy(
+  () => import("@/features/table/sql-editor").then((module) => ({ default: module.SqlEditor })),
+  <div className="h-7" />,
 );
 
 export function FilterSqlField({
@@ -72,24 +74,22 @@ export function FilterSqlField({
           className="h-7 min-w-0 flex-1 bg-transparent px-1 font-mono text-xs outline-none placeholder:text-muted-foreground"
         />
       ) : (
-        <Suspense fallback={<div className="h-7 min-w-0 flex-1" />}>
-          <div className="min-w-0 flex-1" data-filter-sql>
-            <SqlEditor
-              singleLine
-              value={value}
-              onChange={(next) => {
-                onChange(next);
-                if (next.includes("\n")) setExpanded(true);
-              }}
-              onSubmit={onSubmit}
-              onModSubmit={onAi}
-              onTab={onTab ? (shift) => !shift && onTab() : undefined}
-              columns={columns}
-              placeholder={placeholder}
-              className="h-7 rounded-none border-0 bg-transparent py-0 shadow-none focus-within:after:ring-0 dark:bg-transparent"
-            />
-          </div>
-        </Suspense>
+        <div className="min-w-0 flex-1" data-filter-sql>
+          <SqlEditor
+            singleLine
+            value={value}
+            onChange={(next) => {
+              onChange(next);
+              if (next.includes("\n")) setExpanded(true);
+            }}
+            onSubmit={onSubmit}
+            onModSubmit={onAi}
+            onTab={onTab ? (shift) => !shift && onTab() : undefined}
+            columns={columns}
+            placeholder={placeholder}
+            className="h-7 rounded-none border-0 bg-transparent py-0 shadow-none focus-within:after:ring-0 dark:bg-transparent"
+          />
+        </div>
       )}
       {dirty && !multiline ? (
         <span className="hidden shrink-0 items-center gap-1 text-[11px] text-muted-foreground sm:flex">
@@ -129,17 +129,15 @@ export function FilterSqlField({
               className="h-40 font-mono text-xs"
             />
           ) : (
-            <Suspense fallback={<div className="h-40" role="status" />}>
-              <SqlEditor
-                value={value}
-                onChange={onChange}
-                onSubmit={submitExpanded}
-                columns={columns}
-                placeholder={placeholder}
-                autoFocus
-                className="h-40"
-              />
-            </Suspense>
+            <SqlEditor
+              value={value}
+              onChange={onChange}
+              onSubmit={submitExpanded}
+              columns={columns}
+              placeholder={placeholder}
+              autoFocus
+              className="h-40"
+            />
           )}
           <div className="flex items-center justify-end gap-2 text-xs text-muted-foreground">
             <span className="flex items-center gap-1">

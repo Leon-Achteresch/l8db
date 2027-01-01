@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { XIcon } from "lucide-react";
-import { Activity, lazy, Suspense, useCallback, useEffect, useId, useMemo, useState } from "react";
+import { Activity, Suspense, useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useStore } from "zustand";
 import { Button } from "@/components/ui/button";
 import { afterPaint } from "@/lib/after-paint";
@@ -36,7 +36,9 @@ import {
   widgetsOnPage,
 } from "@/lib/dashboards";
 import { useDbSelectionStore } from "@/lib/db-selection";
+import { lazy } from "@/lib/lazy";
 import { useHasNewFeatures } from "@/lib/new-features";
+import { behindModal } from "@/lib/open-layers";
 import { cn } from "@/lib/utils";
 import { type ChartDraft, preferredChart } from "./chart-draft";
 import { ChartLibraryDrawer } from "./chart-library-drawer";
@@ -120,6 +122,7 @@ export function DashboardEditor({
   useEffect(() => {
     const recover = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.code !== "KeyD") return;
+      if (behindModal()) return;
       event.preventDefault();
       setDesignSuspended(true);
       setDesignDraft((draft) => draft ?? { ...(dashboard.design ?? DEFAULT_DASHBOARD_DESIGN) });

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import {
   CHEATSHEET_COMMAND,
   dialogOpen,
@@ -8,6 +8,8 @@ import {
 import { onHotkeyAction } from "@/lib/hotkeys/actions";
 import { detectHotkeyPlatform } from "@/lib/hotkeys/display";
 import { resolveHotkey } from "@/lib/hotkeys/use-hotkeys-store";
+import { lazy } from "@/lib/lazy";
+import { behindModal } from "@/lib/open-layers";
 
 const CheatsheetDialog = lazy(() =>
   import("./cheatsheet-dialog").then((module) => ({ default: module.CheatsheetDialog })),
@@ -27,7 +29,7 @@ export function CheatsheetHost() {
       if (event.defaultPrevented || event.repeat || event.isComposing) return;
       if (!matchesCheatsheetKey(event, resolveHotkey(CHEATSHEET_COMMAND), platform)) return;
       if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) return;
-      if (dialogOpen()) return;
+      if (dialogOpen() || behindModal()) return;
       event.preventDefault();
       show();
     };

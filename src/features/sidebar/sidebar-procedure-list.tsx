@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { SquareFunctionIcon } from "lucide-react";
-import { lazy, Suspense, useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { CopyAsMenu } from "@/components/copy-as-menu";
 import { ObjectTimesMenuFooter } from "@/components/object-times-menu-footer";
 import { ToolsMenu } from "@/components/tools-menu";
@@ -15,6 +15,7 @@ import {
 import { SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
 import { useCompileObject } from "@/features/functions/use-compile-object";
+import { lazy } from "@/lib/lazy";
 
 const CopyToSchemaDialog = lazy(() =>
   import("@/features/schema-copy/copy-to-schema-dialog").then((m) => ({
@@ -34,6 +35,7 @@ import { buildInvalidSet, isProcedureInvalid } from "@/lib/invalid-objects";
 import { middleClick } from "@/lib/middle-click";
 import { PROCEDURE_TYPES } from "@/lib/object-times";
 import { usePaneTabTarget } from "@/lib/pane-tab-target";
+import { onPress } from "@/lib/press";
 import { useInvalidObjectsQuery } from "@/lib/queries";
 import { useTableTabs } from "@/lib/table-tabs";
 
@@ -98,7 +100,7 @@ export function SidebarProcedureList({
           <CopyToSchemaDialog target={copyTarget} onClose={() => setCopyTarget(null)} />
         </Suspense>
       )}
-      <SidebarWindow count={items.length}>
+      <SidebarWindow count={items.length} label={(index) => items[index].name}>
         {(index) => {
           const item = items[index];
           const qualifiedName = `${item.schema}.${item.name}`;
@@ -110,7 +112,7 @@ export function SidebarProcedureList({
                   onKeyDown={menuKeyHandler(copyNameActions(item.name, qualifiedName))}
                 >
                   <SidebarMenuButton
-                    onClick={() => open(item)}
+                    {...onPress(() => open(item))}
                     {...middleClick(
                       target
                         ? undefined

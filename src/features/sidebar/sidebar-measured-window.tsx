@@ -1,9 +1,12 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { SidebarMenu } from "@/components/ui/sidebar";
+import { STICKY_TOP, useRowFocus } from "@/lib/hooks/use-row-focus";
+import { cn } from "@/lib/utils";
 
 export function SidebarMeasuredWindow({
   count,
+  label,
   pitch,
   initialOffset,
   estimateSize,
@@ -12,6 +15,7 @@ export function SidebarMeasuredWindow({
   children,
 }: {
   count: number;
+  label: (index: number) => string;
   pitch: number;
   initialOffset: () => number;
   estimateSize: (index: number, rowSize: number) => number;
@@ -59,6 +63,7 @@ export function SidebarMeasuredWindow({
     gap: layout.gap,
     scrollMargin: layout.margin,
     initialOffset,
+    scrollPaddingStart: STICKY_TOP,
     overscan: 6,
     initialRect: { width: 0, height: 900 },
     useFlushSync: false,
@@ -80,10 +85,19 @@ export function SidebarMeasuredWindow({
 
   const first = items[0];
   const last = items[items.length - 1];
+  const focusRows = useRowFocus(listRef, {
+    first: first?.index ?? 0,
+    last: last ? last.index + 1 : 0,
+    count,
+    label,
+    reveal: (index) => virtualizer.scrollToIndex(index, { align: "auto" }),
+  });
   return (
     <SidebarMenu
       ref={listRef}
-      className={className}
+      tabIndex={-1}
+      {...focusRows}
+      className={cn("outline-none", className)}
       style={{
         paddingTop: first ? first.start - layout.margin : 0,
         paddingBottom: last

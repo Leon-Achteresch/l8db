@@ -1,7 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
 import {
   Fragment,
-  lazy,
   type ReactNode,
   Suspense,
   useCallback,
@@ -21,6 +20,7 @@ import { useConnectionsStore } from "@/lib/connections/store";
 import type { DatabaseKind, QueryResult } from "@/lib/db";
 import { type CopyFormat, serializeRows } from "@/lib/export";
 import { rowsContainingText } from "@/lib/grid-search";
+import { lazy } from "@/lib/lazy";
 import { appear } from "@/lib/motion-presets";
 import { useCapabilities } from "@/lib/providers";
 import { useQueryWorkspace } from "@/lib/query-workspace";

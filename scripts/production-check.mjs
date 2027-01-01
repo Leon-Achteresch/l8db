@@ -32,12 +32,14 @@ const bootScripts = [
     .replace(/\r\n?/g, "\n")
     .matchAll(/<script>([\s\S]*?)<\/script>/g),
 ];
-assert.equal(bootScripts.length, 1, "index.html must contain exactly one inline boot script");
-const bootHash = createHash("sha256").update(bootScripts[0][1]).digest("base64");
-assert(
-  csp["script-src"].split(/\s+/).includes(`'sha256-${bootHash}'`),
-  "Production CSP must allow the current boot script hash",
-);
+assert.equal(bootScripts.length, 3, "index.html must contain exactly three inline boot scripts");
+for (const [, source] of bootScripts) {
+  const hash = createHash("sha256").update(source).digest("base64");
+  assert(
+    csp["script-src"].split(/\s+/).includes(`'sha256-${hash}'`),
+    `Production CSP must allow the current boot script hash 'sha256-${hash}'`,
+  );
+}
 for (const policy of [csp, security.devCsp]) {
   assert.equal(
     policy["media-src"],

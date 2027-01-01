@@ -1,6 +1,7 @@
-import { lazy, memo } from "react";
+import { memo } from "react";
 import { PoppedOutTabView } from "@/features/shell/popped-out-tab-view";
 import { WorkbenchView } from "@/features/shell/workbench-view";
+import { lazy } from "@/lib/lazy";
 import { useTabPoppedOut } from "@/lib/tab-windows";
 import { type Tab, tabKey } from "@/lib/table-tabs";
 import { TOOL_TABS } from "@/lib/tool-tabs";

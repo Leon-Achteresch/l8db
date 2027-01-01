@@ -29,6 +29,7 @@ import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility"
 import { useRouterSelect } from "@/lib/hooks/use-router-select";
 import { useSearchOutcome } from "@/lib/hooks/use-search-outcome";
 import { useResolvedHotkey } from "@/lib/hotkeys";
+import { inFront } from "@/lib/open-layers";
 import { resolveSettingsTab, useSettingsViewState } from "@/lib/settings-view-state";
 import { cn } from "@/lib/utils";
 
@@ -149,7 +150,7 @@ export function SettingsView() {
       input?.focus();
       input?.select();
     },
-    { ignoreInputs: false },
+    { enabled: inFront, ignoreInputs: false },
   );
 
   const selectCategory = (tab: string) => {

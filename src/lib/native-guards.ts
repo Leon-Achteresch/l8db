@@ -13,10 +13,26 @@ export function isBlockedNativeShortcut(
   return mod && BLOCKED_MOD_KEYS.has(event.key.toLowerCase());
 }
 
+const EDITABLE =
+  "input, textarea, [contenteditable]:not([contenteditable='false']), .monaco-editor, .cm-editor";
+
+function selectsPage(event: KeyboardEvent) {
+  const mod = IS_MAC ? event.metaKey : event.ctrlKey;
+  if (!mod || event.altKey || event.shiftKey || event.key.toLowerCase() !== "a") return false;
+  return !(event.target instanceof Element && event.target.closest(EDITABLE));
+}
+
 export function installNativeGuards() {
   const onContextMenu = (event: MouseEvent) => event.preventDefault();
   const onKeyDown = (event: KeyboardEvent) => {
     if (isBlockedNativeShortcut(event)) event.preventDefault();
+  };
+  const onSelectAll = (event: KeyboardEvent) => {
+    if (!selectsPage(event)) return;
+    const last = (other: KeyboardEvent) => {
+      if (other === event) event.preventDefault();
+    };
+    window.addEventListener("keydown", last, { once: true });
   };
   const onMouseUp = (event: MouseEvent) => {
     if (event.button === 3 || event.button === 4) event.preventDefault();
@@ -39,6 +55,7 @@ export function installNativeGuards() {
 
   window.addEventListener("contextmenu", onContextMenu);
   window.addEventListener("keydown", onKeyDown);
+  window.addEventListener("keydown", onSelectAll, true);
   window.addEventListener("mouseup", onMouseUp, true);
   window.addEventListener("auxclick", onAuxClick, true);
   window.addEventListener("dragstart", onDragStart);
@@ -47,6 +64,7 @@ export function installNativeGuards() {
   return () => {
     window.removeEventListener("contextmenu", onContextMenu);
     window.removeEventListener("keydown", onKeyDown);
+    window.removeEventListener("keydown", onSelectAll, true);
     window.removeEventListener("mouseup", onMouseUp, true);
     window.removeEventListener("auxclick", onAuxClick, true);
     window.removeEventListener("dragstart", onDragStart);

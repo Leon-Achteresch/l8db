@@ -416,6 +416,12 @@
       "file": "src/process_stats.rs",
       "reason": "footprint reads smaps_rollup only inside sample(), which process_stats runs via spawn_blocking",
       "rule": "BLOCKING_IN_ASYNC_FILE"
+    },
+    {
+      "added_at": "2027-01-01T11:49:30Z",
+      "file": "src/startup.rs",
+      "reason": "std::fs only in sync helpers that run before the app loop, on the main thread for small state files or in spawn_blocking; sleeps run on their own threads",
+      "rule": "BLOCKING_IN_ASYNC_FILE"
     }
   ]
 }

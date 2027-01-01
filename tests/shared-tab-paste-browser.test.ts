@@ -100,6 +100,29 @@ test.skipIf(!ENABLED)(
   },
 );
 
+test.skipIf(!ENABLED || process.platform !== "darwin")(
+  "the link shortcut in a text field stays in the page, so the macOS menu bar does not run it",
+  async () => {
+    const { page, errors } = await open();
+    const before = await commands(page);
+    await page.evaluate(() => {
+      window.addEventListener(
+        "keydown",
+        (event) => setTimeout(() => Object.assign(window, { __kept: event.defaultPrevented })),
+        true,
+      );
+    });
+    for (const field of ["#field", "#editor"]) {
+      await page.locator(field).focus();
+      await page.keyboard.press("Meta+Shift+V");
+      expect(await page.evaluate(() => (window as { __kept?: boolean }).__kept)).toBe(true);
+    }
+    expect(await commands(page)).toEqual(before);
+    expect(errors).toEqual([]);
+    await page.close();
+  },
+);
+
 test.skipIf(!ENABLED)("a link pasted into the editor or grid is not intercepted", async () => {
   const { page } = await open();
   const text = await link(page);

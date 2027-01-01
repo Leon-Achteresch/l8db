@@ -12,6 +12,7 @@ import { CreatePrincipalDialog } from "@/features/users/principal-view/create-pr
 import type { PrincipalKind } from "@/lib/db/principals";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { usePaneTabTarget } from "@/lib/pane-tab-target";
+import { onPress } from "@/lib/press";
 import { usePrincipalsQuery } from "@/lib/queries";
 import { useTableTabs } from "@/lib/table-tabs";
 import { cn } from "@/lib/utils";
@@ -93,14 +94,14 @@ export function SidebarPrincipalList() {
       {items.length === 0 ? (
         <p className="py-1 text-sm text-muted-foreground">Keine Treffer.</p>
       ) : (
-        <SidebarWindow count={items.length}>
+        <SidebarWindow count={items.length} label={(index) => items[index].name}>
           {(index) => {
             const item = items[index];
             const profile = item.kind === "profile" || undefined;
             return (
               <SidebarMenuItem key={`${item.kind}:${item.name}`}>
                 <SidebarMenuButton
-                  onClick={() => {
+                  {...onPress(() => {
                     if (target) {
                       target.open({ kind: "role", name: item.name, profile });
                       return;
@@ -111,7 +112,7 @@ export function SidebarPrincipalList() {
                       params: { name: item.name },
                       search: { profile },
                     });
-                  }}
+                  })}
                 >
                   <Icon className="text-muted-foreground" />
                   <span className={cn("truncate", item.system && "text-muted-foreground")}>

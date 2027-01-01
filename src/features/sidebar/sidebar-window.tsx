@@ -1,6 +1,8 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { SidebarMenu } from "@/components/ui/sidebar";
 import { SidebarMeasuredWindow } from "@/features/sidebar/sidebar-measured-window";
+import { STICKY_TOP, useRowFocus } from "@/lib/hooks/use-row-focus";
+import { cn } from "@/lib/utils";
 
 const OVERSCAN = 26;
 const EDGE_MARGIN = 2;
@@ -9,11 +11,13 @@ const ESTIMATED_PITCH = 33;
 
 export function SidebarWindow({
   count,
+  label,
   measured,
   className,
   children,
 }: {
   count: number;
+  label: (index: number) => string;
   measured?: {
     estimateSize: (index: number, rowSize: number) => number;
     getItemKey: (index: number) => string;
@@ -96,10 +100,29 @@ export function SidebarWindow({
     };
   }, [windowed, isMeasured, count, update]);
 
+  const start = windowed ? Math.min(range.start, count) : 0;
+  const end = windowed ? Math.min(range.end, count) : count;
+  const reveal = (index: number) => {
+    const list = listRef.current;
+    const scroller = list?.closest<HTMLElement>("[data-slot=sidebar-content]");
+    if (!list || !scroller) return;
+    const top =
+      list.getBoundingClientRect().top -
+      scroller.getBoundingClientRect().top +
+      index * pitchRef.current;
+    const above = top - STICKY_TOP;
+    const below = top + pitchRef.current - scroller.clientHeight;
+    if (above < 0) scroller.scrollTop += above;
+    else if (below > 0) scroller.scrollTop += below;
+    update();
+  };
+  const focusRows = useRowFocus(listRef, { first: start, last: end, count, label, reveal });
+
   if (measured)
     return (
       <SidebarMeasuredWindow
         count={count}
+        label={label}
         pitch={pitchRef.current}
         initialOffset={() =>
           (measured.keepScroll &&
@@ -114,15 +137,15 @@ export function SidebarWindow({
       </SidebarMeasuredWindow>
     );
 
-  const start = windowed ? Math.min(range.start, count) : 0;
-  const end = windowed ? Math.min(range.end, count) : count;
   const items: ReactNode[] = [];
   for (let index = start; index < end; index++) items.push(children(index));
 
   return (
     <SidebarMenu
       ref={listRef}
-      className={className}
+      tabIndex={-1}
+      {...focusRows}
+      className={cn("outline-none", className)}
       style={
         windowed
           ? {

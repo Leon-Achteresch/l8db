@@ -1,6 +1,7 @@
 import { Eye } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { Suspense, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { lazy } from "@/lib/lazy";
 
 const UsageConsentDialog = lazy(() =>
   import("@/features/usage-consent/usage-consent-dialog").then(({ UsageConsentDialog }) => ({

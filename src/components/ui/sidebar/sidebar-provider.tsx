@@ -3,6 +3,7 @@ import * as React from "react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { onHotkeyAction, useResolvedHotkey } from "@/lib/hotkeys";
+import { inFront } from "@/lib/open-layers";
 import { cn } from "@/lib/utils";
 import {
   SIDEBAR_COOKIE_MAX_AGE,
@@ -57,6 +58,7 @@ export function SidebarProvider({
 
   const sidebarHotkey = useResolvedHotkey("sidebar.toggle");
   useHotkey(sidebarHotkey, () => toggleSidebar(), {
+    enabled: inFront,
     ignoreInputs: false,
     preventDefault: true,
     stopPropagation: true,

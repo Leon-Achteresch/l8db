@@ -1,8 +1,9 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { lazy, type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ProviderLogo } from "@/components/provider-logo";
 import type { BaasConnection } from "@/features/baas/use-baas-connections";
 import type { SavedConnection } from "@/lib/connections";
+import { lazy } from "@/lib/lazy";
 import { SidebarConnectionTriggerContent } from "./sidebar-connection-trigger";
 
 const SidebarConnectionPickerPanel = lazy(() =>

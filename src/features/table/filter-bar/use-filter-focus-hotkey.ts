@@ -1,6 +1,7 @@
 import { useHotkey } from "@tanstack/react-hotkeys";
 import type { RefObject } from "react";
 import { useResolvedHotkey } from "@/lib/hotkeys";
+import { behindModal } from "@/lib/open-layers";
 import { useWorkspacePane } from "@/lib/workspace-pane";
 
 const handled = new WeakSet<Event>();
@@ -60,6 +61,11 @@ export function useFilterFocusHotkey(
       };
       attempt();
     },
-    { ignoreInputs: false, preventDefault: false, stopPropagation: false },
+    {
+      enabled: () => !behindModal(rootRef.current),
+      ignoreInputs: false,
+      preventDefault: false,
+      stopPropagation: false,
+    },
   );
 }

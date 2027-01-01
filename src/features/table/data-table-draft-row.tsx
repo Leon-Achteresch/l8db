@@ -88,6 +88,7 @@ export function DataTableDraftRow({ columns, fields, disabled, onChange }: DataT
                   value={field.mode === "value" ? field.value : ""}
                   placeholder={field.mode === "null" ? "NULL" : "Standardwert"}
                   disabled={disabled}
+                  spellCheck={false}
                   onPaste={(event) => handlePaste(column.id, event)}
                   onChange={(event) =>
                     onChange({

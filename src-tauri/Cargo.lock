@@ -3965,6 +3965,7 @@ dependencies = [
  "base64 0.22.1",
  "bb8",
  "bb8-postgres",
+ "block2",
  "blowfish",
  "bytes",
  "calamine",
@@ -3975,10 +3976,12 @@ dependencies = [
  "comfy-table",
  "croner",
  "crossterm",
+ "dirs",
  "duckdb",
  "encoding_rs",
  "flate2",
  "futures-util",
+ "gtk",
  "hmac 0.13.0",
  "iocraft",
  "keyring",
@@ -3989,11 +3992,17 @@ dependencies = [
  "mimalloc",
  "mime_guess",
  "mongodb",
- "muda 0.21.2",
+ "muda",
  "mysql_async",
  "native-tls",
  "notify-rust",
  "objc2",
+ "objc2-app-kit",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation",
+ "objc2-quartz-core",
+ "objc2-web-kit",
  "odbc-api",
  "openssl",
  "oracle",
@@ -4002,6 +4011,7 @@ dependencies = [
  "percent-encoding",
  "pkcs8",
  "plist",
+ "png",
  "portable-pty",
  "postgres-native-tls",
  "postgres-protocol",
@@ -4046,6 +4056,7 @@ dependencies = [
  "toml_edit",
  "unicode-width 0.2.3",
  "url",
+ "webkit2gtk",
  "webview2-com",
  "windows",
  "windows-core",
@@ -4659,24 +4670,6 @@ checksum = "bb85c154ba489f01b25c0d36ae69a87e4a1c73a72631fc6c0eb6dde34a73e44b"
 dependencies = [
  "num-traits",
  "pxfm",
-]
-
-[[package]]
-name = "muda"
-version = "0.21.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4340e89c178916e62879c5c36b7f699019369be413e496178a6983ce91b8bc03"
-dependencies = [
- "crossbeam-channel",
- "dpi",
- "keyboard-types",
- "objc2",
- "objc2-app-kit",
- "objc2-core-foundation",
- "objc2-foundation",
- "png",
- "thiserror 2.0.18",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7956,7 +7949,7 @@ dependencies = [
  "libc",
  "log",
  "mime",
- "muda 0.22.2",
+ "muda",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
@@ -8776,7 +8769,7 @@ dependencies = [
  "crossbeam-channel",
  "dirs",
  "libappindicator",
- "muda 0.22.2",
+ "muda",
  "objc2",
  "objc2-app-kit",
  "objc2-core-foundation",

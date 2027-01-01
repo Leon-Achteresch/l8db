@@ -4,7 +4,7 @@ import { PlusIcon, SquareIcon, SquareSplitHorizontalIcon } from "lucide-react";
 import { MorphIcon } from "morphicons/react";
 import { AnimatePresence, motion } from "motion/react";
 import type * as React from "react";
-import { Fragment, lazy, Suspense, useCallback, useEffect, useRef } from "react";
+import { Fragment, Suspense, useCallback, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { useShallow } from "zustand/shallow";
 import { Tooltip } from "@/components/motion/tooltip";
@@ -15,6 +15,7 @@ import { SharedTabLinkHotkey } from "@/features/shell/table-tabs/shared-tab-link
 import { SplitGroupTab } from "@/features/shell/table-tabs/split-group-tab";
 import { SplitGroupsMenu } from "@/features/shell/table-tabs/split-groups-menu";
 import { useTabClose } from "@/features/shell/table-tabs/use-tab-close";
+import { lazy } from "@/lib/lazy";
 
 const SharedTabDialog = lazy(() =>
   import("@/features/shell/table-tabs/shared-tab-dialog").then((m) => ({
@@ -43,7 +44,7 @@ import { isEasyModeTabVisible } from "@/lib/easy-mode";
 import { useConnectionEnvironment } from "@/lib/environments-core";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { useTabOverflow } from "@/lib/hooks/use-tab-overflow";
-import { onHotkeyAction } from "@/lib/hotkeys";
+import { useHotkeyAction } from "@/lib/hotkeys";
 import { tabListKeyDown } from "@/lib/keyboard-nav";
 import { useHasNewFeatures } from "@/lib/new-features";
 import { useSettingsStore } from "@/lib/settings";
@@ -180,7 +181,8 @@ export function TableTabs() {
     useSplitView.getState().split({ activeKey: routeKey });
   }, [routeKey, easyMode]);
 
-  useEffect(() => onHotkeyAction("view.split", handleSplit), [handleSplit]);
+  const canSplit = routeKey !== null && paneCount < MAX_SPLIT_PANES;
+  useHotkeyAction("view.split", handleSplit, canSplit);
 
   useEffect(() => {
     if (easyMode || !routeKey) return;
@@ -447,7 +449,7 @@ export function TableTabs() {
             data-feature="view.split"
             type="button"
             onClick={handleSplit}
-            disabled={!routeKey || paneCount >= MAX_SPLIT_PANES}
+            disabled={!canSplit}
             aria-label="Ansicht teilen"
             className={`${iconButton} relative`}
           >

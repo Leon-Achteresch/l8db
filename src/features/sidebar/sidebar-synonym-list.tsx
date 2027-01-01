@@ -11,6 +11,7 @@ import { createSynonymResolver } from "@/features/sidebar/synonym-resolver";
 import type { SynonymInfo } from "@/lib/db/catalog";
 import { isSynonymTargetInvalid } from "@/lib/invalid-objects";
 import { usePaneTabTarget } from "@/lib/pane-tab-target";
+import { onPress } from "@/lib/press";
 import { normalizeObjectType } from "@/lib/used-by";
 
 interface SidebarSynonymListProps {
@@ -86,7 +87,7 @@ export function SidebarSynonymList({ items, isLoading, isError, error }: Sidebar
   };
 
   return (
-    <SidebarWindow count={all.length}>
+    <SidebarWindow count={all.length} label={(index) => all[index].name}>
       {(index) => {
         const synonym = all[index];
         const resolution = resolve(synonym);
@@ -96,7 +97,7 @@ export function SidebarSynonymList({ items, isLoading, isError, error }: Sidebar
         return (
           <SidebarMenuItem key={`${synonym.owner}.${synonym.name}`}>
             <SidebarMenuButton
-              onClick={() => open(synonym)}
+              {...onPress(() => open(synonym))}
               title={`${synonym.name} → ${targetLabel} · ${synonym.status}`}
               className="h-auto flex-col items-start gap-0.5 py-1.5"
             >

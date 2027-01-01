@@ -4,6 +4,7 @@ import { type RefObject, useCallback } from "react";
 import { copyText } from "@/lib/clipboard";
 import type { GridCellRef } from "@/lib/grid-selection";
 import { useResolvedHotkey } from "@/lib/hotkeys";
+import { behindModal } from "@/lib/open-layers";
 import { useWorkspacePane } from "@/lib/workspace-pane";
 import type { EditingCell, TableRow } from "../data-table-types";
 import { INDEX_COLUMN } from "./constants";
@@ -42,6 +43,7 @@ export function useGridHotkeys({
   isFetching,
 }: Options) {
   const pane = useWorkspacePane();
+  const live = () => !behindModal(rootRef.current);
   const gridSearchHotkey = useResolvedHotkey("grid.search");
   const gridCopyHotkey = useResolvedHotkey("grid.copy");
   const gridNextPageHotkey = useResolvedHotkey("grid.nextPage");
@@ -61,7 +63,7 @@ export function useGridHotkeys({
       setSearchOpen(true);
       requestAnimationFrame(() => searchInputRef.current?.select());
     },
-    { ignoreInputs: false },
+    { enabled: live, ignoreInputs: false },
   );
 
   const copyActiveCell = useCallback(() => {
@@ -91,7 +93,7 @@ export function useGridHotkeys({
       event.preventDefault();
       copyActiveCell();
     },
-    { ignoreInputs: false, preventDefault: false, stopPropagation: false },
+    { enabled: live, ignoreInputs: false, preventDefault: false, stopPropagation: false },
   );
 
   const changePage = (event: KeyboardEvent, nextPage: number | undefined) => {
@@ -112,6 +114,7 @@ export function useGridHotkeys({
     if (nextPage !== undefined && nextPage >= 0 && nextPage !== page) onPageChange(nextPage);
   };
   const paginationOptions = {
+    enabled: live,
     ignoreInputs: true,
     preventDefault: false,
     stopPropagation: false,

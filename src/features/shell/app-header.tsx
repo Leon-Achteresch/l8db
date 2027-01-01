@@ -11,7 +11,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { AttentionDot } from "@/components/attention-dot";
 import { Tooltip } from "@/components/motion/tooltip";
@@ -19,6 +19,7 @@ import { NewBadge } from "@/components/new-badge";
 import { AppHeaderSearch } from "@/features/shell/app-header-search";
 import { AppHeaderWindowTitle } from "@/features/shell/app-header-window-title";
 import { EnvironmentBadge } from "@/features/shell/environment-badge";
+import { ProxyUserSwitch } from "@/features/shell/proxy-user-switch";
 import { ReadOnlyBadge } from "@/features/shell/read-only-badge";
 import { TemporaryConnectionBadge } from "@/features/shell/temporary-connection-badge";
 import { WindowControls } from "@/features/shell/window-controls";
@@ -28,6 +29,7 @@ import { useCliNeedsAction } from "@/lib/cli-path";
 import { useActiveCapabilities } from "@/lib/db-selection";
 import { useRouterSelect } from "@/lib/hooks/use-router-select";
 import { useVisibleUpdate } from "@/lib/hooks/use-visible-update";
+import { lazy } from "@/lib/lazy";
 import {
   markAllNewFeaturesSeen,
   useHasAnyNewFeatures,
@@ -45,19 +47,16 @@ import { useVersioningPanel } from "@/lib/versioning/panel";
 import { version } from "../../../package.json";
 
 const HEADER_SECTIONS = ["/about", "/dev", "/drivers", "/mcp", "/settings"];
-const AppHeaderNavigation = lazy(() =>
-  import("@/features/shell/app-header-navigation").then(({ AppHeaderNavigation }) => ({
-    default: AppHeaderNavigation,
-  })),
+const AppHeaderNavigation = lazy(
+  () =>
+    import("@/features/shell/app-header-navigation").then(({ AppHeaderNavigation }) => ({
+      default: AppHeaderNavigation,
+    })),
+  <div hidden aria-busy="true" />,
 );
 const HolidayAccessory = lazy(() =>
   import("@/components/seasonal/holiday-accessory").then(({ HolidayAccessory }) => ({
     default: HolidayAccessory,
-  })),
-);
-const ProxyUserSwitch = lazy(() =>
-  import("@/features/shell/proxy-user-switch").then(({ ProxyUserSwitch }) => ({
-    default: ProxyUserSwitch,
   })),
 );
 const StringLights = lazy(() =>
@@ -157,6 +156,7 @@ export function AppHeader() {
   return (
     <header
       ref={headerRef}
+      data-startup=""
       data-tauri-drag-region="deep"
       className={cn(
         "@container relative z-20 flex h-[var(--app-header-height)] shrink-0 select-none items-center gap-0",
@@ -217,11 +217,7 @@ export function AppHeader() {
           <EnvironmentBadge />
           <TemporaryConnectionBadge />
           <ReadOnlyBadge />
-          {caps.proxy_user ? (
-            <Suspense fallback={null}>
-              <ProxyUserSwitch />
-            </Suspense>
-          ) : null}
+          {caps.proxy_user ? <ProxyUserSwitch /> : null}
           <Tooltip content="SQL-Datei öffnen" side="bottom">
             <button
               type="button"

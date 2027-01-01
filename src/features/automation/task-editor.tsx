@@ -24,6 +24,7 @@ import type { ActionType, Step, Task, TaskSummary, ValidationIssue } from "@/lib
 import { useElementSize } from "@/lib/hooks/use-element-size";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { appear } from "@/lib/motion-presets";
+import { behindModal } from "@/lib/open-layers";
 import { NotificationsTab } from "./notifications-tab";
 import { ScheduleTab } from "./schedule-tab";
 import { StepAddMenu } from "./step-add-menu";
@@ -238,7 +239,7 @@ export function TaskEditor({ taskId, draft, onSaved, onClose }: TaskEditorProps)
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || behindModal()) return;
       if (event.key.toLowerCase() === "s") {
         event.preventDefault();
         if (!saving) void save();

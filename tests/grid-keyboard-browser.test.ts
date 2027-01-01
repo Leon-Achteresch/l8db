@@ -616,3 +616,34 @@ test.skipIf(!URL)(
   },
   60000,
 );
+
+test.skipIf(!URL)("grid press: a cell is selected on the way down and only once", async () => {
+  const { page, errors } = await open();
+  try {
+    const at = async (row: number, col: string) => {
+      const box = await cell(page, row, col).boundingBox();
+      if (!box) throw new Error("cell is missing");
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    };
+    await at(1, "email");
+    await page.mouse.down();
+    expect(await active(page)).toBe("1:email");
+    await page.mouse.up();
+    expect(await active(page)).toBe("1:email");
+    expect(await page.locator("tbody input").count()).toBe(0);
+    expect(await focusInGrid(page)).toBe(true);
+    await page.keyboard.press("ArrowDown");
+    expect(await active(page)).toBe("2:email");
+    await page.keyboard.press("F2");
+    const input = page.locator("tbody input").first();
+    await input.fill("kept@example.test");
+    await at(4, "city");
+    await page.mouse.down();
+    await page.mouse.up();
+    await input.waitFor({ state: "detached" });
+    await page.getByText("kept@example.test", { exact: true }).waitFor();
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});

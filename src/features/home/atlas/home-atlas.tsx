@@ -151,7 +151,7 @@ export function HomeAtlas({ connection }: { connection: SavedConnection }) {
     <section ref={feature.ref} aria-label="Datenbank-Atlas">
       <div className="grid gap-5 @4xl/home:grid-cols-[minmax(0,1fr)_19rem]">
         <div className="min-w-0">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <div data-startup="" className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <SchemaPills connectionId={connection.id} schema={schema} />
             <div className="ml-auto flex items-center gap-2">
               {feature.isNew && <NewBadge />}
@@ -181,7 +181,7 @@ export function HomeAtlas({ connection }: { connection: SavedConnection }) {
               />
             </div>
           </div>
-          <div ref={mapRef} className="h-[clamp(360px,calc(100vh-292px),760px)]">
+          <div ref={mapRef} data-startup="" className="h-[clamp(360px,calc(100vh-292px),760px)]">
             {body}
           </div>
         </div>

@@ -1,8 +1,10 @@
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { listen } from "@tauri-apps/api/event";
+import { isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AppHotkeyBindings } from "@/features/shell/app-hotkey-bindings";
+import { useOpenCommands } from "@/features/shell/use-open-commands";
 import { aiEnabled } from "@/lib/ai/access";
 import { useAiStore } from "@/lib/ai/store";
 import { useActiveConnection } from "@/lib/connections";
@@ -10,10 +12,12 @@ import { openAppWindow } from "@/lib/db/windows";
 import { isEasyModeTabVisible } from "@/lib/easy-mode";
 import { openSqlFileAsTab } from "@/lib/hooks/use-query-file";
 import { useRouterSelect } from "@/lib/hooks/use-router-select";
-import { emitHotkeyAction, HOTKEY_ACTION_EVENT, useHotkeysStore } from "@/lib/hotkeys";
+import { emitHotkeyAction, onHotkeyAction, useHotkeysStore } from "@/lib/hotkeys";
 import { cycleFocusRegion, focusRegionByName, installFocusRescue } from "@/lib/keyboard-nav";
+import { isLive } from "@/lib/open-layers";
+import { IS_MAC } from "@/lib/platform";
 import { useRefreshConnection } from "@/lib/queries/schema-queries";
-import { UI_SCALE_STEP, useSettingsStore } from "@/lib/settings";
+import { UI_SCALE_MAX, UI_SCALE_MIN, UI_SCALE_STEP, useSettingsStore } from "@/lib/settings";
 import {
   hiddenTabLists,
   isSplitShown,
@@ -25,6 +29,14 @@ import { navigateToTab } from "@/lib/tab-navigation";
 import { queryNeedsCloseConfirmation, tabKey, useTableTabs } from "@/lib/table-tabs";
 import { checkUpdatesFromMenu } from "@/lib/updater";
 import { useActiveWorkspaceTab } from "@/lib/use-active-workspace-tab";
+
+interface Definition {
+  id: string;
+  action: () => void;
+  possible?: () => boolean;
+  relay?: boolean;
+  requiresConnection?: boolean;
+}
 
 export function AppHotkeys() {
   const easyMode = useSettingsStore((state) => state.easyMode);
@@ -120,7 +132,10 @@ export function AppHotkeys() {
       return;
     }
     const tabs = useTableTabs.getState().tabs.filter((tab) => isEasyModeTabVisible(tab, easyMode));
-    if (tabs.length === 0) return;
+    if (tabs.length === 0) {
+      if (IS_MAC && isTauri()) void getCurrentWindow().close();
+      return;
+    }
     const key = activeKey ?? (tabs.length > 0 ? tabKey(tabs[tabs.length - 1]) : null);
     if (!key) return;
     const index = tabs.findIndex((tab) => tabKey(tab) === key);
@@ -166,12 +181,39 @@ export function AppHotkeys() {
     setUiScale(delta === null ? 100 : uiScale + delta);
   }, []);
 
-  const definitions = [
+  const canStepTab = () => (focusedPaneTabs()?.keys ?? masterTabs()).length > 1;
+  const canCloseTab = () => {
+    const pane = focusedPaneTabs();
+    if (pane) return Boolean(pane.active);
+    return !easyMode && useSplitView.getState().panes.length > 1
+      ? activeKey !== null
+      : masterTabs().length > 0;
+  };
+  const canReopenTab = () =>
+    useTableTabs
+      .getState()
+      .recentlyClosed.some((tab) => (tab.closedConnectionId ?? null) === (connection?.id ?? null));
+  const uiScale = () => useSettingsStore.getState().uiScale;
+
+  const lastHistoryIndex = useRef(router.history.location.state.__TSR_index);
+  useEffect(
+    () =>
+      router.history.subscribe(({ location, action }) => {
+        const index = location.state.__TSR_index;
+        lastHistoryIndex.current =
+          action.type === "PUSH" ? index : Math.max(index, lastHistoryIndex.current);
+      }),
+    [router],
+  );
+
+  useOpenCommands();
+
+  const definitions: Definition[] = [
     { id: "tab.newQuery", action: newQueryTab },
-    { id: "tab.close", action: closeActiveTab },
-    { id: "tab.reopen", action: reopenTab },
-    { id: "tab.next", action: () => stepTab(1) },
-    { id: "tab.prev", action: () => stepTab(-1) },
+    { id: "tab.close", action: closeActiveTab, possible: canCloseTab },
+    { id: "tab.reopen", action: reopenTab, possible: canReopenTab },
+    { id: "tab.next", action: () => stepTab(1), possible: canStepTab },
+    { id: "tab.prev", action: () => stepTab(-1), possible: canStepTab },
     { id: "tab.jump1", action: () => goToTabIndex(0) },
     { id: "tab.jump2", action: () => goToTabIndex(1) },
     { id: "tab.jump3", action: () => goToTabIndex(2) },
@@ -181,10 +223,18 @@ export function AppHotkeys() {
     { id: "tab.jump7", action: () => goToTabIndex(6) },
     { id: "tab.jump8", action: () => goToTabIndex(7) },
     { id: "tab.last", action: () => goToTabIndex(0, true) },
-    { id: "app.refresh", action: handleRefresh },
+    { id: "app.refresh", action: handleRefresh, possible: () => connection !== null },
     { id: "go.home", action: () => void navigate({ to: "/" }) },
-    { id: "go.back", action: () => router.history.back() },
-    { id: "go.forward", action: () => router.history.forward() },
+    {
+      id: "go.back",
+      action: () => router.history.back(),
+      possible: () => router.history.canGoBack(),
+    },
+    {
+      id: "go.forward",
+      action: () => router.history.forward(),
+      possible: () => router.history.location.state.__TSR_index < lastHistoryIndex.current,
+    },
     { id: "go.connections", action: () => void navigate({ to: "/connections" }) },
     { id: "go.mcp", action: () => void navigate({ to: "/mcp" }) },
     { id: "settings.open", action: () => void navigate({ to: "/settings" }) },
@@ -207,17 +257,21 @@ export function AppHotkeys() {
     { id: "focus.prevRegion", action: () => cycleFocusRegion(-1) },
     { id: "focus.sidebar", relay: true, action: () => emitHotkeyAction("focus.sidebar") },
     { id: "focus.content", action: () => focusRegionByName("content") },
-    { id: "view.zoomIn", action: () => zoom(UI_SCALE_STEP) },
-    { id: "view.zoomOut", action: () => zoom(-UI_SCALE_STEP) },
-    { id: "view.zoomReset", action: () => zoom(null) },
+    {
+      id: "view.zoomIn",
+      action: () => zoom(UI_SCALE_STEP),
+      possible: () => uiScale() < UI_SCALE_MAX,
+    },
+    {
+      id: "view.zoomOut",
+      action: () => zoom(-UI_SCALE_STEP),
+      possible: () => uiScale() > UI_SCALE_MIN,
+    },
+    { id: "view.zoomReset", action: () => zoom(null), possible: () => uiScale() !== 100 },
     { id: "menu.about", action: () => void navigate({ to: "/about" }) },
     { id: "menu.docs", action: () => void navigate({ to: "/docs" }) },
     { id: "menu.releaseNotes", action: () => void navigate({ to: "/release-notes" }) },
     { id: "menu.discover", action: () => void navigate({ to: "/discover" }) },
-    {
-      id: "menu.bugReport",
-      action: () => void navigate({ to: "/settings", search: { tab: "about" } }),
-    },
     { id: "menu.updates", action: () => void checkUpdatesFromMenu() },
     {
       id: "view.split",
@@ -253,24 +307,37 @@ export function AppHotkeys() {
   const [bindings] = useState(() =>
     definitions.map(({ id, requiresConnection }) => ({ id, requiresConnection })),
   );
-  const run = useCallback((id: string, relayed = false) => {
-    const definition = definitionsRef.current.find((entry) => entry.id === id);
-    if (!definition || (relayed && definition.relay)) return;
-    definition.action();
-  }, []);
+  const definition = useCallback(
+    (id: string) => definitionsRef.current.find((entry) => entry.id === id),
+    [],
+  );
+  const run = useCallback((id: string) => definition(id)?.action(), [definition]);
 
   useEffect(() => {
-    const listener = (event: Event) => run((event as CustomEvent<string>).detail, true);
-    window.addEventListener(HOTKEY_ACTION_EVENT, listener);
-    return () => window.removeEventListener(HOTKEY_ACTION_EVENT, listener);
-  }, [run]);
+    const stops = definitionsRef.current.flatMap(({ id, relay }) =>
+      relay
+        ? []
+        : onHotkeyAction(
+            id,
+            () => run(id),
+            () => definition(id)?.possible?.() ?? true,
+          ),
+    );
+    return () => {
+      for (const stop of stops) stop();
+    };
+  }, [run, definition]);
 
   useEffect(installFocusRescue, []);
 
   useEffect(() => {
-    const unlisten = listen<string>("menu-action", (event) =>
-      emitHotkeyAction(event.payload),
-    ).catch(() => null);
+    const unlisten = Promise.resolve()
+      .then(() =>
+        getCurrentWindow().listen<string>("menu-action", ({ payload }) => {
+          if (isLive(payload)) emitHotkeyAction(payload);
+        }),
+      )
+      .catch(() => null);
     return () => {
       void unlisten.then((stop) => stop?.());
     };

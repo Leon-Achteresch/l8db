@@ -1,5 +1,6 @@
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
 import type { HomeWidget } from "@/lib/home-layout";
+import { lazy } from "@/lib/lazy";
 import { NoteWidget } from "./widgets/note-widget";
 import { PerformanceWidget } from "./widgets/performance-widget";
 import { QueryWidget } from "./widgets/query-widget";

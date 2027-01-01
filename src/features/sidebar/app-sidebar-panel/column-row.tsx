@@ -1,7 +1,8 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { KeyRoundIcon, LinkIcon, MinusIcon } from "lucide-react";
 import { SidebarMenuSubButton, SidebarMenuSubItem } from "@/components/ui/sidebar";
 import { compactTypeName } from "@/features/table/data-table/column-type-info";
+import { onLinkPress } from "@/lib/press";
 import { cn } from "@/lib/utils";
 import type { SidebarColumn } from "./use-table-columns";
 
@@ -16,6 +17,7 @@ export function ColumnRow({
   entity: "table" | "view";
   column: SidebarColumn;
 }) {
+  const navigate = useNavigate();
   const Icon = column.primary ? KeyRoundIcon : column.target ? LinkIcon : MinusIcon;
   const title = [
     `${column.name} ${column.type}${column.required ? " NOT NULL" : ""}`,
@@ -26,7 +28,18 @@ export function ColumnRow({
     .join("\n");
   return (
     <SidebarMenuSubItem>
-      <SidebarMenuSubButton size="sm" asChild title={title}>
+      <SidebarMenuSubButton
+        size="sm"
+        asChild
+        title={title}
+        {...onLinkPress(() =>
+          navigate({
+            to: "/tables/$schema/$table",
+            params: { schema, table },
+            search: { type: entity, column: column.name },
+          }),
+        )}
+      >
         <Link
           to="/tables/$schema/$table"
           params={{ schema, table }}

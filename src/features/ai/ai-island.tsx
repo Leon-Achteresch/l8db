@@ -1,7 +1,8 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAiStore } from "@/lib/ai/store";
 import { useRouterSelect } from "@/lib/hooks/use-router-select";
+import { lazy } from "@/lib/lazy";
 import { AiResizeHandle } from "./ai-resize-handle";
 
 const AiView = lazy(() => import("./ai-view").then(({ AiView }) => ({ default: AiView })));

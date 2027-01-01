@@ -7,6 +7,7 @@ import {
   SidebarMenuSubItem,
 } from "@/components/ui/sidebar";
 import { SidebarWindow } from "@/features/sidebar/sidebar-window";
+import { onPress } from "@/lib/press";
 import { matchingColumnsWindow, type SidebarEntityMatch } from "./use-sidebar-entity-filter";
 
 export function SidebarPickResults({
@@ -25,7 +26,11 @@ export function SidebarPickResults({
   }
   const Icon = type === "view" ? EyeIcon : TableIcon;
   return (
-    <SidebarWindow count={filtered.length} measured={matchingColumnsWindow(filtered)}>
+    <SidebarWindow
+      count={filtered.length}
+      label={(index) => filtered[index].name}
+      measured={matchingColumnsWindow(filtered)}
+    >
       {(index) => {
         const item = filtered[index];
         const id = `${item.schema}.${item.name}`;
@@ -33,7 +38,7 @@ export function SidebarPickResults({
           <SidebarMenuItem key={id}>
             <SidebarMenuButton
               isActive={id === activeItem}
-              onClick={() => onPick(item.schema, item.name)}
+              {...onPress(() => onPick(item.schema, item.name))}
               data-schema={item.schema}
               data-name={item.name}
             >
@@ -51,7 +56,7 @@ export function SidebarPickResults({
                 {item.matchingColumns.map((column) => (
                   <SidebarMenuSubItem key={column}>
                     <SidebarMenuSubButton size="sm" asChild>
-                      <button type="button" onClick={() => onPick(item.schema, item.name)}>
+                      <button type="button" {...onPress(() => onPick(item.schema, item.name))}>
                         <ColumnsIcon className="text-muted-foreground" />
                         <span className="truncate">{column}</span>
                       </button>

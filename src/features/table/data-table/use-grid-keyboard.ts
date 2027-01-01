@@ -2,6 +2,7 @@ import type { Row } from "@tanstack/react-table";
 import type { Virtualizer } from "@tanstack/react-virtual";
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useRef } from "react";
 import type { GridCellRef } from "@/lib/grid-selection";
+import { behindModal } from "@/lib/open-layers";
 import { IS_MAC } from "@/lib/platform";
 import type { DataTableProps, EditingCell, TableRow } from "../data-table-types";
 import { type CellSelection, NO_EXTRA_CELLS } from "./cell-selection";
@@ -104,7 +105,8 @@ export function useGridKeyboard({
       const root = rootRef.current;
       const target = e.target instanceof HTMLElement ? e.target : null;
       const owned = target
-        ? root?.contains(target) || (target === document.body && lastGrid === root)
+        ? root?.contains(target) ||
+          (target === document.body && lastGrid === root && !behindModal(root))
         : false;
       if (!root || !owned) return;
       if (target?.closest("[data-draft-row], [data-draft-controls]")) return;

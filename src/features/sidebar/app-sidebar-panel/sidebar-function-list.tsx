@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { BracesIcon, PackageIcon } from "lucide-react";
-import { lazy, Suspense, useDeferredValue, useMemo, useState } from "react";
+import { Suspense, useDeferredValue, useMemo, useState } from "react";
 import { CopyAsMenu } from "@/components/copy-as-menu";
 import { ObjectTimesMenuFooter } from "@/components/object-times-menu-footer";
 import { SidebarSearchInput } from "@/components/sidebar-search-input";
@@ -17,6 +17,7 @@ import { SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
 import { useCompileObject } from "@/features/functions/use-compile-object";
 import { useInSidebarTree } from "@/features/sidebar/sidebar-tree-context";
+import { lazy } from "@/lib/lazy";
 
 const CopyToSchemaDialog = lazy(() =>
   import("@/features/schema-copy/copy-to-schema-dialog").then((m) => ({
@@ -37,6 +38,7 @@ import { middleClick } from "@/lib/middle-click";
 import { FUNCTION_TYPES } from "@/lib/object-times";
 import { usePaneTabTarget } from "@/lib/pane-tab-target";
 import { packageOid } from "@/lib/plsql";
+import { onPress } from "@/lib/press";
 import { useInvalidObjectsQuery } from "@/lib/queries";
 import { compileSearchPatterns, searchMatcher } from "@/lib/regex-search";
 import { useRegexEnabled, useRegexSearchPrefs } from "@/lib/regex-search-prefs";
@@ -158,7 +160,10 @@ export function SidebarFunctionList({
       {filtered && filtered.length === 0 ? (
         <p className="py-1 text-sm text-muted-foreground">Keine Treffer.</p>
       ) : (
-        <SidebarWindow count={filtered?.length ?? 0}>
+        <SidebarWindow
+          count={filtered?.length ?? 0}
+          label={(index) => filtered?.[index].name ?? ""}
+        >
           {(index) => {
             const item = filtered![index];
             const invalid =
@@ -174,7 +179,7 @@ export function SidebarFunctionList({
                     onKeyDown={menuKeyHandler(copyNameActions(item.name, qualifiedName))}
                   >
                     <SidebarMenuButton
-                      onClick={() => open(item)}
+                      {...onPress(() => open(item))}
                       {...middleClick(
                         target
                           ? undefined

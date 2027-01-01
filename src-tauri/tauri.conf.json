@@ -23,13 +23,15 @@
           "x": 12,
           "y": 25
         },
+        "create": false,
+        "acceptFirstMouse": true,
         "label": "main"
       }
     ],
     "security": {
       "csp": {
         "default-src": "'self'",
-        "script-src": "'self' 'unsafe-eval' 'sha256-szkJT1v5wX5zI0mECJRp869oafUGTckDj0XDj+IFsz4=' 'sha256-ndJXZnvYzCepGL9ZymCFaJciatmAFGA333ikAf2e/bA=' 'sha256-RtDuu58jjyRZHt8SOPzAdFWi1sXjQvPMqzqO/Cr0lAM='",
+        "script-src": "'self' 'unsafe-eval' 'sha256-szkJT1v5wX5zI0mECJRp869oafUGTckDj0XDj+IFsz4=' 'sha256-ndJXZnvYzCepGL9ZymCFaJciatmAFGA333ikAf2e/bA=' 'sha256-RtDuu58jjyRZHt8SOPzAdFWi1sXjQvPMqzqO/Cr0lAM=' 'sha256-FSkDrZ+PUSQCj1u4oojkBawbIOh/umluEfU38LmU5cc=' 'sha256-EceXOkgSuqFAfePId3fPnAQaatN5j+9rS3EX0k9zUek='",
         "style-src": "'self'",
         "style-src-elem": "'self' 'unsafe-inline'",
         "style-src-attr": "'unsafe-inline'",

@@ -6,6 +6,7 @@ export function WitchHat({ className }: { className?: string }) {
       viewBox="0 0 32 28"
       aria-hidden
       data-seasonal="witch-hat"
+      data-startup="off"
       className={cn("pointer-events-none absolute z-20 overflow-visible", className)}
     >
       <g className="fill-[#262335] stroke-transparent dark:stroke-white/45" strokeWidth={0.8}>

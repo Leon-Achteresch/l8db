@@ -158,3 +158,21 @@ test("refetching unchanged metadata writes no snapshot until data or connection 
     client.clear();
   }
 });
+
+test("a snapshot that still waits is saved when the window closes", () => {
+  activate("pg");
+  const client = new QueryClient();
+  const { storage, counts } = memoryStorage();
+  const dispose = persistConnectionSnapshots(client, storage, 60_000);
+  try {
+    client.setQueryData(["tables", "pg", "app", "public"], [{ schema: "public", name: "a" }]);
+    expect(counts.writes).toBe(0);
+    dispatchEvent(new Event("pagehide"));
+    dispatchEvent(new Event("pagehide"));
+    expect(counts.writes).toBe(1);
+    expect(storage.getItem(SNAPSHOT_KEY)).toContain('"tables"');
+  } finally {
+    dispose();
+    client.clear();
+  }
+});

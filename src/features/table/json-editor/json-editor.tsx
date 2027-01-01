@@ -1,9 +1,10 @@
 import { Loader2Icon } from "lucide-react";
-import { lazy, Suspense, useMemo, useRef } from "react";
+import { useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { copyWithToast } from "@/lib/clipboard";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { getAt, type JsonPath, sortKeysDeep, stringifyJson, tableShape } from "@/lib/json-editor";
+import { lazy } from "@/lib/lazy";
 import { cn } from "@/lib/utils";
 import { pickBytesFromFile, saveBytesToFile } from "@/lib/value-viewers/binary-file";
 import { JsonStatusBar } from "./json-status-bar";
@@ -12,7 +13,12 @@ import { JsonToolbar } from "./json-toolbar";
 import { JsonTree } from "./json-tree";
 import { useJsonEditor } from "./use-json-editor";
 
-const JsonCodeEditor = lazy(() => import("./json-code-editor"));
+const JsonCodeEditor = lazy(
+  () => import("./json-code-editor"),
+  <div className="flex h-full items-center justify-center text-muted-foreground">
+    <Loader2Icon className="size-4 animate-spin" />
+  </div>,
+);
 
 type Props = {
   text: string;
@@ -118,19 +124,11 @@ export function JsonEditor({ text, onChange, readOnly, columnName, className }: 
       />
       <div className="relative min-h-0 flex-1">
         {effectiveMode === "code" ? (
-          <Suspense
-            fallback={
-              <div className="flex h-full items-center justify-center text-muted-foreground">
-                <Loader2Icon className="size-4 animate-spin" />
-              </div>
-            }
-          >
-            <JsonCodeEditor
-              value={text}
-              readOnly={readOnly}
-              onChange={(next) => state.commit(next, "code")}
-            />
-          </Suspense>
+          <JsonCodeEditor
+            value={text}
+            readOnly={readOnly}
+            onChange={(next) => state.commit(next, "code")}
+          />
         ) : effectiveMode === "table" && table ? (
           <JsonTableView value={table.value} basePath={table.path} onPick={pickFromTable} />
         ) : (

@@ -33,6 +33,7 @@ import {
   useConnectionsStore,
 } from "@/lib/connections";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { onPress } from "@/lib/press";
 import { compileSearchPatterns, searchMatcher } from "@/lib/regex-search";
 import { useRegexEnabled } from "@/lib/regex-search-prefs";
 import { cn } from "@/lib/utils";
@@ -346,7 +347,11 @@ export function SidebarConnectionPickerPanel({
                     aria-setsize={visible.length}
                     disabled={isSwitching}
                     onMouseEnter={() => setHighlighted(index)}
-                    onClick={() => select(row)}
+                    tabIndex={0}
+                    {...onPress((event) => {
+                      event.preventDefault();
+                      select(row);
+                    })}
                     className={cn(
                       "flex h-11 w-full min-w-0 items-center gap-2 px-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50",
                       index === highlighted

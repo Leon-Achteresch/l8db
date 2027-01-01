@@ -8,6 +8,7 @@
         "minWidth": 760,
         "minHeight": 560,
         "decorations": false,
+        "create": false,
         "label": "main"
       }
     ]

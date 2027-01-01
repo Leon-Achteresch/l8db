@@ -9,7 +9,7 @@ import {
   SlidersHorizontalIcon,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { lazy, type ReactNode, Suspense, useMemo, useRef, useState } from "react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 import { Collapse } from "@/components/motion/collapse";
 import { InlineError } from "@/components/motion/inline-error";
 import { PresenceButton } from "@/components/motion/presence-button";
@@ -29,6 +29,7 @@ import {
 } from "@/lib/filter-parser";
 import { useListAnimation } from "@/lib/hooks/use-list-animation";
 import { useTableViewState } from "@/lib/hooks/use-table-view-state";
+import { lazy } from "@/lib/lazy";
 import { appear } from "@/lib/motion-presets";
 import { useHasNewFeatures } from "@/lib/new-features";
 import { activeRuleConditions, describeRule } from "@/lib/row-rules";
@@ -47,8 +48,11 @@ import type { Combinator, FilterMode } from "./table-filter-panel/filter-types";
 import { RowRuleBadge } from "./table-filter-panel/row-rule-badge";
 import { RuleColorPopover } from "./table-filter-panel/rule-color-popover";
 
-const SqlEditor = lazy(() =>
-  import("@/features/table/sql-editor").then((module) => ({ default: module.SqlEditor })),
+const SqlEditor = lazy(
+  () => import("@/features/table/sql-editor").then((module) => ({ default: module.SqlEditor })),
+  <div className="h-36" role="status">
+    Editor wird geladen…
+  </div>,
 );
 
 interface TableFilterPanelProps {
@@ -385,28 +389,20 @@ export function TableFilterPanel({
             </div>
           ) : (
             <div className="space-y-1.5" data-filter-focus data-filter-sql>
-              <Suspense
-                fallback={
-                  <div className="h-36" role="status">
-                    Editor wird geladen…
-                  </div>
+              <SqlEditor
+                value={sql}
+                onChange={(value) => {
+                  setSql(value);
+                  setParseError("");
+                }}
+                onSubmit={apply}
+                onTab={
+                  order.enabled ? (shift) => !shift && focusOrderBy(rootRef.current) : undefined
                 }
-              >
-                <SqlEditor
-                  value={sql}
-                  onChange={(value) => {
-                    setSql(value);
-                    setParseError("");
-                  }}
-                  onSubmit={apply}
-                  onTab={
-                    order.enabled ? (shift) => !shift && focusOrderBy(rootRef.current) : undefined
-                  }
-                  columns={columns}
-                  placeholder={caps.filter_hint}
-                  className="h-36"
-                />
-              </Suspense>
+                columns={columns}
+                placeholder={caps.filter_hint}
+                className="h-36"
+              />
             </div>
           )}
         </div>

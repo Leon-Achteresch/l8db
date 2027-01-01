@@ -13,6 +13,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
+import { onPress } from "@/lib/press";
 import type { SplitGroup } from "@/lib/split-view";
 import { cn } from "@/lib/utils";
 
@@ -87,7 +88,7 @@ export function SplitGroupTab({
             <button
               ref={featureRef}
               type="button"
-              onClick={onOpen}
+              {...onPress(onOpen)}
               onDoubleClick={() => onRename && setEditing(true)}
               title={`${name}: ${members.join(" | ")}`}
               aria-current={active ? "page" : undefined}

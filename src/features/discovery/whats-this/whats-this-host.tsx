@@ -1,5 +1,5 @@
 import { matchesKeyboardEvent } from "@tanstack/react-hotkeys";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import {
   resolveWhatsThis,
   WHATS_THIS_COMMAND,
@@ -8,6 +8,7 @@ import {
 import { onHotkeyAction } from "@/lib/hotkeys/actions";
 import { detectHotkeyPlatform } from "@/lib/hotkeys/display";
 import { resolveHotkey } from "@/lib/hotkeys/use-hotkeys-store";
+import { lazy } from "@/lib/lazy";
 
 const WhatsThisPopover = lazy(() =>
   import("./whats-this-popover").then((module) => ({ default: module.WhatsThisPopover })),

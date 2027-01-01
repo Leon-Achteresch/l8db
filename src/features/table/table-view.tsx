@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { ObjectAuditPanel } from "@/features/object-admin/object-audit-panel";
 import { RowWatchProvider } from "@/features/table/row-watch-provider";
@@ -288,22 +287,12 @@ export function TableView(props: TableViewProps) {
         </TabsContent>
 
         <TabsContent value="history" className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <Suspense
-            fallback={
-              <div role="status" className="p-4 text-sm text-muted-foreground">
-                Ansicht wird geladen…
-              </div>
-            }
-          >
-            <TableHistoryPanel
-              key={stateKey}
-              schema={schema}
-              table={table}
-              hasPrimaryKey={
-                !columnDetails || columnDetails.some((column) => column.is_primary_key)
-              }
-            />
-          </Suspense>
+          <TableHistoryPanel
+            key={stateKey}
+            schema={schema}
+            table={table}
+            hasPrimaryKey={!columnDetails || columnDetails.some((column) => column.is_primary_key)}
+          />
         </TabsContent>
 
         <TabsContent value="grants" className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -315,15 +304,7 @@ export function TableView(props: TableViewProps) {
         </TabsContent>
 
         <TabsContent value="performance" className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <Suspense
-            fallback={
-              <div role="status" className="p-4 text-sm text-muted-foreground">
-                Ansicht wird geladen…
-              </div>
-            }
-          >
-            <TablePerfPanel schema={schema} table={table} filter={filter} isView={false} />
-          </Suspense>
+          <TablePerfPanel schema={schema} table={table} filter={filter} isView={false} />
         </TabsContent>
 
         <TabsContent value="audit" className="flex min-h-0 flex-1 flex-col overflow-hidden">

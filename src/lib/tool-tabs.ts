@@ -22,7 +22,8 @@ import {
   WaypointsIcon,
   ZapIcon,
 } from "lucide-react";
-import { type LazyExoticComponent, lazy } from "react";
+import type { ComponentType } from "react";
+import { lazy } from "@/lib/lazy";
 
 export type ToolId =
   | "settings"
@@ -52,7 +53,7 @@ type ToolEntry = {
   label: string;
   Icon: LucideIcon;
   iconColor: string;
-  Component: LazyExoticComponent<() => React.ReactElement | null>;
+  Component: ComponentType;
 };
 
 export const TOOL_TABS: Record<ToolId, ToolEntry> = {

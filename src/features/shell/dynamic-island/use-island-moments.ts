@@ -20,6 +20,7 @@ import { isProduction } from "@/lib/environments-core";
 import { useSettingsStore } from "@/lib/settings";
 import { isTabVisible } from "@/lib/split-view";
 import { useConnectionSwitch } from "@/lib/ssh";
+import { startRevealed } from "@/lib/startup-services";
 import { navigateToTab, queryTabTitle } from "@/lib/tab-navigation";
 import { tabKey, useTableTabs } from "@/lib/table-tabs";
 import { type AppTask, isOwnTask, isQueryTask, isTaskActive, useTasksStore } from "@/lib/tasks";
@@ -36,7 +37,7 @@ export function useIslandMoments() {
 
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([islandName(), getAppVersion()]).then(([name, version]) => {
+    void Promise.all([islandName(), getAppVersion(), startRevealed]).then(([name, version]) => {
       if (cancelled) return;
       const updated = takeVersionChange(version);
       if (updated)

@@ -2,7 +2,6 @@ import { useHotkey, useHotkeys } from "@tanstack/react-hotkeys";
 import { Search } from "lucide-react";
 import {
   type CSSProperties,
-  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -13,7 +12,9 @@ import {
 import { NewBadge } from "@/components/new-badge";
 import { DynamicIsland } from "@/features/shell/dynamic-island";
 import { commandById, formatHotkeyDisplay, onHotkeyAction, useResolvedHotkey } from "@/lib/hotkeys";
+import { lazy } from "@/lib/lazy";
 import { useHasNewFeatures } from "@/lib/new-features";
+import { inFront } from "@/lib/open-layers";
 import { useSettingsStore } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 
@@ -64,6 +65,7 @@ export function AppHeaderSearch() {
   const focusSearchHotkey = useResolvedHotkey("app.focusSearch");
   const reportHotkey = useResolvedHotkey("issue.report");
   const searchNew = useHasNewFeatures("search");
+  const searchLive = () => open || inFront();
 
   useHotkeys(
     [
@@ -73,27 +75,27 @@ export function AppHeaderSearch() {
           if (open) setOpen(false);
           else openSearch();
         },
-        options: { ignoreInputs: false },
+        options: { enabled: searchLive, ignoreInputs: false },
       },
       {
         hotkey: quickOpenHotkey,
         callback: () => openSearch(),
-        options: { ignoreInputs: false },
+        options: { enabled: searchLive, ignoreInputs: false },
       },
       {
         hotkey: shortcutsHotkey,
         callback: () => setShortcutsOpen((previous) => !previous),
-        options: { ignoreInputs: false },
+        options: { enabled: () => shortcutsOpen || inFront(), ignoreInputs: false },
       },
       {
         hotkey: reportHotkey,
         callback: () => setReportOpen(true),
-        options: { ignoreInputs: false },
+        options: { enabled: inFront, ignoreInputs: false },
       },
       {
         hotkey: focusSearchHotkey,
         callback: () => searchButtonRef.current?.focus(),
-        options: { ignoreInputs: false },
+        options: { enabled: inFront, ignoreInputs: false },
       },
     ],
     { preventDefault: true, stopPropagation: true },
@@ -102,7 +104,7 @@ export function AppHeaderSearch() {
   useHotkey(
     (commandById("palette.open")?.aliases?.[0] ?? "Mod+Shift+P") as never,
     () => openSearch("> "),
-    { ignoreInputs: false, preventDefault: true, stopPropagation: true },
+    { enabled: searchLive, ignoreInputs: false, preventDefault: true, stopPropagation: true },
   );
 
   useEffect(() => onHotkeyAction("objects.search", () => setObjectSearchOpen(true)), []);

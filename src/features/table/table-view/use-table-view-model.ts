@@ -311,6 +311,7 @@ export function useTableViewModel({
     totalCount,
     data: exportData,
     connection,
+    inDrawer,
   });
   const updateRowMutation = useUpdateRowMutation(schema, table);
   const insertRowMutation = useInsertRowMutation(schema, table);

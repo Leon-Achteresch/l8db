@@ -110,7 +110,7 @@ export function TableDataContent({
   table,
   emptyMessage,
 }: Props) {
-  const gridReady = useDeferredValue(!isLoading, false);
+  const gridReady = useDeferredValue(!isLoading);
   const redis = caps.query_language === "redis";
   const handleSortingChange = useCallback<typeof setSorting>(
     (update) => {

@@ -3,7 +3,9 @@ import { AnimatePresence, motion } from "motion/react";
 import { ProviderLogo } from "@/components/provider-logo";
 import type { ServerGroup } from "@/lib/connection-groups";
 import { providerFor } from "@/lib/connection-url";
+import { rowListKeyDown } from "@/lib/keyboard-nav";
 import { presence } from "@/lib/motion-presets";
+import { onPress } from "@/lib/press";
 import { cn } from "@/lib/utils";
 
 export interface CloudGroup {
@@ -33,14 +35,19 @@ export function ConnectionGroupNav({
   onSelect,
 }: Props) {
   return (
-    <nav aria-label="Servergruppen" className="flex min-h-0 flex-col gap-3">
+    <nav
+      aria-label="Servergruppen"
+      onKeyDown={rowListKeyDown}
+      className="flex min-h-0 flex-col gap-3"
+    >
       <div>
         <p className="px-2 pb-1.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
           Übersicht
         </p>
         <button
           type="button"
-          onClick={() => onSelect("all")}
+          tabIndex={0}
+          {...onPress(() => onSelect("all"))}
           className={cn(
             "group flex w-full items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition-all duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring",
             selectedKey === "all"
@@ -91,7 +98,8 @@ export function ConnectionGroupNav({
               <li key={group.key}>
                 <button
                   type="button"
-                  onClick={() => onSelect(group.key)}
+                  tabIndex={0}
+                  {...onPress(() => onSelect(group.key))}
                   className={cn(
                     "group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition-all duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     selected
@@ -157,7 +165,8 @@ export function ConnectionGroupNav({
                   <li key={group.key}>
                     <button
                       type="button"
-                      onClick={() => onSelect(group.key)}
+                      tabIndex={0}
+                      {...onPress(() => onSelect(group.key))}
                       className={cn(
                         "group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition-all duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         selected

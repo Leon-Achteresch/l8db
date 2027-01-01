@@ -1,8 +1,9 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { HotkeyKbd } from "@/components/hotkey-kbd";
 import { CommandMatchText } from "@/components/motion/command-palette/command-match-text";
 import { NewBadge } from "@/components/new-badge";
 import { MissingButton } from "@/features/discovery/feedback/missing-button";
+import { lazy } from "@/lib/lazy";
 import { hasNewFeatures, useSeenNewFeatures } from "@/lib/new-features";
 import { cn } from "@/lib/utils";
 import { type SettingHitGroup, titleHighlight } from "./settings-search-results/search-settings";
