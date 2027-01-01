@@ -373,6 +373,7 @@ pub fn run() {
             process_stats::process_stats,
             desktop::report_startup,
             startup::startup_close,
+            startup::startup_drawn,
             startup::startup_painted,
             startup::startup_remember,
             automation::automation_sync_connections,

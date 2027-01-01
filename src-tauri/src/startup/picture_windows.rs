@@ -183,6 +183,12 @@ pub fn watch_next_window(maximized: bool) -> Option<Hook> {
     hook.map(Hook).ok()
 }
 
+pub fn drawn() -> bool {
+    WATCHED.get().is_some_and(|window| {
+        COVER.with_borrow(|cover| cover.as_ref().is_some_and(|picture| fits(picture, window)))
+    })
+}
+
 pub fn uncover<R: Runtime>(_window: &WebviewWindow<R>) {
     COVER.set(None);
     if let Some(window) = WATCHED.take() {

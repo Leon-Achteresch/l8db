@@ -697,6 +697,15 @@ pub async fn startup_remember(
 }
 
 #[tauri::command]
+pub fn startup_drawn() -> bool {
+    #[cfg(target_os = "macos")]
+    let drawn = true;
+    #[cfg(not(target_os = "macos"))]
+    let drawn = picture::drawn();
+    drawn
+}
+
+#[tauri::command]
 pub fn startup_painted(
     #[cfg_attr(
         target_os = "macos",

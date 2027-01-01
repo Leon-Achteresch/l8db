@@ -88,8 +88,15 @@
         if (!window.__L8DB_STARTUP__?.covered) return;
         if (window.__L8DB_STARTUP__.through) {
           const root = document.documentElement;
+          const show = () => root.removeAttribute("data-startup-wait");
           root.setAttribute("data-startup-wait", "");
-          setTimeout(() => root.removeAttribute("data-startup-wait"), 3000);
+          setTimeout(show, 3000);
+          window.__TAURI_INTERNALS__.invoke("startup_drawn").then((drawn) => {
+            if (drawn !== false) return;
+            window.__L8DB_STARTUP__.covered = false;
+            delete window.__L8DB_PRESS__;
+            show();
+          }, show);
         }
         window.__L8DB_PRESS__ = null;
         const types = ["mousedown", "mouseup", "click"];
