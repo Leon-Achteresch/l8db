@@ -166,6 +166,45 @@ test.skipIf(!enabled)(
 );
 
 test.skipIf(!enabled)(
+  "neue Tabelle fragt ihre Zeilen genau einmal und schon vor dem Aufbau der Ansicht ab",
+  async () => {
+    const app = await openApp();
+    try {
+      const { page } = app;
+      await page.evaluate(() => {
+        const state = window as unknown as {
+          __early: boolean[];
+          __TAURI_INTERNALS__: { invoke: (command: string, args?: unknown) => Promise<unknown> };
+        };
+        state.__early = [];
+        const { invoke } = state.__TAURI_INTERNALS__;
+        state.__TAURI_INTERNALS__.invoke = (command, args) => {
+          if (command === "fetch_table_rows")
+            state.__early.push(!document.querySelector('[data-tour="table-toolbar"]'));
+          return invoke(command, args);
+        };
+      });
+      const home = page.locator('nav[aria-label="Bereiche"] a[aria-label="Übersicht"]');
+      for (const name of ["table_0001", "table_0002", "table_0003"]) {
+        await page.locator(`a[data-name="${name}"]`).click();
+        await page.locator('tbody tr[data-index="15"]').waitFor();
+        await home.click();
+        await page.locator('[aria-label="Datenbank-Atlas"]').waitFor();
+      }
+      const early = await page.evaluate(
+        () => (window as unknown as { __early: boolean[] }).__early,
+      );
+      await reportScenario(`view-switch-new-table-${ENGINE}`, { requests: early.length, early });
+      expect(early).toEqual([true, true, true]);
+      expect(app.errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  },
+  60_000,
+);
+
+test.skipIf(!enabled)(
   "Verbindungswechsel zeigt kein Leerbild, keine alte Startseite und mischt keine Daten",
   async () => {
     const app = await openApp();
