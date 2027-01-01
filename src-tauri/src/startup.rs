@@ -29,6 +29,8 @@ mod picture;
 mod picture;
 #[cfg(not(target_os = "macos"))]
 mod picture_file;
+#[cfg(windows)]
+mod placement;
 mod screens;
 
 const STATE_FILE: &str = "state.json";
@@ -278,7 +280,7 @@ pub fn main_config<R: Runtime>(app: &AppHandle<R>) -> WindowConfig {
     let places: Vec<_> = screens.iter().map(|(screen, _)| *screen).collect();
     if let Some(place) = geometry.place.and_then(|place| reachable(place, &places)) {
         #[cfg(windows)]
-        screens::apply(&mut config, place, &screens);
+        placement::apply(&mut config, place, &screens);
         #[cfg(not(windows))]
         {
             config.center = false;
@@ -333,7 +335,7 @@ pub fn build_main<R: Runtime>(
         if maximized {
             window.show()?;
         } else if !config.visible {
-            screens::settle(&window, remembered_window(app).unwrap_or_default())?;
+            placement::settle(&window, remembered_window(app).unwrap_or_default())?;
         }
     }
     Ok(window)
@@ -432,7 +434,7 @@ fn current_geometry<R: Runtime>(
             #[cfg(target_os = "macos")]
             let place = before.place;
             #[cfg(not(target_os = "macos"))]
-            let place = screens::beneath(window, before.place);
+            let place = desktop::beneath(window, before.place);
             place
         } else {
             current_place(window).ok()

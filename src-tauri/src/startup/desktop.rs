@@ -2,9 +2,12 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
+use super::{screens, Place};
 use crate::windows::MAIN_LABEL;
+
+const DEFAULT_SHARE: f64 = 0.8;
 
 static CLOSING: AtomicBool = AtomicBool::new(false);
 static LATE_LAUNCH: Mutex<Option<(Vec<String>, String)>> = Mutex::new(None);
@@ -86,4 +89,75 @@ pub fn system_is_dark() -> Option<bool> {
         )
     };
     read.is_ok().then_some(light == 0)
+}
+
+pub(super) fn beneath<R: Runtime>(
+    window: &WebviewWindow<R>,
+    before: Option<Place>,
+) -> Option<Place> {
+    match window.current_monitor() {
+        Ok(Some(monitor)) => Some(restored_on(&screens::place_of(&monitor), before)),
+        _ => before,
+    }
+}
+
+fn restored_on(screen: &Place, before: Option<Place>) -> Place {
+    let Some(place) = before else {
+        let (width, height) = (screen.width * DEFAULT_SHARE, screen.height * DEFAULT_SHARE);
+        return Place {
+            x: screen.x + (screen.width - width) / 2.0,
+            y: screen.y + (screen.height - height) / 2.0,
+            width,
+            height,
+        };
+    };
+    if place.shared_with(screen) * 2.0 >= place.width * place.height {
+        return place;
+    }
+    place.moved_into(screen)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FIRST: Place = Place {
+        x: 0.0,
+        y: 0.0,
+        width: 1920.0,
+        height: 1080.0,
+    };
+    const SECOND: Place = Place {
+        x: 1920.0,
+        y: 0.0,
+        width: 3840.0,
+        height: 2160.0,
+    };
+
+    fn at(x: f64, y: f64) -> Place {
+        Place {
+            x,
+            y,
+            width: 1200.0,
+            height: 900.0,
+        }
+    }
+
+    #[test]
+    fn a_maximized_window_returns_to_the_screen_it_covered() {
+        assert_eq!(restored_on(&FIRST, Some(at(100.0, 60.0))), at(100.0, 60.0));
+        assert_eq!(
+            restored_on(&SECOND, Some(at(100.0, 60.0))),
+            at(1920.0, 60.0)
+        );
+        assert_eq!(
+            restored_on(&FIRST, None),
+            Place {
+                x: 192.0,
+                y: 108.0,
+                width: 1536.0,
+                height: 864.0
+            }
+        );
+    }
 }
