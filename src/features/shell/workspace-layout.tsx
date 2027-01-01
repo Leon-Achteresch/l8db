@@ -284,6 +284,7 @@ export function WorkspaceLayout() {
       >
         {popoutTabKey === null && (
           <header
+            data-startup=""
             data-focus-region="tabs"
             className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border/70 bg-primary/[0.035] px-1.5"
           >

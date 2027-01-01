@@ -10,6 +10,7 @@ import { OPEN_FILES_EVENT, resolveOpenFiles, takePendingOpenFiles } from "@/lib/
 import { type OpenFileTarget, runOpenFileActions } from "@/lib/file-open";
 import { takeMigrationDrop } from "@/lib/migration/drop-target";
 import { isSqlDropName } from "@/lib/sql-file";
+import { capturingStart } from "@/lib/startup-view";
 import { takeBucketDrop } from "@/lib/storage/drop-target";
 import { useTableTabs } from "@/lib/table-tabs";
 
@@ -84,7 +85,7 @@ export function SqlFileDrop() {
             .catch(() => undefined);
         })
         .then(keep);
-      if (isMainWindow) {
+      if (isMainWindow && !capturingStart) {
         void listen(OPEN_FILES_EVENT, drainPending).then(keep).finally(drainPending);
       }
     }

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { chromium, webkit } from "playwright";
+import { type BrowserContext, chromium, webkit } from "playwright";
 import config from "../src-tauri/tauri.conf.json";
 import { seedApp } from "./fixtures/perf-app";
 
@@ -171,4 +171,240 @@ test.skipIf(!process.env.L8DB_PRODUCTION_BROWSER)(
     }
   },
   45000,
+);
+
+type Call = { command: string; args: Record<string, unknown> };
+type Box = [text: string, left: number, top: number, right: number, bottom: number];
+type StartWindow = {
+  calls: Call[];
+  listeners: Record<string, number>;
+  violations: string[];
+  frames: { cover: Box[] | null; root: Box[] }[];
+};
+
+async function openStart(context: BrowserContext, view: string | null) {
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await seedApp(page, 3000);
+  await page.addInitScript((view) => {
+    const state: StartWindow = { calls: [], listeners: {}, violations: [], frames: [] };
+    Object.assign(window, state, { isTauri: true });
+    if (view) Object.assign(window, { __L8DB_STARTUP__: { view, covered: true, dark: null } });
+    document.addEventListener("securitypolicyviolation", (event) =>
+      state.violations.push(`${event.violatedDirective}: ${event.blockedURI}`),
+    );
+    const texts = (root: Element | null): Box[] | null => {
+      if (!root) return null;
+      const boxes: Box[] = [];
+      const range = document.createRange();
+      for (const element of root.querySelectorAll("*")) {
+        const parts = [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE);
+        const text = parts.map((node) => node.textContent).join("");
+        if (!text.trim() || !element.checkVisibility({ visibilityProperty: true })) continue;
+        range.setStartBefore(parts[0]);
+        range.setEndAfter(parts[parts.length - 1]);
+        const { left, top, right, bottom } = range.getBoundingClientRect();
+        boxes.push([text, left, top, right, bottom]);
+      }
+      return boxes;
+    };
+    const frame = () => {
+      const cover = texts(document.getElementById("startup-view"));
+      const root = document.getElementById("root");
+      if (root && (cover || state.frames.length))
+        state.frames.push({ cover, root: texts(root) ?? [] });
+      if (!state.frames.length || cover) requestAnimationFrame(frame);
+    };
+    if (view) requestAnimationFrame(frame);
+    new MutationObserver(() => {
+      for (const row of document.querySelectorAll("#root a[data-name]:not([data-press])"))
+        row.setAttribute("data-press", "");
+    }).observe(document, { childList: true, subtree: true });
+
+    const store = (key: string, state: unknown, version = 0) => {
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ state, version }));
+    };
+    const table = { kind: "table", schema: "public", entityType: "table" };
+    const closed = { closedConnectionId: "perf", closedDatabase: "l8db_perf", closedAt: 1 };
+    const sql = "select SECRET_SQL from table_0002";
+    const query = { kind: "query", id: "q1", title: "Umsatz", sql, savedSql: sql };
+    store(
+      "l8db.table-tabs",
+      {
+        tabsByConnection: { perf: [{ ...table, table: "table_0001" }, query] },
+        recentlyClosed: [{ ...table, ...closed, table: "table_0005" }],
+      },
+      4,
+    );
+    store("l8db.query-history", {
+      retentionLimit: 500,
+      entries: Array.from({ length: 12 }, (_, index) => ({
+        id: `h${index}`,
+        connectionId: "perf",
+        database: "l8db_perf",
+        sql: `select SECRET_HISTORY from table_0001 where id = ${index}`,
+        ranAt: Date.now() - index * 60_000,
+        durationMs: 12,
+        rowCount: 3,
+        error: index === 0 ? "SECRET_ERROR" : null,
+      })),
+    });
+    const internals = (
+      window as unknown as {
+        __TAURI_INTERNALS__: { invoke: (...call: [string, Call["args"]]) => Promise<unknown> };
+      }
+    ).__TAURI_INTERNALS__;
+    const { invoke } = internals;
+    internals.invoke = async (command, args) => {
+      state.calls.push({ command, args });
+      if (command === "plugin:event|listen")
+        state.listeners[String(args.event)] = Number(args.handler);
+      if (command === "startup_close") return "picture";
+      if (command === "plugin:window|destroy")
+        sessionStorage.setItem("closed", JSON.stringify(state.calls));
+      return invoke(command, args);
+    };
+  }, view);
+  return { page, errors };
+}
+
+test.skipIf(!process.env.L8DB_PRODUCTION_BROWSER)(
+  "closing saves a start view with names only and the next start takes over without a jump",
+  async () => {
+    const server = serveBuild();
+    const engine = process.env.L8DB_PRODUCTION_BROWSER === "webkit" ? webkit : chromium;
+    const browser = await engine.launch();
+    const url = `http://localhost:${server.port}/`;
+    try {
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const first = await openStart(context, null);
+      await first.page.goto(url);
+      await first.page.locator('[data-atlas-index="0"]').waitFor({ timeout: 30000 });
+      await first.page.getByText("SECRET_HISTORY").first().waitFor();
+      const row = await first.page.locator('a[data-name="table_0007"]').first().boundingBox();
+      if (!row) throw new Error("Seitenleiste fehlt");
+      const closedAt = Date.now();
+      await first.page.evaluate(() => {
+        const page = window as unknown as StartWindow & Record<string, (event: unknown) => void>;
+        page[`_${page.listeners["tauri://close-requested"]}`]({ payload: null });
+      });
+      await first.page.waitForFunction(() => sessionStorage.getItem("closed"), null, {
+        timeout: 30000,
+      });
+      const closeMs = Date.now() - closedAt;
+      const calls: Call[] = JSON.parse(
+        (await first.page.evaluate(() => sessionStorage.getItem("closed"))) ?? "[]",
+      );
+      const saved = calls.find((call) => call.command === "startup_remember")?.args as {
+        html: string;
+        state: { view: string };
+      };
+      expect(saved.state.view).not.toBe("");
+      for (const shown of ["table_0007", "table_0001", "Umsatz", "table_0005"])
+        expect(saved.html).toContain(shown);
+      expect(
+        saved.html.match(/SECRET\w*| (on\w+|href|id|title|aria-label|data-name|value)=.{0,40}/g) ??
+          [],
+      ).toEqual([]);
+      expect(
+        calls.filter(({ command, args }) => args?.connectionString || command === "load_secret"),
+      ).toEqual([]);
+      expect(closeMs).toBeLessThan(3000);
+      expect(saved.html.length).toBeLessThan(600_000);
+      expect(first.errors).toEqual([]);
+
+      const second = await openStart(context, saved.html);
+      await second.page.route(/\/assets\/index-[^/]+\.js$/, async (route) => {
+        await Bun.sleep(400);
+        await route.continue();
+      });
+      await second.page.goto(url, { waitUntil: "commit" });
+      await second.page.locator("#startup-view").waitFor();
+      await second.page.mouse.click(row.x + row.width / 2, row.y + row.height / 2);
+      await second.page.waitForURL("**/tables/public/table_0007", { timeout: 30000 });
+      await second.page.waitForFunction(
+        () => (window as unknown as StartWindow).frames.at(-1)?.cover === null,
+      );
+      const { frames, violations } = await second.page.evaluate(() => {
+        const { frames, violations } = window as unknown as StartWindow;
+        return { frames: frames.slice(-2), violations };
+      });
+      const { cover, root } = frames[0];
+      if (!cover) throw new Error("Startbild fehlt");
+      const near = (a: Box, b: Box) =>
+        a[0] === b[0] && a.slice(1).every((side, i) => Math.abs(+side - +b[i + 1]) <= 0.5);
+      expect(cover.length).toBeGreaterThan(40);
+      expect(cover.filter((box) => !root.some((other) => near(box, other)))).toEqual([]);
+      expect(violations).toEqual([]);
+      expect(second.errors).toEqual([]);
+      console.log(
+        `start view: ${Math.round(saved.html.length / 1000)} kB, closed after ${closeMs} ms, ${cover.length} texts in place`,
+      );
+    } finally {
+      await browser.close();
+      server.stop(true);
+    }
+  },
+  90000,
+);
+
+test.skipIf(!process.env.L8DB_PRODUCTION_BROWSER)(
+  "a press held during the start only reaches elements that take one",
+  async () => {
+    const bundle = await Bun.build({ entrypoints: [resolve("src/lib/startup-view.ts")] });
+    const code = await bundle.outputs[0].text();
+    const html =
+      '<button id="drop">Löschen</button><a id="row" data-press>table_0001</a><input id="find">';
+    const server = Bun.serve({
+      port: 0,
+      fetch: () => new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8" } }),
+    });
+    const engine = process.env.L8DB_PRODUCTION_BROWSER === "webkit" ? webkit : chromium;
+    const browser = await engine.launch();
+    try {
+      const page = await browser.newPage();
+      await page.goto(`http://localhost:${server.port}/`);
+      await page.addScriptTag({
+        type: "module",
+        content: `${code}\nObject.assign(window, { release: releaseHeldPress });`,
+      });
+      await page.waitForFunction(() => "release" in window);
+      const press = (id: string, released: boolean) =>
+        page.evaluate(
+          ([id, released]) => {
+            const seen: string[] = [];
+            const { x, y, width, height } = (
+              document.getElementById(id) as HTMLElement
+            ).getBoundingClientRect();
+            const at = { bubbles: true, clientX: x + width / 2, clientY: y + height / 2 };
+            for (const type of ["mousedown", "mouseup", "click"])
+              document.body.addEventListener(type, (event) =>
+                seen.push(`${event.type} ${(event.target as Element).id}`),
+              );
+            (document.activeElement as HTMLElement | null)?.blur();
+            window.__L8DB_PRESS__ = {
+              down: new MouseEvent("mousedown", at),
+              up: released ? new MouseEvent("mouseup", at) : null,
+            };
+            (window as unknown as { release: () => void }).release();
+            return [...seen, `focus ${document.activeElement?.id}`];
+          },
+          [id, released] as const,
+        );
+      expect(await press("drop", true)).toEqual(["focus "]);
+      expect(await press("find", true)).toEqual(["focus find"]);
+      expect(await press("row", false)).toEqual(["mousedown row", "focus "]);
+      expect(await press("row", true)).toEqual([
+        "mousedown row",
+        "mouseup row",
+        "click row",
+        "focus ",
+      ]);
+    } finally {
+      await browser.close();
+      server.stop(true);
+    }
+  },
+  20000,
 );

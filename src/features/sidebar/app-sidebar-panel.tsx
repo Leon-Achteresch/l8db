@@ -124,7 +124,7 @@ export function AppSidebarPanel() {
       style={{ width: "var(--sidebar-width)" }}
       className="hidden min-h-0 min-w-0 shrink-0 overflow-hidden md:flex"
     >
-      <SidebarHeader className="gap-3.5 border-b p-2">
+      <SidebarHeader data-startup="" className="gap-3.5 border-b p-2">
         <SidebarConnectionPicker
           activeConnection={activeConnection}
           busyId={isSwitching ? switchTargetId : null}
@@ -157,13 +157,13 @@ export function AppSidebarPanel() {
         </Suspense>
       ) : null}
       {activeConnection && objectNav === "tabs" && !tree ? (
-        <div className="shrink-0 border-b px-2 py-2" data-tour="sidebar-tabs">
+        <div data-startup="" className="shrink-0 border-b px-2 py-2" data-tour="sidebar-tabs">
           <SidebarObjectTabs tabs={sidebarTabs} value={sidebarTab} onValueChange={changeTab} />
         </div>
       ) : null}
       <SidebarContent ref={contentRef} className="scroll-pt-[72px]">
         {tree && activeConnection ? (
-          <SidebarGroup className="pt-0">
+          <SidebarGroup data-startup="" className="pt-0">
             <SidebarTreeContext value={searching ? "search" : "browse"}>
               <SidebarTree
                 tabs={sidebarTabs}
@@ -175,7 +175,7 @@ export function AppSidebarPanel() {
             </SidebarTreeContext>
           </SidebarGroup>
         ) : (
-          <SidebarGroup>
+          <SidebarGroup data-startup="">
             <div
               className={
                 sidebarTab === "views" ? "flex items-center gap-1 pr-7" : "flex items-center gap-1"

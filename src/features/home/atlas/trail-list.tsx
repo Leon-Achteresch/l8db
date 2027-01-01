@@ -49,7 +49,10 @@ export function TrailList({ schema, entries, onSpotlight, onOpen }: TrailListPro
                 </span>
               ) : (
                 entry.at && (
-                  <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                  <span
+                    data-startup="off"
+                    className="shrink-0 text-[11px] tabular-nums text-muted-foreground"
+                  >
                     {formatAgo(entry.at, now)}
                   </span>
                 )

@@ -45,6 +45,7 @@ mod query_notification;
 #[cfg(debug_assertions)]
 mod routine_result_development;
 mod shared_http;
+mod startup;
 mod supabase;
 mod supabase_studio;
 mod sync;
@@ -101,6 +102,14 @@ fn set_webview_visible(window: &tauri::Window, visible: bool) {
     });
     if let Err(error) = dispatched {
         log::warn!("webview visibility not dispatched: {error}");
+    }
+}
+
+fn launched<R: tauri::Runtime>(app: &tauri::AppHandle<R>, argv: &[String], cwd: &str) {
+    let actions =
+        file_open::actions_from_args(argv.get(1..).unwrap_or_default(), std::path::Path::new(cwd));
+    if !windows::handle_args(app, argv, true) || !actions.is_empty() {
+        file_open::enqueue(app, actions);
     }
 }
 
@@ -204,16 +213,18 @@ pub fn run() {
     let initial_files = std::env::current_dir()
         .map(|cwd| file_open::actions_from_args(&args, &cwd))
         .unwrap_or_default();
+    let context = application_context();
+    let boot = startup::begin(context.config());
     let mut builder = tauri::Builder::default();
     if !cfg!(debug_assertions) {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
-            let actions = file_open::actions_from_args(
-                argv.get(1..).unwrap_or_default(),
-                std::path::Path::new(&cwd),
-            );
-            if !windows::handle_args(app, &argv, true) || !actions.is_empty() {
-                file_open::enqueue(app, actions);
+            #[cfg(not(target_os = "macos"))]
+            if startup::desktop::hold_launch(app, &argv, &cwd) {
+                return;
             }
+            #[cfg(target_os = "macos")]
+            startup::come_back(app);
+            launched(app, &argv, &cwd);
         }));
     }
     #[cfg(target_os = "macos")]
@@ -224,6 +235,7 @@ pub fn run() {
     }
     let app = builder
         .setup(move |app| {
+            startup::open_window(app.handle(), boot)?;
             desktop::mark_window_created();
             desktop::install_logger(app.handle())?;
             windows::install_quick_menu(app.handle());
@@ -241,6 +253,7 @@ pub fn run() {
                         | tauri_plugin_window_state::StateFlags::POSITION
                         | tauri_plugin_window_state::StateFlags::MAXIMIZED,
                 )
+                .with_denylist(&[windows::MAIN_LABEL])
                 .build(),
         )
         .plugin(tauri_plugin_opener::init())
@@ -359,6 +372,9 @@ pub fn run() {
             desktop::set_crash_reporting,
             process_stats::process_stats,
             desktop::report_startup,
+            startup::startup_close,
+            startup::startup_painted,
+            startup::startup_remember,
             automation::automation_sync_connections,
             automation::automation_list_tasks,
             automation::automation_get_task,
@@ -907,7 +923,7 @@ pub fn run() {
             db::commands::get_database_overview,
             db::commands::get_schema_map,
         ]))
-        .build(application_context());
+        .build(context);
     let app = match app {
         Ok(app) => app,
         Err(error) => {
@@ -916,19 +932,21 @@ pub fn run() {
             std::process::exit(1);
         }
     };
-    app.run(|_app, _event| {
-        if let tauri::RunEvent::Exit = _event {
+    app.run(|app, event| {
+        startup::on_run_event(app, &event);
+        if let tauri::RunEvent::Exit = event {
             db::ssh::command::kill_all();
         }
         #[cfg(target_os = "macos")]
-        if let tauri::RunEvent::Opened { urls } = _event {
+        if let tauri::RunEvent::Opened { urls } = event {
+            startup::come_back(app);
             let mut actions: Vec<_> = urls
                 .iter()
                 .filter_map(|url| url.to_file_path().ok())
                 .map(|path| file_open::action_for_path(&path))
                 .collect();
             actions.extend(file_open::link_action(urls.iter().map(|url| url.as_str())));
-            file_open::enqueue(_app, actions);
+            file_open::enqueue(app, actions);
         }
     });
 }

@@ -104,9 +104,15 @@ pub fn spawn(app: AppHandle) {
             .await;
             let mut had_event = false;
             if let Ok(probe) = probe {
-                if probe.open_pending
-                    && app.get_webview_window(crate::windows::MAIN_LABEL).is_some()
-                {
+                let main = app
+                    .get_webview_window(crate::windows::MAIN_LABEL)
+                    .filter(|_| probe.open_pending);
+                if let Some(main) = main {
+                    if !main.is_visible().unwrap_or(true) {
+                        if let Err(error) = main.show() {
+                            log::warn!("main window not shown for an MCP request: {error}");
+                        }
+                    }
                     let _ = app.emit_to(crate::windows::MAIN_LABEL, OPEN_EVENT, ());
                     had_event = true;
                 }

@@ -56,6 +56,7 @@ export function AppNavRail() {
 
   return (
     <nav
+      data-startup=""
       data-tour="header-nav"
       aria-label="Bereiche"
       className="flex w-14 shrink-0 flex-col items-center gap-1.5 overflow-y-auto bg-sidebar py-2 [scrollbar-width:none]"

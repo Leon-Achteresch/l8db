@@ -283,6 +283,10 @@ function onStorage(event: StorageEvent) {
       .catch(() => undefined);
 }
 
+export function freezeAppStorage() {
+  frozen = true;
+}
+
 export function usesIndexedDb() {
   return database !== undefined;
 }

@@ -11,5 +11,9 @@ export function SidebarQueryError({ error }: { error: unknown }) {
       </div>
     );
   }
-  return <p className="py-1 text-sm text-destructive">{message}</p>;
+  return (
+    <p data-startup="off" className="py-1 text-sm text-destructive">
+      {message}
+    </p>
+  );
 }

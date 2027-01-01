@@ -23,9 +23,13 @@ export function AppFrame() {
   const hasAiConsentPending = useAiAccess((state) => state.pending !== null);
   const navInHeader = useSettingsStore((state) => state.navInHeader);
   return (
-    <div className="flex min-h-0 w-full min-w-0 flex-1 overflow-hidden bg-sidebar">
+    <div
+      data-startup="box"
+      className="flex min-h-0 w-full min-w-0 flex-1 overflow-hidden bg-sidebar"
+    >
       {!navInHeader && popoutTabKey === null && <AppNavRail />}
       <div
+        data-startup="box"
         data-slot="app-workspace-shell"
         className={cn(
           "relative flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-tl-xl border-t border-l bg-background shadow-lg shadow-black/10 dark:shadow-black/40 has-data-[slot=sidebar-inset]:rounded-none has-data-[slot=sidebar-inset]:border-0 has-data-[slot=sidebar-inset]:bg-sidebar has-data-[slot=sidebar-inset]:shadow-none",
