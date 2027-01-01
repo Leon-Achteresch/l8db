@@ -26,6 +26,14 @@ export const capturingStart =
 
 export function restartForCapture() {
   sessionStorage.setItem(CAPTURE_KEY, "1");
+  addEventListener(
+    "unhandledrejection",
+    (event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    },
+    true,
+  );
   location.replace("/");
 }
 
