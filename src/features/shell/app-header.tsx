@@ -47,10 +47,12 @@ import { useVersioningPanel } from "@/lib/versioning/panel";
 import { version } from "../../../package.json";
 
 const HEADER_SECTIONS = ["/about", "/dev", "/drivers", "/mcp", "/settings"];
-const AppHeaderNavigation = lazy(() =>
-  import("@/features/shell/app-header-navigation").then(({ AppHeaderNavigation }) => ({
-    default: AppHeaderNavigation,
-  })),
+const AppHeaderNavigation = lazy(
+  () =>
+    import("@/features/shell/app-header-navigation").then(({ AppHeaderNavigation }) => ({
+      default: AppHeaderNavigation,
+    })),
+  <div hidden aria-busy="true" />,
 );
 const HolidayAccessory = lazy(() =>
   import("@/components/seasonal/holiday-accessory").then(({ HolidayAccessory }) => ({

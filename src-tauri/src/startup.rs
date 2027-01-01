@@ -589,6 +589,11 @@ pub fn startup_close(window: WebviewWindow, blocked: bool, force: bool) -> Closi
     Closing::Picture
 }
 
+#[tauri::command]
+pub fn startup_leaving() -> bool {
+    LEAVING.load(Ordering::SeqCst)
+}
+
 #[cfg(target_os = "macos")]
 fn hide(window: &WebviewWindow) {
     remember_window(window);

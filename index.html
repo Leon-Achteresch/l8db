@@ -101,6 +101,7 @@
           }
           if (event.button) return;
           event.stopImmediatePropagation();
+          if (event.type === "click") event.preventDefault();
           if (event.type === "mousedown") window.__L8DB_PRESS__ = { down: event, up: null };
           else if (press && event.type === "mouseup") press.up = event;
         };

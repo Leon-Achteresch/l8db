@@ -1,5 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { type StartupState, startupRemember } from "@/lib/db/windows";
+import { type StartupState, startupLeaving, startupRemember } from "@/lib/db/windows";
 import { IS_MAC } from "@/lib/platform";
 import { currentHoliday } from "@/lib/seasonal";
 import { serializeView } from "@/lib/startup-view";
@@ -74,7 +74,7 @@ async function saveStart(root: Element) {
 export async function captureStart(root: Element) {
   const limit = new Promise<void>((resolve) => setTimeout(resolve, SAVE_LIMIT_MS));
   await Promise.race([saveStart(root), limit]).catch(() => undefined);
-  await getCurrentWindow().destroy();
+  if (await startupLeaving()) await getCurrentWindow().destroy();
 }
 
 export function forgetStart() {

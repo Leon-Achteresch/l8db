@@ -233,6 +233,7 @@ pub fn run() {
     {
         builder = builder
             .enable_macos_default_menu(false)
+            .on_page_load(app_menu::on_page_load)
             .on_menu_event(|app, event| {
                 let id = &event.id().0;
                 if !app_menu::run(app, id) {
@@ -384,6 +385,7 @@ pub fn run() {
             process_stats::process_stats,
             desktop::report_startup,
             startup::startup_close,
+            startup::startup_leaving,
             startup::startup_painted,
             startup::startup_remember,
             automation::automation_sync_connections,

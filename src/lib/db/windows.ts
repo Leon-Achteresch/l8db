@@ -77,3 +77,7 @@ export function startupRemember(state: StartupState, html: string | null): Promi
 export function startupClose(blocked: boolean, force: boolean): Promise<Closing> {
   return invoke<Closing>("startup_close", { blocked, force });
 }
+
+export function startupLeaving(): Promise<boolean> {
+  return invoke<boolean>("startup_leaving");
+}

@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { flushAppStorage } from "@/lib/app-storage";
 import { useConnectionsStore } from "@/lib/connections";
-import { type Closing, startupClose } from "@/lib/db/windows";
+import { type Closing, startupClose, startupLeaving } from "@/lib/db/windows";
 import { saveQueryTabFile } from "@/lib/hooks/use-query-file";
 import { appear } from "@/lib/motion-presets";
 import { releaseTemporaryConnections } from "@/lib/ssh";
@@ -35,8 +35,10 @@ let lastWindow = popoutTabKey === null;
 
 async function isLastWindow() {
   const windows = await getAllWindows();
-  const shown = await Promise.all(windows.map((entry) => entry.isVisible()));
-  return shown.filter(Boolean).length <= 1;
+  const reachable = await Promise.all(
+    windows.map(async (entry) => (await entry.isVisible()) || (await entry.isMinimized())),
+  );
+  return reachable.filter(Boolean).length <= 1;
 }
 
 async function closing(blocked: boolean, force: boolean): Promise<Closing> {
@@ -100,7 +102,7 @@ export function WindowCloseGuard() {
         else {
           window.dispatchEvent(new Event("pagehide"));
           await Promise.all([flushAppStorage(), releaseTemporaryConnections()]);
-          if (next === "picture") restartForCapture();
+          if (next === "picture" && (await startupLeaving())) restartForCapture();
         }
       })
       .then((cleanup) => {

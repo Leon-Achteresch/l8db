@@ -261,6 +261,7 @@ async function openStart(context: BrowserContext, view: string | null) {
       if (command === "plugin:event|listen")
         state.listeners[String(args.event)] = Number(args.handler);
       if (command === "startup_close") return "picture";
+      if (command === "startup_leaving") return true;
       if (command === "plugin:window|destroy")
         sessionStorage.setItem("closed", JSON.stringify(state.calls));
       return invoke(command, args);
@@ -356,9 +357,14 @@ test.skipIf(!process.env.L8DB_PRODUCTION_BROWSER)(
     const code = await bundle.outputs[0].text();
     const html =
       '<button id="drop">Löschen</button><a id="row" data-press>table_0001</a><input id="find">';
+    const hold = (await Bun.file("index.html").text()).match(/<script>.*?<\/script>/s);
+    const held = `<script>window.__L8DB_STARTUP__={covered:true}</script>${hold}<a href="/">Start</a>`;
     const server = Bun.serve({
       port: 0,
-      fetch: () => new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8" } }),
+      fetch: ({ url }) =>
+        new Response(url.endsWith("/held") ? held : html, {
+          headers: { "Content-Type": "text/html; charset=utf-8" },
+        }),
     });
     const engine = process.env.L8DB_PRODUCTION_BROWSER === "webkit" ? webkit : chromium;
     const browser = await engine.launch();
@@ -401,6 +407,10 @@ test.skipIf(!process.env.L8DB_PRODUCTION_BROWSER)(
         "click row",
         "focus ",
       ]);
+      await page.goto(`http://localhost:${server.port}/held`);
+      await page.click("a");
+      await page.waitForTimeout(300);
+      expect(await page.evaluate(() => window.__L8DB_PRESS__?.up?.type)).toBe("mouseup");
     } finally {
       await browser.close();
       server.stop(true);
