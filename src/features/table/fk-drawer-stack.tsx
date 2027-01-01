@@ -100,6 +100,7 @@ export function FkDrawerStack() {
       role="dialog"
       aria-modal="true"
       aria-label="Verknüpfte Datensätze"
+      data-fk-drawer=""
       tabIndex={-1}
     >
       <div

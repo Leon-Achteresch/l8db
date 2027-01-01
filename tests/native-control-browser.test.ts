@@ -600,3 +600,134 @@ scenario(
   },
   5000,
 );
+
+scenario(
+  "Inaktiver Tab landet neben dem aktiven, Zelleneingabe übersteht den Tabwechsel",
+  async (page) => {
+    await openTables(page, 3);
+    await page.evaluate(() => {
+      const internals = (
+        window as unknown as { __TAURI_INTERNALS__: { invoke: (...args: unknown[]) => unknown } }
+      ).__TAURI_INTERNALS__;
+      const { invoke } = internals;
+      const saved: unknown[] = [];
+      Object.assign(window, { __saved: saved });
+      internals.invoke = (...args: unknown[]) => {
+        if (String(args[0]).startsWith("update_row")) saved.push(args[0]);
+        return invoke(...args);
+      };
+    });
+    const start = await tab(page, "table_0000").boundingBox();
+    const target = await page.locator('[data-focus-region="content"]').last().boundingBox();
+    if (!start || !target) throw new Error("Tab oder Inhalt fehlt");
+    const from = { x: start.x + 40, y: start.y + start.height / 2 };
+    const to = { x: target.x + target.width - 30, y: target.y + target.height / 2 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    for (let step = 1; step <= 24; step++) {
+      await page.mouse.move(
+        from.x + ((to.x - from.x) * step) / 24,
+        from.y + ((to.y - from.y) * step) / 24,
+      );
+      await page.waitForTimeout(16);
+    }
+    await page.waitForTimeout(250);
+    await page.mouse.up();
+    const panes = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll("[data-pane-strip]")].map((strip) =>
+          [...strip.querySelectorAll<HTMLElement>("[data-tab-key]")].map((entry) =>
+            entry.dataset.tabKey?.slice(-4),
+          ),
+        ),
+      );
+    await page.locator("[data-pane-strip='1'] [data-tab-key]").waitFor({ timeout: 5000 });
+    expect(await panes()).toEqual([["0002"], ["0000"]]);
+    await page.evaluate(async () => {
+      const path = "/src/lib/split-view.ts";
+      const { useSplitView } = (await import(path)) as {
+        useSplitView: { getState: () => { moveTab: (key: string, pane: number) => void } };
+      };
+      useSplitView.getState().moveTab("table:public.table_0001", 0);
+    });
+    const pane = page.locator('[data-drop-zone="pane:0"]');
+    const cell = pane.locator('tbody tr[data-index="1"] td[data-col="col_1"]').first();
+    await cell.waitFor({ timeout: 5000 });
+    await page.waitForTimeout(400);
+    await cell.click();
+    await page.keyboard.press("F2");
+    await pane.locator("tbody input").first().fill("geändert");
+    await page.locator('[data-pane-strip="0"] [role="tab"][aria-selected="false"]').click();
+    await page.waitForFunction(
+      () => (window as unknown as { __saved: unknown[] }).__saved.length === 1,
+      undefined,
+      { timeout: 3000 },
+    );
+  },
+);
+
+scenario("Strg+A markiert im Datengitter alle Zellen", async (page) => {
+  await openTables(page, 1);
+  const cell = page.locator('tbody tr[data-index="1"] td[data-col="col_1"]').first();
+  await cell.click();
+  await page.evaluate(() =>
+    Object.assign(window, {
+      __idle: document.querySelector('tr[data-index="5"] td[data-col="col_2"]')?.className,
+    }),
+  );
+  const mac = await page.evaluate(() => /mac/i.test(navigator.platform));
+  await page.keyboard.press(`${mac ? "Meta" : "Control"}+a`);
+  await frames(page);
+  expect(
+    await page.evaluate(
+      () =>
+        document.querySelector('tr[data-index="5"] td[data-col="col_2"]')?.className ===
+        (window as unknown as { __idle: string }).__idle,
+    ),
+  ).toBe(false);
+  expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).toBe("");
+});
+
+scenario(
+  "Klick ins Leere gibt die Tastatur ab, Scrollen holt sie nicht zurück",
+  async (page) => {
+    await row(page, "table_0003").click();
+    await expectSelected(page, "table_0003");
+    await frames(page, 6);
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await row(page, "table_0003").hover();
+    for (let step = 0; step < 6; step++) {
+      await page.mouse.wheel(0, 900);
+      await frames(page, 2);
+    }
+    await frames(page, 6);
+    expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("UL");
+  },
+  5000,
+);
+
+scenario(
+  "In der Schublade mit verknüpften Daten bleibt nur deren Gitter bedienbar",
+  async (page) => {
+    await openTables(page, 1);
+    await page.evaluate(async () => {
+      const path = "/src/lib/fk-drawer-stack.ts";
+      const { useFkDrawerStack } = (await import(path)) as {
+        useFkDrawerStack: { getState: () => { push: (entry: object) => void } };
+      };
+      useFkDrawerStack.getState().push({ schema: "public", table: "table_0002", filter: "id = 1" });
+    });
+    const drawer = page.locator("[data-fk-drawer]");
+    await drawer.locator('td[data-col="col_1"]').first().click({ timeout: 10_000 });
+    const tabs = page.locator('[data-drop-zone="master"] [role="tab"]');
+    await pressMod(page, "t");
+    await page.waitForTimeout(300);
+    expect(await tabs.count()).toBe(1);
+    await pressMod(page, "f");
+    const search = page.locator('input[placeholder$="suchen…"]:visible');
+    await drawer.locator('input[placeholder$="suchen…"]').first().waitFor({ timeout: 4000 });
+    expect(await search.count()).toBe(
+      await drawer.locator('input[placeholder$="suchen…"]:visible').count(),
+    );
+  },
+);

@@ -31,9 +31,9 @@ export function useRowFocus(
       if (index >= 0) rows.current.focused = rows.current.first + index;
     },
     onBlur: ({ currentTarget, relatedTarget, target }: FocusEvent<HTMLElement>) => {
-      if (!relatedTarget || relatedTarget.closest('[role="menu"]')) return;
-      if (currentTarget.contains(target) && !currentTarget.contains(relatedTarget))
-        rows.current.focused = null;
+      if (!currentTarget.contains(target) || currentTarget.contains(relatedTarget)) return;
+      if (relatedTarget ? relatedTarget.closest('[role="menu"]') : !document.hasFocus()) return;
+      rows.current.focused = null;
     },
   };
 }

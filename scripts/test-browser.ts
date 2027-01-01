@@ -10,6 +10,8 @@ const registered = [
   "table-fast-scroll",
   "grid-keyboard",
   "keyboard-shell",
+  "native-control",
+  "modal-layers",
   "shared-tab-paste",
   "query-workspace",
   "editor-ai-chat",

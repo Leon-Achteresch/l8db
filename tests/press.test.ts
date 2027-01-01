@@ -1,10 +1,19 @@
-import { expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { MouseEvent } from "react";
 import { onPress } from "@/lib/press";
 
+const before = { document: globalThis.document, HTMLElement: globalThis.HTMLElement };
+const page: { activeElement: unknown } = { activeElement: null };
+class Field {
+  constructor(readonly blur: () => void) {}
+}
+
+beforeAll(() => void Object.assign(globalThis, { document: page, HTMLElement: Field }));
+afterAll(() => void Object.assign(globalThis, before));
+
 const node = (parent?: unknown, control = false) => {
   const self = {
-    contains: (other: { parents: unknown[] }) => other.parents.includes(self),
+    contains: (other: { parents?: unknown[] }) => other.parents?.includes(self) ?? false,
     closest: () =>
       control ? self : ((parent as { closest?: () => unknown })?.closest?.() ?? null),
     parents: [] as unknown[],
@@ -37,6 +46,21 @@ test("keyboard, screen reader and modified clicks run on click", () => {
   expect(presses(row, row, { detail: 0 }).click).toBe(1);
   expect(presses(row, row, { ctrlKey: true })).toEqual({ down: 0, click: 1 });
   expect(presses(row, row, { metaKey: true })).toEqual({ down: 0, click: 1 });
+});
+
+test("an open field is left before the press runs, so its value is saved", () => {
+  const row = node();
+  const seen: string[] = [];
+  page.activeElement = new Field(() => seen.push("blur"));
+  const press = onPress(() => seen.push("run"));
+  const event = { button: 0, detail: 1, ctrlKey: false, metaKey: false };
+  press.onMouseDown({
+    ...event,
+    target: row,
+    currentTarget: row,
+  } as unknown as MouseEvent<Element>);
+  page.activeElement = null;
+  expect(seen).toEqual(["blur", "run"]);
 });
 
 test("other buttons, nested controls and portals never run on the way down", () => {

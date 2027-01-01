@@ -194,6 +194,7 @@ export const DataTableCell = memo(function DataTableCell({
           if (event.button !== 0 || cellIndex === 0 || isActive || target.closest(CONTROL)) return;
           if (document.activeElement?.closest(EDITOR)) return;
           pressedCell = event.currentTarget;
+          setEditingCell(null);
           focusCell({ rowIndex, columnId }, false, false);
           return;
         }

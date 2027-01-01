@@ -286,7 +286,7 @@ export function keepsPressedFocus(active: Element | null): boolean {
 
 export function focusOrigin(): HTMLElement | null {
   const active = document.activeElement;
-  const passing = '[role="menu"], [data-state="closed"]';
+  const passing = '[role="menu"], [data-modal][data-state="closed"]';
   if (active instanceof HTMLElement && active !== document.body && !active.closest(passing))
     return active;
   return outsideFocus();
@@ -321,8 +321,7 @@ export function installFocusRescue(): () => void {
     });
   };
   const onMouseDown = (event: MouseEvent) => {
-    const target = event.target instanceof Element ? event.target : null;
-    if (!target?.closest('[role="menu"]')) pressed = target;
+    pressed = event.target instanceof Element ? event.target : null;
     usesKeys = false;
   };
   const onKeyDown = () => {

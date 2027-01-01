@@ -12,7 +12,7 @@ import { buildInsertStatements, UnsupportedValueError } from "@/lib/export";
 import type { DataExportFormat } from "@/lib/export-formats";
 import { onHotkeyAction, useResolvedHotkey } from "@/lib/hotkeys";
 import { applyMasks, type ColumnMask } from "@/lib/masking";
-import { inFront } from "@/lib/open-layers";
+import { behindModal } from "@/lib/open-layers";
 import { useTableExportRequest } from "@/lib/table-export-request";
 
 type Options = {
@@ -55,7 +55,10 @@ export function useTableExport({
       event.preventDefault();
       setCsvExportOpen(true);
     },
-    { enabled: () => inDrawer || inFront(), ignoreInputs: false },
+    {
+      enabled: () => !behindModal(inDrawer ? document.querySelector("[data-fk-drawer]") : null),
+      ignoreInputs: false,
+    },
   );
   useEffect(() => onHotkeyAction("grid.export", () => setCsvExportOpen(true)), []);
   const exportRequest = useTableExportRequest((state) => state.request);

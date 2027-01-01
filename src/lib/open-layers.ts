@@ -18,3 +18,7 @@ export function behindModal(element?: Element | null): boolean {
 }
 
 export const inFront = () => !behindModal();
+
+const WHOLE_WINDOW = /^(view\.zoom|window\.new$)/;
+
+export const isLive = (command: string) => WHOLE_WINDOW.test(command) || inFront();

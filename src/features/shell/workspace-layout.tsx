@@ -144,6 +144,10 @@ export function WorkspaceLayout() {
   const selectionKey = usePaneSourceKey(routeKey || null);
   const previousKey = useRef("");
   const dropped = useRef(false);
+  const beforePress = useRef<{
+    route: string;
+    split: Pick<ReturnType<typeof useSplitView.getState>, "panes" | "focusedPane" | "away">;
+  } | null>(null);
   const previewFrame = useRef<number | null>(null);
   const pendingPreview = useRef<{ operation: Operation; to?: { x: number; y: number } } | null>(
     null,
@@ -202,9 +206,15 @@ export function WorkspaceLayout() {
     <DragDropProvider
       sensors={sensors}
       plugins={plugins}
-      onDragStart={() => {
+      onDragStart={({ operation }) => {
         dropped.current = false;
         cancelScheduledPreview();
+        const key = tabDragData(operation.source?.data)?.key;
+        const last = beforePress.current;
+        if (!key || !last || last.route === key) return;
+        const tab = useTableTabs.getState().tabs.find((entry) => tabKey(entry) === last.route);
+        useSplitView.setState(last.split);
+        if (tab) navigateToTab(navigate, tab);
       }}
       onDragOver={(event) => {
         if (dropped.current) event.preventDefault();
@@ -258,7 +268,14 @@ export function WorkspaceLayout() {
           <SqlIntellisenseSync />
         </Suspense>
       )}
-      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <div
+        onPointerDownCapture={() => {
+          const { panes, focusedPane, away } = useSplitView.getState();
+          const route = pendingTab ? tabKey(pendingTab) : routeKey;
+          beforePress.current = { route, split: { panes, focusedPane, away } };
+        }}
+        className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+      >
         {popoutTabKey === null && (
           <header
             data-focus-region="tabs"
