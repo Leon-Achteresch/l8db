@@ -263,6 +263,7 @@ const OVERLAY =
 let lastOutside: HTMLElement | null = null;
 let lastList: HTMLElement | null = null;
 let pressed: Element | null = null;
+let rescued: Element | null = null;
 let usesKeys = false;
 
 export function returnFocusTo(target: HTMLElement): void {
@@ -277,6 +278,8 @@ function outsideFocus(): HTMLElement | null {
   const row = lastList.children[rows.focused - rows.first];
   return row?.querySelector<HTMLElement>(PRESS_ITEMS) ?? lastList;
 }
+
+export const wasRescued = (element: Element): boolean => element === rescued;
 
 export function keepsPressedFocus(active: Element | null): boolean {
   const holder = active && active !== document.body ? active : outsideFocus();
@@ -295,6 +298,7 @@ export function focusOrigin(): HTMLElement | null {
 export function installFocusRescue(): () => void {
   let frame = 0;
   const onFocusIn = (event: FocusEvent) => {
+    rescued = null;
     if (!(event.target instanceof HTMLElement) || event.target.closest(OVERLAY)) return;
     lastOutside = event.target;
     lastList = listOf(event.target);
@@ -307,7 +311,7 @@ export function installFocusRescue(): () => void {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
       if (document.activeElement !== document.body || !document.hasFocus()) return;
-      if (lost.isConnected && !fromOverlay) return;
+      if (fromOverlay ? !lastOutside : lost.isConnected) return;
       const outside = fromOverlay || lost === lastOutside ? outsideFocus() : null;
       if (outside && visible(outside)) {
         returnFocusTo(outside);
@@ -317,7 +321,7 @@ export function installFocusRescue(): () => void {
         region?.isConnected && visible(region)
           ? region
           : focusRegions().find((entry) => entry.dataset.focusRegion === "content");
-      if (target) focusInto(target);
+      if (target && focusInto(target)) rescued = document.activeElement;
     });
   };
   const onMouseDown = (event: MouseEvent) => {

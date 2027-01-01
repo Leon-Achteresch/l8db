@@ -706,6 +706,22 @@ scenario(
   },
 );
 
+scenario("Esc setzt ohne vorherigen Fokus keinen Rahmen auf eine Schaltfläche", async (page) => {
+  await page.locator('[data-atlas-index="0"]').waitFor();
+  await pressMod(page, "k");
+  await page.waitForFunction(() => document.activeElement?.closest('[role="dialog"]'));
+  await page.keyboard.press("Escape");
+  await page.locator('[role="dialog"]').waitFor({ state: "detached" });
+  await frames(page);
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+});
+
+scenario("Kachel nach dem Suchfeld der Startseite gibt dem Raster die Tastatur", async (page) => {
+  await page.getByPlaceholder("Tabelle finden").click();
+  await page.locator('[data-atlas-index="0"]').click();
+  await inGrid(page);
+});
+
 scenario("Befehl aus der Menüleiste speichert eine offene Zelleneingabe", async (page) => {
   await recordSaves(page);
   await openTables(page, 1);
