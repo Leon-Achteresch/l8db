@@ -179,7 +179,7 @@ type StartWindow = {
   calls: Call[];
   listeners: Record<string, number>;
   violations: string[];
-  frames: { cover: Box[] | null; root: Box[] }[];
+  frames: { cover: Box[] | null; root: Box[]; waiting: boolean }[];
 };
 
 async function openStart(context: BrowserContext, view: string | null) {
@@ -220,7 +220,11 @@ async function openStart(context: BrowserContext, view: string | null) {
       const cover = texts(document.getElementById("startup-view"));
       const root = document.getElementById("root");
       if (root && (cover || state.frames.length))
-        state.frames.push({ cover, root: texts(root) ?? [] });
+        state.frames.push({
+          cover,
+          root: texts(root) ?? [],
+          waiting: window.__L8DB_PRESS__ !== undefined,
+        });
       if (!state.frames.length || cover) requestAnimationFrame(frame);
     };
     if (view) requestAnimationFrame(frame);
@@ -335,12 +339,12 @@ test.skipIf(!process.env.L8DB_PRODUCTION_BROWSER)(
       await second.page.waitForFunction(
         () => (window as unknown as StartWindow).frames.at(-1)?.cover === null,
       );
-      const { frames, violations } = await second.page.evaluate(() => {
+      const { handover, violations } = await second.page.evaluate(() => {
         const { frames, violations } = window as unknown as StartWindow;
-        return { frames: frames.slice(-2), violations };
+        return { handover: frames.findLast(({ waiting }) => waiting), violations };
       });
-      const { cover, root } = frames[0];
-      if (!cover) throw new Error("Startbild fehlt");
+      if (!handover?.cover) throw new Error("Startbild fehlt");
+      const { cover, root } = handover;
       const near = (a: Box, b: Box) =>
         a[0] === b[0] && a.slice(1).every((side, i) => Math.abs(+side - +b[i + 1]) <= 0.5);
       expect(cover.length).toBeGreaterThan(40);
