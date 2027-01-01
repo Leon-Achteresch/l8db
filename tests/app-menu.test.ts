@@ -160,7 +160,7 @@ test("only what has a listener and is possible right now is enabled", async () =
   expect(menuState(false).enabled).toEqual(["view.zoomIn"]);
 });
 
-test("the bar shows the keys that are in effect", () => {
+test("the bar shows the keys that are in effect", async () => {
   const { keys } = menuState(false);
   expect(keys).toMatchObject({
     "tab.newQuery": "Cmd+T",
@@ -177,6 +177,9 @@ test("the bar shows the keys that are in effect", () => {
   register("query.history");
   expect(menuState(true).keys).toMatchObject({ "window.close": "Cmd+W" });
   expect(menuState(true).keys["tab.close"]).toBeUndefined();
+  await show({ parentElement: body });
+  expect(menuState(true).keys["window.close"]).toBeUndefined();
+  await show(null);
   useTableTabs.getState().openQueryTab();
   const inQuery = menuState(true).keys;
   expect(inQuery["tab.close"]).toBe("Cmd+W");

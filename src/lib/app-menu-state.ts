@@ -10,7 +10,7 @@ import {
   resolveHotkey,
   useHotkeysStore,
 } from "@/lib/hotkeys";
-import { isLive } from "@/lib/open-layers";
+import { inFront, isLive } from "@/lib/open-layers";
 import { useSettingsStore } from "@/lib/settings";
 import { useTableTabs } from "@/lib/table-tabs";
 import { popoutTabKey } from "@/lib/window-role";
@@ -32,7 +32,7 @@ export function menuState(inQueryRoute: boolean): MenuState {
   const { easyMode } = useSettingsStore.getState();
   const { overrides } = useHotkeysStore.getState();
   const hasConnection = useConnectionsStore.getState().activeId !== null;
-  const nothingOpen = useTableTabs.getState().tabs.length === 0;
+  const nothingToClose = useTableTabs.getState().tabs.length === 0 && inFront();
   const { registered, possible } = hotkeyActions();
 
   const enabled = [...possible].filter(
@@ -49,7 +49,7 @@ export function menuState(inQueryRoute: boolean): MenuState {
     if (id === "app.refresh" && inQueryRoute && hasConnection && !overrides[id]) continue;
     const chord = resolveHotkey(id, overrides);
     const key = nativeKey(chord);
-    const unused = !registered.has(id) || (id === "tab.close" && nothingOpen);
+    const unused = !registered.has(id) || (id === "tab.close" && nothingToClose);
     if (!key || (unused && isSystemKey(key))) continue;
     keys[id] = id === "view.zoomIn" && chord === "Mod+=" ? "Cmd++" : key;
     taken.add(key);
