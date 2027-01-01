@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
+use muda::accelerator::KeyAccelerator;
 use muda::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use objc2::MainThreadMarker;
 use objc2_app_kit::NSApplication;
@@ -8,7 +9,6 @@ use objc2_foundation::NSString;
 use serde::Deserialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WindowEvent};
 
-use crate::context_menu::parse_key;
 use crate::windows;
 use Row::{Item, Line, Native};
 
@@ -267,6 +267,10 @@ impl Front {
     }
 }
 
+fn parse_key(key: Option<&str>) -> Option<KeyAccelerator> {
+    key.and_then(|key| key.parse().ok())
+}
+
 fn clear_key(menu: &str, label: &str) {
     let item = MainThreadMarker::new()
         .and_then(|main| NSApplication::sharedApplication(main).mainMenu())
@@ -498,12 +502,26 @@ mod tests {
     }
 
     #[test]
-    fn no_command_id_is_taken_for_a_dock_or_context_entry() {
+    fn no_command_id_is_taken_for_a_dock_entry() {
         for (_, id, _) in items() {
-            assert!(
-                !id.starts_with("dock.") && !id.starts_with("context:"),
-                "{id}"
-            );
+            assert!(!id.starts_with("dock."), "{id}");
         }
+    }
+
+    #[test]
+    fn keys_keep_characters_and_named_keys() {
+        for key in [
+            "Cmd+T",
+            "Cmd++",
+            "Cmd+/",
+            "Alt+Shift+Cmd+Enter",
+            "Alt+ArrowLeft",
+            "Ctrl+Space",
+            "F2",
+        ] {
+            assert!(parse_key(Some(key)).is_some(), "{key}");
+        }
+        assert!(parse_key(Some("")).is_none());
+        assert!(parse_key(None).is_none());
     }
 }

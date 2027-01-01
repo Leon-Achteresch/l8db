@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { formatForDisplay, type HotkeyChord } from "@tanstack/react-hotkeys";
 
 const sent: { enabled: string[]; keys: Record<string, string> }[] = [];
 const listeners = new Map<string, (event: { payload: string }) => void>();
@@ -34,11 +33,8 @@ Object.assign(window, {
   dispatchEvent: events.dispatchEvent.bind(events),
 });
 const { initAppMenu } = await import("../src/lib/app-menu");
-const { menuState } = await import("../src/lib/app-menu-state");
-const { chordFromHint, nativeKey } = await import("../src/lib/native-menu");
-const { commandById, HOTKEY_COMMANDS, onHotkeyAction, useHotkeysStore } = await import(
-  "../src/lib/hotkeys"
-);
+const { menuState, nativeKey } = await import("../src/lib/app-menu-state");
+const { commandById, onHotkeyAction, useHotkeysStore } = await import("../src/lib/hotkeys");
 const { useConnectionsStore } = await import("../src/lib/connections");
 const { useSettingsStore } = await import("../src/lib/settings");
 const { appSidebarData } = await import("../src/features/sidebar/app-sidebar-data");
@@ -92,14 +88,7 @@ afterEach(() => {
   useConnectionsStore.setState({ activeId: null });
 });
 
-test("every shortcut hint on macOS turns back into the same key", () => {
-  for (const { id, defaultHotkey } of HOTKEY_COMMANDS) {
-    const hint = formatForDisplay(defaultHotkey as HotkeyChord, { platform: "mac" });
-    expect({ id, key: nativeKey(chordFromHint(hint)) }).toEqual({
-      id,
-      key: nativeKey(defaultHotkey),
-    });
-  }
+test("shortcuts turn into macOS menu keys, plain typing keys do not", () => {
   expect(nativeKey("Mod+Alt+C")).toBe("Alt+Cmd+C");
   expect(nativeKey("Mod+Backspace")).toBe("Cmd+Backspace");
   expect(nativeKey("Shift+F2")).toBe("Shift+F2");

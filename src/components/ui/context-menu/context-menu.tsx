@@ -1,46 +1,30 @@
 import { ContextMenu as ContextMenuPrimitive } from "radix-ui";
 import * as React from "react";
-import { nativeMenusEnabled } from "@/lib/native-menu-mode";
 import { ContextMenuLazyContext, type ContextMenuPoint } from "./context-menu-lazy";
 
 export function ContextMenu({
   eager = false,
   children,
-  onOpenChange,
   ...props
 }: React.ComponentProps<typeof ContextMenuPrimitive.Root> & { eager?: boolean }) {
-  const [live, setLive] = React.useState(() => eager && !nativeMenusEnabled());
-  const [request, setRequest] = React.useState<ContextMenuPoint | null>(null);
+  const [armed, setArmed] = React.useState(eager);
   const pending = React.useRef<ContextMenuPoint | null>(null);
-  const openChanged = React.useRef(onOpenChange);
-  openChanged.current = onOpenChange;
-  const lazy = React.useMemo(() => {
-    const mount = (point: ContextMenuPoint) => {
-      pending.current = point;
-      setRequest(null);
-      setLive(true);
-    };
-    return {
+  const live = eager || armed;
+  const lazy = React.useMemo(
+    () => ({
       live,
-      eager,
       pending,
-      request,
-      mount,
       arm: (point: ContextMenuPoint) => {
-        if (!nativeMenusEnabled()) return mount(point);
-        setRequest(point);
-        openChanged.current?.(true);
+        pending.current = point;
+        setArmed(true);
       },
-      close: () => {
-        setRequest(null);
-        openChanged.current?.(false);
-      },
-    };
-  }, [live, eager, request]);
+    }),
+    [live],
+  );
   return (
     <ContextMenuLazyContext.Provider value={lazy}>
       {live ? (
-        <ContextMenuPrimitive.Root data-slot="context-menu" onOpenChange={onOpenChange} {...props}>
+        <ContextMenuPrimitive.Root data-slot="context-menu" {...props}>
           {children}
         </ContextMenuPrimitive.Root>
       ) : (

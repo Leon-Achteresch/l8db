@@ -2,7 +2,6 @@ import { ContextMenu as ContextMenuPrimitive } from "radix-ui";
 import * as React from "react";
 import { cn } from "@/lib/utils";
 import { ContextMenuLazyContext } from "./context-menu-lazy";
-import { ContextMenuNative } from "./context-menu-native";
 
 export function ContextMenuContent({
   className,
@@ -11,14 +10,7 @@ export function ContextMenuContent({
   side?: "top" | "right" | "bottom" | "left";
 }) {
   const lazy = React.useContext(ContextMenuLazyContext);
-  if (lazy && !lazy.live) {
-    if (!lazy.request) return null;
-    return (
-      <ContextMenuNative onCloseAutoFocus={props.onCloseAutoFocus}>
-        {props.children}
-      </ContextMenuNative>
-    );
-  }
+  if (lazy && !lazy.live) return null;
   return (
     <ContextMenuPrimitive.Portal>
       <ContextMenuPrimitive.Content

@@ -1,8 +1,6 @@
 import { ContextMenu as ContextMenuPrimitive } from "radix-ui";
 import * as React from "react";
 import { cn } from "@/lib/utils";
-import { ContextMenuCollectContext } from "./context-menu-lazy";
-import { ContextMenuPart } from "./context-menu-part";
 
 export function ContextMenuItem({
   className,
@@ -13,8 +11,6 @@ export function ContextMenuItem({
   inset?: boolean;
   variant?: "default" | "destructive";
 }) {
-  if (React.useContext(ContextMenuCollectContext))
-    return <ContextMenuPart kind="item" {...props} />;
   return (
     <ContextMenuPrimitive.Item
       data-slot="context-menu-item"

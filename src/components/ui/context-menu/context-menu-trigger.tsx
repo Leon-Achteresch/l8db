@@ -28,8 +28,7 @@ export function ContextMenuTrigger({
     const node = nodeRef.current;
     if (!lazy?.live || !point || !node) return;
     lazy.pending.current = null;
-    const hit = lazy.eager ? document.elementFromPoint(point.x, point.y) : null;
-    (hit && node.contains(hit) ? hit : node).dispatchEvent(
+    node.dispatchEvent(
       new MouseEvent("contextmenu", {
         bubbles: true,
         cancelable: true,
@@ -47,7 +46,7 @@ export function ContextMenuTrigger({
       <Comp
         ref={setRef}
         data-slot="context-menu-trigger"
-        data-state={lazy.request ? "open" : "closed"}
+        data-state="closed"
         className={classes}
         {...props}
         onContextMenu={(event: React.MouseEvent<HTMLSpanElement>) => {

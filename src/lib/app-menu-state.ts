@@ -1,3 +1,4 @@
+import { type HotkeyChord, parseHotkey } from "@tanstack/react-hotkeys";
 import { useConnectionsStore } from "@/lib/connections";
 import type { MenuState } from "@/lib/db/menus";
 import {
@@ -9,7 +10,6 @@ import {
   resolveHotkey,
   useHotkeysStore,
 } from "@/lib/hotkeys";
-import { nativeKey } from "@/lib/native-menu";
 import { useSettingsStore } from "@/lib/settings";
 import { popoutTabKey } from "@/lib/window-role";
 
@@ -21,6 +21,14 @@ const LEAVES_TAB =
 const SYSTEM_KEYS = { "window.close": "Cmd+W", "app.hide": "Cmd+H" };
 
 export const openModal = () => document.querySelector(MODAL);
+
+export function nativeKey(chord: string): string | undefined {
+  const { ctrl, alt, shift, meta, key } = parseHotkey(chord as HotkeyChord, "mac");
+  if (!key || !(ctrl || alt || meta || /^F\d+$/.test(key))) return undefined;
+  return [ctrl && "Ctrl", alt && "Alt", shift && "Shift", meta && "Cmd", key]
+    .filter(Boolean)
+    .join("+");
+}
 
 export function menuState(inQueryRoute: boolean): MenuState {
   const { easyMode } = useSettingsStore.getState();

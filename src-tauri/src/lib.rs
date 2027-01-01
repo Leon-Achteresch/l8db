@@ -18,8 +18,6 @@ mod cli;
 mod cloud_accounts;
 mod community_extensions;
 mod connection_import;
-#[cfg(target_os = "macos")]
-mod context_menu;
 mod convex;
 mod convex_studio;
 #[cfg(debug_assertions)]
@@ -226,7 +224,7 @@ pub fn run() {
             .enable_macos_default_menu(false)
             .on_menu_event(|app, event| {
                 let id = &event.id().0;
-                if !context_menu::pick(id) && !app_menu::run(app, id) {
+                if !app_menu::run(app, id) {
                     windows::handle_menu_event(app, id);
                 }
             });
@@ -656,10 +654,6 @@ pub fn run() {
             windows::connection_in_other_window,
             #[cfg(target_os = "macos")]
             app_menu::set_menu_state,
-            #[cfg(target_os = "macos")]
-            context_menu::popup_context_menu,
-            #[cfg(target_os = "macos")]
-            context_menu::extend_context_menu,
             mcp::config::mcp_config,
             mcp::config::mcp_save_config,
             mcp::config::mcp_default_redaction,

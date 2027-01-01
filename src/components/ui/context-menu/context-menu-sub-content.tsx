@@ -1,8 +1,6 @@
 import { ContextMenu as ContextMenuPrimitive } from "radix-ui";
 import * as React from "react";
 import { cn } from "@/lib/utils";
-import { ContextMenuCollectContext } from "./context-menu-lazy";
-import { ContextMenuPart } from "./context-menu-part";
 
 export function ContextMenuSubContent({
   className,
@@ -10,8 +8,6 @@ export function ContextMenuSubContent({
   alignOffset = -5,
   ...props
 }: React.ComponentProps<typeof ContextMenuPrimitive.SubContent>) {
-  if (React.useContext(ContextMenuCollectContext))
-    return <ContextMenuPart kind="subContent">{props.children}</ContextMenuPart>;
   return (
     <ContextMenuPrimitive.Portal>
       <ContextMenuPrimitive.SubContent

@@ -2,8 +2,6 @@ import { ChevronRightIcon } from "lucide-react";
 import { ContextMenu as ContextMenuPrimitive } from "radix-ui";
 import * as React from "react";
 import { cn } from "@/lib/utils";
-import { ContextMenuCollectContext } from "./context-menu-lazy";
-import { ContextMenuPart } from "./context-menu-part";
 
 export function ContextMenuSubTrigger({
   className,
@@ -13,12 +11,6 @@ export function ContextMenuSubTrigger({
 }: React.ComponentProps<typeof ContextMenuPrimitive.SubTrigger> & {
   inset?: boolean;
 }) {
-  if (React.useContext(ContextMenuCollectContext))
-    return (
-      <ContextMenuPart kind="subTrigger" disabled={props.disabled} ref={props.ref}>
-        {children}
-      </ContextMenuPart>
-    );
   return (
     <ContextMenuPrimitive.SubTrigger
       data-slot="context-menu-sub-trigger"
