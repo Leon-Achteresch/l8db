@@ -308,9 +308,15 @@ pub fn open_window(app: &AppHandle, boot: Boot) -> tauri::Result<()> {
     let script = boot_script(boot.view.as_deref(), boot.view.is_some(), drawn_for);
 
     #[cfg(target_os = "macos")]
-    if let Some(picture) = picture {
-        picture::show_in_next_window(picture);
-    }
+    picture::prepare_next_window(
+        config.x.zip(config.y).map(|(x, y)| Place {
+            x,
+            y,
+            width: config.width,
+            height: config.height,
+        }),
+        picture,
+    );
     let window = WebviewWindowBuilder::from_config(app, &config)?
         .initialization_script(script)
         .build()?;
