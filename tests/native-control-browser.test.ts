@@ -209,13 +209,17 @@ scenario("Tab wechselt beim Drücken, lässt sich ziehen und gibt den Fokus weit
   await page.mouse.move(box.x + 40, box.y + box.height / 2);
   await page.mouse.down();
   await expectSelected(page, "table_0000");
-  await page.mouse.move(box.x + 60, box.y + box.height / 2, { steps: 4 });
-  await page.mouse.move(last.x + last.width - 10, last.y + last.height / 2, { steps: 12 });
-  await page.waitForTimeout(250);
+  const from = box.x + 40;
+  const to = last.x + last.width - 10;
+  for (let step = 1; step <= 24; step++) {
+    await page.mouse.move(from + ((to - from) * step) / 24, box.y + box.height / 2);
+    await page.waitForTimeout(14);
+  }
+  await page.waitForTimeout(150);
   await page.mouse.up();
   await page.waitForTimeout(250);
   const names = await page.locator('[data-drop-zone="master"] [role="tab"]').allInnerTexts();
-  expect(names.map((name) => name.trim()).indexOf("table_0000")).toBeGreaterThan(0);
+  expect(names.map((name) => name.trim())).toEqual(["table_0001", "table_0002", "table_0000"]);
   await expectSelected(page, "table_0000");
   await tab(page, "table_0001").click();
   await expectSelected(page, "table_0001");
