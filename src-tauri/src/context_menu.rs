@@ -123,7 +123,9 @@ async fn on_main_thread<T: Send + 'static>(
     let (sender, receiver) = oneshot::channel();
     window
         .run_on_main_thread(move || {
-            let _ = sender.send(run());
+            if sender.send(run()).is_err() {
+                log::warn!("context menu result came too late");
+            }
         })
         .map_err(|error| error.to_string())?;
     receiver.await.map_err(|error| error.to_string())
