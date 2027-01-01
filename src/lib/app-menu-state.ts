@@ -19,6 +19,7 @@ const WORKS_BEHIND_MODALS = /^(window\.|view\.zoom)/;
 const LEAVES_TAB =
   /^(go\.|open:|settings\.|sidebar\.|ai\.|menu\.(?!updates)|tab\.(?!close)|query\.openFile)/;
 const SYSTEM_KEYS = { "window.close": "Cmd+W", "app.hide": "Cmd+H" };
+const isSystemKey = (key: string) => Object.values(SYSTEM_KEYS).includes(key);
 
 export const openModal = () => document.querySelector(MODAL);
 
@@ -51,9 +52,9 @@ export function menuState(inQueryRoute: boolean): MenuState {
     if (id === "app.refresh" && inQueryRoute && hasConnection && !overrides[id]) continue;
     const chord = resolveHotkey(id, overrides);
     const key = nativeKey(chord);
-    if (!key) continue;
+    if (!key || (!registered.has(id) && isSystemKey(key))) continue;
     keys[id] = id === "view.zoomIn" && chord === "Mod+=" ? "Cmd++" : key;
-    if (registered.has(id)) taken.add(key);
+    taken.add(key);
   }
   for (const [id, key] of Object.entries(SYSTEM_KEYS)) if (!taken.has(key)) keys[id] = key;
   return { enabled, keys };

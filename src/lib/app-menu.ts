@@ -1,5 +1,6 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useAiAccess } from "@/lib/ai/access";
 import { menuState, openModal } from "@/lib/app-menu-state";
 import { appRouter } from "@/lib/app-router";
 import { useConnectionsStore } from "@/lib/connections";
@@ -47,6 +48,7 @@ export function initAppMenu(): () => void {
   const layers = new MutationObserver(schedule);
   const stops = [
     watchHotkeyActions(schedule),
+    useAiAccess.subscribe(schedule),
     useConnectionsStore.subscribe(schedule),
     useHotkeysStore.subscribe(schedule),
     useSettingsStore.subscribe(schedule),
@@ -55,9 +57,11 @@ export function initAppMenu(): () => void {
     appRouter()?.subscribe("onResolved", schedule),
     () => layers.disconnect(),
     () => document.removeEventListener("visibilitychange", resend),
+    () => document.removeEventListener("focusin", schedule),
     () => clearTimeout(timer),
   ];
   document.addEventListener("visibilitychange", resend);
+  document.addEventListener("focusin", schedule);
   const unlisten = Promise.resolve()
     .then(() =>
       getCurrentWindow().listen<string>("menu-command", ({ payload }) => runMenuCommand(payload)),

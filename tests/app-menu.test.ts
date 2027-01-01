@@ -34,7 +34,10 @@ Object.assign(window, {
 });
 const { initAppMenu } = await import("../src/lib/app-menu");
 const { menuState, nativeKey } = await import("../src/lib/app-menu-state");
-const { commandById, onHotkeyAction, useHotkeysStore } = await import("../src/lib/hotkeys");
+const { commandById, onHotkeyAction, swallowHeldKey, useHotkeysStore } = await import(
+  "../src/lib/hotkeys"
+);
+const { useAiAccess } = await import("../src/lib/ai/access");
 const { useConnectionsStore } = await import("../src/lib/connections");
 const { useSettingsStore } = await import("../src/lib/settings");
 const { appSidebarData } = await import("../src/features/sidebar/app-sidebar-data");
@@ -88,6 +91,7 @@ afterEach(() => {
   useHotkeysStore.setState({ overrides: {} });
   useSettingsStore.setState({ easyMode: false });
   useConnectionsStore.setState({ activeId: null });
+  useAiAccess.setState({ enabled: true });
 });
 
 test("shortcuts turn into macOS menu keys, plain typing keys do not", () => {
@@ -161,10 +165,12 @@ test("the bar shows the keys that are in effect", () => {
     "window.close": "Cmd+W",
   });
   expect(keys["help.cheatsheet"]).toBeUndefined();
+  expect(keys["query.history"]).toBeUndefined();
 
   register("tab.close");
   register("query.history");
   const inQuery = menuState(true).keys;
+  expect(inQuery["query.history"]).toBe("Cmd+H");
   expect(inQuery["window.close"]).toBeUndefined();
   expect(inQuery["app.hide"]).toBeUndefined();
   expect(inQuery["app.refresh"]).toBe("F5");
@@ -243,6 +249,39 @@ test("the bar follows dialogs that open and close inside the page or at the body
   }
   expect(sent.at(-1)?.enabled).toEqual(["tab.newQuery"]);
   stop();
+});
+
+test("the bar follows a dialog in a container that stays, and the AI switch", async () => {
+  register("tab.newQuery");
+  register("ai.toggle");
+  const stop = initAppMenu();
+  await settle();
+  expect(sent.at(-1)?.enabled).toEqual(["tab.newQuery", "ai.toggle"]);
+  layer = { parentElement: body };
+  visibility.dispatchEvent(new Event("focusin"));
+  await settle();
+  expect(sent.at(-1)?.enabled).toEqual([]);
+  layer = null;
+  useAiAccess.setState({ enabled: false });
+  await settle();
+  expect(sent.at(-1)?.enabled).toEqual(["tab.newQuery"]);
+  stop();
+});
+
+test("a key that was just recorded does nothing until it is released", () => {
+  const press = (type: string, repeat = false) => {
+    const event = Object.assign(new Event(type, { cancelable: true }), { repeat });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  swallowHeldKey();
+  expect([press("keydown", true), press("keydown", true), press("keydown")]).toEqual([
+    true,
+    true,
+    false,
+  ]);
+  press("keyup");
+  expect(press("keydown", true)).toBe(false);
 });
 
 test("the app links one muda, or menu events get lost", () => {

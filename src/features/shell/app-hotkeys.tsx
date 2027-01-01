@@ -178,7 +178,10 @@ export function AppHotkeys() {
   const canStepTab = () => (focusedPaneTabs()?.keys ?? masterTabs()).length > 1;
   const canCloseTab = () => {
     const pane = focusedPaneTabs();
-    return pane ? Boolean(pane.active) : masterTabs().length > 0;
+    if (pane) return Boolean(pane.active);
+    return !easyMode && useSplitView.getState().panes.length > 1
+      ? activeKey !== null
+      : masterTabs().length > 0;
   };
   const canReopenTab = () =>
     useTableTabs
@@ -186,7 +189,7 @@ export function AppHotkeys() {
       .recentlyClosed.some((tab) => (tab.closedConnectionId ?? null) === (connection?.id ?? null));
   const uiScale = () => useSettingsStore.getState().uiScale;
 
-  const lastHistoryIndex = useRef(0);
+  const lastHistoryIndex = useRef(router.history.location.state.__TSR_index);
   useEffect(
     () =>
       router.history.subscribe(({ location, action }) => {

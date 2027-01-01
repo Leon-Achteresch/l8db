@@ -43,7 +43,7 @@ import { isEasyModeTabVisible } from "@/lib/easy-mode";
 import { useConnectionEnvironment } from "@/lib/environments-core";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { useTabOverflow } from "@/lib/hooks/use-tab-overflow";
-import { onHotkeyAction } from "@/lib/hotkeys";
+import { useHotkeyAction } from "@/lib/hotkeys";
 import { tabListKeyDown } from "@/lib/keyboard-nav";
 import { useHasNewFeatures } from "@/lib/new-features";
 import { useSettingsStore } from "@/lib/settings";
@@ -180,7 +180,8 @@ export function TableTabs() {
     useSplitView.getState().split({ activeKey: routeKey });
   }, [routeKey, easyMode]);
 
-  useEffect(() => onHotkeyAction("view.split", handleSplit), [handleSplit]);
+  const canSplit = routeKey !== null && paneCount < MAX_SPLIT_PANES;
+  useHotkeyAction("view.split", handleSplit, canSplit);
 
   useEffect(() => {
     if (easyMode || !routeKey) return;
@@ -447,7 +448,7 @@ export function TableTabs() {
             data-feature="view.split"
             type="button"
             onClick={handleSplit}
-            disabled={!routeKey || paneCount >= MAX_SPLIT_PANES}
+            disabled={!canSplit}
             aria-label="Ansicht teilen"
             className={`${iconButton} relative`}
           >
