@@ -1,6 +1,6 @@
 import { Maximize2, Minimize2 } from "lucide";
 import { MorphIcon } from "morphicons/react";
-import { lazy, type ReactNode, Suspense, useState } from "react";
+import { type ReactNode, Suspense, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
@@ -12,6 +12,7 @@ import type { QueryResult, TableInfo } from "@/lib/db";
 import { useActiveDatabase } from "@/lib/db-selection";
 import { type CopyFormat, serializeRows } from "@/lib/export";
 import { rowsContainingText } from "@/lib/grid-search";
+import { lazy } from "@/lib/lazy";
 import { useQueryWorkspace } from "@/lib/query-workspace";
 import { temporaryViewMode } from "@/lib/session-views";
 import {

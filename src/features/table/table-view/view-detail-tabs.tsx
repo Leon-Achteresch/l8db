@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Suspense, useContext } from "react";
+import { useContext } from "react";
 import { IconMenuSeparator } from "@/components/icon-menu";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { ObjectAdminMenu } from "@/features/object-admin/object-admin-menu";
@@ -134,15 +134,7 @@ export function ViewDetailTabs({
       </TabsContent>
 
       <TabsContent value="definition" className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <Suspense
-          fallback={
-            <div role="status" className="p-4 text-sm text-muted-foreground">
-              Ansicht wird geladen…
-            </div>
-          }
-        >
-          <ViewDefinitionPanel schema={schema} view={table} />
-        </Suspense>
+        <ViewDefinitionPanel schema={schema} view={table} />
       </TabsContent>
 
       <TabsContent value="grants" className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -154,15 +146,7 @@ export function ViewDetailTabs({
       </TabsContent>
 
       <TabsContent value="performance" className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <Suspense
-          fallback={
-            <div role="status" className="p-4 text-sm text-muted-foreground">
-              Ansicht wird geladen…
-            </div>
-          }
-        >
-          <TablePerfPanel schema={schema} table={table} filter={filter} isView={true} />
-        </Suspense>
+        <TablePerfPanel schema={schema} table={table} filter={filter} isView={true} />
       </TabsContent>
 
       <TabsContent value="audit" className="flex min-h-0 flex-1 flex-col overflow-hidden">

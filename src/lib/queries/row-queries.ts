@@ -235,6 +235,13 @@ export function useTableRowsWindow(
   const settled = (page: number) =>
     cached(page) || queryClient.getQueryState(pageKey(page))?.status === "error";
   const fetches = rowsWindowFetches(range, settled);
+  const previous = useRef<RowsWindowView | null>(null);
+  if (previous.current === null)
+    for (const page of fetches) {
+      const options = rowsQueryOptions(source, page);
+      if (options.enabled && !queryClient.getQueryState(options.queryKey))
+        void queryClient.prefetchQuery({ ...options, staleTime: ROWS_WINDOW_STALE_MS });
+    }
   const results = useQueries({
     queries: pageNumbers.map((page) => {
       const options = rowsQueryOptions(source, page);
@@ -270,7 +277,6 @@ export function useTableRowsWindow(
     bounds.current.extent,
   );
   bounds.current = { source: sourceKey, endRow, extent: rowExtent };
-  const previous = useRef<RowsWindowView | null>(null);
   if (run) {
     const pages: RowsWindowPage[] = [];
     for (let page = run.start; page <= run.end; page++)

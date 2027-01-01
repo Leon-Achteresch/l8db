@@ -116,14 +116,25 @@ async function performActivation(
         ),
       }));
     }
+    let activated = false;
+    const activate = () => {
+      if (activated) return;
+      activated = true;
+      store.setActiveId(id);
+    };
     const router = id !== store.activeId ? appRouter() : null;
     if (router) {
       const { pathname } = router.state.location;
       if (pathname !== "/" && !pathname.startsWith("/connections")) {
-        await router.navigate({ to: "/", replace: true });
+        const unsubscribe = router.subscribe("onBeforeRouteMount", activate);
+        try {
+          await router.navigate({ to: "/", replace: true });
+        } finally {
+          unsubscribe();
+        }
       }
     }
-    store.setActiveId(id);
+    activate();
     const active = useConnectionsStore.getState().connections.find((entry) => entry.id === id);
     if (active) void detectServerProduct(active);
     return { ok: true };

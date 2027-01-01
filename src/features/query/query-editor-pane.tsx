@@ -1,11 +1,11 @@
 import { useTheme } from "next-themes";
-import { lazy, Suspense, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
-
+import { Suspense, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
 import { VimStatusLine } from "@/components/editor/vim-status-line";
 import { attachEditorAi, type EditorAiController } from "@/lib/ai/editor";
 import { buildEditorOptions } from "@/lib/editor-options";
 import { useExtensionEditor } from "@/lib/hooks/use-extension-editor";
 import { emitHotkeyAction } from "@/lib/hotkeys";
+import { lazy } from "@/lib/lazy";
 import {
   addSqlFormatAction,
   attachPlsqlLint,

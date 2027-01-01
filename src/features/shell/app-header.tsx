@@ -11,7 +11,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { AttentionDot } from "@/components/attention-dot";
 import { Tooltip } from "@/components/motion/tooltip";
@@ -28,6 +28,7 @@ import { useCliNeedsAction } from "@/lib/cli-path";
 import { useActiveCapabilities } from "@/lib/db-selection";
 import { useRouterSelect } from "@/lib/hooks/use-router-select";
 import { useVisibleUpdate } from "@/lib/hooks/use-visible-update";
+import { lazy } from "@/lib/lazy";
 import {
   markAllNewFeaturesSeen,
   useHasAnyNewFeatures,

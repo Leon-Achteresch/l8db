@@ -1,5 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from "react";
-
+import { Suspense, useMemo, useState } from "react";
 import { PlanFlameView } from "@/features/explain/plan-flame-view";
 import { PlanNodeDetails } from "@/features/explain/plan-node-details";
 import { PlanViewSwitcher } from "@/features/explain/plan-view-switcher";
@@ -7,6 +6,7 @@ import { ExplainNodeCard } from "@/features/query/explain-node-card";
 import type { ExplainNode } from "@/lib/db";
 import { analyzePlan, METRIC_LABEL } from "@/lib/explain-analysis";
 import { useExplainViewPrefs } from "@/lib/explain-view-prefs";
+import { lazy } from "@/lib/lazy";
 
 const PlanGraphView = lazy(() =>
   import("@/features/explain/plan-graph-view").then((module) => ({

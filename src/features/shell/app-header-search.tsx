@@ -2,7 +2,6 @@ import { useHotkey, useHotkeys } from "@tanstack/react-hotkeys";
 import { Search } from "lucide-react";
 import {
   type CSSProperties,
-  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -13,6 +12,7 @@ import {
 import { NewBadge } from "@/components/new-badge";
 import { DynamicIsland } from "@/features/shell/dynamic-island";
 import { commandById, formatHotkeyDisplay, onHotkeyAction, useResolvedHotkey } from "@/lib/hotkeys";
+import { lazy } from "@/lib/lazy";
 import { useHasNewFeatures } from "@/lib/new-features";
 import { inFront } from "@/lib/open-layers";
 import { useSettingsStore } from "@/lib/settings";

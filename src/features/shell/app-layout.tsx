@@ -1,5 +1,5 @@
 import { AnimatePresence } from "motion/react";
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
 import { PanelErrorBoundary } from "@/components/error-boundary/panel-error-boundary";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { ConnectionAuthGuard } from "@/features/connections/connection-auth-guard";
@@ -8,6 +8,7 @@ import { AppSidebar } from "@/features/sidebar/app-sidebar";
 import { useAiEnabled } from "@/lib/ai/access";
 import { useAiStore } from "@/lib/ai/store";
 import { useRouterSelect } from "@/lib/hooks/use-router-select";
+import { lazy } from "@/lib/lazy";
 import { useSettingsStore } from "@/lib/settings";
 import { useSidebarPanel } from "@/lib/sidebar-panel";
 import { useTransactionStore } from "@/lib/transactions";

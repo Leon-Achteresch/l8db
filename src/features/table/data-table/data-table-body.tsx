@@ -1,4 +1,4 @@
-import { startTransition, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { useActiveConnection } from "@/lib/connections";
@@ -136,13 +136,6 @@ export function DataTableBody({
   currentTable,
   onInspectRecord,
 }: Props) {
-  const [viewportReady, setViewportReady] = useState(false);
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => startTransition(() => setViewportReady(true)));
-    return () => cancelAnimationFrame(frame);
-  }, []);
-  const renderedRows = viewportReady ? virtualRows : virtualRows.slice(0, 8);
-  const pendingHeight = (virtualRows.at(-1)?.end ?? 0) - (renderedRows.at(-1)?.end ?? 0);
   const bodyHeight =
     paddingTop + (virtualRows.at(-1)?.end ?? 0) - (virtualRows[0]?.start ?? 0) + paddingBottom;
   const connection = useActiveConnection();
@@ -224,7 +217,7 @@ export function DataTableBody({
                   />
                 </td>
               </tr>
-              {renderedRows.map((virtualRow) => {
+              {virtualRows.map((virtualRow) => {
                 const row = rows[virtualRow.index];
                 const rowIndex = row.index;
                 const rowCtid = row.original.__ctid__ as string | undefined;
@@ -275,11 +268,6 @@ export function DataTableBody({
                   />
                 );
               })}
-              {pendingHeight > 0 && (
-                <tr aria-hidden style={{ height: pendingHeight }}>
-                  <td colSpan={colSpan} className="p-0" />
-                </tr>
-              )}
               {paddingBottom > 0 && (
                 <tr aria-hidden style={{ height: paddingBottom }}>
                   <td colSpan={colSpan} className="p-0" />
