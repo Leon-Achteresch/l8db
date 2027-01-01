@@ -12,6 +12,8 @@ use tauri::{
     AppHandle, Manager, RunEvent, Runtime, State, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 
+#[cfg(target_os = "macos")]
+use crate::windows::answer_quit;
 use crate::windows::{focus, MAIN_LABEL};
 
 #[cfg(target_os = "macos")]
@@ -434,6 +436,8 @@ pub fn on_run_event(app: &AppHandle, event: &RunEvent) {
             }
         }
         #[cfg(target_os = "macos")]
+        RunEvent::ExitRequested { .. } => answer_quit(true),
+        #[cfg(target_os = "macos")]
         RunEvent::Reopen {
             has_visible_windows,
             ..
@@ -483,6 +487,10 @@ pub fn startup_close(window: WebviewWindow, blocked: bool, force: bool) -> Closi
     if blocked {
         if !window.is_visible().unwrap_or(true) {
             focus(&window);
+        }
+        #[cfg(target_os = "macos")]
+        if let Err(error) = window.run_on_main_thread(|| answer_quit(false)) {
+            log::warn!("quit not answered: {error}");
         }
         return Closing::Stay;
     }

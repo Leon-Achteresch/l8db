@@ -67,7 +67,10 @@ async function saveStart(root: Element) {
   const unfit =
     (IS_MAC && document.hidden) || document.querySelector('[role="dialog"],[role="alertdialog"]');
   const html = unfit ? null : serializeView(root);
-  if (html && IS_MAC) window.__L8DB_COVER__?.(html);
+  if (html && IS_MAC) {
+    document.body.replaceChildren();
+    window.__L8DB_COVER__?.(html);
+  }
   await startupRemember(startupState(html ? crypto.randomUUID() : ""), html);
 }
 

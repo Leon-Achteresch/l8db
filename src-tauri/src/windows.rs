@@ -26,6 +26,8 @@ pub const MAIN_LABEL: &str = "main";
 const TAB_PREFIX: &str = "tab-";
 const TAB_WINDOWS_EVENT: &str = "tab-windows";
 const TAB_WINDOW_SIZE: (f64, f64) = (1040.0, 720.0);
+#[cfg(target_os = "macos")]
+const QUIT_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(
@@ -517,11 +519,22 @@ pub fn request_quit<R: Runtime>(app: &AppHandle<R>) -> bool {
     windows.is_empty()
 }
 
+#[cfg(target_os = "macos")]
+pub use dock::answer_quit;
+
 pub fn install_quick_menu<R: Runtime>(app: &AppHandle<R>) {
     #[cfg(target_os = "macos")]
     {
         let app = app.clone();
-        dock::install(Box::new(move || request_quit(&app)));
+        dock::install(Box::new(move || {
+            let app = app.clone();
+            let quit = request_quit(&app);
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(QUIT_LIMIT).await;
+                app.run_on_main_thread(|| answer_quit(false))
+            });
+            quit
+        }));
         dock::rebuild(&[]);
     }
     #[cfg(not(target_os = "macos"))]
@@ -532,6 +545,7 @@ pub fn install_quick_menu<R: Runtime>(app: &AppHandle<R>) {
 mod dock {
     use std::cell::RefCell;
     use std::ffi::c_void;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::OnceLock;
 
     use muda::{ContextMenu, Menu, MenuItem, PredefinedMenuItem};
@@ -547,9 +561,37 @@ mod dock {
     type QuitRequest = Box<dyn Fn() -> bool + Send + Sync>;
 
     static QUIT: OnceLock<QuitRequest> = OnceLock::new();
+    static WAITING: AtomicBool = AtomicBool::new(false);
 
     const TERMINATE_CANCEL: usize = 0;
     const TERMINATE_NOW: usize = 1;
+    const TERMINATE_LATER: usize = 2;
+
+    fn session_ends() -> bool {
+        // SAFETY: AppKit asks on the main thread; the event and its descriptor are live or null
+        unsafe {
+            let manager: *mut AnyObject =
+                msg_send![class!(NSAppleEventManager), sharedAppleEventManager];
+            let event: *mut AnyObject = msg_send![manager, currentAppleEvent];
+            event.as_ref().is_some_and(|event| {
+                let reason: *mut AnyObject = msg_send![
+                    event,
+                    attributeDescriptorForKeyword: u32::from_be_bytes(*b"why?")
+                ];
+                !reason.is_null()
+            })
+        }
+    }
+
+    pub fn answer_quit(quit: bool) {
+        if WAITING.swap(false, Ordering::SeqCst) {
+            // SAFETY: runs on the main thread and answers the one open applicationShouldTerminate:
+            unsafe {
+                let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+                let _: () = msg_send![app, replyToApplicationShouldTerminate: quit];
+            }
+        }
+    }
 
     extern "C-unwind" fn should_terminate(
         _this: &AnyObject,
@@ -558,6 +600,9 @@ mod dock {
     ) -> usize {
         if QUIT.get().is_none_or(|request| request()) {
             TERMINATE_NOW
+        } else if session_ends() {
+            WAITING.store(true, Ordering::SeqCst);
+            TERMINATE_LATER
         } else {
             TERMINATE_CANCEL
         }

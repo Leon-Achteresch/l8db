@@ -57,7 +57,7 @@ function isLeftOut(node: Node) {
   return PORTAL.test(tag) || ["off", "dynamic"].includes(mark(node) ?? "");
 }
 
-function componentsIn(path: string, start: Node, found: Set<string>) {
+function componentsIn(path: string, start: Node, found: Set<string>, unknown: Set<string>) {
   const program = parse(path);
   const modules = new Map<string, string>();
   const locals = new Map<string, Node>();
@@ -71,6 +71,13 @@ function componentsIn(path: string, start: Node, found: Set<string>) {
     if (lazy) modules.set(nameOf(node.id), (lazy.source as { value: string }).value);
     else locals.set(nameOf(node.id), node.init as Node);
   }
+  const isUnknown = (tag: Node) => {
+    const root = nameOf(tag.type === "JSXMemberExpression" ? tag.object : tag);
+    const source = modules.get(root);
+    if (tag.type !== "JSXMemberExpression" && !/^[A-Z]/.test(root)) return false;
+    if (!source) return !locals.has(root);
+    return /^(@\/|\.)/.test(source) && (root !== nameOf(tag) || !resolveModule(path, source));
+  };
   const seen = new Set<Node>();
   const visit = (root: Node) => {
     if (seen.has(root)) return;
@@ -82,6 +89,8 @@ function componentsIn(path: string, start: Node, found: Set<string>) {
           : node.type === "Identifier"
             ? nameOf(node)
             : "";
+      if (node.type === "JSXOpeningElement" && isUnknown(node.name as Node))
+        unknown.add(relative(SRC, path));
       const local = locals.get(name);
       if (local && [...walk(local)].some((entry) => entry.type === "JSXElement")) visit(local);
       const source = node.type === "JSXOpeningElement" && modules.get(name);
@@ -89,7 +98,7 @@ function componentsIn(path: string, start: Node, found: Set<string>) {
       const file = target && relative(SRC, target);
       if (!file || PRIMITIVE.test(file) || found.has(file)) continue;
       found.add(file);
-      componentsIn(target, parse(target), found);
+      componentsIn(target, parse(target), found, unknown);
     }
   };
   visit(start);
@@ -97,6 +106,7 @@ function componentsIn(path: string, start: Node, found: Set<string>) {
 
 const marks: Record<string, string[]> = {};
 const shown = new Set<string>();
+const unknown = new Set<string>();
 for (const file of [...new Glob("**/*.tsx").scanSync(SRC)].sort()) {
   const path = resolve(SRC, file);
   if (!readFileSync(path, "utf8").includes("data-startup")) continue;
@@ -104,7 +114,7 @@ for (const file of [...new Glob("**/*.tsx").scanSync(SRC)].sort()) {
     const value = mark(node);
     if (value === undefined) continue;
     marks[file] = [...(marks[file] ?? []), value];
-    if (value === "") componentsIn(path, node, shown);
+    if (value === "") componentsIn(path, node, shown, unknown);
   }
 }
 
@@ -216,6 +226,15 @@ const SHOWN = [
   "features/workbench/investigations-dialog-button.tsx",
 ];
 
+const UNKNOWN = [
+  "components/feature-empty-state/feature-empty-state.tsx",
+  "features/shell/table-tabs-sortable-tab.tsx",
+  "features/sidebar/app-sidebar-panel.tsx",
+  "features/sidebar/app-sidebar-panel/sidebar-footer-actions.tsx",
+  "features/sidebar/app-sidebar-panel/sidebar-tree-folder.tsx",
+  "features/sidebar/sidebar-object-tabs.tsx",
+];
+
 const HINT =
   'Das Startbild landet auf der Platte. Erlaubt sind nur Namen aus l8db.snapshot und den Tabs, sonst data-startup="off" setzen. Erst danach hier eintragen.';
 
@@ -225,4 +244,8 @@ test("only these places are marked for the saved start view", () => {
 
 test("only these components appear inside the marked places", () => {
   expect([...shown].sort(), HINT).toEqual(SHOWN);
+});
+
+test("only here the marked places show something this test cannot follow", () => {
+  expect([...unknown].sort(), HINT).toEqual(UNKNOWN);
 });
