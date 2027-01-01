@@ -18,7 +18,7 @@ interface QueryResultDataProps {
 }
 
 export function QueryResultData({ model, text, columns, onShowClassic }: QueryResultDataProps) {
-  const gridReady = useDeferredValue(!model.isLoading, false);
+  const gridReady = useDeferredValue(!model.isLoading);
   const { stateKey, filter, filterRaw, sorting, setSorting, page, setPage, handleFilterChange } =
     model;
   const emptyMessage = filter.trim() === "" ? "Keine Daten." : "Keine Zeilen für diesen Filter.";

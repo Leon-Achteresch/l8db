@@ -255,3 +255,74 @@ test.skipIf(!enabled)(
   },
   60_000,
 );
+
+test.skipIf(!enabled)(
+  "Abfrage und Tabelle wechseln ohne Leerbild, Skelett oder nachgereichte Zeilen",
+  async () => {
+    const app = await openApp();
+    try {
+      const { page } = app;
+      await page.locator('a[data-name="table_0001"]').click();
+      await page.locator('tbody tr[data-index="15"]').waitFor();
+      await page.locator('nav[aria-label="Bereiche"] a[aria-label="SQL-Arbeitsplatz"]').click();
+      await page.locator(".monaco-editor .view-lines").click();
+      await page.keyboard.type("select perf_result");
+      await page.keyboard.press(ENGINE === "webkit" ? "Meta+Enter" : "Control+Enter");
+      await page.getByText("bucket 3", { exact: true }).waitFor();
+      const query = page.locator(
+        'header[data-focus-region="tabs"] [data-tab-key^="query:"] [role="tab"]',
+      );
+      const table = tab(page, "table_0001");
+      const surface = (target: typeof query) =>
+        target.evaluate(async (element: HTMLElement) => {
+          const states: string[] = [];
+          const read = () => {
+            const content = document.querySelector('[data-slot="change-surface"]');
+            const view = content?.querySelector('[data-tour="query-toolbar"]')
+              ? "query"
+              : content?.querySelector('[data-tour="table-toolbar"]')
+                ? "table"
+                : "empty";
+            const rows = content?.querySelectorAll("tbody tr[data-index]").length ?? 0;
+            const skeleton = content?.querySelector('[data-slot="skeleton"]') ? " skeleton" : "";
+            return `${view} ${rows > 20 ? "many" : rows}${skeleton}`;
+          };
+          const observer = new MutationObserver(() => {
+            const state = read();
+            if (states.at(-1) !== state) states.push(state);
+          });
+          observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+          element.click();
+          await new Promise((done) => setTimeout(done, 700));
+          observer.disconnect();
+          return states;
+        });
+      await surface(table);
+      await surface(query);
+      const toTable = await surface(table);
+      const toQuery = await surface(query);
+      const isolated = await page
+        .locator('main [data-focus-region="content"] [data-focus-region="content"]')
+        .evaluate((element) => {
+          const hull = element.parentElement?.getBoundingClientRect();
+          const own = element.getBoundingClientRect();
+          return (
+            getComputedStyle(element).position === "absolute" &&
+            hull?.width === own.width &&
+            hull.height === own.height
+          );
+        });
+      expect(isolated).toBe(true);
+      await reportScenario(`view-switch-query-${ENGINE}`, { toTable, toQuery });
+      const arrived = (states: string[], view: string) =>
+        states.slice(states.findIndex((state) => state.startsWith(view)));
+      expect([...toTable, ...toQuery].join()).not.toMatch(/empty|skeleton/);
+      expect(new Set(arrived(toTable, "table"))).toEqual(new Set(["table many"]));
+      expect(new Set(arrived(toQuery, "query")).size).toBe(1);
+      expect(app.errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  },
+  60_000,
+);
