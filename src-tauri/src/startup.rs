@@ -296,13 +296,7 @@ pub fn build_main<R: Runtime>(
 ) -> tauri::Result<WebviewWindow<R>> {
     #[cfg(not(target_os = "macos"))]
     let first = script.is_some();
-    #[cfg(windows)]
-    let maximized = config.maximized && config.visible;
     let mut builder = WebviewWindowBuilder::from_config(app, config)?;
-    #[cfg(windows)]
-    if maximized {
-        builder = builder.visible(false);
-    }
     if let Some(script) = script {
         builder = builder.initialization_script(script);
     }
@@ -319,14 +313,12 @@ pub fn build_main<R: Runtime>(
         }
     }
     #[cfg(windows)]
-    let hook = picture::watch_next_window(maximized);
+    let hook = picture::watch_next_window(config.maximized);
     let window = builder.build()?;
     #[cfg(windows)]
     {
         drop(hook);
-        if maximized {
-            window.show()?;
-        } else if !config.visible {
+        if !config.visible {
             placement::settle(&window, remembered_window(app).unwrap_or_default())?;
         }
     }
@@ -366,12 +358,10 @@ pub fn open_window(app: &AppHandle, boot: Boot) -> tauri::Result<()> {
     #[cfg(windows)]
     picture::show(picture);
     let window = build_main(app, &config, Some(script))?;
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
     let dark = matches!(window.theme(), Ok(tauri::Theme::Dark));
     #[cfg(not(windows))]
     window.set_background_color(Some(state.page_color(dark)))?;
-    #[cfg(windows)]
-    picture::hold(state.page_color(dark));
     #[cfg(target_os = "linux")]
     picture::attach(
         &window,

@@ -1,11 +1,9 @@
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 
-use tauri::webview::Color;
 use tauri::{Runtime, WebviewWindow};
 use webview2_com::CapturePreviewCompletedHandler;
 use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG;
-use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
 use windows::Win32::Graphics::Gdi::{
@@ -19,23 +17,33 @@ use windows::Win32::UI::Shell::{
     DefSubclassProc, RemoveWindowSubclass, SHCreateMemStream, SetWindowSubclass,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetClassNameW, GetClientRect, GetWindowLongPtrW, SetWindowLongPtrW,
-    SetWindowsHookExW, ShowWindow, UnhookWindowsHookEx, CBT_CREATEWNDW, GWL_EXSTYLE,
-    HCBT_CREATEWND, HHOOK, SW_HIDE, SW_SHOWMAXIMIZED, SW_SHOWNA, WH_CBT, WM_ERASEBKGND,
-    WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    CallNextHookEx, GetClientRect, GetWindowLongPtrW, SetWindowLongPtrW, SetWindowsHookExW,
+    ShowWindow, UnhookWindowsHookEx, CBT_CREATEWNDW, GWL_EXSTYLE, HCBT_CREATEWND, HHOOK, SW_HIDE,
+    SW_SHOWNA, WH_CBT, WM_CREATE, WM_ERASEBKGND, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 use windows_core::BOOL;
 
 pub use super::picture_file::{load, Picture};
 
 const SUBCLASS: usize = 0x6c38;
-const WEBVIEW_CLASS: PCWSTR = w!("WRY_WEBVIEW");
 
 thread_local! {
     static COVER: RefCell<Option<Picture>> = const { RefCell::new(None) };
-    static COVERED: RefCell<Option<HWND>> = const { RefCell::new(None) };
-    static PAGE_COLOR: Cell<Option<Color>> = const { Cell::new(None) };
-    static MAXIMIZE: Cell<bool> = const { Cell::new(false) };
+    static WATCHED: Cell<Option<HWND>> = const { Cell::new(None) };
+    static CLOAK: Cell<bool> = const { Cell::new(false) };
+}
+
+fn cloak(window: HWND, cloaked: bool) -> windows_core::Result<()> {
+    let cloaked = BOOL::from(cloaked);
+    // SAFETY: the window belongs to this thread and cloaked outlives the call, which reads its size
+    unsafe {
+        DwmSetWindowAttribute(
+            window,
+            DWMWA_CLOAK,
+            (&raw const cloaked).cast(),
+            size_of::<BOOL>() as u32,
+        )
+    }
 }
 
 fn draw(picture: &Picture, context: HDC) {
@@ -85,7 +93,7 @@ fn fits(picture: &Picture, window: HWND) -> bool {
 }
 
 // SAFETY: only installed through SetWindowSubclass, which passes a live window and its messages
-unsafe extern "system" fn erase(
+unsafe extern "system" fn startup_window(
     window: HWND,
     message: u32,
     wparam: WPARAM,
@@ -93,6 +101,9 @@ unsafe extern "system" fn erase(
     _id: usize,
     _data: usize,
 ) -> LRESULT {
+    if message == WM_CREATE && CLOAK.get() && cloak(window, true).is_err() {
+        CLOAK.set(false);
+    }
     if message == WM_ERASEBKGND {
         let drawn = COVER.with_borrow(|cover| {
             let picture = cover.as_ref().filter(|picture| fits(picture, window));
@@ -106,46 +117,42 @@ unsafe extern "system" fn erase(
     unsafe { DefSubclassProc(window, message, wparam, lparam) }
 }
 
-fn cover(window: HWND) {
-    let fitting =
-        COVER.with_borrow(|cover| cover.as_ref().is_some_and(|picture| fits(picture, window)));
-    if !fitting || COVERED.with_borrow(Option::is_some) {
-        return;
+fn watch(window: HWND) {
+    // SAFETY: runs on the thread that creates the window; the subclass is removed in uncover or ends with the window
+    if unsafe { SetWindowSubclass(window, Some(startup_window), SUBCLASS, 0) }.as_bool() {
+        WATCHED.set(Some(window));
     }
-    // SAFETY: runs on the thread that owns the window; the subclass is removed in uncover or ends with the window
-    unsafe {
-        if SetWindowSubclass(window, Some(erase), SUBCLASS, 0).as_bool() {
-            COVERED.set(Some(window));
-            let _ = RedrawWindow(
-                Some(window),
-                None,
-                None,
-                RDW_INVALIDATE | RDW_ERASE | RDW_ERASENOW,
-            );
+}
+
+fn present(window: HWND) {
+    if CLOAK.take() {
+        if let Err(error) = cloak(window, false) {
+            log::error!("main window not shown: {error}");
         }
+    }
+    // SAFETY: the window is alive while its first child is created
+    unsafe {
+        let _ = RedrawWindow(
+            Some(window),
+            None,
+            None,
+            RDW_INVALIDATE | RDW_ERASE | RDW_ERASENOW,
+        );
     }
 }
 
 // SAFETY: only installed through SetWindowsHookExW as a WH_CBT hook of the current thread
 unsafe extern "system" fn created(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if u32::try_from(code) == Ok(HCBT_CREATEWND) {
-        let mut name = [0u16; 32];
-        // SAFETY: wparam is the window being created and lparam its CBT_CREATEWNDW for the duration of the call
-        unsafe {
-            let length = GetClassNameW(HWND(wparam.0 as *mut c_void), &mut name);
-            let length = usize::try_from(length).unwrap_or(0);
-            if name[..length] == *WEBVIEW_CLASS.as_wide() {
-                let parent = (lparam.0 as *const CBT_CREATEWNDW)
-                    .as_ref()
-                    .and_then(|created| created.lpcs.as_ref())
-                    .map(|created| created.hwndParent);
-                if let Some(parent) = parent {
-                    if MAXIMIZE.take() {
-                        let _ = ShowWindow(parent, SW_SHOWMAXIMIZED);
-                    }
-                    cover(parent);
-                }
-            }
+        // SAFETY: for this code lparam points to a CBT_CREATEWNDW that lives for the duration of the call
+        let parent = unsafe { (lparam.0 as *const CBT_CREATEWNDW).as_ref() }
+            // SAFETY: lpcs belongs to the same live structure
+            .and_then(|created| unsafe { created.lpcs.as_ref() })
+            .map(|created| created.hwndParent);
+        match (WATCHED.get(), parent) {
+            (None, Some(parent)) if parent.0.is_null() => watch(HWND(wparam.0 as *mut c_void)),
+            (Some(window), Some(parent)) if parent == window => present(window),
+            _ => {}
         }
     }
     // SAFETY: passes the unchanged arguments on, as every hook has to
@@ -167,49 +174,32 @@ pub fn show(picture: Option<Picture>) {
     COVER.set(picture);
 }
 
-pub fn watch_next_window(maximize: bool) -> Option<Hook> {
-    MAXIMIZE.set(maximize);
+pub fn watch_next_window(maximized: bool) -> Option<Hook> {
+    WATCHED.set(None);
     // SAFETY: the hook only watches the current thread and is removed when the guard drops
-    unsafe { SetWindowsHookExW(WH_CBT, Some(created), None, GetCurrentThreadId()) }
-        .map(Hook)
-        .ok()
+    let hook = unsafe { SetWindowsHookExW(WH_CBT, Some(created), None, GetCurrentThreadId()) };
+    CLOAK.set(maximized && hook.is_ok());
+    hook.map(Hook).ok()
 }
 
-pub fn hold(color: Color) {
-    PAGE_COLOR.set(Some(color));
-}
-
-pub fn uncover<R: Runtime>(window: &WebviewWindow<R>) {
-    let Some(color) = PAGE_COLOR.take() else {
-        return;
-    };
+pub fn uncover<R: Runtime>(_window: &WebviewWindow<R>) {
     COVER.set(None);
-    if let Some(covered) = COVERED.take() {
+    if let Some(window) = WATCHED.take() {
         // SAFETY: runs on the thread that installed the subclass; removing it from a closed window only fails
-        let _ = unsafe { RemoveWindowSubclass(covered, Some(erase), SUBCLASS) };
-    }
-    if let Err(error) = window.set_background_color(Some(color)) {
-        log::warn!("window color not set after the startup picture: {error}");
+        let _ = unsafe { RemoveWindowSubclass(window, Some(startup_window), SUBCLASS) };
     }
 }
 
 pub fn conceal<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
-    let handle = window.hwnd()?;
-    let cloaked = BOOL::from(true);
-    // SAFETY: the handle belongs to this live window on the main thread and cloaked outlives the call
+    let window = window.hwnd()?;
+    cloak(window, true).map_err(std::io::Error::from)?;
+    // SAFETY: the handle belongs to this live window on the main thread
     unsafe {
-        DwmSetWindowAttribute(
-            handle,
-            DWMWA_CLOAK,
-            (&raw const cloaked).cast(),
-            size_of::<BOOL>() as u32,
-        )
-        .map_err(std::io::Error::from)?;
-        let _ = ShowWindow(handle, SW_HIDE);
-        let style = GetWindowLongPtrW(handle, GWL_EXSTYLE);
+        let _ = ShowWindow(window, SW_HIDE);
+        let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
         let style = (style | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize);
-        SetWindowLongPtrW(handle, GWL_EXSTYLE, style);
-        let _ = ShowWindow(handle, SW_SHOWNA);
+        SetWindowLongPtrW(window, GWL_EXSTYLE, style);
+        let _ = ShowWindow(window, SW_SHOWNA);
     }
     Ok(())
 }
