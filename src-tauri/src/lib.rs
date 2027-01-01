@@ -210,6 +210,7 @@ pub fn run() {
     let mut builder = tauri::Builder::default();
     if !cfg!(debug_assertions) {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            #[cfg(target_os = "macos")]
             startup::come_back(app);
             let actions = file_open::actions_from_args(
                 argv.get(1..).unwrap_or_default(),

@@ -34,6 +34,7 @@ const COVER_LIMIT: Duration = Duration::from_secs(4);
 const LEAVE_LIMIT: Duration = Duration::from_secs(3);
 const ORPHAN_LIMIT: Duration = Duration::from_secs(5);
 
+#[cfg(target_os = "macos")]
 const START_AGAIN: &str = "sessionStorage.removeItem('l8db.startup.capture');location.replace('/')";
 
 static QUITTING: AtomicBool = AtomicBool::new(false);
@@ -454,6 +455,7 @@ pub fn quit_requested() {
     QUITTING.store(true, Ordering::SeqCst);
 }
 
+#[cfg(target_os = "macos")]
 pub fn come_back(app: &AppHandle) {
     if !LEAVING.swap(false, Ordering::SeqCst) {
         return;
@@ -462,7 +464,6 @@ pub fn come_back(app: &AppHandle) {
         return;
     };
     let shown = app.run_on_main_thread(move || {
-        #[cfg(target_os = "macos")]
         picture::conceal(false);
         focus(&window);
         if let Err(error) = window.eval(START_AGAIN) {
@@ -602,23 +603,26 @@ pub async fn startup_remember(
     if window.label() != MAIN_LABEL {
         return Ok(());
     }
-    if let Some(dir) = startup.dir.clone() {
-        if state.view.is_empty() {
-            let file = dir.join(VIEW_FILE);
-            let removed = tauri::async_runtime::spawn_blocking(move || std::fs::remove_file(file))
-                .await
-                .map_err(|error| error.to_string())?;
-            if let Err(error) = removed {
-                if error.kind() != std::io::ErrorKind::NotFound {
-                    return Err(error.to_string());
-                }
-            }
-        } else if let Some(html) = html {
-            save_view(&window, dir, state.key(&startup.version), html).await?;
-        }
+    let dir = startup.dir.clone();
+    let forget = state.view.is_empty();
+    if let (Some(dir), Some(html)) = (dir.clone(), html.filter(|_| !forget)) {
+        save_view(&window, dir, state.key(&startup.version), html).await?;
     }
-    startup.update(|remembered| remembered.state = state);
-    Ok(())
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(startup) = app.try_state::<Startup>() {
+            startup.update(|remembered| remembered.state = state);
+        }
+        let Some(dir) = dir.filter(|_| forget) else {
+            return Ok(());
+        };
+        match std::fs::remove_file(dir.join(VIEW_FILE)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+            _ => Ok(()),
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
