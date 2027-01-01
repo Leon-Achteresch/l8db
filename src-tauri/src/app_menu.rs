@@ -3,8 +3,9 @@ use std::collections::{HashMap, HashSet};
 
 use muda::accelerator::KeyAccelerator;
 use muda::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use objc2::rc::Retained;
 use objc2::MainThreadMarker;
-use objc2_app_kit::NSApplication;
+use objc2_app_kit::{NSApplication, NSMenuItem};
 use objc2_foundation::NSString;
 use serde::Deserialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WindowEvent};
@@ -221,13 +222,19 @@ impl Command {
         if self.key == key {
             return;
         }
-        match parse_key(key.as_deref()) {
-            Some(key) => {
+        let native = native_item(self.menu, self.label);
+        if let Some(native) = &native {
+            let typed_with_shift = key.as_deref().is_some_and(|key| key.ends_with('/'));
+            native.setAllowsAutomaticKeyEquivalentLocalization(!typed_with_shift);
+        }
+        match (parse_key(key.as_deref()), native) {
+            (Some(key), _) => {
                 if let Err(error) = self.item.set_key_accelerator(Some(key)) {
                     log::warn!("menu shortcut for {} failed: {error}", self.label);
                 }
             }
-            None => clear_key(self.menu, self.label),
+            (None, Some(native)) => native.setKeyEquivalent(&NSString::new()),
+            (None, None) => {}
         }
         self.key = key;
     }
@@ -271,15 +278,13 @@ fn parse_key(key: Option<&str>) -> Option<KeyAccelerator> {
     key.and_then(|key| key.parse().ok())
 }
 
-fn clear_key(menu: &str, label: &str) {
-    let item = MainThreadMarker::new()
-        .and_then(|main| NSApplication::sharedApplication(main).mainMenu())
-        .and_then(|bar| bar.itemWithTitle(&NSString::from_str(menu)))
-        .and_then(|entry| entry.submenu())
-        .and_then(|menu| menu.itemWithTitle(&NSString::from_str(label)));
-    if let Some(item) = item {
-        item.setKeyEquivalent(&NSString::new());
-    }
+fn native_item(menu: &str, label: &str) -> Option<Retained<NSMenuItem>> {
+    let main = MainThreadMarker::new()?;
+    NSApplication::sharedApplication(main)
+        .mainMenu()?
+        .itemWithTitle(&NSString::from_str(menu))?
+        .submenu()?
+        .itemWithTitle(&NSString::from_str(label))
 }
 
 fn build() -> muda::Result<Bar> {
