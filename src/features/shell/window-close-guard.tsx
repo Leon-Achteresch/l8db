@@ -15,21 +15,34 @@ import {
 } from "@/components/ui/dialog";
 import { flushAppStorage } from "@/lib/app-storage";
 import { useConnectionsStore } from "@/lib/connections";
+import { type Closing, startupClose } from "@/lib/db/windows";
 import { saveQueryTabFile } from "@/lib/hooks/use-query-file";
 import { appear } from "@/lib/motion-presets";
 import { releaseTemporaryConnections } from "@/lib/ssh";
 import { commitStagedTable, isUserCancel, useStagedEdits } from "@/lib/staged-edits";
+import { capturingStart, restartForCapture } from "@/lib/startup-view";
 import { type Tab, useTableTabs } from "@/lib/table-tabs";
 import { dirtyQueryFiles } from "@/lib/table-tabs-dirty-files";
 import { isOwnTask, isTaskActive, useTasksStore } from "@/lib/tasks";
 import { useTransactionStore } from "@/lib/transactions";
-import { popoutTabKey } from "@/lib/window-role";
+import { isMainWindow, popoutTabKey } from "@/lib/window-role";
 
 const NO_TABS: Tab[] = [];
 const NO_GROUPS: Record<string, Tab[]> = {};
 const NO_TRANSACTIONS: ReturnType<typeof useTransactionStore.getState>["transactions"] = [];
 
 let lastWindow = popoutTabKey === null;
+
+async function isLastWindow() {
+  const windows = await getAllWindows();
+  const shown = await Promise.all(windows.map((entry) => entry.isVisible()));
+  return shown.filter(Boolean).length <= 1;
+}
+
+async function closing(blocked: boolean, force: boolean): Promise<Closing> {
+  const answer = blocked ? "stay" : "leave";
+  return isMainWindow ? startupClose(blocked, force).catch(() => answer) : answer;
+}
 
 function hasCloseBlockers() {
   const state = useTableTabs.getState();
@@ -76,18 +89,19 @@ export function WindowCloseGuard() {
     let unlisten: (() => void) | undefined;
     void getCurrentWindow()
       .onCloseRequested(async (event) => {
-        if (popoutTabKey !== null)
-          lastWindow = await getAllWindows().then(
-            (windows) => windows.length <= 1,
-            () => true,
-          );
-        if (allowClose.current || !hasCloseBlockers()) {
+        if (capturingStart) return;
+        if (popoutTabKey !== null) lastWindow = await isLastWindow().catch(() => true);
+        const force = allowClose.current;
+        const blocked = !force && hasCloseBlockers();
+        const next = await closing(blocked, force);
+        if (next !== "leave") event.preventDefault();
+        if (blocked) setOpen(true);
+        else if (next === "stay") await flushAppStorage();
+        else {
           window.dispatchEvent(new Event("pagehide"));
           await Promise.all([flushAppStorage(), releaseTemporaryConnections()]);
-          return;
+          if (next === "picture") restartForCapture();
         }
-        event.preventDefault();
-        setOpen(true);
       })
       .then((cleanup) => {
         if (disposed) cleanup();

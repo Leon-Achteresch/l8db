@@ -28,6 +28,29 @@
       body {
         margin: 0;
       }
+      #startup-view {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483647;
+        pointer-events: none;
+        background: var(--background, var(--boot-bg));
+      }
+      #startup-view > div {
+        height: 100%;
+      }
+      #startup-view [data-startup-bare] {
+        border-color: transparent;
+        background: none;
+        box-shadow: none;
+      }
+      #startup-view [data-startup-bare]::before,
+      #startup-view [data-startup-bare]::after {
+        visibility: hidden;
+      }
+      #startup-view * {
+        animation: none;
+        transition: none;
+      }
       .boot-shell {
         display: grid;
         height: 100dvh;
@@ -51,6 +74,26 @@
         color: var(--boot-accent);
       }
     </style>
+    <script>
+      (() => {
+        if (sessionStorage.getItem("l8db.startup.capture")) delete window.__L8DB_STARTUP__;
+        if (!window.__L8DB_STARTUP__?.covered) return;
+        window.__L8DB_PRESS__ = null;
+        const types = ["mousedown", "mouseup", "click"];
+        const hold = (event) => {
+          const press = window.__L8DB_PRESS__;
+          if (press === undefined) {
+            for (const type of types) removeEventListener(type, hold, true);
+            return;
+          }
+          if (event.button) return;
+          event.stopImmediatePropagation();
+          if (event.type === "mousedown") window.__L8DB_PRESS__ = { down: event, up: null };
+          else if (press && event.type === "mouseup") press.up = event;
+        };
+        for (const type of types) addEventListener(type, hold, true);
+      })();
+    </script>
     <script>
       (() => {
         const root = document.documentElement;
@@ -94,6 +137,35 @@
         </div>
       </main>
     </div>
+    <script>
+      (() => {
+        window.__L8DB_COVER__ = (view) => {
+          const cover = document.createElement("div");
+          cover.id = "startup-view";
+          cover.inert = true;
+          cover.setAttribute("aria-hidden", "true");
+          cover.innerHTML = view;
+          const page = cover.firstElementChild;
+          for (const { name, value } of [...page.attributes]) {
+            document.documentElement.setAttribute(name, value);
+            page.removeAttribute(name);
+          }
+          document.body.append(cover);
+          for (const element of cover.querySelectorAll("[data-startup-scroll]")) {
+            const [top, left] = element.getAttribute("data-startup-scroll").split(",");
+            element.scrollTop = top;
+            element.scrollLeft = left;
+          }
+        };
+        const startup = window.__L8DB_STARTUP__;
+        if (!startup) return;
+        const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+        if (startup.dark !== null && startup.dark !== dark) {
+          startup.covered = false;
+          delete window.__L8DB_PRESS__;
+        } else if (startup.view) window.__L8DB_COVER__(startup.view);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

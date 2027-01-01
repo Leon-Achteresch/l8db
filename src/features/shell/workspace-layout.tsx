@@ -261,6 +261,7 @@ export function WorkspaceLayout() {
       <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {popoutTabKey === null && (
           <header
+            data-startup=""
             data-focus-region="tabs"
             className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border/70 bg-primary/[0.035] px-1.5"
           >

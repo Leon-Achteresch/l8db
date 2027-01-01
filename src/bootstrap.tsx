@@ -5,6 +5,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { ExtensionPrompts } from "@/features/extensions/extension-prompts";
 import { afterFirstPaint } from "@/lib/after-first-paint";
+import { freezeAppStorage } from "@/lib/app-storage";
 import { initAppearance } from "@/lib/appearance";
 import { initBootPaint } from "@/lib/boot-paint";
 import { persistConnectionSnapshots, restoreConnectionSnapshot } from "@/lib/connection-snapshot";
@@ -28,6 +29,8 @@ import { loadProviders } from "@/lib/providers";
 import { createAppQueryClient } from "@/lib/query-client";
 import { resolveSettingsTab, useSettingsViewState } from "@/lib/settings-view-state";
 import { activateConnectionWithToast, restoreSshTunnel } from "@/lib/ssh";
+import { holdStartupView, revealWhenSettled } from "@/lib/startup-services";
+import { capturingStart } from "@/lib/startup-view";
 import { initTeam } from "@/lib/team/sync";
 import {
   finishViewLoad,
@@ -45,6 +48,11 @@ import { router } from "./router";
 
 performance.mark("l8db.modules");
 installDiagnosticsErrorCapture();
+holdStartupView();
+if (capturingStart) {
+  freezeAppStorage();
+  onlineManager.setOnline(false);
+}
 if (!("registerProperty" in CSS)) document.documentElement.classList.add("tw-no-property");
 const disposeNativeGuards = installNativeGuards();
 if (import.meta.hot) import.meta.hot.dispose(disposeNativeGuards);
@@ -110,23 +118,30 @@ let startupReady = false;
 Promise.all([
   organizationReady,
   executionSettings.ready,
-  initActiveConnectionSecret(windowConnectionId),
+  capturingStart ? undefined : initActiveConnectionSecret(windowConnectionId),
   loadProviders(),
 ])
   .then(async () => {
     await initTeam(isMainWindow);
     startupReady = true;
-    restoreTunnelInBackground();
+    if (!capturingStart) restoreTunnelInBackground();
   })
   .catch(() => undefined)
   .finally(async () => {
     performance.mark("l8db.gate");
     if (startupReady && isMainWindow) restoreConnectionSnapshot(queryClient);
     await router.load().catch(() => undefined);
+    if (capturingStart) {
+      render();
+      const { captureStart } = await import("@/lib/startup-memory");
+      await captureStart(container);
+      return;
+    }
     new MutationObserver((_, observer) => {
       observer.disconnect();
       performance.mark("l8db.app");
       if (!isMainWindow) return;
+      revealWhenSettled();
       const shell = performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? 0;
       void reportStartup(performance.timeOrigin, shell, performance.now())
         .then((native) => {
@@ -152,6 +167,10 @@ Promise.all([
     if (startupReady && windowConnectionId) void activateConnectionWithToast(windowConnectionId);
     afterFirstPaint(() =>
       whenIdle(() => {
+        if (isMainWindow)
+          void import("@/lib/startup-memory")
+            .then(({ forgetStart }) => forgetStart())
+            .catch(() => undefined);
         void initConnectionSecrets().catch(() => undefined);
         if (!startupReady) return;
         void import("@/lib/background-services")

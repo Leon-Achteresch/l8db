@@ -27,10 +27,14 @@ export function RecentQueries({
 
   return (
     <section
+      data-startup="box"
       aria-label="Abfragen"
       className="flex min-h-0 flex-1 flex-col rounded-2xl bg-muted/50 p-2"
     >
-      <h2 className="flex shrink-0 items-center justify-between px-2.5 pt-1 pb-2 text-xs font-medium text-muted-foreground">
+      <h2
+        data-startup=""
+        className="flex shrink-0 items-center justify-between px-2.5 pt-1 pb-2 text-xs font-medium text-muted-foreground"
+      >
         Abfragen
         <Link
           to="/query"

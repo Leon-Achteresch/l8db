@@ -17,7 +17,11 @@ export function ContinueRail({
 
   return (
     <aside className="flex min-w-0 flex-col gap-3 @4xl/home:absolute @4xl/home:inset-0">
-      <section aria-label="Weitermachen" className="shrink-0 rounded-2xl bg-muted/50 p-2">
+      <section
+        data-startup=""
+        aria-label="Weitermachen"
+        className="shrink-0 rounded-2xl bg-muted/50 p-2"
+      >
         <h2 className="px-2.5 pt-1.5 pb-1 text-xs font-medium text-muted-foreground">
           Weitermachen
         </h2>

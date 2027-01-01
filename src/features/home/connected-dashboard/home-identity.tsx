@@ -19,7 +19,7 @@ export function HomeIdentity({ connection }: { connection: SavedConnection }) {
     .join(" · ");
 
   return (
-    <div className="flex min-w-0 items-center gap-3">
+    <div data-startup="" className="flex min-w-0 items-center gap-3">
       <span
         title={`${provider.name} · ${status}`}
         className="relative grid size-9 shrink-0 place-items-center rounded-xl bg-muted"

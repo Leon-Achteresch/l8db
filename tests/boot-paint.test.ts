@@ -104,7 +104,9 @@ test("boot paint batches 10,000 theme mutations into one style read and stays id
 
 async function runBootScript(stored: string | null, systemDark: boolean) {
   const html = await Bun.file(resolve(import.meta.dir, "../index.html")).text();
-  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].filter(([, source]) =>
+    source.includes(BOOT_PAINT_KEY),
+  );
   expect(scripts).toHaveLength(1);
   const classes = new Set<string>();
   const style = new Map<string, string>();

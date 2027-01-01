@@ -81,6 +81,7 @@ export function DynamicIsland({ buttonRef, shortcut, badge, onOpen }: Props) {
     <div ref={frame.ref} className="flex w-full justify-center">
       <div
         ref={stage}
+        data-startup={view.idle ? undefined : "off"}
         data-tour="header-search"
         data-toast-origin
         onPointerEnter={() => setHovered(true)}

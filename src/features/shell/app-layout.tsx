@@ -54,6 +54,7 @@ export function AppLayout() {
         </PanelErrorBoundary>
       )}
       <SidebarInset
+        data-startup="box"
         className={cn(
           "overflow-hidden rounded-tl-xl border-t border-l shadow-lg shadow-black/10 dark:shadow-black/40",
           aiSplit && "!rounded-xl !border !shadow-none",

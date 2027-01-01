@@ -55,3 +55,25 @@ export function claimWindowConnection(id: string): Promise<void> {
 export function connectionInOtherWindow(id: string): Promise<boolean> {
   return invoke<boolean>("connection_in_other_window", { id });
 }
+
+export interface StartupState {
+  view: string;
+  dark: boolean;
+  followsSystem: boolean;
+  background: [number, number, number] | null;
+  expires: number | null;
+}
+
+export type Closing = "stay" | "leave" | "picture";
+
+export function startupPainted(): Promise<void> {
+  return invoke<void>("startup_painted");
+}
+
+export function startupRemember(state: StartupState, html: string | null): Promise<void> {
+  return invoke<void>("startup_remember", { state, html });
+}
+
+export function startupClose(blocked: boolean, force: boolean): Promise<Closing> {
+  return invoke<Closing>("startup_close", { blocked, force });
+}

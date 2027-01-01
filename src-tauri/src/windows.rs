@@ -215,7 +215,7 @@ pub fn connection_url(id: &str) -> String {
     format!("/?connection={encoded}")
 }
 
-fn focus<R: Runtime>(window: &WebviewWindow<R>) {
+pub fn focus<R: Runtime>(window: &WebviewWindow<R>) {
     let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();
@@ -252,16 +252,7 @@ pub fn main_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
     if !recreate_main(existing.is_some(), app.webview_windows().len()) {
         return existing;
     }
-    let mut config = app
-        .config()
-        .app
-        .windows
-        .iter()
-        .find(|config| config.label == MAIN_LABEL)
-        .or_else(|| app.config().app.windows.first())
-        .cloned()
-        .unwrap_or_default();
-    config.label = MAIN_LABEL.to_string();
+    let config = crate::startup::main_config(app);
     match WebviewWindowBuilder::from_config(app, &config).and_then(|builder| builder.build()) {
         Ok(window) => Some(window),
         Err(error) => {
@@ -350,13 +341,11 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
     let Some(window) = target_window(app) else {
         return;
     };
-    let action = match id.strip_prefix(DOCK_PREFIX) {
-        Some(action) => {
-            focus(&window);
-            action
-        }
-        None => id,
-    };
+    let from_dock = id.strip_prefix(DOCK_PREFIX);
+    if from_dock.is_some() || !window.is_visible().unwrap_or(true) {
+        focus(&window);
+    }
+    let action = from_dock.unwrap_or(id);
     let _ = app.emit_to(window.label(), "menu-action", action);
 }
 
@@ -517,6 +506,9 @@ pub fn set_dock_recents(app: AppHandle, recents: Vec<DockEntry>) {
 
 pub fn request_quit<R: Runtime>(app: &AppHandle<R>) -> bool {
     let windows = app.webview_windows();
+    if windows.contains_key(MAIN_LABEL) {
+        crate::startup::quit_requested();
+    }
     for window in windows.values() {
         if let Err(error) = window.close() {
             log::error!("closing {} for quit failed: {error}", window.label());
