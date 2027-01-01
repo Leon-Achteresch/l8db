@@ -84,6 +84,15 @@ const register = (id: string, possible?: () => boolean) => {
 const rows = [
   ...readFileSync("src-tauri/src/app_menu.rs", "utf8").matchAll(/Item\(\s*"([^"]+)",\s*"([^"]+)"/g),
 ].map(([, id, label]) => ({ id, label }));
+const shell = readFileSync("src/features/shell/app-hotkeys.tsx", "utf8");
+const listening = new Set(
+  [...shell.matchAll(/\bid: "([^"]+)"/g)].map(([, id]) => id).filter((id) => id !== "view.split"),
+);
+for (const file of new Bun.Glob("src/**/*.{ts,tsx}").scanSync())
+  for (const [, id] of readFileSync(file, "utf8").matchAll(
+    /(?:\b(?:on|use)HotkeyAction\(\s*|_COMMAND = )"([^"]+)"/g,
+  ))
+    listening.add(id);
 
 beforeEach(async () => {
   sent.length = 0;
@@ -122,15 +131,6 @@ test("the bar names existing commands the way the app does", () => {
     "view.zoomReset": "Originalgröße",
     "window.new": "Neues Fenster",
   };
-  const shell = readFileSync("src/features/shell/app-hotkeys.tsx", "utf8");
-  const listening = new Set(
-    [...shell.matchAll(/\bid: "([^"]+)"/g)].map(([, id]) => id).filter((id) => id !== "view.split"),
-  );
-  for (const file of new Bun.Glob("src/**/*.{ts,tsx}").scanSync())
-    for (const [, id] of readFileSync(file, "utf8").matchAll(
-      /(?:\b(?:on|use)HotkeyAction\(\s*|_COMMAND = )"([^"]+)"/g,
-    ))
-      listening.add(id);
   expect(rows.length).toBeGreaterThan(50);
   for (const { id, label } of rows) {
     if (!id.startsWith("open:")) expect(listening).toContain(id);
@@ -257,6 +257,20 @@ test("the bar follows dialogs that open and close inside the page or at the body
     observed.get(parent)?.();
     await settle();
   }
+  expect(sent.at(-1)?.enabled).toEqual(["tab.newQuery"]);
+  stop();
+});
+
+test("the bar is back as soon as a dialog starts to close", async () => {
+  register("tab.newQuery");
+  const stop = initAppMenu();
+  const dialog = { parentElement: body };
+  layer = dialog;
+  await settle();
+  expect(sent.at(-1)?.enabled).toEqual([]);
+  layer = null;
+  observed.get(dialog)?.();
+  await settle();
   expect(sent.at(-1)?.enabled).toEqual(["tab.newQuery"]);
   stop();
 });
