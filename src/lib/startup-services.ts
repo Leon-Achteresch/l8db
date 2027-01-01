@@ -36,12 +36,11 @@ export function revealWhenSettled() {
   const startup = window.__L8DB_STARTUP__;
   if (!startup) return;
   let framesLeft = startup.covered ? MAX_HOLD_FRAMES : 0;
-  const busy = () =>
-    document.querySelector('#root [aria-busy="true"]') !== null ||
-    (startup.through && document.fonts.status === "loading");
   const settle = () =>
     requestAnimationFrame(() => {
-      if (framesLeft-- > 0 && busy()) settle();
+      const unfinished =
+        document.fonts.status === "loading" || document.querySelector('#root [aria-busy="true"]');
+      if (framesLeft-- > 0 && unfinished) settle();
       else requestAnimationFrame(revealStartupView);
     });
   settle();

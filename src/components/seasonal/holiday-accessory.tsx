@@ -95,6 +95,7 @@ export function HolidayAccessory({
       viewBox="0 0 32 30"
       aria-hidden
       data-seasonal="accessory"
+      data-startup="off"
       data-holiday={holiday}
       className={cn("pointer-events-none absolute z-20 overflow-visible", className)}
       fill={HOLIDAY_BY_ID[holiday].color}

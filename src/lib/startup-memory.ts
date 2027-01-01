@@ -1,5 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { type StartupState, startupRemember } from "@/lib/db/windows";
+import { IS_MAC } from "@/lib/platform";
 import { currentHoliday } from "@/lib/seasonal";
 import { serializeView } from "@/lib/startup-view";
 
@@ -63,9 +64,9 @@ function quiet(root: Element): Promise<void> {
 
 async function saveStart(root: Element) {
   await quiet(root);
-  const html = document.querySelector('[role="dialog"],[role="alertdialog"]')
-    ? null
-    : serializeView(root);
+  const unfit =
+    (IS_MAC && document.hidden) || document.querySelector('[role="dialog"],[role="alertdialog"]');
+  const html = unfit ? null : serializeView(root);
   if (html) window.__L8DB_COVER__?.(html);
   await startupRemember(startupState(html ? crypto.randomUUID() : ""), html);
 }

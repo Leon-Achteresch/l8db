@@ -1,30 +1,14 @@
-use std::cell::{Cell, RefCell};
-use std::ptr::NonNull;
-use std::rc::Rc;
-
-use block2::RcBlock;
-use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
 use objc2_app_kit::{NSWindow, NSWindowDidExitFullScreenNotification};
-use objc2_foundation::{NSNotification, NSNotificationCenter};
+use objc2_foundation::NSNotificationName;
 
-type Observer = Retained<ProtocolObject<dyn NSObjectProtocol>>;
+use super::notice::{observe, once};
 
-fn observe(window: &NSWindow, run: impl Fn() + 'static) -> Observer {
-    let block = RcBlock::new(move |_: NonNull<NSNotification>| run());
-    let window: &AnyObject = window.as_ref();
-    // SAFETY: the sender is the live window and the block matches the signature the notification center calls on the posting thread
-    unsafe {
-        NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
-            Some(NSWindowDidExitFullScreenNotification),
-            Some(window),
-            None,
-            &block,
-        )
-    }
+fn left() -> &'static NSNotificationName {
+    // SAFETY: the notification name is a constant string of AppKit
+    unsafe { NSWindowDidExitFullScreenNotification }
 }
 
-fn with_window(window: &tauri::WebviewWindow, run: impl FnOnce(&NSWindow) + Send + 'static) {
+pub fn with_window(window: &tauri::WebviewWindow, run: impl FnOnce(&NSWindow) + Send + 'static) {
     let dispatched = window.with_webview(move |platform| {
         // SAFETY: tauri hands out the live NSWindow of this webview and runs the closure on the main thread
         if let Some(window) = unsafe { platform.ns_window().cast::<NSWindow>().as_ref() } {
@@ -32,14 +16,14 @@ fn with_window(window: &tauri::WebviewWindow, run: impl FnOnce(&NSWindow) + Send
         }
     });
     if let Err(error) = dispatched {
-        log::warn!("full screen change not observed: {error}");
+        log::warn!("main window not reached: {error}");
     }
 }
 
 pub fn keep_keyboard(window: &tauri::WebviewWindow) {
     let page = window.clone();
     with_window(window, move |window| {
-        observe(window, move || {
+        observe(left(), Some(window), move |_| {
             let page = page.clone();
             std::thread::spawn(move || AsRef::<tauri::Webview>::as_ref(&page).set_focus());
         });
@@ -48,20 +32,7 @@ pub fn keep_keyboard(window: &tauri::WebviewWindow) {
 
 pub fn leave(window: &tauri::WebviewWindow, done: impl FnOnce() + Send + 'static) {
     with_window(window, move |window| {
-        let observer = Rc::new(RefCell::new(None::<Observer>));
-        let done = Cell::new(Some(done));
-        let own = observer.clone();
-        observer.replace(Some(observe(window, move || {
-            if let Some(observer) = own.take() {
-                // SAFETY: the token comes from addObserverForName and is removed exactly once
-                unsafe {
-                    NSNotificationCenter::defaultCenter().removeObserver((*observer).as_ref())
-                };
-            }
-            if let Some(done) = done.take() {
-                done();
-            }
-        })));
+        once(left(), Some(window), move |_| done());
     });
     if let Err(error) = window.set_fullscreen(false) {
         log::warn!("full screen not left: {error}");
