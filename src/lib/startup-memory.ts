@@ -2,7 +2,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { type StartupState, startupLeaving, startupRemember } from "@/lib/db/windows";
 import { IS_MAC } from "@/lib/platform";
 import { currentHoliday } from "@/lib/seasonal";
-import { serializeView } from "@/lib/startup-view";
+import { leaveCapture, serializeView } from "@/lib/startup-view";
 
 const SETTLE_LIMIT_MS = 700;
 const QUIET_MS = 50;
@@ -74,10 +74,12 @@ function painted(): Promise<boolean> {
 
 async function saveStart() {
   const root = document.getElementById("root") as HTMLElement;
-  await new Promise(requestAnimationFrame);
-  await quiet(root);
-  const unfit =
-    (IS_MAC && document.hidden) || document.querySelector('[role="dialog"],[role="alertdialog"]');
+  const hidden = IS_MAC && document.hidden;
+  if (!hidden) {
+    await new Promise(requestAnimationFrame);
+    await quiet(root);
+  }
+  const unfit = hidden || document.querySelector('[role="dialog"],[role="alertdialog"]');
   let html = unfit ? null : serializeView(root);
   if (html) {
     document.body.replaceChildren();
@@ -91,6 +93,7 @@ export async function captureStart() {
   const limit = new Promise<void>((resolve) => setTimeout(resolve, SAVE_LIMIT_MS));
   await Promise.race([saveStart(), limit]).catch(() => undefined);
   if (await startupLeaving()) await getCurrentWindow().destroy();
+  else leaveCapture();
 }
 
 export function forgetStart() {

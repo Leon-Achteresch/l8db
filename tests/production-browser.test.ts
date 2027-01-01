@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { type BrowserContext, chromium, webkit } from "playwright";
+import { type BrowserContext, chromium, type Page, webkit } from "playwright";
 import config from "../src-tauri/tauri.conf.json";
 import { seedApp } from "./fixtures/perf-app";
 
@@ -268,7 +268,8 @@ async function openStart(context: BrowserContext, view: string | null) {
       if (command === "plugin:event|listen")
         state.listeners[String(args.event)] = Number(args.handler);
       if (command === "startup_close") return "picture";
-      if (command === "startup_leaving") return true;
+      if (command === "startup_leaving")
+        return !(sessionStorage.getItem("back") && sessionStorage.getItem("l8db.startup.capture"));
       if (command === "startup_painted") document.getElementById("startup-view")?.remove();
       if (command === "plugin:window|destroy")
         sessionStorage.setItem("closed", JSON.stringify(state.calls));
@@ -277,6 +278,12 @@ async function openStart(context: BrowserContext, view: string | null) {
   }, view);
   return { page, errors };
 }
+
+const requestClose = (page: Page) =>
+  page.evaluate(() => {
+    const start = window as unknown as StartWindow & Record<string, (event: unknown) => void>;
+    start[`_${start.listeners["tauri://close-requested"]}`]({ payload: null });
+  });
 
 test.skipIf(!process.env.L8DB_PRODUCTION_BROWSER)(
   "closing saves a start view with names only and the next start takes over without a jump",
@@ -294,10 +301,7 @@ test.skipIf(!process.env.L8DB_PRODUCTION_BROWSER)(
       const row = await first.page.locator('a[data-name="table_0007"]').first().boundingBox();
       if (!row) throw new Error("Seitenleiste fehlt");
       const closedAt = Date.now();
-      await first.page.evaluate(() => {
-        const page = window as unknown as StartWindow & Record<string, (event: unknown) => void>;
-        page[`_${page.listeners["tauri://close-requested"]}`]({ payload: null });
-      });
+      await requestClose(first.page);
       await first.page.waitForFunction(() => sessionStorage.getItem("closed"), null, {
         timeout: 30000,
       });
@@ -348,6 +352,40 @@ test.skipIf(!process.env.L8DB_PRODUCTION_BROWSER)(
       console.log(
         `start view: ${Math.round(saved.html.length / 1000)} kB, closed after ${closeMs} ms, ${cover.length} texts in place`,
       );
+    } finally {
+      await browser.close();
+      server.stop(true);
+    }
+  },
+  90000,
+);
+
+test.skipIf(!process.env.L8DB_PRODUCTION_BROWSER)(
+  "coming back while the start view is taken loads the app again",
+  async () => {
+    const server = serveBuild();
+    const engine = process.env.L8DB_PRODUCTION_BROWSER === "webkit" ? webkit : chromium;
+    const browser = await engine.launch();
+    try {
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const { page, errors } = await openStart(context, null);
+      await page.goto(`http://localhost:${server.port}/`);
+      await page.locator('[data-atlas-index="0"]').waitFor({ timeout: 30000 });
+      await page.evaluate(() => {
+        sessionStorage.setItem("back", "1");
+        Object.assign(window, { before: true });
+      });
+      await requestClose(page);
+      await page.waitForFunction(
+        () =>
+          !("before" in window) &&
+          !sessionStorage.getItem("l8db.startup.capture") &&
+          document.querySelector('[data-atlas-index="0"]'),
+        null,
+        { timeout: 30000 },
+      );
+      expect(await page.evaluate(() => sessionStorage.getItem("closed"))).toBeNull();
+      expect(errors).toEqual([]);
     } finally {
       await browser.close();
       server.stop(true);

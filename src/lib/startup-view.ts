@@ -35,6 +35,11 @@ export function restartForCapture() {
   location.replace("/");
 }
 
+export function leaveCapture() {
+  sessionStorage.removeItem(CAPTURE_KEY);
+  location.replace("/");
+}
+
 const MARK = "data-startup";
 const NEVER = `[${MARK}="off"],[role="alert"],[role="dialog"],script,style,iframe,object,embed,video,audio,canvas,title,desc`;
 const RENDERED = /^(class|style|type|placeholder|disabled|dir|hidden|open|role|rows|cols|size)$/;
