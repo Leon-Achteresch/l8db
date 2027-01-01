@@ -72,7 +72,9 @@ function painted(): Promise<boolean> {
   });
 }
 
-async function saveStart(root: Element) {
+async function saveStart() {
+  const root = document.getElementById("root") as HTMLElement;
+  await new Promise(requestAnimationFrame);
   await quiet(root);
   const unfit =
     (IS_MAC && document.hidden) || document.querySelector('[role="dialog"],[role="alertdialog"]');
@@ -85,9 +87,9 @@ async function saveStart(root: Element) {
   await startupRemember(startupState(html ? crypto.randomUUID() : ""), html);
 }
 
-export async function captureStart(root: Element) {
+export async function captureStart() {
   const limit = new Promise<void>((resolve) => setTimeout(resolve, SAVE_LIMIT_MS));
-  await Promise.race([saveStart(root), limit]).catch(() => undefined);
+  await Promise.race([saveStart(), limit]).catch(() => undefined);
   await getCurrentWindow().destroy();
 }
 

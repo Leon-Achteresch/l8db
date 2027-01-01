@@ -357,7 +357,10 @@ pub fn open_window(app: &AppHandle, boot: Boot) -> tauri::Result<()> {
         version: boot.version,
         remembered: Mutex::new(boot.remembered),
     });
+    #[cfg(not(target_os = "macos"))]
     let config = main_config(app);
+    #[cfg(target_os = "macos")]
+    let mut config = main_config(app);
     #[cfg(target_os = "macos")]
     let dark = picture::system_is_dark();
     #[cfg(not(target_os = "macos"))]
@@ -371,15 +374,19 @@ pub fn open_window(app: &AppHandle, boot: Boot) -> tauri::Result<()> {
     let script = boot_script(picture.is_some(), drawn_for);
 
     #[cfg(target_os = "macos")]
-    picture::prepare_next_window(
-        config.x.zip(config.y).map(|(x, y)| Place {
+    {
+        let place = config.x.zip(config.y).map(|(x, y)| Place {
             x,
             y,
             width: config.width,
             height: config.height,
-        }),
-        picture,
-    );
+        });
+        if config.maximized {
+            config.center = false;
+            (config.x, config.y) = (None, None);
+        }
+        picture::prepare_next_window(place, config.maximized, picture);
+    }
     #[cfg(windows)]
     picture::show(picture);
     let window = build_main(app, &config, Some(script))?;
@@ -434,6 +441,16 @@ fn current_place<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<Place> 
     })
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn place_to_remember(here: Option<Place>, before: Option<Place>, maximized: bool) -> Option<Place> {
+    let on_this_screen = |before: &Place| {
+        here.is_none_or(|here| here.shared_with(before) * 2.0 > before.width * before.height)
+    };
+    before
+        .filter(|before| maximized && on_this_screen(before))
+        .or(here)
+}
+
 fn current_geometry<R: Runtime>(
     window: &WebviewWindow<R>,
     previous: Option<Geometry>,
@@ -446,11 +463,15 @@ fn current_geometry<R: Runtime>(
     }
     let maximized = window.is_maximized().unwrap_or(false);
     Some(Geometry {
-        place: if maximized && cfg!(not(target_os = "macos")) {
-            let place = previous.and_then(|before| before.place);
-            #[cfg(not(target_os = "macos"))]
-            let place = desktop::beneath(window, place);
-            place
+        #[cfg(target_os = "macos")]
+        place: place_to_remember(
+            current_place(window).ok(),
+            previous.and_then(|before| before.place),
+            maximized,
+        ),
+        #[cfg(not(target_os = "macos"))]
+        place: if maximized {
+            desktop::beneath(window, previous.and_then(|before| before.place))
         } else {
             current_place(window).ok()
         },
@@ -776,6 +797,16 @@ mod tests {
         };
         assert_eq!(reachable(tiny, &[SCREEN]), None);
         assert_eq!(reachable(at(0.0, 0.0), &[]), None);
+    }
+
+    #[test]
+    fn a_maximized_window_keeps_its_smaller_place_on_the_same_screen() {
+        let small = Some(at(100.0, 60.0));
+        let (full, beside) = (Some(SCREEN), Some(BESIDE));
+        assert_eq!(place_to_remember(small, full, false), small);
+        assert_eq!(place_to_remember(full, small, true), small);
+        assert_eq!(place_to_remember(beside, small, true), beside);
+        assert_eq!(place_to_remember(full, None, true), full);
     }
 
     #[test]
