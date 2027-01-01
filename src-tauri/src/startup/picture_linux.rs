@@ -76,8 +76,11 @@ pub fn uncover<R: Runtime>(window: &WebviewWindow<R>) {
 }
 
 pub fn conceal<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
-    let area = window.default_vbox()?;
+    let page = window.clone();
     window.with_webview(move |platform| {
+        let Ok(area) = page.default_vbox() else {
+            return;
+        };
         let webview = platform.inner();
         let offscreen = gtk::OffscreenWindow::new();
         offscreen.set_default_size(webview.allocated_width(), webview.allocated_height());
