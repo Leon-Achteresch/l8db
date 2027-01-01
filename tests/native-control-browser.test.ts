@@ -532,3 +532,67 @@ scenario(
   },
   2000,
 );
+
+scenario(
+  "Leistung: Drücken, Pfeile, Buchstaben und Dialogsperre bleiben bei 5000 Zeilen billig",
+  async (page) => {
+    await row(page, "table_0001").click();
+    await expectSelected(page, "table_0001");
+    await page.locator('[role="grid"]').first().waitFor({ timeout: 5000 });
+    await page.waitForTimeout(500);
+    const result = await page.evaluate(async () => {
+      const internals = (
+        window as unknown as { __TAURI_INTERNALS__: { invoke: (name: string) => unknown } }
+      ).__TAURI_INTERNALS__;
+      const original = internals.invoke;
+      const reads: string[] = [];
+      internals.invoke = (name: string, ...rest: unknown[]) => {
+        if (name === "fetch_table_rows") reads.push(name);
+        return (original as (...args: unknown[]) => unknown)(name, ...rest);
+      };
+      const spread = (values: number[]) => {
+        const sorted = [...values].sort((a, b) => a - b);
+        return {
+          median: Number(sorted[Math.floor(sorted.length / 2)].toFixed(2)),
+          p95: Number(sorted[Math.ceil(sorted.length * 0.95) - 1].toFixed(2)),
+        };
+      };
+      const press = (key: string, ctrlKey = false) => {
+        const start = performance.now();
+        document.activeElement?.dispatchEvent(
+          new KeyboardEvent("keydown", { key, ctrlKey, bubbles: true, cancelable: true }),
+        );
+        return performance.now() - start;
+      };
+      const frame = () => new Promise(requestAnimationFrame);
+      const arrows: number[] = [];
+      const letters: number[] = [];
+      const chords: number[] = [];
+      for (let index = 0; index < 60; index++) {
+        arrows.push(press("ArrowDown"));
+        await frame();
+      }
+      for (let index = 0; index < 20; index++) {
+        letters.push(press(index % 2 ? "v" : "t"));
+        await frame();
+        await frame();
+      }
+      for (let index = 0; index < 40; index++) chords.push(press("F19", true));
+      const rows = document.querySelectorAll('[data-sidebar="menu-item"]').length;
+      return {
+        arrow: spread(arrows),
+        letter: spread(letters),
+        chord: spread(chords),
+        rows,
+        reads: reads.length,
+      };
+    });
+    console.log(`native-control: ${JSON.stringify(result)}`);
+    expect(result.arrow.p95).toBeLessThan(25);
+    expect(result.letter.p95).toBeLessThan(40);
+    expect(result.chord.p95).toBeLessThan(10);
+    expect(result.rows).toBeLessThan(200);
+    expect(result.reads).toBe(0);
+  },
+  5000,
+);

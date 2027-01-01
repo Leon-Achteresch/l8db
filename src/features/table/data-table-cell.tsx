@@ -18,6 +18,10 @@ import { VALUE_CLASSES } from "./data-table-cell/value-classes";
 import type { DataTableRowProps } from "./data-table-row";
 import type { TableRow } from "./data-table-types";
 
+const CONTROL = "button, a, input, textarea, select";
+const EDITOR = "input, textarea, [contenteditable='true']";
+let pressedCell: Element | null = null;
+
 export type DataTableCellProps = Pick<
   DataTableRowProps,
   | "row"
@@ -184,13 +188,25 @@ export const DataTableCell = memo(function DataTableCell({
   return (
     <td
       onMouseDown={(event) => {
-        if (!(event.shiftKey || event.ctrlKey || event.metaKey)) return;
+        pressedCell = null;
+        if (!(event.shiftKey || event.ctrlKey || event.metaKey)) {
+          const target = event.target as Element;
+          if (event.button !== 0 || cellIndex === 0 || isActive || target.closest(CONTROL)) return;
+          if (document.activeElement?.closest(EDITOR)) return;
+          pressedCell = event.currentTarget;
+          focusCell({ rowIndex, columnId }, false, false);
+          return;
+        }
         event.preventDefault();
         event.currentTarget
           .closest<HTMLElement>("[data-grid-scroll]")
           ?.focus({ preventScroll: true });
       }}
       onClick={(event) => {
+        if (pressedCell === event.currentTarget) {
+          pressedCell = null;
+          return;
+        }
         if (cellIndex === 0) {
           toggleRowMarker(row.original, event.shiftKey);
           return;
