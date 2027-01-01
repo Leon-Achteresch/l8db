@@ -168,12 +168,15 @@ fn move_to(window: &NSWindow, place: Place) {
     window.setFrame_display(window.frameRectForContentRect(content), false);
 }
 
-pub fn prepare_next_window(place: Option<Place>, picture: Option<Picture>) {
+pub fn prepare_next_window(place: Option<Place>, maximized: bool, picture: Option<Picture>) {
     // SAFETY: the notification name is a constant string of AppKit
     let before_shown = unsafe { NSWindowDidUpdateNotification };
     once(before_shown, None, move |window| {
         if let Some(place) = place {
             move_to(window, place);
+        }
+        if maximized && !window.isZoomed() {
+            window.zoom(None);
         }
         if let Some(picture) = &picture {
             cover(window, picture);
