@@ -28,6 +28,12 @@
       body {
         margin: 0;
       }
+      html[data-startup-wait] {
+        background: none;
+      }
+      html[data-startup-wait] body {
+        visibility: hidden;
+      }
       #startup-view {
         position: fixed;
         inset: 0;
@@ -78,6 +84,7 @@
       (() => {
         if (sessionStorage.getItem("l8db.startup.capture")) delete window.__L8DB_STARTUP__;
         if (!window.__L8DB_STARTUP__?.covered) return;
+        document.documentElement.setAttribute("data-startup-wait", "");
         window.__L8DB_PRESS__ = null;
         const types = ["mousedown", "mouseup", "click"];
         const hold = (event) => {
@@ -164,6 +171,7 @@
           startup.covered = false;
           delete window.__L8DB_PRESS__;
         } else if (startup.view) window.__L8DB_COVER__(startup.view);
+        document.documentElement.removeAttribute("data-startup-wait");
       })();
     </script>
     <script type="module" src="/src/main.tsx"></script>
