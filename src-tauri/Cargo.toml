@@ -167,6 +167,9 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dw
 tiberius = { version = "0.12", default-features = false, features = ["tds73", "native-tls", "chrono", "winauth", "sql-browser-tokio"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+png = "0.18"
+webkit2gtk = "3"
 keyring = { version = "3", features = ["linux-native-sync-persistent", "crypto-rust"] }
 
 [target.'cfg(not(windows))'.dependencies]

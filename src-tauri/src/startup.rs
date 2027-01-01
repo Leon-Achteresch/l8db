@@ -24,6 +24,11 @@ mod picture;
 #[cfg(windows)]
 #[path = "startup/picture_windows.rs"]
 mod picture;
+#[cfg(target_os = "linux")]
+#[path = "startup/picture_linux.rs"]
+mod picture;
+#[cfg(not(target_os = "macos"))]
+mod picture_file;
 mod screens;
 
 const STATE_FILE: &str = "state.json";
@@ -35,15 +40,14 @@ const VIEW_FILE: &str = "view.json";
 const MAX_VIEW: usize = 3 * 1024 * 1024;
 const LIGHT: [u8; 3] = [250, 246, 240];
 const DARK: [u8; 3] = [13, 17, 21];
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 const PICTURE_FILE: &str = "window.png";
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 const PICTURE_LIMIT: Duration = Duration::from_secs(1);
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 const SAVED_FILES: &[&str] = &[VIEW_FILE, PICTURE_FILE];
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 const SAVED_FILES: &[&str] = &[VIEW_FILE];
-#[cfg(any(windows, target_os = "macos"))]
 const COVER_LIMIT: Duration = Duration::from_secs(4);
 const LEAVE_LIMIT: Duration = Duration::from_secs(3);
 const ORPHAN_LIMIT: Duration = Duration::from_secs(5);
@@ -128,7 +132,6 @@ pub struct Boot {
     dir: Option<PathBuf>,
     version: String,
     remembered: Remembered,
-    #[cfg(any(windows, target_os = "macos"))]
     picture: Option<std::sync::mpsc::Receiver<Option<picture::Picture>>>,
     #[cfg(not(target_os = "macos"))]
     view: Option<String>,
@@ -183,14 +186,12 @@ pub fn begin(config: &tauri::Config) -> Boot {
             .state
             .suits(desktop::system_is_dark().unwrap_or(remembered.state.dark))
     });
-    #[cfg(any(windows, target_os = "macos"))]
     let picture = saved
         .as_ref()
         .map(|(dir, key)| picture::load(dir, key.clone()));
     #[cfg(not(target_os = "macos"))]
     let view = saved.and_then(|(dir, key)| read_view(dir, &key));
     Boot {
-        #[cfg(any(windows, target_os = "macos"))]
         picture,
         #[cfg(not(target_os = "macos"))]
         view,
@@ -351,7 +352,6 @@ pub fn open_window(app: &AppHandle, boot: Boot) -> tauri::Result<()> {
         remembered: Mutex::new(boot.remembered),
     });
     let config = main_config(app);
-    #[cfg(any(windows, target_os = "macos"))]
     let picture = boot
         .picture
         .and_then(|receiver| receiver.recv_timeout(Duration::from_millis(60)).ok())
@@ -372,14 +372,19 @@ pub fn open_window(app: &AppHandle, boot: Boot) -> tauri::Result<()> {
     #[cfg(not(windows))]
     window.set_background_color(Some(state.page_color(dark)))?;
     #[cfg(windows)]
-    {
-        picture::hold(state.page_color(dark));
-        std::thread::spawn(move || {
-            std::thread::sleep(COVER_LIMIT);
-            let page = window.clone();
-            window.run_on_main_thread(move || picture::uncover(&page))
-        });
-    }
+    picture::hold(state.page_color(dark));
+    #[cfg(target_os = "linux")]
+    picture::attach(
+        &window,
+        picture.filter(|_| state.suits(dark)),
+        state.page_color(dark),
+    )?;
+    #[cfg(not(target_os = "macos"))]
+    std::thread::spawn(move || {
+        std::thread::sleep(COVER_LIMIT);
+        let page = window.clone();
+        window.run_on_main_thread(move || picture::uncover(&page))
+    });
 
     #[cfg(target_os = "macos")]
     {
@@ -605,10 +610,6 @@ fn read_view(dir: &Path, key: &str) -> Option<String> {
 
 #[cfg(not(target_os = "macos"))]
 async fn save_view(
-    #[cfg_attr(
-        not(windows),
-        allow(unused_variables, reason = "only Windows takes a picture")
-    )]
     window: &WebviewWindow,
     dir: PathBuf,
     key: String,
@@ -617,7 +618,6 @@ async fn save_view(
     if html.len() > MAX_VIEW {
         return Ok(());
     }
-    #[cfg(windows)]
     save_picture(window, dir.clone(), &key).await;
     let bytes = serde_json::to_vec(&SavedView { key, html }).map_err(|error| error.to_string())?;
     tauri::async_runtime::spawn_blocking(move || write_private(&dir, VIEW_FILE, &bytes))
@@ -626,7 +626,7 @@ async fn save_view(
         .map_err(|error| error.to_string())
 }
 
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 async fn save_picture(window: &WebviewWindow, dir: PathBuf, key: &str) {
     let saved = match tokio::time::timeout(PICTURE_LIMIT, picture::take(window, key)).await {
         Ok(Ok(bytes)) => tauri::async_runtime::spawn_blocking(move || {
@@ -704,14 +704,14 @@ pub async fn startup_remember(
 #[tauri::command]
 pub fn startup_painted(
     #[cfg_attr(
-        not(windows),
-        allow(unused_variables, reason = "only Windows needs the window")
+        target_os = "macos",
+        allow(unused_variables, reason = "macOS keeps its only cover itself")
     )]
     window: WebviewWindow,
 ) {
     #[cfg(target_os = "macos")]
     picture::uncover();
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     if window.label() == MAIN_LABEL {
         picture::uncover(&window);
     }

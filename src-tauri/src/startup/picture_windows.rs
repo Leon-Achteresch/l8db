@@ -1,7 +1,5 @@
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
-use std::path::Path;
-use std::sync::mpsc::{sync_channel, Receiver};
 
 use tauri::webview::Color;
 use tauri::{Runtime, WebviewWindow};
@@ -28,73 +26,15 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows_core::BOOL;
 
+pub use super::picture_file::{load, Picture};
+
 const SUBCLASS: usize = 0x6c38;
 const WEBVIEW_CLASS: PCWSTR = w!("WRY_WEBVIEW");
-
-pub struct Picture {
-    pixels: Vec<u8>,
-    width: u32,
-    height: u32,
-    dpi: u32,
-}
 
 thread_local! {
     static COVER: RefCell<Option<Picture>> = const { RefCell::new(None) };
     static COVERED: RefCell<Option<HWND>> = const { RefCell::new(None) };
     static PAGE_COLOR: Cell<Option<Color>> = const { Cell::new(None) };
-}
-
-fn header(key: &str, dpi: u32) -> String {
-    format!("{key}\n{dpi}\n")
-}
-
-fn decode(bytes: &[u8], key: &str) -> Option<Picture> {
-    let rest = bytes.strip_prefix(key.as_bytes())?.strip_prefix(b"\n")?;
-    let end = rest.iter().position(|byte| *byte == b'\n')?;
-    let dpi = std::str::from_utf8(&rest[..end]).ok()?.parse().ok()?;
-    let mut decoder = png::Decoder::new(std::io::Cursor::new(&rest[end + 1..]));
-    decoder.set_transformations(png::Transformations::normalize_to_color8());
-    let mut reader = decoder.read_info().ok()?;
-    let mut raw = vec![0; reader.output_buffer_size()?];
-    let info = reader.next_frame(&mut raw).ok()?;
-    let pixels: Vec<u8> = match info.color_type {
-        png::ColorType::Rgb => raw
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .flat_map(|[red, green, blue]| [*blue, *green, *red, 255])
-            .collect(),
-        png::ColorType::Rgba => raw
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .flat_map(|[red, green, blue, _]| [*blue, *green, *red, 255])
-            .collect(),
-        _ => return None,
-    };
-    let first = pixels.first_chunk::<4>()?;
-    if pixels.as_chunks::<4>().0.iter().all(|pixel| pixel == first) {
-        return None;
-    }
-    Some(Picture {
-        pixels,
-        width: info.width,
-        height: info.height,
-        dpi,
-    })
-}
-
-pub fn load(dir: &Path, key: String) -> Receiver<Option<Picture>> {
-    let (sender, receiver) = sync_channel(1);
-    let path = dir.join(super::PICTURE_FILE);
-    std::thread::spawn(move || {
-        sender.send(
-            std::fs::read(path)
-                .ok()
-                .and_then(|bytes| decode(&bytes, &key)),
-        )
-    });
-    receiver
 }
 
 fn draw(picture: &Picture, context: HDC) {
@@ -138,7 +78,7 @@ fn fits(picture: &Picture, window: HWND) -> bool {
     // SAFETY: the window is alive during the hook that calls this and area outlives the call
     let (read, dpi) = unsafe { (GetClientRect(window, &mut area), GetDpiForWindow(window)) };
     read.is_ok()
-        && dpi == picture.dpi
+        && dpi == picture.scale
         && u32::try_from(area.right) == Ok(picture.width)
         && u32::try_from(area.bottom) == Ok(picture.height)
 }
@@ -321,41 +261,5 @@ pub async fn take<R: Runtime>(window: &WebviewWindow<R>, key: &str) -> Result<Ve
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| error.to_string())?;
-    Ok([header(key, dpi).as_bytes(), &png].concat())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn saved(key: &str, color: png::ColorType, pixels: &[u8]) -> Vec<u8> {
-        let mut bytes = header(key, 144).into_bytes();
-        let mut encoder = png::Encoder::new(&mut bytes, 2, 1);
-        encoder.set_color(color);
-        let mut writer = encoder.write_header().unwrap();
-        writer.write_image_data(pixels).unwrap();
-        writer.finish().unwrap();
-        bytes
-    }
-
-    #[test]
-    fn a_saved_picture_only_opens_for_the_same_view() {
-        for (color, pixels) in [
-            (png::ColorType::Rgb, &[1, 2, 3, 4, 5, 6][..]),
-            (png::ColorType::Rgba, &[1, 2, 3, 255, 4, 5, 6, 255][..]),
-        ] {
-            let bytes = saved("1.2.3 view", color, pixels);
-            let picture = decode(&bytes, "1.2.3 view").unwrap();
-            assert_eq!(picture.pixels, [3, 2, 1, 255, 6, 5, 4, 255]);
-            assert_eq!((picture.width, picture.height, picture.dpi), (2, 1, 144));
-            assert!(decode(&bytes, "1.2.4 view").is_none());
-            assert!(decode(&bytes[..bytes.len() / 2], "1.2.3 view").is_none());
-        }
-    }
-
-    #[test]
-    fn an_empty_picture_is_never_shown() {
-        let bytes = saved("view", png::ColorType::Rgb, &[9; 6]);
-        assert!(decode(&bytes, "view").is_none());
-    }
+    Ok(super::picture_file::encode(key, dpi, &png))
 }
