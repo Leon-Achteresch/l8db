@@ -279,7 +279,7 @@ export function WorkspaceLayout() {
           <div
             data-focus-region="content"
             inert={Boolean(switchingTab)}
-            className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+            className="absolute inset-0 flex flex-col overflow-hidden"
           >
             {splitActive ? (
               <Suspense fallback={<WorkspacePendingView label="Geteilte Ansicht" />}>
