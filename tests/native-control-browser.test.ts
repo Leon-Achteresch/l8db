@@ -141,6 +141,29 @@ async function expectSelected(page: Page, name: string) {
   );
 }
 
+async function recordSaves(page: Page, valueOptions: object[] = []) {
+  await page.evaluate((options) => {
+    const internals = (
+      window as unknown as { __TAURI_INTERNALS__: { invoke: (...args: unknown[]) => unknown } }
+    ).__TAURI_INTERNALS__;
+    const { invoke } = internals;
+    const saved: unknown[] = [];
+    Object.assign(window, { __saved: saved });
+    internals.invoke = (...args: unknown[]) => {
+      if (args[0] === "column_value_options") return Promise.resolve(options);
+      if (String(args[0]).startsWith("update_row")) saved.push(args[0]);
+      return invoke(...args);
+    };
+  }, valueOptions);
+}
+
+const savedOnce = (page: Page) =>
+  page.waitForFunction(
+    () => (window as unknown as { __saved: unknown[] }).__saved.length === 1,
+    undefined,
+    { timeout: 3000 },
+  );
+
 async function openDropDialog(page: Page, name: string) {
   await row(page, name).click();
   await expectSelected(page, name);
@@ -619,18 +642,7 @@ scenario(
   "Inaktiver Tab landet neben dem aktiven, Zelleneingabe übersteht den Tabwechsel",
   async (page) => {
     await openTables(page, 3);
-    await page.evaluate(() => {
-      const internals = (
-        window as unknown as { __TAURI_INTERNALS__: { invoke: (...args: unknown[]) => unknown } }
-      ).__TAURI_INTERNALS__;
-      const { invoke } = internals;
-      const saved: unknown[] = [];
-      Object.assign(window, { __saved: saved });
-      internals.invoke = (...args: unknown[]) => {
-        if (String(args[0]).startsWith("update_row")) saved.push(args[0]);
-        return invoke(...args);
-      };
-    });
+    await recordSaves(page);
     const start = await tab(page, "table_0000").boundingBox();
     const target = await page.locator('[data-focus-region="content"]').last().boundingBox();
     if (!start || !target) throw new Error("Tab oder Inhalt fehlt");
@@ -672,13 +684,19 @@ scenario(
     await page.keyboard.press("F2");
     await pane.locator("tbody input").first().fill("geändert");
     await page.locator('[data-pane-strip="0"] [role="tab"][aria-selected="false"]').click();
-    await page.waitForFunction(
-      () => (window as unknown as { __saved: unknown[] }).__saved.length === 1,
-      undefined,
-      { timeout: 3000 },
-    );
+    await savedOnce(page);
   },
 );
+
+scenario("Auswahl in einer Werteliste übersteht den Klick auf eine andere Zelle", async (page) => {
+  await recordSaves(page, [{ column: "col_1", values: ["offen", "bezahlt"] }]);
+  await openTables(page, 1);
+  await page.locator('tbody tr[data-index="1"] td[data-col="col_1"]').first().click();
+  await page.keyboard.press("F2");
+  await page.locator("tbody select").first().selectOption("bezahlt");
+  await page.locator('tbody tr[data-index="4"] td[data-col="col_2"]').first().click();
+  await savedOnce(page);
+});
 
 scenario("Strg+A markiert im Datengitter alle Zellen", async (page) => {
   await openTables(page, 1);

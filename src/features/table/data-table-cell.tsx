@@ -19,7 +19,7 @@ import type { DataTableRowProps } from "./data-table-row";
 import type { TableRow } from "./data-table-types";
 
 const CONTROL = "button, a, input, textarea, select";
-const EDITOR = "input, textarea, [contenteditable='true']";
+const EDITOR = "input, textarea, select, [contenteditable='true']";
 let pressedCell: Element | null = null;
 
 export type DataTableCellProps = Pick<
