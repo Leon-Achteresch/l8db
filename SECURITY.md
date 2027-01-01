@@ -26,6 +26,15 @@ Secret Service) and are never written to localStorage, logs, or error messages.
 SSH tunnel ports are memory-only. When reporting bugs, redact hosts, usernames,
 and connection strings.
 
+## Start Picture
+
+When l8db quits, it saves a picture of its start view so that the next start
+shows content at once. The picture contains names and sizes only: the
+connection with its host, schemas, tables and the titles of open tabs. Rows,
+results, SQL texts and error messages are left out. It lies in `startup` inside
+the local cache folder (folder mode `0700`, file mode `0600` on macOS and
+Linux), is shown once and deleted right after the next start.
+
 ## Table Snapshots
 
 Table snapshots contain real rows in plain text. They are stored only on this
