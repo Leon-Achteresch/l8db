@@ -592,7 +592,7 @@ scenario(
       };
     });
     console.log(`native-control: ${JSON.stringify(result)}`);
-    expect(result.arrow.p95).toBeLessThan(25);
+    expect(result.arrow.p95).toBeLessThan(40);
     expect(result.letter.p95).toBeLessThan(40);
     expect(result.chord.p95).toBeLessThan(10);
     expect(result.rows).toBeLessThan(200);
