@@ -86,8 +86,11 @@
         if (sessionStorage.getItem("l8db.started")) delete window.__L8DB_STARTUP__;
         sessionStorage.setItem("l8db.started", "1");
         if (!window.__L8DB_STARTUP__?.covered) return;
-        if (window.__L8DB_STARTUP__.through)
-          document.documentElement.setAttribute("data-startup-wait", "");
+        if (window.__L8DB_STARTUP__.through) {
+          const root = document.documentElement;
+          root.setAttribute("data-startup-wait", "");
+          setTimeout(() => root.removeAttribute("data-startup-wait"), 3000);
+        }
         window.__L8DB_PRESS__ = null;
         const types = ["mousedown", "mouseup", "click"];
         const hold = (event) => {
