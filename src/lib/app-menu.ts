@@ -18,7 +18,11 @@ const currentState = () =>
   menuState(appRouter()?.state.location.pathname.startsWith("/query") ?? false);
 
 export function runMenuCommand(id: string): void {
-  if (currentState().enabled.includes(id)) emitHotkeyAction(id);
+  if (!currentState().enabled.includes(id)) return;
+  document.activeElement
+    ?.closest<HTMLElement>("[data-grid-scroll] :is(input, select, textarea)")
+    ?.blur();
+  emitHotkeyAction(id);
 }
 
 export function initAppMenu(): () => void {

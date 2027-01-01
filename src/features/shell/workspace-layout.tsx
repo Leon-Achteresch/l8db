@@ -7,7 +7,7 @@ import {
 } from "@dnd-kit/dom";
 import { DragDropProvider, PointerSensor } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { Suspense, useEffect, useRef, useSyncExternalStore } from "react";
 import { ChangeSurface } from "@/components/motion/change-surface";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -136,6 +136,7 @@ export function WorkspaceLayout() {
   const switchingTab = pendingTab && (!activeTab || tabKey(pendingTab) !== tabKey(activeTab));
   const slowSwitch = useDebounced(Boolean(switchingTab), 150);
   const navigate = useNavigate();
+  const router = useRouter();
   const split = useSplitView((state) => state.panes.length > 1);
   const routeKey = activeTab ? tabKey(activeTab) : "";
   const shown = useSplitShown(routeKey || null);
@@ -152,6 +153,7 @@ export function WorkspaceLayout() {
   const dropped = useRef(false);
   const beforePress = useRef<{
     route: string;
+    href: string;
     split: Pick<ReturnType<typeof useSplitView.getState>, "panes" | "focusedPane" | "away">;
   } | null>(null);
   const previewFrame = useRef<number | null>(null);
@@ -221,6 +223,7 @@ export function WorkspaceLayout() {
         const tab = useTableTabs.getState().tabs.find((entry) => tabKey(entry) === last.route);
         useSplitView.setState(last.split);
         if (tab) navigateToTab(navigate, tab);
+        else void navigate({ href: last.href });
       }}
       onDragOver={(event) => {
         if (dropped.current) event.preventDefault();
@@ -278,7 +281,8 @@ export function WorkspaceLayout() {
         onPointerDownCapture={() => {
           const { panes, focusedPane, away } = useSplitView.getState();
           const route = pendingTab ? tabKey(pendingTab) : routeKey;
-          beforePress.current = { route, split: { panes, focusedPane, away } };
+          const { href } = router.state.location;
+          beforePress.current = { route, href, split: { panes, focusedPane, away } };
         }}
         className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
       >

@@ -252,6 +252,24 @@ scenario("Tab wechselt beim Drücken, lässt sich ziehen und gibt den Fokus weit
   await inGrid(page);
 });
 
+scenario("Abgebrochenes Ziehen von der Startseite bleibt auf der Startseite", async (page) => {
+  await openTables(page, 2);
+  await page.locator('nav[aria-label="Bereiche"] a[aria-label="Übersicht"]').click();
+  const home = page.locator('a[aria-label="Übersicht"][aria-current="page"]');
+  await home.waitFor({ timeout: 5000 });
+  const box = await tab(page, "table_0000").boundingBox();
+  if (!box) throw new Error("Tab fehlt");
+  await page.mouse.move(box.x + 40, box.y + box.height / 2);
+  await page.mouse.down();
+  await expectSelected(page, "table_0000");
+  await page.mouse.move(box.x + 120, box.y + box.height / 2, { steps: 12 });
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await home.waitFor({ timeout: 5000 });
+  await frames(page, 6);
+  expect(await selectedTab(page).count()).toBe(0);
+});
+
 scenario("Bereich wechselt beim Drücken und nur einmal", async (page) => {
   await openTables(page, 1);
   const visited = await page.evaluate(() => history.length);
@@ -687,6 +705,20 @@ scenario(
     await savedOnce(page);
   },
 );
+
+scenario("Befehl aus der Menüleiste speichert eine offene Zelleneingabe", async (page) => {
+  await recordSaves(page);
+  await openTables(page, 1);
+  await page.locator('tbody tr[data-index="1"] td[data-col="col_1"]').first().click();
+  await page.keyboard.press("F2");
+  await page.locator("tbody input").first().fill("geändert");
+  await page.evaluate(async () => {
+    const path = "/src/lib/app-menu.ts";
+    const { runMenuCommand } = (await import(path)) as { runMenuCommand: (id: string) => void };
+    runMenuCommand("tab.newQuery");
+  });
+  await savedOnce(page);
+});
 
 scenario("Auswahl in einer Werteliste übersteht den Klick auf eine andere Zelle", async (page) => {
   await recordSaves(page, [{ column: "col_1", values: ["offen", "bezahlt"] }]);

@@ -174,6 +174,9 @@ Promise.all([
               .then(({ forgetStart }) => forgetStart())
               .catch(() => undefined);
           void initConnectionSecrets().catch(() => undefined);
+          void import("@/lib/app-menu")
+            .then(({ initAppMenu }) => initAppMenu())
+            .catch(() => undefined);
           if (!startupReady) return;
           void import("@/lib/background-services")
             .then(({ startBackgroundServices }) => startBackgroundServices(isMainWindow))

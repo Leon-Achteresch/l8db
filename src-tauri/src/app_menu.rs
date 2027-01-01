@@ -8,7 +8,8 @@ use objc2::MainThreadMarker;
 use objc2_app_kit::{NSApplication, NSMenuItem};
 use objc2_foundation::NSString;
 use serde::Deserialize;
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WindowEvent};
+use tauri::webview::{PageLoadEvent, PageLoadPayload};
+use tauri::{AppHandle, Emitter, Manager, Webview, WebviewWindow, WindowEvent};
 
 use crate::windows;
 use Row::{Item, Line, Native};
@@ -440,17 +441,27 @@ pub fn set_recents(items: &[MenuItem]) {
     });
 }
 
+fn forget(app: &AppHandle, label: &str) {
+    BAR.with_borrow_mut(|bar| {
+        if let Some(bar) = bar {
+            bar.windows.remove(label);
+        }
+    });
+    refresh(app);
+}
+
 pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
     match event {
-        WindowEvent::Focused(_) => {}
-        WindowEvent::Destroyed => BAR.with_borrow_mut(|bar| {
-            if let Some(bar) = bar {
-                bar.windows.remove(window.label());
-            }
-        }),
-        _ => return,
+        WindowEvent::Focused(_) => refresh(window.app_handle()),
+        WindowEvent::Destroyed => forget(window.app_handle(), window.label()),
+        _ => {}
     }
-    refresh(window.app_handle());
+}
+
+pub fn on_page_load(webview: &Webview, page: &PageLoadPayload<'_>) {
+    if page.event() == PageLoadEvent::Started {
+        forget(webview.app_handle(), webview.label());
+    }
 }
 
 #[tauri::command]
