@@ -5,7 +5,10 @@ use tauri::{Runtime, WebviewWindow};
 use webview2_com::CapturePreviewCompletedHandler;
 use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
+use windows::Win32::Graphics::Dwm::{
+    DwmFlush, DwmSetWindowAttribute, DWMWA_CLOAK, DWMWA_TRANSITIONS_FORCEDISABLED,
+    DWMWINDOWATTRIBUTE,
+};
 use windows::Win32::Graphics::Gdi::{
     GdiFlush, RedrawWindow, SetDIBitsToDevice, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
     DIB_RGB_COLORS, HDC, RDW_ERASE, RDW_ERASENOW, RDW_INVALIDATE,
@@ -33,14 +36,14 @@ thread_local! {
     static CLOAK: Cell<bool> = const { Cell::new(false) };
 }
 
-fn cloak(window: HWND, cloaked: bool) -> windows_core::Result<()> {
-    let cloaked = BOOL::from(cloaked);
-    // SAFETY: the window belongs to this thread and cloaked outlives the call, which reads its size
+fn switch(window: HWND, attribute: DWMWINDOWATTRIBUTE, on: bool) -> windows_core::Result<()> {
+    let on = BOOL::from(on);
+    // SAFETY: the window belongs to this thread and the flag outlives the call, which reads its size
     unsafe {
         DwmSetWindowAttribute(
             window,
-            DWMWA_CLOAK,
-            (&raw const cloaked).cast(),
+            attribute,
+            (&raw const on).cast(),
             size_of::<BOOL>() as u32,
         )
     }
@@ -101,8 +104,10 @@ unsafe extern "system" fn startup_window(
     _id: usize,
     _data: usize,
 ) -> LRESULT {
-    if message == WM_CREATE && CLOAK.get() && cloak(window, true).is_err() {
-        CLOAK.set(false);
+    if message == WM_CREATE && CLOAK.get() {
+        let hidden = switch(window, DWMWA_TRANSITIONS_FORCEDISABLED, true)
+            .and_then(|()| switch(window, DWMWA_CLOAK, true));
+        CLOAK.set(hidden.is_ok());
     }
     if message == WM_ERASEBKGND {
         let drawn = COVER.with_borrow(|cover| {
@@ -136,8 +141,10 @@ fn present(window: HWND) {
         let _ = GdiFlush();
     }
     if CLOAK.take() {
-        if let Err(error) = cloak(window, false) {
-            log::error!("main window not shown: {error}");
+        // SAFETY: takes no arguments and only waits until the drawn window is composed
+        let composed = unsafe { DwmFlush() };
+        if let Err(error) = switch(window, DWMWA_CLOAK, false).and(composed) {
+            log::warn!("main window not shown in time: {error}");
         }
     }
 }
@@ -192,6 +199,9 @@ pub fn drawn() -> bool {
 pub fn uncover<R: Runtime>(_window: &WebviewWindow<R>) {
     COVER.set(None);
     if let Some(window) = WATCHED.take() {
+        if let Err(error) = switch(window, DWMWA_TRANSITIONS_FORCEDISABLED, false) {
+            log::warn!("window transitions stay off: {error}");
+        }
         // SAFETY: runs on the thread that installed the subclass; removing it from a closed window only fails
         let _ = unsafe { RemoveWindowSubclass(window, Some(startup_window), SUBCLASS) };
     }
@@ -200,7 +210,7 @@ pub fn uncover<R: Runtime>(_window: &WebviewWindow<R>) {
 pub fn conceal<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
     window.set_enabled(false)?;
     let window = window.hwnd()?;
-    cloak(window, true).map_err(std::io::Error::from)?;
+    switch(window, DWMWA_CLOAK, true).map_err(std::io::Error::from)?;
     // SAFETY: the handle belongs to this live window on the main thread
     unsafe {
         let _ = ShowWindow(window, SW_HIDE);
