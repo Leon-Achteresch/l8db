@@ -1,5 +1,5 @@
 import { useHotkeys } from "@tanstack/react-hotkeys";
-import { type RefObject, useEffect } from "react";
+import type { RefObject } from "react";
 
 import type { QueryEditorApi } from "@/features/query/query-editor-pane";
 import { useActiveCapabilities } from "@/lib/db-selection";
@@ -7,10 +7,11 @@ import {
   commandById,
   formatHotkeyDisplay,
   isHotkeyAvailable,
-  onHotkeyAction,
   resolveHotkey,
+  useHotkeyAction,
   useHotkeysStore,
 } from "@/lib/hotkeys";
+import { useWorkspacePane } from "@/lib/workspace-pane";
 
 import type { RunActions } from "./use-run-actions";
 
@@ -23,6 +24,14 @@ interface UseQueryViewHotkeysParams {
   handleFileSave: (saveAs: boolean) => Promise<void>;
   toggleHistory: () => void;
   openCsvExport: () => void;
+  possible: {
+    run: boolean;
+    runSelection: boolean;
+    check: boolean;
+    explain: boolean;
+    bookmarks: boolean;
+    export: boolean;
+  };
 }
 
 const isInMonaco = (event: KeyboardEvent) => {
@@ -39,7 +48,10 @@ export function useQueryViewHotkeys({
   handleFileSave,
   toggleHistory,
   openCsvExport,
+  possible,
 }: UseQueryViewHotkeysParams) {
+  const pane = useWorkspacePane();
+  const active = pane === null || pane.focused;
   const { handleRun, handleRunSelection, handleRunStatement, handleCheck, handlePreview } = actions;
   const capabilities = useActiveCapabilities();
   const hotkeyOverrides = useHotkeysStore((state) => state.overrides);
@@ -93,7 +105,7 @@ export function useQueryViewHotkeys({
           });
         }
       }
-      return rows;
+      return active ? rows : [];
     }),
     { preventDefault: true, stopPropagation: true },
   );
@@ -103,7 +115,9 @@ export function useQueryViewHotkeys({
     run();
   };
 
-  const canExplain = isHotkeyAvailable("query.explain", { hasConnection: connected, capabilities });
+  const available = (id: string) =>
+    isHotkeyAvailable(id, { hasConnection: connected, capabilities });
+  const canExplain = available("query.explain");
   useHotkeys(
     [
       {
@@ -173,45 +187,53 @@ export function useQueryViewHotkeys({
         callback: openCsvExport,
         options: { enabled: connected, ignoreInputs: false },
       },
-    ],
+    ].filter(() => active),
     { preventDefault: true, stopPropagation: true },
   );
 
-  useEffect(() => onHotkeyAction("query.run", handleRun), [handleRun]);
-  useEffect(() => onHotkeyAction("query.runSelection", handleRunSelection), [handleRunSelection]);
-  useEffect(() => onHotkeyAction("query.runStatement", handleRunStatement), [handleRunStatement]);
-  useEffect(() => onHotkeyAction("query.check", () => void handleCheck()), [handleCheck]);
-  useEffect(() => onHotkeyAction("query.preview", () => void handlePreview()), [handlePreview]);
-  useEffect(() => onHotkeyAction("query.runScript", handleRunScript), [handleRunScript]);
-  useEffect(() => onHotkeyAction("query.explain", handleExplain), [handleExplain]);
-  useEffect(() => onHotkeyAction("query.save", () => void handleFileSave(false)), [handleFileSave]);
-  useEffect(
-    () => onHotkeyAction("query.saveAs", () => void handleFileSave(true)),
-    [handleFileSave],
+  useHotkeyAction("query.run", handleRun, possible.run);
+  useHotkeyAction("query.runSelection", handleRunSelection, possible.runSelection);
+  useHotkeyAction("query.runStatement", handleRunStatement, possible.run);
+  useHotkeyAction("query.runScript", handleRunScript, possible.run);
+  useHotkeyAction(
+    "query.check",
+    () => void handleCheck(),
+    possible.check && available("query.check"),
   );
-  useEffect(() => onHotkeyAction("grid.export", openCsvExport), [openCsvExport]);
-  useEffect(() => {
-    const stop = [
-      onHotkeyAction("query.format", () => editorApiRef.current?.format()),
-      onHotkeyAction("query.comment", () => editorApiRef.current?.toggleComment()),
-      onHotkeyAction("query.describe", () =>
-        editorApiRef.current?.action("editor.action.revealDefinition"),
-      ),
-      onHotkeyAction("query.complete", () =>
-        editorApiRef.current?.action("editor.action.triggerSuggest"),
-      ),
-      onHotkeyAction("query.packageMembers", () =>
-        editorApiRef.current?.action("editor.action.quickOutline"),
-      ),
-      onHotkeyAction("query.bookmark", () => editorApiRef.current?.toggleBookmark()),
-      onHotkeyAction("query.nextBookmark", () => editorApiRef.current?.gotoBookmark("next")),
-      onHotkeyAction("query.prevBookmark", () => editorApiRef.current?.gotoBookmark("previous")),
-      onHotkeyAction("query.history", toggleHistory),
-    ];
-    return () => {
-      for (const dispose of stop) dispose();
-    };
-  }, [editorApiRef, toggleHistory]);
+  useHotkeyAction(
+    "query.preview",
+    () => void handlePreview(),
+    possible.run && available("query.preview"),
+  );
+  useHotkeyAction("query.explain", handleExplain, possible.explain && canExplain);
+  useHotkeyAction("query.save", () => void handleFileSave(false));
+  useHotkeyAction("query.saveAs", () => void handleFileSave(true));
+  useHotkeyAction("grid.export", openCsvExport, possible.export);
+  useHotkeyAction("query.format", () => editorApiRef.current?.format());
+  useHotkeyAction("query.comment", () => editorApiRef.current?.toggleComment());
+  useHotkeyAction(
+    "query.describe",
+    () => editorApiRef.current?.action("editor.action.revealDefinition"),
+    connected,
+  );
+  useHotkeyAction("query.complete", () =>
+    editorApiRef.current?.action("editor.action.triggerSuggest"),
+  );
+  useHotkeyAction("query.packageMembers", () =>
+    editorApiRef.current?.action("editor.action.quickOutline"),
+  );
+  useHotkeyAction("query.bookmark", () => editorApiRef.current?.toggleBookmark());
+  useHotkeyAction(
+    "query.nextBookmark",
+    () => editorApiRef.current?.gotoBookmark("next"),
+    possible.bookmarks,
+  );
+  useHotkeyAction(
+    "query.prevBookmark",
+    () => editorApiRef.current?.gotoBookmark("previous"),
+    possible.bookmarks,
+  );
+  useHotkeyAction("query.history", toggleHistory);
 
   return shortcutLabel;
 }
