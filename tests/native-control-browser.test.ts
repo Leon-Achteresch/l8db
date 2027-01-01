@@ -229,6 +229,20 @@ scenario("Tab wechselt beim Drücken, lässt sich ziehen und gibt den Fokus weit
   await inGrid(page);
 });
 
+scenario("Bereich wechselt beim Drücken und nur einmal", async (page) => {
+  await openTables(page, 1);
+  const visited = await page.evaluate(() => history.length);
+  const home = page.locator('nav[aria-label="Bereiche"] a[aria-label="Übersicht"]');
+  const box = await home.boundingBox();
+  if (!box) throw new Error("Bereich fehlt");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.locator('a[aria-label="Übersicht"][aria-current="page"]').waitFor({ timeout: 5000 });
+  await page.mouse.up();
+  await frames(page, 6);
+  expect(await page.evaluate(() => history.length)).toBe(visited + 1);
+});
+
 scenario("Schließen-Knopf im Tab wirkt erst beim Loslassen", async (page) => {
   await openTables(page, 2);
   const close = page.getByRole("button", { name: "table_0000 schließen" });

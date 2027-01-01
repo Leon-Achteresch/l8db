@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { Plug, PlugZap } from "lucide";
 import { ChevronRight, Menu } from "lucide-react";
 import { MorphIcon } from "morphicons/react";
@@ -19,6 +19,7 @@ import { useActiveCapabilities } from "@/lib/db-selection";
 import { isEasyModeRouteVisible } from "@/lib/easy-mode";
 import { useRouterSelect } from "@/lib/hooks/use-router-select";
 import { hasNewFeatures, useSeenNewFeatures } from "@/lib/new-features";
+import { onLinkPress } from "@/lib/press";
 import { useSettingsStore } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 
@@ -44,6 +45,7 @@ function isNavActive(url: string, pathname: string) {
 }
 
 export function AppHeaderNavigation() {
+  const navigate = useNavigate();
   const highlightId = useId();
   const caps = useActiveCapabilities();
   const easyMode = useSettingsStore((state) => state.easyMode);
@@ -77,6 +79,8 @@ export function AppHeaderNavigation() {
       <Tooltip key={item.title} content={item.title} side="bottom">
         <Link
           to={item.url}
+          tabIndex={0}
+          {...onLinkPress(() => navigate({ to: item.url }))}
           preload={item.url === "/query" || item.url === "/compare" ? false : "intent"}
           onPointerEnter={item.url === "/query" ? warmQueryEditor : undefined}
           onFocus={item.url === "/query" ? warmQueryEditor : undefined}
