@@ -238,6 +238,19 @@ test.skipIf(!process.env.L8DB_QUERY_BROWSER_URL)(
       await page.waitForTimeout(250);
       if ((await page.evaluate(() => window.testRuns.length)) !== 2)
         throw Error("Old run shortcut still active");
+      await page.getByRole("button", { name: "Anpassen", exact: true }).focus();
+      await page.evaluate(() => {
+        const keep = (event: KeyboardEvent) =>
+          setTimeout(() => Object.assign(window, { keptSpace: event.defaultPrevented }));
+        window.addEventListener("keydown", keep, { capture: true });
+      });
+      await page.keyboard.press("Control+Space");
+      expect(
+        await page.evaluate(() => [
+          (window as { keptSpace?: boolean }).keptSpace,
+          document.activeElement?.closest(".monaco-editor") === null,
+        ]),
+      ).toEqual([true, true]);
       await page.getByRole("button", { name: "Weitere Ausführungsarten", exact: true }).click();
       await page.getByRole("menuitem", { name: "Alle Statements ausführen" }).click();
       await page.getByLabel("Skript-Transaktion").click();

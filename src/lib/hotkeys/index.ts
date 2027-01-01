@@ -26,6 +26,7 @@ export {
   isCommandVisibleInRoute,
   isHotkeyAvailable,
 } from "./filter";
+export { swallowHeldKey } from "./held-key";
 export { MENU_KEYS, type MenuKeyActions, menuKeyHandler } from "./menu-keys";
 export {
   activeHotkeyProfile,

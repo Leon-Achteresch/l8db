@@ -158,6 +158,11 @@ export function useQueryViewHotkeys({
         options: { ignoreInputs: false },
       },
       {
+        hotkey: hotkeyFor("query.complete", "Control+Space"),
+        callback: () => undefined,
+        options: { ignoreInputs: false },
+      },
+      {
         hotkey: hotkeyFor("query.packageMembers", "Control+Shift+G"),
         callback: editorCommand(() => editorApiRef.current?.action("editor.action.quickOutline")),
         options: { ignoreInputs: false },
