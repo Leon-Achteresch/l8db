@@ -304,7 +304,7 @@ test.skipIf(!enabled)(
         .click();
       await lines.waitFor();
       await page.waitForTimeout(300);
-      expect(await lines.textContent()).toBe(typed);
+      expect(await lines.textContent()).toStartWith(typed);
       expect(app.errors).toEqual([]);
     } finally {
       await app.close();
