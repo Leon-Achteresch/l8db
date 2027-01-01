@@ -251,6 +251,20 @@ test("the bar follows dialogs that open and close inside the page or at the body
   stop();
 });
 
+test("the bar is back as soon as a dialog starts to close", async () => {
+  register("tab.newQuery");
+  const stop = initAppMenu();
+  const dialog = { parentElement: body };
+  layer = dialog;
+  await settle();
+  expect(sent.at(-1)?.enabled).toEqual([]);
+  layer = null;
+  observed.get(dialog)?.();
+  await settle();
+  expect(sent.at(-1)?.enabled).toEqual(["tab.newQuery"]);
+  stop();
+});
+
 test("the bar follows a dialog in a container that stays, and the AI switch", async () => {
   register("tab.newQuery");
   register("ai.toggle");
