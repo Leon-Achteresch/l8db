@@ -169,11 +169,11 @@ pub fn uncover() {
     }
 }
 
-pub fn conceal() {
+pub fn conceal(hidden: bool) {
     let window = WEBVIEW.with_borrow(|webview| webview.as_ref().and_then(|view| view.window()));
     if let Some(window) = window {
-        window.setAlphaValue(0.0);
-        window.setIgnoresMouseEvents(true);
+        window.setAlphaValue(if hidden { 0.0 } else { 1.0 });
+        window.setIgnoresMouseEvents(hidden);
         if !window.isVisible() {
             window.orderFrontRegardless();
         }

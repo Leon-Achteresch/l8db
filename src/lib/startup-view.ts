@@ -32,16 +32,25 @@ export function restartForCapture() {
 const MARK = "data-startup";
 const NEVER = `[${MARK}="off"],[role="alert"],[role="dialog"],script,style,iframe,object,embed,video,audio,canvas,title,desc`;
 const RENDERED = /^(class|style|type|placeholder|disabled|dir|hidden|open|role|rows|cols|size)$/;
-const STATE = /^(data|aria)-/;
-const STATE_VALUE = /^[\w-]{0,24}$/;
+const STATE_SELECTOR = /\[((?:data|aria)-[\w-]+)(?:[~|^$*]?="([^"]*)")?/g;
 const MAX_NODES = 12_000;
 
-function keepRendered(source: Element, target: Element) {
-  if (source.namespaceURI === "http://www.w3.org/2000/svg") return;
+function styledStates() {
+  const styled = new Set<string>();
+  for (const { cssRules } of document.styleSheets)
+    for (const { cssText } of cssRules)
+      for (const [, name, value = ""] of cssText.matchAll(STATE_SELECTOR))
+        styled.add(name).add(`${name}=${value}`);
+  return styled;
+}
+
+function keepRendered(target: Element, styled: Set<string>) {
+  if (target.namespaceURI === "http://www.w3.org/2000/svg") return;
   for (const { name, value } of [...target.attributes]) {
     const image = name === "src" && /^(\/(?!\/)|data:image\/)/.test(value);
-    const state = STATE.test(name) && name !== MARK && STATE_VALUE.test(value);
-    if (!RENDERED.test(name) && !image && !state) target.removeAttribute(name);
+    if (RENDERED.test(name) || image || styled.has(`${name}=${value}`)) continue;
+    if (styled.has(name)) target.setAttribute(name, "");
+    else target.removeAttribute(name);
   }
 }
 
@@ -59,6 +68,7 @@ function emptyBox(source: Element): Element | null {
 
 export function serializeView(root: Element): string | null {
   let nodes = 0;
+  const styled = styledStates();
   const copy = (source: Element, allowed: boolean): Element | null => {
     nodes++;
     const mark = source.getAttribute(MARK);
@@ -67,7 +77,7 @@ export function serializeView(root: Element): string | null {
     if (!shown && (source.matches(NEVER) || !source.querySelector(`[${MARK}]`)))
       return emptyBox(source);
     const target = source.cloneNode(false) as HTMLElement | SVGElement;
-    keepRendered(source, target);
+    keepRendered(target, styled);
     if (!shown) target.setAttribute(`${MARK}-bare`, "");
     if (source.scrollTop || source.scrollLeft)
       target.setAttribute(`${MARK}-scroll`, `${source.scrollTop},${source.scrollLeft}`);
@@ -80,9 +90,8 @@ export function serializeView(root: Element): string | null {
     return target;
   };
   const page = document.createElement("div");
-  for (const { name, value } of document.documentElement.attributes)
-    if (name === "class" || name === "style" || (STATE.test(name) && STATE_VALUE.test(value)))
-      page.setAttribute(name, value);
+  for (const { name, value } of document.documentElement.attributes) page.setAttribute(name, value);
+  keepRendered(page, styled);
   for (const child of root.children) {
     const copied = copy(child, false);
     if (copied) page.append(copied);

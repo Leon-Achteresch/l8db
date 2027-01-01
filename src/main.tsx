@@ -49,6 +49,9 @@ if (import.meta.env.DEV && csvCheckDevelopmentSelected(true, location.search)) {
 } else
   void initAppStorage().then((mode) => {
     performance.mark("l8db.storage");
-    if (mode === "failed") showStorageFailure();
-    else void import("./bootstrap");
+    if (mode !== "failed") void import("./bootstrap");
+    else {
+      showStorageFailure();
+      void import("@/lib/startup-services").then((start) => start.revealStartupView());
+    }
   });

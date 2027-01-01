@@ -210,6 +210,7 @@ pub fn run() {
     let mut builder = tauri::Builder::default();
     if !cfg!(debug_assertions) {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            startup::come_back(app);
             let actions = file_open::actions_from_args(
                 argv.get(1..).unwrap_or_default(),
                 std::path::Path::new(&cwd),
@@ -931,6 +932,7 @@ pub fn run() {
         }
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Opened { urls } = event {
+            startup::come_back(app);
             let mut actions: Vec<_> = urls
                 .iter()
                 .filter_map(|url| url.to_file_path().ok())

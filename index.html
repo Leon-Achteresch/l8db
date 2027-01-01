@@ -76,7 +76,8 @@
     </style>
     <script>
       (() => {
-        if (sessionStorage.getItem("l8db.startup.capture")) delete window.__L8DB_STARTUP__;
+        if (sessionStorage.getItem("l8db.started")) delete window.__L8DB_STARTUP__;
+        sessionStorage.setItem("l8db.started", "1");
         if (!window.__L8DB_STARTUP__?.covered) return;
         window.__L8DB_PRESS__ = null;
         const types = ["mousedown", "mouseup", "click"];

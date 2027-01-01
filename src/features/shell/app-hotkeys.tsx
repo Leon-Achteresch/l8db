@@ -1,5 +1,7 @@
 import { useNavigate, useRouter } from "@tanstack/react-router";
+import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AppHotkeyBindings } from "@/features/shell/app-hotkey-bindings";
@@ -12,6 +14,7 @@ import { openSqlFileAsTab } from "@/lib/hooks/use-query-file";
 import { useRouterSelect } from "@/lib/hooks/use-router-select";
 import { emitHotkeyAction, HOTKEY_ACTION_EVENT, useHotkeysStore } from "@/lib/hotkeys";
 import { cycleFocusRegion, focusRegionByName, installFocusRescue } from "@/lib/keyboard-nav";
+import { IS_MAC } from "@/lib/platform";
 import { useRefreshConnection } from "@/lib/queries/schema-queries";
 import { UI_SCALE_STEP, useSettingsStore } from "@/lib/settings";
 import {
@@ -120,7 +123,10 @@ export function AppHotkeys() {
       return;
     }
     const tabs = useTableTabs.getState().tabs.filter((tab) => isEasyModeTabVisible(tab, easyMode));
-    if (tabs.length === 0) return;
+    if (tabs.length === 0) {
+      if (IS_MAC && isTauri()) void getCurrentWindow().close();
+      return;
+    }
     const key = activeKey ?? (tabs.length > 0 ? tabKey(tabs[tabs.length - 1]) : null);
     if (!key) return;
     const index = tabs.findIndex((tab) => tabKey(tab) === key);

@@ -31,7 +31,7 @@
     "security": {
       "csp": {
         "default-src": "'self'",
-        "script-src": "'self' 'unsafe-eval' 'sha256-szkJT1v5wX5zI0mECJRp869oafUGTckDj0XDj+IFsz4=' 'sha256-ndJXZnvYzCepGL9ZymCFaJciatmAFGA333ikAf2e/bA=' 'sha256-RtDuu58jjyRZHt8SOPzAdFWi1sXjQvPMqzqO/Cr0lAM=' 'sha256-jegVp4TUJPKmfEpNxMeeFD1eZT5v9XK3uG7+x8UAdUw=' 'sha256-RjUm6DgW2N37Zq7KjOCLBXvnXwFmpW92GV0ud6Pf+SM='",
+        "script-src": "'self' 'unsafe-eval' 'sha256-szkJT1v5wX5zI0mECJRp869oafUGTckDj0XDj+IFsz4=' 'sha256-ndJXZnvYzCepGL9ZymCFaJciatmAFGA333ikAf2e/bA=' 'sha256-RtDuu58jjyRZHt8SOPzAdFWi1sXjQvPMqzqO/Cr0lAM=' 'sha256-RjUm6DgW2N37Zq7KjOCLBXvnXwFmpW92GV0ud6Pf+SM=' 'sha256-V7uxWxhJDnGaUJjk8XitKEY5QaoIO/HpYwKj66A2A2Y='",
         "style-src": "'self'",
         "style-src-elem": "'self' 'unsafe-inline'",
         "style-src-attr": "'unsafe-inline'",
