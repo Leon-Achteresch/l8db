@@ -19,9 +19,10 @@ const currentState = () =>
 
 export function runMenuCommand(id: string): void {
   if (!currentState().enabled.includes(id)) return;
-  document.activeElement
-    ?.closest<HTMLElement>("[data-grid-scroll] :is(input, select, textarea)")
-    ?.blur();
+  if (!/^(view\.zoom|focus\.)/.test(id))
+    document.activeElement
+      ?.closest<HTMLElement>("[data-grid-scroll] :is(input, select, textarea)")
+      ?.blur();
   emitHotkeyAction(id);
 }
 
@@ -43,7 +44,9 @@ export function initAppMenu(): () => void {
     const json = JSON.stringify(state);
     if (json === sent) return;
     sent = json;
-    void setMenuState(state).catch(() => undefined);
+    void setMenuState(state).catch(() => {
+      sent = "";
+    });
   };
   const schedule = () => {
     timer ??= setTimeout(publish, PUBLISH_DELAY_MS);

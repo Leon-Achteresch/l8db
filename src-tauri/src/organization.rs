@@ -588,7 +588,7 @@ pub(crate) fn masking_locked_by(policy: &Result<Arc<Status>, String>) -> bool {
 }
 
 pub fn authorize(command: &str) -> Result<(), String> {
-    if command == "organization_policy" {
+    if matches!(command, "organization_policy" | "set_menu_state") {
         return Ok(());
     }
     let status = current(false)?;

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 const sent: { enabled: string[]; keys: Record<string, string> }[] = [];
 const listeners = new Map<string, (event: { payload: string }) => void>();
 let order: string[] = [];
+let refused = false;
 let layer: object | null = null;
 const show = async (next: object | null) => {
   layer = next && { closest: () => null, ...next };
@@ -17,6 +18,7 @@ mock.module("@tauri-apps/api/core", () => ({
     if (command !== "set_menu_state") return null;
     order.push("state");
     sent.push(args.state);
+    if (refused) throw new Error("IT-Richtlinie nicht lesbar");
     return null;
   },
 }));
@@ -238,6 +240,18 @@ test("a window reports after it listens, then only changes, and re-checks every 
   register("go.mcp");
   await settle();
   expect(sent).toHaveLength(3);
+});
+
+test("a refused report is sent again with the next change", async () => {
+  refused = true;
+  const stop = initAppMenu();
+  await settle();
+  refused = false;
+  expect(sent).toHaveLength(1);
+  useSettingsStore.setState({ uiScale: 100 });
+  await settle();
+  expect(sent).toHaveLength(2);
+  stop();
 });
 
 test("the bar follows dialogs that open and close inside the page or at the body", async () => {

@@ -711,12 +711,18 @@ scenario("Befehl aus der Menüleiste speichert eine offene Zelleneingabe", async
   await openTables(page, 1);
   await page.locator('tbody tr[data-index="1"] td[data-col="col_1"]').first().click();
   await page.keyboard.press("F2");
-  await page.locator("tbody input").first().fill("geändert");
-  await page.evaluate(async () => {
-    const path = "/src/lib/app-menu.ts";
-    const { runMenuCommand } = (await import(path)) as { runMenuCommand: (id: string) => void };
-    runMenuCommand("tab.newQuery");
-  });
+  const input = page.locator("tbody input").first();
+  await input.fill("geändert");
+  const run = (command: string) =>
+    page.evaluate(async (id) => {
+      const path = "/src/lib/app-menu.ts";
+      const { runMenuCommand } = (await import(path)) as { runMenuCommand: (id: string) => void };
+      runMenuCommand(id);
+    }, command);
+  await run("view.zoomIn");
+  await frames(page, 4);
+  expect(await input.inputValue({ timeout: 1000 })).toBe("geändert");
+  await run("tab.newQuery");
   await savedOnce(page);
 });
 
