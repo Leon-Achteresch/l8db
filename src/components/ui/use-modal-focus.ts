@@ -1,5 +1,6 @@
 import type { Dialog } from "radix-ui";
 import { type ComponentProps, useCallback, useRef } from "react";
+import { returnFocusTo } from "@/lib/keyboard-nav";
 
 type Props = Pick<
   ComponentProps<typeof Dialog.Content>,
@@ -20,7 +21,7 @@ function swallowSecondEnter(content: HTMLElement) {
 function returnFocus(content: HTMLElement, target: HTMLElement | null) {
   if (!target?.isConnected) return false;
   const now = document.activeElement;
-  if (!now || now === document.body || content.contains(now)) target.focus({ preventScroll: true });
+  if (!now || now === document.body || content.contains(now)) returnFocusTo(target);
   return true;
 }
 

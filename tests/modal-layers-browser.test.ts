@@ -98,6 +98,16 @@ scenario("Fokus geht hinein, bleibt drin und kommt sofort zurück", async (page,
   expect(await focusedText(page)).toBe("Zeile 2");
 });
 
+scenario("mit der Maus geschlossen erscheint kein Fokusrahmen", async (page, layer) => {
+  const element = await show(page, layer);
+  await element.getByRole("textbox").focus();
+  if (layer === "alertdialog") await element.getByRole("button", { name: "Abbrechen" }).click();
+  else await page.mouse.click(20, 500);
+  await element.waitFor({ state: "detached", timeout: 3000 });
+  expect(await focusedText(page)).toBe("Zeile 2");
+  expect(await page.evaluate(() => document.activeElement?.matches(":focus-visible"))).toBe(false);
+});
+
 scenario("doppeltes Enter bestätigt einmal und trifft nichts dahinter", async (page, layer) => {
   const element = await show(page, layer);
   await element.getByRole("button", { name: "Übernehmen" }).focus();

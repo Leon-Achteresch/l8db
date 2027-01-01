@@ -263,6 +263,12 @@ const OVERLAY =
 let lastOutside: HTMLElement | null = null;
 let lastList: HTMLElement | null = null;
 let pressed: Element | null = null;
+let usesKeys = false;
+
+export function returnFocusTo(target: HTMLElement): void {
+  const options = usesKeys ? { preventScroll: true } : { preventScroll: true, focusVisible: false };
+  target.focus(options);
+}
 
 function outsideFocus(): HTMLElement | null {
   if (lastOutside?.isConnected) return lastOutside;
@@ -304,7 +310,7 @@ export function installFocusRescue(): () => void {
       if (lost.isConnected && !fromOverlay) return;
       const outside = fromOverlay || lost === lastOutside ? outsideFocus() : null;
       if (outside && visible(outside)) {
-        outside.focus({ preventScroll: true });
+        returnFocusTo(outside);
         return;
       }
       const target =
@@ -317,8 +323,10 @@ export function installFocusRescue(): () => void {
   const onMouseDown = (event: MouseEvent) => {
     const target = event.target instanceof Element ? event.target : null;
     if (!target?.closest('[role="menu"]')) pressed = target;
+    usesKeys = false;
   };
   const onKeyDown = () => {
+    usesKeys = true;
     pressed = null;
   };
   document.addEventListener("focusin", onFocusIn);
