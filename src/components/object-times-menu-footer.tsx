@@ -1,5 +1,7 @@
+import { Fragment, useContext } from "react";
 import { NewBadge } from "@/components/new-badge";
-import { ContextMenuSeparator } from "@/components/ui/context-menu";
+import { ContextMenuLabel, ContextMenuSeparator } from "@/components/ui/context-menu";
+import { ContextMenuCollectContext } from "@/components/ui/context-menu/context-menu-lazy";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { objectTimesRows } from "@/lib/object-times";
 import { useObjectTimesQuery } from "@/lib/queries/routine-queries";
@@ -12,9 +14,31 @@ interface ObjectTimesMenuFooterProps {
 
 export function ObjectTimesMenuFooter({ schema, name, types }: ObjectTimesMenuFooterProps) {
   const { data } = useObjectTimesQuery(schema, name);
-  const feature = useNewFeatureVisibility<HTMLDListElement>("sidebar.object-menu.times");
+  const feature = useNewFeatureVisibility<HTMLElement>("sidebar.object-menu.times");
+  const collecting = useContext(ContextMenuCollectContext);
   const rows = data ? objectTimesRows(data, types) : [];
   if (!rows.length) return null;
+  if (collecting)
+    return (
+      <>
+        <ContextMenuSeparator />
+        <div ref={feature.ref}>
+          {feature.isNew ? <NewBadge /> : null}
+          {rows.map((row) => (
+            <Fragment key={row.label ?? "object"}>
+              {row.label ? (
+                <ContextMenuLabel>
+                  {row.label}
+                  {row.invalid ? " · invalid" : ""}
+                </ContextMenuLabel>
+              ) : null}
+              <ContextMenuLabel>Erstellt: {row.created}</ContextMenuLabel>
+              <ContextMenuLabel>Letzte DDL: {row.lastDdl}</ContextMenuLabel>
+            </Fragment>
+          ))}
+        </div>
+      </>
+    );
   return (
     <>
       <ContextMenuSeparator />

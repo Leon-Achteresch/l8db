@@ -2,6 +2,8 @@ import { CheckIcon } from "lucide-react";
 import { ContextMenu as ContextMenuPrimitive } from "radix-ui";
 import * as React from "react";
 import { cn } from "@/lib/utils";
+import { ContextMenuCollectContext } from "./context-menu-lazy";
+import { ContextMenuPart } from "./context-menu-part";
 
 export function ContextMenuRadioItem({
   className,
@@ -11,6 +13,12 @@ export function ContextMenuRadioItem({
 }: React.ComponentProps<typeof ContextMenuPrimitive.RadioItem> & {
   inset?: boolean;
 }) {
+  if (React.useContext(ContextMenuCollectContext))
+    return (
+      <ContextMenuPart kind="radio" {...props}>
+        {children}
+      </ContextMenuPart>
+    );
   return (
     <ContextMenuPrimitive.RadioItem
       data-slot="context-menu-radio-item"

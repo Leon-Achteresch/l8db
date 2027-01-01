@@ -2,6 +2,8 @@ import { CheckIcon } from "lucide-react";
 import { ContextMenu as ContextMenuPrimitive } from "radix-ui";
 import * as React from "react";
 import { cn } from "@/lib/utils";
+import { ContextMenuCollectContext } from "./context-menu-lazy";
+import { ContextMenuPart } from "./context-menu-part";
 
 export function ContextMenuCheckboxItem({
   className,
@@ -12,6 +14,12 @@ export function ContextMenuCheckboxItem({
 }: React.ComponentProps<typeof ContextMenuPrimitive.CheckboxItem> & {
   inset?: boolean;
 }) {
+  if (React.useContext(ContextMenuCollectContext))
+    return (
+      <ContextMenuPart kind="checkbox" checked={checked} {...props}>
+        {children}
+      </ContextMenuPart>
+    );
   return (
     <ContextMenuPrimitive.CheckboxItem
       data-slot="context-menu-checkbox-item"
