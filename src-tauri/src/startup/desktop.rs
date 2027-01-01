@@ -10,27 +10,25 @@ use crate::windows::MAIN_LABEL;
 const DEFAULT_SHARE: f64 = 0.8;
 
 static CLOSING: AtomicBool = AtomicBool::new(false);
-static LATE_LAUNCH: Mutex<Option<(Vec<String>, String)>> = Mutex::new(None);
+static LATE_LAUNCHES: Mutex<Vec<(Vec<String>, String)>> = Mutex::new(Vec::new());
 
 pub fn closing() {
     CLOSING.store(true, Ordering::SeqCst);
 }
 
-fn take_late_launch() -> Option<(Vec<String>, String)> {
-    LATE_LAUNCH.lock().ok()?.take()
+fn take_late_launches() -> Vec<(Vec<String>, String)> {
+    LATE_LAUNCHES
+        .lock()
+        .map(|mut late| std::mem::take(&mut *late))
+        .unwrap_or_default()
 }
 
-pub fn hold_launch<R: Runtime>(app: &AppHandle<R>, args: &[String], cwd: &str) -> bool {
+pub fn hold_launch(args: &[String], cwd: &str) -> bool {
     if !CLOSING.load(Ordering::SeqCst) {
         return false;
     }
-    if let Ok(mut late) = LATE_LAUNCH.lock() {
-        *late = Some((args.to_vec(), cwd.to_string()));
-    }
-    if let Some(window) = app.get_webview_window(MAIN_LABEL) {
-        if let Err(error) = window.destroy() {
-            log::warn!("main window not closed for the next launch: {error}");
-        }
+    if let Ok(mut late) = LATE_LAUNCHES.lock() {
+        late.push((args.to_vec(), cwd.to_string()));
     }
     true
 }
@@ -42,25 +40,28 @@ pub fn closed<R: Runtime>(app: &AppHandle<R>) {
         .keys()
         .any(|label| label != MAIN_LABEL)
     {
-        if let Some((args, cwd)) = take_late_launch() {
+        for (args, cwd) in take_late_launches() {
             crate::launched(app, &args, &cwd);
         }
     }
 }
 
 pub fn relaunch<R: Runtime>(app: &AppHandle<R>) {
-    let Some((args, cwd)) = take_late_launch() else {
+    let launches = take_late_launches();
+    if launches.is_empty() {
         return;
-    };
+    }
     tauri_plugin_single_instance::destroy(app);
-    let started = std::env::current_exe().and_then(|exe| {
-        Command::new(exe)
-            .args(args.iter().skip(1))
-            .current_dir(cwd)
-            .spawn()
-    });
-    if let Err(error) = started {
-        log::error!("app not started again: {error}");
+    for (args, cwd) in launches {
+        let started = std::env::current_exe().and_then(|exe| {
+            Command::new(exe)
+                .args(args.iter().skip(1))
+                .current_dir(cwd)
+                .spawn()
+        });
+        if let Err(error) = started {
+            log::error!("app not started again: {error}");
+        }
     }
 }
 

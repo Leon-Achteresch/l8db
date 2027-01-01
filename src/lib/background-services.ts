@@ -10,6 +10,8 @@ import { startProcessMetrics } from "@/lib/process-metrics";
 import { startResponsivenessMetrics } from "@/lib/ui-responsiveness";
 import { startUserIdle } from "@/lib/user-idle";
 
+export { initAppMenu } from "@/lib/app-menu";
+
 export function startBackgroundServices(main: boolean) {
   const services = [
     initMcpDashboardSync,

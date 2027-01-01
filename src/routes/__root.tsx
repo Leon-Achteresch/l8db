@@ -23,6 +23,8 @@ import { useConnectionLinkRequest } from "@/lib/connection-link-request";
 import { useDashboardChoiceStore } from "@/lib/dashboards/choice";
 import { useFeatureVideoStore } from "@/lib/feature-videos/store";
 import { useSettingsStore } from "@/lib/settings";
+import { revealWhenSettled } from "@/lib/startup-services";
+import { capturingStart } from "@/lib/startup-view";
 import { useTasksStore } from "@/lib/tasks";
 
 const SleighLayer = lazy(() =>
@@ -127,6 +129,11 @@ function RootComponent() {
   const [backgroundReady, setBackgroundReady] = useState(false);
 
   useEffect(() => {
+    if (capturingStart) {
+      void import("@/lib/startup-memory").then(({ captureStart }) => captureStart());
+      return;
+    }
+    revealWhenSettled();
     const timer = window.setTimeout(
       () => startTransition(() => setBackgroundReady(true)),
       useSettingsStore.getState().onboardingDone ? 1000 : 7000,

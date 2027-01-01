@@ -27,19 +27,21 @@ fn decode(bytes: &[u8], key: &str) -> Option<Picture> {
     }
     let mut raw = vec![0; reader.output_buffer_size()?];
     let info = reader.next_frame(&mut raw).ok()?;
-    let pixels: Vec<u8> = match info.color_type {
-        png::ColorType::Rgb => raw
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .flat_map(|[red, green, blue]| [*blue, *green, *red, 255])
-            .collect(),
-        png::ColorType::Rgba => raw
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .flat_map(|[red, green, blue, _]| [*blue, *green, *red, 255])
-            .collect(),
+    let pixels = match info.color_type {
+        png::ColorType::Rgb => {
+            let mut pixels = vec![255; raw.len() / 3 * 4];
+            let (to, from) = (pixels.as_chunks_mut::<4>().0, raw.as_chunks::<3>().0);
+            for (to, [red, green, blue]) in to.iter_mut().zip(from) {
+                *to = [*blue, *green, *red, 255];
+            }
+            pixels
+        }
+        png::ColorType::Rgba => {
+            for pixel in raw.as_chunks_mut::<4>().0 {
+                *pixel = [pixel[2], pixel[1], pixel[0], 255];
+            }
+            raw
+        }
         _ => return None,
     };
     let first = pixels.first_chunk::<4>()?;
@@ -120,7 +122,7 @@ mod tests {
             .collect();
         times.sort();
         println!("2560x1440: median {:?}, slowest {:?}", times[2], times[4]);
-        assert!(times[2] < std::time::Duration::from_millis(1500));
+        assert!(times[2] < std::time::Duration::from_millis(400));
 
         let mut huge = bytes.clone();
         let header = bytes.windows(4).position(|name| name == b"IHDR").unwrap() + 4;

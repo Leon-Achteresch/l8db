@@ -221,7 +221,7 @@ pub fn run() {
     if !cfg!(debug_assertions) {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             #[cfg(not(target_os = "macos"))]
-            if startup::desktop::hold_launch(app, &argv, &cwd) {
+            if startup::desktop::hold_launch(&argv, &cwd) {
                 return;
             }
             #[cfg(target_os = "macos")]
@@ -385,6 +385,7 @@ pub fn run() {
             process_stats::process_stats,
             desktop::report_startup,
             startup::startup_close,
+            startup::startup_drawn,
             startup::startup_leaving,
             startup::startup_painted,
             startup::startup_remember,

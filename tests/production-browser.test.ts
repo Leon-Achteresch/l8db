@@ -190,7 +190,8 @@ async function openStart(context: BrowserContext, view: string | null) {
   await page.addInitScript((view) => {
     const state: StartWindow = { calls: [], listeners: {}, violations: [], frames: [] };
     Object.assign(window, state, { isTauri: true });
-    if (view) Object.assign(window, { __L8DB_STARTUP__: { view, covered: true, dark: null } });
+    if (view)
+      Object.assign(window, { __L8DB_STARTUP__: { covered: true, through: true, dark: null } });
     document.addEventListener("securitypolicyviolation", (event) =>
       state.violations.push(`${event.violatedDirective}: ${event.blockedURI}`),
     );
@@ -209,7 +210,13 @@ async function openStart(context: BrowserContext, view: string | null) {
       }
       return boxes;
     };
+    let placed = false;
     const frame = () => {
+      const page = window as unknown as { __L8DB_COVER__?: (view: string) => void };
+      if (view && !placed && page.__L8DB_COVER__) {
+        placed = true;
+        page.__L8DB_COVER__(view);
+      }
       const cover = texts(document.getElementById("startup-view"));
       const root = document.getElementById("root");
       if (root && (cover || state.frames.length))
@@ -262,6 +269,7 @@ async function openStart(context: BrowserContext, view: string | null) {
         state.listeners[String(args.event)] = Number(args.handler);
       if (command === "startup_close") return "picture";
       if (command === "startup_leaving") return true;
+      if (command === "startup_painted") document.getElementById("startup-view")?.remove();
       if (command === "plugin:window|destroy")
         sessionStorage.setItem("closed", JSON.stringify(state.calls));
       return invoke(command, args);
@@ -337,6 +345,7 @@ test.skipIf(!process.env.L8DB_PRODUCTION_BROWSER)(
         a[0] === b[0] && a.slice(1).every((side, i) => Math.abs(+side - +b[i + 1]) <= 0.5);
       expect(cover.length).toBeGreaterThan(40);
       expect(cover.filter((box) => !root.some((other) => near(box, other)))).toEqual([]);
+      expect(await second.page.locator("html[data-startup-wait]").count()).toBe(0);
       expect(violations).toEqual([]);
       expect(second.errors).toEqual([]);
       console.log(

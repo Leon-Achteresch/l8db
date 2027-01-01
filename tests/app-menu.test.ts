@@ -264,11 +264,11 @@ test("the bar follows dialogs that open and close inside the page or at the body
 test("the bar is back as soon as a dialog starts to close", async () => {
   register("tab.newQuery");
   const stop = initAppMenu();
-  const dialog = { parentElement: body };
-  layer = dialog;
+  await show({ parentElement: body });
+  const dialog = layer;
   await settle();
   expect(sent.at(-1)?.enabled).toEqual([]);
-  layer = null;
+  await show(null);
   observed.get(dialog)?.();
   await settle();
   expect(sent.at(-1)?.enabled).toEqual(["tab.newQuery"]);

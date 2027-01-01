@@ -29,7 +29,7 @@ import { loadProviders } from "@/lib/providers";
 import { createAppQueryClient } from "@/lib/query-client";
 import { resolveSettingsTab, useSettingsViewState } from "@/lib/settings-view-state";
 import { activateConnectionWithToast, restoreSshTunnel } from "@/lib/ssh";
-import { holdStartupView, revealWhenSettled, startRevealed } from "@/lib/startup-services";
+import { holdStartupView, startRevealed } from "@/lib/startup-services";
 import { capturingStart } from "@/lib/startup-view";
 import { initTeam } from "@/lib/team/sync";
 import {
@@ -134,15 +134,12 @@ Promise.all([
     await router.load().catch(() => undefined);
     if (capturingStart) {
       render();
-      const { captureStart } = await import("@/lib/startup-memory");
-      await captureStart(container);
       return;
     }
     new MutationObserver((_, observer) => {
       observer.disconnect();
       performance.mark("l8db.app");
       if (!isMainWindow) return;
-      revealWhenSettled();
       const shell = performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? 0;
       void reportStartup(performance.timeOrigin, shell, performance.now())
         .then((native) => {
@@ -174,13 +171,13 @@ Promise.all([
               .then(({ forgetStart }) => forgetStart())
               .catch(() => undefined);
           void initConnectionSecrets().catch(() => undefined);
-          void import("@/lib/app-menu")
-            .then(({ initAppMenu }) => initAppMenu())
+          void import("@/lib/background-services")
+            .then(({ initAppMenu, startBackgroundServices }) => {
+              if (startupReady) startBackgroundServices(isMainWindow);
+              initAppMenu();
+            })
             .catch(() => undefined);
           if (!startupReady) return;
-          void import("@/lib/background-services")
-            .then(({ startBackgroundServices }) => startBackgroundServices(isMainWindow))
-            .catch(() => undefined);
           void extensionHost
             .start()
             .catch((error) => extensionHost.manager.log("host", "error", String(error)));

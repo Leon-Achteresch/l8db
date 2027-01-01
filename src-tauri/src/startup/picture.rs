@@ -13,7 +13,8 @@ use objc2_app_kit::{NSApplication, NSImage, NSWindow, NSWindowDidUpdateNotificat
 use objc2_core_foundation::{CFData, CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
     kCGColorSpaceDisplayP3, CGBitmapContextCreate, CGBitmapInfo, CGColorRenderingIntent,
-    CGColorSpace, CGContext, CGDataProvider, CGImage, CGImageAlphaInfo,
+    CGColorSpace, CGContext, CGDataProvider, CGDisplayBounds, CGImage, CGImageAlphaInfo,
+    CGMainDisplayID,
 };
 use objc2_foundation::NSError;
 use objc2_quartz_core::{CALayer, CATransaction};
@@ -22,6 +23,7 @@ use tauri::WebviewWindow;
 
 use super::fullscreen::with_window;
 use super::notice::once;
+use super::Place;
 
 const KEY: &str = "view";
 
@@ -157,10 +159,29 @@ fn cover(window: &NSWindow, picture: &Picture) {
     CATransaction::flush();
 }
 
-pub fn show_in_next_window(picture: Picture) {
+fn move_to(window: &NSWindow, place: Place) {
+    let bottom = CGDisplayBounds(CGMainDisplayID()).size.height - place.y - place.height;
+    let content = CGRect::new(
+        CGPoint::new(place.x, bottom),
+        CGSize::new(place.width, place.height),
+    );
+    window.setFrame_display(window.frameRectForContentRect(content), false);
+}
+
+pub fn prepare_next_window(place: Option<Place>, maximized: bool, picture: Option<Picture>) {
     // SAFETY: the notification name is a constant string of AppKit
-    let shown = unsafe { NSWindowDidUpdateNotification };
-    once(shown, None, move |window| cover(window, &picture));
+    let before_shown = unsafe { NSWindowDidUpdateNotification };
+    once(before_shown, None, move |window| {
+        if let Some(place) = place {
+            move_to(window, place);
+        }
+        if maximized && !window.isZoomed() {
+            window.zoom(None);
+        }
+        if let Some(picture) = &picture {
+            cover(window, picture);
+        }
+    });
 }
 
 pub fn attach(window: &WebviewWindow) {

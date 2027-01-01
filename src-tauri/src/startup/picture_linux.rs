@@ -11,13 +11,23 @@ pub use super::picture_file::{load, Picture};
 
 const PIXEL: usize = 4;
 
+struct Cover {
+    area: gtk::Box,
+    size: (i32, i32),
+    handler: SignalHandlerId,
+}
+
+fn fits(area: &gtk::Box, size: (i32, i32)) -> bool {
+    (area.allocated_width(), area.allocated_height()) == size
+}
+
 thread_local! {
-    static COVER: RefCell<Option<(gtk::Box, SignalHandlerId)>> = const { RefCell::new(None) };
+    static COVER: RefCell<Option<Cover>> = const { RefCell::new(None) };
     static PAGE_COLOR: Cell<Option<Color>> = const { Cell::new(None) };
     static OFFSCREEN: RefCell<Option<gtk::OffscreenWindow>> = const { RefCell::new(None) };
 }
 
-fn surface(picture: Picture) -> Option<(ImageSurface, i32, i32)> {
+fn surface(picture: Picture) -> Option<(ImageSurface, (i32, i32))> {
     let (width, height) = (
         i32::try_from(picture.width).ok()?,
         i32::try_from(picture.height).ok()?,
@@ -29,7 +39,7 @@ fn surface(picture: Picture) -> Option<(ImageSurface, i32, i32)> {
     let surface =
         ImageSurface::create_for_data(picture.pixels, Format::Rgb24, width, height, stride).ok()?;
     surface.set_device_scale(f64::from(scale), f64::from(scale));
-    Some((surface, width / scale, height / scale))
+    Some((surface, (width / scale, height / scale)))
 }
 
 pub fn attach<R: Runtime>(
@@ -39,12 +49,12 @@ pub fn attach<R: Runtime>(
 ) -> tauri::Result<()> {
     let scale = window.scale_factor()?.round();
     let fitting = picture.filter(|picture| f64::from(picture.scale) == scale);
-    let Some((surface, width, height)) = fitting.and_then(surface) else {
+    let Some((surface, size)) = fitting.and_then(surface) else {
         return Ok(());
     };
     let area = window.default_vbox()?;
     let handler = area.connect_draw(move |area, context| {
-        if (area.allocated_width(), area.allocated_height()) == (width, height) {
+        if fits(area, size) {
             let painted = context
                 .set_source_surface(&surface, 0.0, 0.0)
                 .and_then(|()| context.paint());
@@ -54,7 +64,11 @@ pub fn attach<R: Runtime>(
         }
         Propagation::Proceed
     });
-    COVER.set(Some((area, handler)));
+    COVER.set(Some(Cover {
+        area,
+        size,
+        handler,
+    }));
     PAGE_COLOR.set(Some(color));
     window.with_webview(|platform| {
         platform
@@ -63,12 +77,20 @@ pub fn attach<R: Runtime>(
     })
 }
 
+pub fn drawn() -> bool {
+    COVER.with_borrow(|cover| {
+        cover
+            .as_ref()
+            .is_some_and(|cover| fits(&cover.area, cover.size))
+    })
+}
+
 pub fn uncover<R: Runtime>(window: &WebviewWindow<R>) {
     let Some(color) = PAGE_COLOR.take() else {
         return;
     };
-    if let Some((area, handler)) = COVER.take() {
-        area.disconnect(handler);
+    if let Some(cover) = COVER.take() {
+        cover.area.disconnect(cover.handler);
     }
     if let Err(error) = window.set_background_color(Some(color)) {
         log::warn!("window color not set after the startup picture: {error}");
