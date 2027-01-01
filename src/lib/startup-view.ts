@@ -92,6 +92,10 @@ export function serializeView(root: Element): string | null {
   const page = document.createElement("div");
   for (const { name, value } of document.documentElement.attributes) page.setAttribute(name, value);
   keepRendered(page, styled);
+  const fonts = performance
+    .getEntriesByType("resource")
+    .filter(({ name }) => /\.woff2$/.test(name));
+  page.setAttribute(`${MARK}-fonts`, fonts.map(({ name }) => new URL(name).pathname).join(" "));
   for (const child of root.children) {
     const copied = copy(child, false);
     if (copied) page.append(copied);

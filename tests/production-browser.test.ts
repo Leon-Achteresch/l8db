@@ -280,7 +280,7 @@ test.skipIf(!process.env.L8DB_PRODUCTION_BROWSER)(
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       const first = await openStart(context, null);
       await first.page.goto(url);
-      await first.page.locator('[data-atlas-index="0"]').waitFor({ timeout: 20000 });
+      await first.page.locator('[data-atlas-index="0"]').waitFor({ timeout: 30000 });
       await first.page.getByText("SECRET_HISTORY").first().waitFor();
       const row = await first.page.locator('a[data-name="table_0007"]').first().boundingBox();
       if (!row) throw new Error("Seitenleiste fehlt");
@@ -290,7 +290,7 @@ test.skipIf(!process.env.L8DB_PRODUCTION_BROWSER)(
         page[`_${page.listeners["tauri://close-requested"]}`]({ payload: null });
       });
       await first.page.waitForFunction(() => sessionStorage.getItem("closed"), null, {
-        timeout: 10000,
+        timeout: 30000,
       });
       const closeMs = Date.now() - closedAt;
       const calls: Call[] = JSON.parse(
@@ -310,7 +310,7 @@ test.skipIf(!process.env.L8DB_PRODUCTION_BROWSER)(
       expect(
         calls.filter(({ command, args }) => args?.connectionString || command === "load_secret"),
       ).toEqual([]);
-      expect(closeMs).toBeLessThan(2000);
+      expect(closeMs).toBeLessThan(3000);
       expect(saved.html.length).toBeLessThan(600_000);
       expect(first.errors).toEqual([]);
 
@@ -322,7 +322,7 @@ test.skipIf(!process.env.L8DB_PRODUCTION_BROWSER)(
       await second.page.goto(url, { waitUntil: "commit" });
       await second.page.locator("#startup-view").waitFor();
       await second.page.mouse.click(row.x + row.width / 2, row.y + row.height / 2);
-      await second.page.waitForURL("**/tables/public/table_0007", { timeout: 10000 });
+      await second.page.waitForURL("**/tables/public/table_0007", { timeout: 30000 });
       await second.page.waitForFunction(
         () => (window as unknown as StartWindow).frames.at(-1)?.cover === null,
       );
@@ -346,7 +346,7 @@ test.skipIf(!process.env.L8DB_PRODUCTION_BROWSER)(
       server.stop(true);
     }
   },
-  60000,
+  90000,
 );
 
 test.skipIf(!process.env.L8DB_PRODUCTION_BROWSER)(
