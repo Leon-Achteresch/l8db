@@ -254,6 +254,18 @@ export function persistConnectionSnapshots(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let savedId: string | undefined;
   const seen = new WeakMap<object, unknown>();
+  const save = () => {
+    timer = undefined;
+    savedId = undefined;
+    try {
+      if (saveConnectionSnapshot(client, storage) > 0) savedId = activeConnectionId();
+    } catch {}
+  };
+  const flush = () => {
+    if (!timer) return;
+    clearTimeout(timer);
+    save();
+  };
   const unsubscribe = client.getQueryCache().subscribe((event) => {
     if (event.type !== "updated" || event.action.type !== "success") return;
     if (!ROOTS.has(String(event.query.queryKey[0]))) return;
@@ -261,16 +273,12 @@ export function persistConnectionSnapshots(
     const unchanged = seen.get(event.query) === data && savedId === activeConnectionId();
     seen.set(event.query, data);
     if (unchanged || timer) return;
-    timer = setTimeout(() => {
-      timer = undefined;
-      savedId = undefined;
-      try {
-        if (saveConnectionSnapshot(client, storage) > 0) savedId = activeConnectionId();
-      } catch {}
-    }, delayMs);
+    timer = setTimeout(save, delayMs);
   });
+  globalThis.addEventListener?.("pagehide", flush);
   return () => {
     unsubscribe();
+    globalThis.removeEventListener?.("pagehide", flush);
     clearTimeout(timer);
   };
 }

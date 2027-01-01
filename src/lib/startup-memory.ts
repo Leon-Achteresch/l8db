@@ -21,7 +21,7 @@ export function nextHolidayChange(now = new Date(), holidayAt = currentHoliday):
   const today = holidayAt(now);
   for (let day = 1; day <= DAYS_AHEAD; day++) {
     const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + day);
-    if (holidayAt(midnight) !== today) return midnight.getTime();
+    if (today || holidayAt(midnight)) return midnight.getTime();
   }
   return null;
 }

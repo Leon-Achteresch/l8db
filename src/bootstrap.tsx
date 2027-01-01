@@ -63,6 +63,7 @@ if (import.meta.hot) import.meta.hot.dispose(disposeAppearance);
 const organizationReady = initOrganization();
 void organizationReady
   .then(() => {
+    if (capturingStart) return;
     const disposeCrashReporting = initCrashReporting();
     if (import.meta.hot) import.meta.hot.dispose(disposeCrashReporting);
   })
@@ -122,7 +123,7 @@ Promise.all([
   loadProviders(),
 ])
   .then(async () => {
-    await initTeam(isMainWindow);
+    await initTeam(isMainWindow && !capturingStart);
     startupReady = true;
     if (!capturingStart) restoreTunnelInBackground();
   })

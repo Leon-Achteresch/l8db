@@ -82,9 +82,16 @@
     </style>
     <script>
       (() => {
-        if (sessionStorage.getItem("l8db.startup.capture")) delete window.__L8DB_STARTUP__;
+        if (sessionStorage.getItem("l8db.started")) delete window.__L8DB_STARTUP__;
+        sessionStorage.setItem("l8db.started", "1");
         if (!window.__L8DB_STARTUP__?.covered) return;
         document.documentElement.setAttribute("data-startup-wait", "");
+        const fonts = window.__L8DB_STARTUP__.view?.match(/data-startup-fonts="([^"]+)"/);
+        for (const href of fonts?.[1].split(" ") ?? []) {
+          const link = document.createElement("link");
+          Object.assign(link, { rel: "preload", as: "font", crossOrigin: "", href });
+          document.head.append(link);
+        }
         window.__L8DB_PRESS__ = null;
         const types = ["mousedown", "mouseup", "click"];
         const hold = (event) => {

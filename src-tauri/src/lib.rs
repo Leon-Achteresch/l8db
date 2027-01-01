@@ -222,6 +222,8 @@ pub fn run() {
             if startup::desktop::hold_launch(app, &argv, &cwd) {
                 return;
             }
+            #[cfg(target_os = "macos")]
+            startup::come_back(app);
             launched(app, &argv, &cwd);
         }));
     }
@@ -937,6 +939,7 @@ pub fn run() {
         }
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Opened { urls } = event {
+            startup::come_back(app);
             let mut actions: Vec<_> = urls
                 .iter()
                 .filter_map(|url| url.to_file_path().ok())

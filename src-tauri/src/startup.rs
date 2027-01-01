@@ -52,7 +52,11 @@ const COVER_LIMIT: Duration = Duration::from_secs(4);
 const LEAVE_LIMIT: Duration = Duration::from_secs(3);
 const ORPHAN_LIMIT: Duration = Duration::from_secs(5);
 
+#[cfg(target_os = "macos")]
+const START_AGAIN: &str = "sessionStorage.removeItem('l8db.startup.capture');location.replace('/')";
+
 static QUITTING: AtomicBool = AtomicBool::new(false);
+static LEAVING: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 struct Place {
@@ -516,6 +520,7 @@ pub fn on_run_event(app: &AppHandle, event: &RunEvent) {
             has_visible_windows,
             ..
         } => {
+            come_back(app);
             let hidden = app
                 .get_webview_window(MAIN_LABEL)
                 .filter(|window| !has_visible_windows || !window.is_visible().unwrap_or(true));
@@ -529,6 +534,26 @@ pub fn on_run_event(app: &AppHandle, event: &RunEvent) {
 
 pub fn quit_requested() {
     QUITTING.store(true, Ordering::SeqCst);
+}
+
+#[cfg(target_os = "macos")]
+pub fn come_back(app: &AppHandle) {
+    if !LEAVING.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    let Some(window) = app.get_webview_window(MAIN_LABEL) else {
+        return;
+    };
+    let shown = app.run_on_main_thread(move || {
+        picture::conceal(false);
+        focus(&window);
+        if let Err(error) = window.eval(START_AGAIN) {
+            log::error!("main window not loaded again: {error}");
+        }
+    });
+    if let Err(error) = shown {
+        log::error!("main window not shown again: {error}");
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -558,8 +583,9 @@ pub fn startup_close(window: WebviewWindow, blocked: bool, force: bool) -> Closi
     if window.is_minimized().unwrap_or(true) || window.is_fullscreen().unwrap_or(true) {
         return Closing::Leave;
     }
+    LEAVING.store(true, Ordering::SeqCst);
     #[cfg(target_os = "macos")]
-    picture::conceal();
+    picture::conceal(true);
     #[cfg(not(target_os = "macos"))]
     {
         desktop::closing();
@@ -573,7 +599,11 @@ pub fn startup_close(window: WebviewWindow, blocked: bool, force: bool) -> Closi
     }
     std::thread::spawn(move || {
         std::thread::sleep(LEAVE_LIMIT);
-        window.destroy()
+        if LEAVING.load(Ordering::SeqCst) {
+            if let Err(error) = window.destroy() {
+                log::error!("main window not closed: {error}");
+            }
+        }
     });
     Closing::Picture
 }
@@ -581,6 +611,7 @@ pub fn startup_close(window: WebviewWindow, blocked: bool, force: bool) -> Closi
 #[cfg(target_os = "macos")]
 fn hide(window: &WebviewWindow) {
     remember_window(window);
+    crate::ai::close_window(&AsRef::<tauri::Webview>::as_ref(window).window());
     let page = window.clone();
     let hide = move || {
         if let Err(error) = page.hide() {
@@ -687,18 +718,23 @@ pub async fn startup_remember(
     if window.label() != MAIN_LABEL {
         return Ok(());
     }
-    if let Some(dir) = startup.dir.clone() {
-        if state.view.is_empty() {
-            tauri::async_runtime::spawn_blocking(move || forget_views(&dir))
-                .await
-                .map_err(|error| error.to_string())?
-                .map_err(|error| error.to_string())?;
-        } else if let Some(html) = html {
-            save_view(&window, dir, state.key(&startup.version), html).await?;
-        }
+    let dir = startup.dir.clone();
+    let forget = state.view.is_empty();
+    if let (Some(dir), Some(html)) = (dir.clone(), html.filter(|_| !forget)) {
+        save_view(&window, dir, state.key(&startup.version), html).await?;
     }
-    startup.update(|remembered| remembered.state = state);
-    Ok(())
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(startup) = app.try_state::<Startup>() {
+            startup.update(|remembered| remembered.state = state);
+        }
+        let Some(dir) = dir.filter(|_| forget) else {
+            return Ok(());
+        };
+        forget_views(&dir).map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
