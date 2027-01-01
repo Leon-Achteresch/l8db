@@ -10,10 +10,11 @@ import type { TableData } from "@/lib/db";
 import { hashFeatureValue, recordFeatureEvent } from "@/lib/discovery/events";
 import { buildInsertStatements, UnsupportedValueError } from "@/lib/export";
 import type { DataExportFormat } from "@/lib/export-formats";
-import { onHotkeyAction, useResolvedHotkey } from "@/lib/hotkeys";
+import { useHotkeyAction, useResolvedHotkey } from "@/lib/hotkeys";
 import { applyMasks, type ColumnMask } from "@/lib/masking";
 import { behindModal } from "@/lib/open-layers";
 import { useTableExportRequest } from "@/lib/table-export-request";
+import { useWorkspacePane } from "@/lib/workspace-pane";
 
 type Options = {
   schema: string;
@@ -46,10 +47,12 @@ export function useTableExport({
   const [csvExportOpen, setCsvExportOpen] = useState(false);
   const [xlsxExportOpen, setXlsxExportOpen] = useState(false);
   const [dataExportFormat, setDataExportFormat] = useState<DataExportFormat | null>(null);
+  const pane = useWorkspacePane();
   const gridExportHotkey = useResolvedHotkey("grid.export");
   useHotkey(
     gridExportHotkey,
     (event) => {
+      if (pane && !pane.focused) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
       event.preventDefault();
@@ -60,7 +63,7 @@ export function useTableExport({
       ignoreInputs: false,
     },
   );
-  useEffect(() => onHotkeyAction("grid.export", () => setCsvExportOpen(true)), []);
+  useHotkeyAction("grid.export", () => setCsvExportOpen(true));
   const exportRequest = useTableExportRequest((state) => state.request);
   useEffect(() => {
     if (exportRequest?.schema !== schema || exportRequest.table !== table) return;

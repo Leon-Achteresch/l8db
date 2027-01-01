@@ -2,7 +2,7 @@ import { useHotkeyRecorder } from "@tanstack/react-hotkeys";
 import { KeyboardIcon, RotateCcwIcon } from "lucide-react";
 import { useEffect } from "react";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
-import { splitHotkeyForKbd } from "@/lib/hotkeys";
+import { splitHotkeyForKbd, swallowHeldKey } from "@/lib/hotkeys";
 import { cn } from "@/lib/utils";
 
 interface HotkeyRecorderInputProps {
@@ -23,7 +23,10 @@ export function HotkeyRecorderInput({
   ariaLabel,
 }: HotkeyRecorderInputProps) {
   const recorder = useHotkeyRecorder({
-    onRecord: (hotkey) => onRecord(hotkey),
+    onRecord: (hotkey) => {
+      swallowHeldKey();
+      onRecord(hotkey);
+    },
     onClear,
   });
 

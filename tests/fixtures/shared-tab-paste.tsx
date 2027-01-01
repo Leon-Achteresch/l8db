@@ -1,8 +1,7 @@
-import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { CommandPalette } from "../../src/components/motion/command-palette";
 import { SharedTabDialog } from "../../src/features/shell/table-tabs/shared-tab-dialog";
-import { listenForSharedTabLinks } from "../../src/lib/shared-tab-paste";
+import { SharedTabLinkHotkey } from "../../src/features/shell/table-tabs/shared-tab-link-hotkey";
 import { type SharedTab, sharedTabLink } from "../../src/lib/shared-tabs";
 import "../../src/index.css";
 
@@ -30,7 +29,6 @@ const tab: SharedTab = {
 sharedTabLink(tab).then((l8dbLink) => Object.assign(window, { l8dbLink }));
 
 function Harness() {
-  useEffect(listenForSharedTabLinks, []);
   const palette = new URLSearchParams(window.location.search).has("palette");
   return (
     <main>
@@ -47,6 +45,7 @@ function Harness() {
       <p id="page">Seite</p>
       {palette && <CommandPalette items={[]} open onOpenChange={() => {}} />}
       <SharedTabDialog />
+      <SharedTabLinkHotkey />
     </main>
   );
 }

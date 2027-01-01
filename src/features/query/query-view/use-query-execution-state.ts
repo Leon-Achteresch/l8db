@@ -1,10 +1,10 @@
 import { useHotkey } from "@tanstack/react-hotkeys";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import type { ScriptRunEntry } from "@/features/query/script-result-list";
 import type { QueryResult } from "@/lib/db";
-import { onHotkeyAction, useResolvedHotkey } from "@/lib/hotkeys";
+import { useHotkeyAction, useResolvedHotkey } from "@/lib/hotkeys";
 import { inFront } from "@/lib/open-layers";
 import {
   EMPTY_RESULT_RUNS,
@@ -20,6 +20,7 @@ import {
   writeTabState,
 } from "@/lib/tab-state";
 import { cancelTask, updateTask, useTasksStore } from "@/lib/tasks";
+import { useWorkspacePane } from "@/lib/workspace-pane";
 
 export function useQueryExecutionState(tabId: string) {
   const scope = queryTabScope(tabId);
@@ -50,10 +51,12 @@ export function useQueryExecutionState(tabId: string) {
   const stopActiveJob = useCallback(() => {
     if (activeJobId) void cancelTask(activeJobId).catch((failure) => toast.error(String(failure)));
   }, [activeJobId]);
-  useEffect(() => onHotkeyAction("query.cancel", stopActiveJob), [stopActiveJob]);
+  const pane = useWorkspacePane();
+  const canCancel = Boolean(activeJob?.cancellable);
+  useHotkeyAction("query.cancel", stopActiveJob, canCancel && activeJob?.status !== "cancelling");
   const cancelHotkey = useResolvedHotkey("query.cancel");
   useHotkey(cancelHotkey, stopActiveJob, {
-    enabled: Boolean(activeJob?.cancellable) && inFront,
+    enabled: canCancel && (pane === null || pane.focused) && inFront,
     ignoreInputs: false,
   });
   const runningKey = key("running");

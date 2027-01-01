@@ -1,4 +1,6 @@
 mod ai;
+#[cfg(target_os = "macos")]
+mod app_menu;
 mod appwrite;
 #[cfg(debug_assertions)]
 mod array_editor_development;
@@ -230,14 +232,21 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     {
         builder = builder
-            .menu(desktop::app_menu)
-            .on_menu_event(|app, event| windows::handle_menu_event(app, &event.id().0));
+            .enable_macos_default_menu(false)
+            .on_menu_event(|app, event| {
+                let id = &event.id().0;
+                if !app_menu::run(app, id) {
+                    windows::handle_menu_event(app, id);
+                }
+            });
     }
     let app = builder
         .setup(move |app| {
             startup::open_window(app.handle(), boot)?;
             desktop::mark_window_created();
             desktop::install_logger(app.handle())?;
+            #[cfg(target_os = "macos")]
+            app_menu::install(app.handle());
             windows::install_quick_menu(app.handle());
             windows::handle_args(app.handle(), &args, false);
             automation::spawn_init(app.handle().clone());
@@ -268,6 +277,8 @@ pub fn run() {
                 windows::forget(window);
                 sync::forget_window(window);
             }
+            #[cfg(target_os = "macos")]
+            app_menu::on_window_event(window, event);
             #[cfg(target_os = "windows")]
             match event {
                 tauri::WindowEvent::Focused(focused) => set_memory_target(window, !focused),
@@ -657,6 +668,8 @@ pub fn run() {
             windows::set_window_connection,
             windows::claim_window_connection,
             windows::connection_in_other_window,
+            #[cfg(target_os = "macos")]
+            app_menu::set_menu_state,
             mcp::config::mcp_config,
             mcp::config::mcp_save_config,
             mcp::config::mcp_default_redaction,
