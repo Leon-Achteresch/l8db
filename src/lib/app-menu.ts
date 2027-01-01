@@ -25,7 +25,7 @@ export function initAppMenu(): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const watchLayers = () => {
     layers.disconnect();
-    let node: Element | null = openModal()?.parentElement ?? document.body;
+    let node = openModal()?.parentElement ?? document.getElementById("root");
     for (; node; node = node.parentElement) layers.observe(node, { childList: true });
   };
   const publish = () => {

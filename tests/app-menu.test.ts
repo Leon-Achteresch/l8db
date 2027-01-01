@@ -40,6 +40,8 @@ const { useSettingsStore } = await import("../src/lib/settings");
 const { appSidebarData } = await import("../src/features/sidebar/app-sidebar-data");
 
 const visibility = new EventTarget();
+const body = {};
+const root = { parentElement: body };
 Object.defineProperty(globalThis, "MutationObserver", {
   configurable: true,
   value: class {
@@ -55,7 +57,7 @@ Object.defineProperty(globalThis, "MutationObserver", {
 Object.defineProperty(globalThis, "document", {
   configurable: true,
   value: {
-    body: {},
+    getElementById: () => root,
     querySelector: () => layer,
     hasFocus: () => true,
     addEventListener: visibility.addEventListener.bind(visibility),
@@ -219,18 +221,27 @@ test("a window reports after it listens, then only changes, and re-checks every 
   expect(sent).toHaveLength(3);
 });
 
-test("the bar wakes up again when a dialog inside the page goes away", async () => {
+test("the bar follows dialogs that open and close inside the page or at the body", async () => {
   register("tab.newQuery");
-  const holder = { parentElement: document.body };
-  layer = { parentElement: holder };
   const stop = initAppMenu();
   await settle();
-  expect(sent.at(-1)?.enabled).toEqual([]);
-  layer = null;
-  observed.get(holder)?.();
-  await settle();
+  const holder = { parentElement: root };
+  for (const [opens, parent] of [
+    [root, root],
+    [body, body],
+    [root, holder],
+  ]) {
+    expect([...observed.keys()]).toEqual([root, body]);
+    expect(sent.at(-1)?.enabled).toEqual(["tab.newQuery"]);
+    layer = { parentElement: parent };
+    observed.get(opens)?.();
+    await settle();
+    expect(sent.at(-1)?.enabled).toEqual([]);
+    layer = null;
+    observed.get(parent)?.();
+    await settle();
+  }
   expect(sent.at(-1)?.enabled).toEqual(["tab.newQuery"]);
-  expect([...observed.keys()]).toEqual([document.body]);
   stop();
 });
 

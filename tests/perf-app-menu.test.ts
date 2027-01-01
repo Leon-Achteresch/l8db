@@ -32,7 +32,7 @@ class Observer {
 Object.assign(globalThis, {
   MutationObserver: Observer,
   document: {
-    body: {},
+    getElementById: () => ({ parentElement: null }),
     querySelector: () => null,
     hasFocus: () => true,
     addEventListener: () => undefined,
