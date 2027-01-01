@@ -179,7 +179,7 @@ type StartWindow = {
   calls: Call[];
   listeners: Record<string, number>;
   violations: string[];
-  frames: { cover: Box[] | null; root: Box[] }[];
+  frames: { cover: Box[]; root: Box[] }[];
 };
 
 async function openStart(context: BrowserContext, view: string | null) {
@@ -218,10 +218,10 @@ async function openStart(context: BrowserContext, view: string | null) {
         page.__L8DB_COVER__(view);
       }
       const cover = texts(document.getElementById("startup-view"));
-      const root = document.getElementById("root");
-      if (root && (cover || state.frames.length))
-        state.frames.push({ cover, root: texts(root) ?? [] });
-      if (!state.frames.length || cover) requestAnimationFrame(frame);
+      const waiting = document.documentElement.hasAttribute("data-startup-wait");
+      if (cover && waiting)
+        state.frames.push({ cover, root: texts(document.getElementById("root")) ?? [] });
+      if (!state.frames.length || waiting) requestAnimationFrame(frame);
     };
     if (view) requestAnimationFrame(frame);
     new MutationObserver(() => {
@@ -331,15 +331,12 @@ test.skipIf(!process.env.L8DB_PRODUCTION_BROWSER)(
       await second.page.locator("#startup-view").waitFor();
       await second.page.mouse.click(row.x + row.width / 2, row.y + row.height / 2);
       await second.page.waitForURL("**/tables/public/table_0007", { timeout: 30000 });
-      await second.page.waitForFunction(
-        () => (window as unknown as StartWindow).frames.at(-1)?.cover === null,
-      );
+      await second.page.locator("#startup-view").waitFor({ state: "detached" });
       const { frames, violations } = await second.page.evaluate(() => {
         const { frames, violations } = window as unknown as StartWindow;
-        return { frames: frames.slice(-2), violations };
+        return { frames: frames.slice(-1), violations };
       });
       const { cover, root } = frames[0];
-      if (!cover) throw new Error("Startbild fehlt");
       const near = (a: Box, b: Box) =>
         a[0] === b[0] && a.slice(1).every((side, i) => Math.abs(+side - +b[i + 1]) <= 0.5);
       expect(cover.length).toBeGreaterThan(40);
