@@ -1,4 +1,3 @@
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
@@ -54,7 +53,7 @@ pub fn relaunch<R: Runtime>(app: &AppHandle<R>) {
     tauri_plugin_single_instance::destroy(app);
     for (args, cwd) in launches {
         let started = std::env::current_exe().and_then(|exe| {
-            Command::new(exe)
+            crate::process::std_command(exe)
                 .args(args.iter().skip(1))
                 .current_dir(cwd)
                 .spawn()
