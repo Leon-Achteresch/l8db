@@ -79,6 +79,15 @@ const register = (id: string, possible?: () => boolean) => {
 const rows = [
   ...readFileSync("src-tauri/src/app_menu.rs", "utf8").matchAll(/Item\(\s*"([^"]+)",\s*"([^"]+)"/g),
 ].map(([, id, label]) => ({ id, label }));
+const shell = readFileSync("src/features/shell/app-hotkeys.tsx", "utf8");
+const listening = new Set(
+  [...shell.matchAll(/\bid: "([^"]+)"/g)].map(([, id]) => id).filter((id) => id !== "view.split"),
+);
+for (const file of new Bun.Glob("src/**/*.{ts,tsx}").scanSync())
+  for (const [, id] of readFileSync(file, "utf8").matchAll(
+    /(?:\b(?:on|use)HotkeyAction\(\s*|_COMMAND = )"([^"]+)"/g,
+  ))
+    listening.add(id);
 
 beforeEach(() => {
   sent.length = 0;
@@ -116,15 +125,6 @@ test("the bar names existing commands the way the app does", () => {
     "view.zoomReset": "Originalgröße",
     "window.new": "Neues Fenster",
   };
-  const shell = readFileSync("src/features/shell/app-hotkeys.tsx", "utf8");
-  const listening = new Set(
-    [...shell.matchAll(/\bid: "([^"]+)"/g)].map(([, id]) => id).filter((id) => id !== "view.split"),
-  );
-  for (const file of new Bun.Glob("src/**/*.{ts,tsx}").scanSync())
-    for (const [, id] of readFileSync(file, "utf8").matchAll(
-      /(?:\b(?:on|use)HotkeyAction\(\s*|_COMMAND = )"([^"]+)"/g,
-    ))
-      listening.add(id);
   expect(rows.length).toBeGreaterThan(50);
   for (const { id, label } of rows) {
     if (!id.startsWith("open:")) expect(listening).toContain(id);
