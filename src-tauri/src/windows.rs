@@ -534,7 +534,7 @@ pub fn install_quick_menu<R: Runtime>(app: &AppHandle<R>) {
             let quit = request_quit(&app);
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(QUIT_LIMIT).await;
-                app.run_on_main_thread(|| answer_quit(false))
+                app.run_on_main_thread(dock::give_up)
             });
             quit
         }));
@@ -546,25 +546,25 @@ pub fn install_quick_menu<R: Runtime>(app: &AppHandle<R>) {
 
 #[cfg(target_os = "macos")]
 mod dock {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::ffi::c_void;
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::OnceLock;
+    use std::time::Instant;
 
     use muda::{ContextMenu, Menu, MenuItem, PredefinedMenuItem};
     use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
     use objc2::{class, msg_send, sel};
 
-    use super::{DockEntry, DOCK_CONNECTION_PREFIX, QUICK_ACTIONS, RECENTS_TITLE};
+    use super::{DockEntry, DOCK_CONNECTION_PREFIX, QUICK_ACTIONS, QUIT_LIMIT, RECENTS_TITLE};
 
     thread_local! {
         static MENU: RefCell<Option<Menu>> = const { RefCell::new(None) };
+        pub(super) static WAITING: Cell<Option<Instant>> = const { Cell::new(None) };
     }
 
     type QuitRequest = Box<dyn Fn() -> bool + Send + Sync>;
 
     static QUIT: OnceLock<QuitRequest> = OnceLock::new();
-    static WAITING: AtomicBool = AtomicBool::new(false);
 
     const TERMINATE_CANCEL: usize = 0;
     const TERMINATE_NOW: usize = 1;
@@ -587,7 +587,7 @@ mod dock {
     }
 
     pub fn answer_quit(quit: bool) {
-        if WAITING.swap(false, Ordering::SeqCst) {
+        if WAITING.take().is_some() {
             // SAFETY: runs on the main thread and answers the one open applicationShouldTerminate:
             unsafe {
                 let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
@@ -596,15 +596,25 @@ mod dock {
         }
     }
 
+    pub fn give_up() {
+        if WAITING
+            .get()
+            .is_some_and(|asked| asked.elapsed() >= QUIT_LIMIT)
+        {
+            answer_quit(false);
+        }
+    }
+
     extern "C-unwind" fn should_terminate(
         _this: &AnyObject,
         _cmd: Sel,
         _sender: &AnyObject,
     ) -> usize {
+        let asked = Instant::now();
         if QUIT.get().is_none_or(|request| request()) {
             TERMINATE_NOW
         } else if session_ends() {
-            WAITING.store(true, Ordering::SeqCst);
+            WAITING.set(Some(asked));
             TERMINATE_LATER
         } else {
             TERMINATE_CANCEL
@@ -796,6 +806,15 @@ mod tests {
         assert!(recreate_main(false, 3));
         assert!(!recreate_main(true, 2));
         assert!(!recreate_main(false, 0));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_earlier_quit_request_does_not_answer_a_later_one() {
+        let asked = std::time::Instant::now();
+        dock::WAITING.set(Some(asked));
+        dock::give_up();
+        assert_eq!(dock::WAITING.take(), Some(asked));
     }
 
     #[test]
