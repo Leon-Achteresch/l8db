@@ -1,5 +1,5 @@
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { lazy, memo, Suspense, useCallback, useMemo, useState } from "react";
+import { memo, Suspense, useCallback, useMemo, useState } from "react";
 import { ObjectTimesMenuFooter } from "@/components/object-times-menu-footer";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { SidebarMenuItem } from "@/components/ui/sidebar";
@@ -11,6 +11,7 @@ import type { SchemaCopyObjectType } from "@/lib/db/admin";
 import { useActiveSchema } from "@/lib/db-selection";
 import { menuKeyHandler } from "@/lib/hotkeys";
 import { buildInvalidSet, isViewInvalid } from "@/lib/invalid-objects";
+import { lazy } from "@/lib/lazy";
 import { middleClick } from "@/lib/middle-click";
 import { TABLE_TYPES, VIEW_TYPES } from "@/lib/object-times";
 import { useInvalidObjectsQuery } from "@/lib/queries/routine-queries";

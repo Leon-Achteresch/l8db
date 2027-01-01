@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { FilterIcon } from "lucide-react";
-import { lazy, Suspense, startTransition, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, startTransition, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/shallow";
 import {
   Sidebar,
@@ -19,6 +19,7 @@ import { siblingConnections } from "@/lib/connection-groups";
 import { useActiveConnection, useConnectionsStore } from "@/lib/connections";
 import { useActiveCapabilities } from "@/lib/db-selection";
 import { INVALID_GROUP_TYPES } from "@/lib/invalid-objects";
+import { lazy } from "@/lib/lazy";
 import { useSettingsStore } from "@/lib/settings";
 import { useSidebarExpansion } from "@/lib/sidebar-expansion";
 import { isTreeSearch, useSidebarSearch } from "@/lib/sidebar-search";

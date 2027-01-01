@@ -4,7 +4,7 @@ import { PlusIcon, SquareIcon, SquareSplitHorizontalIcon } from "lucide-react";
 import { MorphIcon } from "morphicons/react";
 import { AnimatePresence, motion } from "motion/react";
 import type * as React from "react";
-import { Fragment, lazy, Suspense, useCallback, useEffect, useRef } from "react";
+import { Fragment, Suspense, useCallback, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { useShallow } from "zustand/shallow";
 import { Tooltip } from "@/components/motion/tooltip";
@@ -15,6 +15,7 @@ import { SharedTabLinkHotkey } from "@/features/shell/table-tabs/shared-tab-link
 import { SplitGroupTab } from "@/features/shell/table-tabs/split-group-tab";
 import { SplitGroupsMenu } from "@/features/shell/table-tabs/split-groups-menu";
 import { useTabClose } from "@/features/shell/table-tabs/use-tab-close";
+import { lazy } from "@/lib/lazy";
 
 const SharedTabDialog = lazy(() =>
   import("@/features/shell/table-tabs/shared-tab-dialog").then((m) => ({

@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { SquareFunctionIcon } from "lucide-react";
-import { lazy, Suspense, useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { CopyAsMenu } from "@/components/copy-as-menu";
 import { ObjectTimesMenuFooter } from "@/components/object-times-menu-footer";
 import { ToolsMenu } from "@/components/tools-menu";
@@ -15,6 +15,7 @@ import {
 import { SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
 import { useCompileObject } from "@/features/functions/use-compile-object";
+import { lazy } from "@/lib/lazy";
 
 const CopyToSchemaDialog = lazy(() =>
   import("@/features/schema-copy/copy-to-schema-dialog").then((m) => ({

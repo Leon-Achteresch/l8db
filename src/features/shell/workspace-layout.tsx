@@ -8,7 +8,7 @@ import {
 import { DragDropProvider, PointerSensor } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
 import { useNavigate } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useRef, useSyncExternalStore } from "react";
+import { Suspense, useEffect, useRef, useSyncExternalStore } from "react";
 import { ChangeSurface } from "@/components/motion/change-surface";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { DeferredOutlet } from "@/features/shell/deferred-outlet";
@@ -23,6 +23,7 @@ import { useDebounced } from "@/lib/hooks/use-debounced";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { useRouterSelect } from "@/lib/hooks/use-router-select";
 import { useWriteModeExpiry } from "@/lib/hooks/use-write-mode-expiry";
+import { lazy } from "@/lib/lazy";
 import { usePaneSourceKey } from "@/lib/master-detail";
 import { useSettingsStore } from "@/lib/settings";
 import {
@@ -48,8 +49,9 @@ import { useActiveWorkspaceTab } from "@/lib/use-active-workspace-tab";
 import { useTabContentFocus } from "@/lib/use-tab-content-focus";
 import { popoutTabKey } from "@/lib/window-role";
 
-const SplitWorkspace = lazy(() =>
-  import("./split-workspace").then(({ SplitWorkspace }) => ({ default: SplitWorkspace })),
+const SplitWorkspace = lazy(
+  () => import("./split-workspace").then(({ SplitWorkspace }) => ({ default: SplitWorkspace })),
+  <WorkspacePendingView label="Geteilte Ansicht" />,
 );
 
 const FkDrawerStack = lazy(() =>
@@ -299,9 +301,7 @@ export function WorkspaceLayout() {
             className="absolute inset-0 flex flex-col overflow-hidden"
           >
             {splitActive ? (
-              <Suspense fallback={<WorkspacePendingView label="Geteilte Ansicht" />}>
-                <SplitWorkspace />
-              </Suspense>
+              <SplitWorkspace />
             ) : poppedOut && activeTab ? (
               <PoppedOutTabView tab={activeTab} />
             ) : (

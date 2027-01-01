@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { BracesIcon } from "lucide-react";
-import { lazy, Suspense, useCallback, useMemo, useState } from "react";
+import { Suspense, useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { NewBadge } from "@/components/new-badge";
 import { SidebarSearchInput } from "@/components/sidebar-search-input";
@@ -20,6 +20,7 @@ import { Toggle } from "@/components/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCompileObject } from "@/features/functions/use-compile-object";
 import { useInSidebarTree } from "@/features/sidebar/sidebar-tree-context";
+import { lazy } from "@/lib/lazy";
 
 const CopyToSchemaDialog = lazy(() =>
   import("@/features/schema-copy/copy-to-schema-dialog").then((m) => ({

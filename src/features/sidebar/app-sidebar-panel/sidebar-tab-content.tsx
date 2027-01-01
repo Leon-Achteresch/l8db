@@ -1,6 +1,7 @@
-import { lazy, Suspense, useContext } from "react";
+import { Suspense, useContext } from "react";
 import { SidebarTreeContext } from "@/features/sidebar/sidebar-tree-context";
 import { useActiveCapabilities } from "@/lib/db-selection";
+import { lazy } from "@/lib/lazy";
 import { SidebarEntityList } from "./sidebar-entity-list";
 import type { SidebarTabValue } from "./sidebar-tab";
 import type { SidebarObjectQueries } from "./use-sidebar-object-queries";
