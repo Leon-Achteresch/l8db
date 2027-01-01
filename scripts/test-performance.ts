@@ -62,6 +62,7 @@ const SUITES = {
     "tests/perf-ai-context-map.test.ts",
     "tests/perf-ai-spend.test.ts",
     "tests/perf-shortcut-hints.test.ts",
+    "tests/perf-app-menu.test.ts",
     "tests/perf-row-insert-script.test.ts",
     "tests/perf-virtual-item-measurement.test.ts",
     "tests/observe-virtual-scroll-rect.test.ts",

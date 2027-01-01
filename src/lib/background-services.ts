@@ -1,3 +1,4 @@
+import { initAppMenu } from "@/lib/app-menu";
 import { appRouter } from "@/lib/app-router";
 import { initAiActivity } from "@/lib/automation/ai-activity";
 import { initAutomationSync } from "@/lib/automation/sync";
@@ -19,6 +20,7 @@ export function startBackgroundServices(main: boolean) {
     initProblemReports,
     startUserIdle,
     startResponsivenessMetrics,
+    initAppMenu,
   ];
   if (main) services.push(initMcpOpen, startProcessMetrics);
   services.push(() => initCliPathCheck(main && !import.meta.env.DEV));

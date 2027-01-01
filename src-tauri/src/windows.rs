@@ -215,13 +215,13 @@ pub fn connection_url(id: &str) -> String {
     format!("/?connection={encoded}")
 }
 
-fn focus<R: Runtime>(window: &WebviewWindow<R>) {
+pub fn focus<R: Runtime>(window: &WebviewWindow<R>) {
     let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();
 }
 
-fn focused_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
+pub fn focused_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
     app.webview_windows()
         .into_values()
         .find(|window| window.is_focused().unwrap_or(false))
@@ -508,7 +508,10 @@ pub fn connection_in_other_window(
 #[tauri::command]
 pub fn set_dock_recents(app: AppHandle, recents: Vec<DockEntry>) {
     #[cfg(target_os = "macos")]
-    let _ = app.run_on_main_thread(move || dock::rebuild(&recents));
+    let _ = app.run_on_main_thread(move || {
+        dock::rebuild(&recents);
+        crate::app_menu::set_recents(&dock::recent_items(&recents));
+    });
     #[cfg(windows)]
     let _ = app.run_on_main_thread(move || jump_list::rebuild(&recents));
     #[cfg(not(any(target_os = "macos", windows)))]
@@ -610,6 +613,15 @@ mod dock {
         }
     }
 
+    pub fn recent_items(recents: &[DockEntry]) -> Vec<MenuItem> {
+        let title = (!recents.is_empty()).then(|| MenuItem::new(RECENTS_TITLE, false, None));
+        let entries = recents.iter().map(|entry| {
+            let id = format!("{DOCK_CONNECTION_PREFIX}{}", entry.id);
+            MenuItem::with_id(id, entry.name.replace('&', "&&"), true, None)
+        });
+        title.into_iter().chain(entries).collect()
+    }
+
     pub fn rebuild(recents: &[DockEntry]) {
         let menu = Menu::new();
         for (id, label) in QUICK_ACTIONS {
@@ -617,14 +629,8 @@ mod dock {
         }
         if !recents.is_empty() {
             let _ = menu.append(&PredefinedMenuItem::separator());
-            let _ = menu.append(&MenuItem::new(RECENTS_TITLE, false, None));
-            for entry in recents {
-                let _ = menu.append(&MenuItem::with_id(
-                    format!("{DOCK_CONNECTION_PREFIX}{}", entry.id),
-                    entry.name.replace('&', "&&"),
-                    true,
-                    None,
-                ));
+            for item in recent_items(recents) {
+                let _ = menu.append(&item);
             }
         }
         MENU.set(Some(menu));
