@@ -2,7 +2,7 @@ use std::cell::{Cell, RefCell};
 
 use gtk::cairo::{Context, Format, ImageSurface, Surface};
 use gtk::glib::{Propagation, SignalHandlerId};
-use gtk::prelude::{ObjectExt, WidgetExt};
+use gtk::prelude::{ContainerExt, GtkWindowExt, ObjectExt, WidgetExt};
 use tauri::webview::Color;
 use tauri::{Runtime, WebviewWindow};
 use webkit2gtk::{SnapshotOptions, SnapshotRegion, WebViewExt};
@@ -14,6 +14,7 @@ const PIXEL: usize = 4;
 thread_local! {
     static COVER: RefCell<Option<(gtk::Box, SignalHandlerId)>> = const { RefCell::new(None) };
     static PAGE_COLOR: Cell<Option<Color>> = const { Cell::new(None) };
+    static OFFSCREEN: RefCell<Option<gtk::OffscreenWindow>> = const { RefCell::new(None) };
 }
 
 fn surface(picture: Picture) -> Option<(ImageSurface, i32, i32)> {
@@ -72,6 +73,20 @@ pub fn uncover<R: Runtime>(window: &WebviewWindow<R>) {
     if let Err(error) = window.set_background_color(Some(color)) {
         log::warn!("window color not set after the startup picture: {error}");
     }
+}
+
+pub fn conceal<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+    let area = window.default_vbox()?;
+    window.with_webview(move |platform| {
+        let webview = platform.inner();
+        let offscreen = gtk::OffscreenWindow::new();
+        offscreen.set_default_size(webview.allocated_width(), webview.allocated_height());
+        area.remove(&webview);
+        offscreen.add(&webview);
+        offscreen.show_all();
+        OFFSCREEN.set(Some(offscreen));
+    })?;
+    window.hide()
 }
 
 fn to_png(source: &Surface, width: i32, height: i32) -> Result<Vec<u8>, String> {

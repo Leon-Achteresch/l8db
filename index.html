@@ -32,7 +32,8 @@
         background: none;
       }
       html[data-startup-wait] body {
-        visibility: hidden;
+        background: none;
+        opacity: 0;
       }
       #startup-view {
         position: fixed;
@@ -85,13 +86,8 @@
         if (sessionStorage.getItem("l8db.started")) delete window.__L8DB_STARTUP__;
         sessionStorage.setItem("l8db.started", "1");
         if (!window.__L8DB_STARTUP__?.covered) return;
-        document.documentElement.setAttribute("data-startup-wait", "");
-        const fonts = window.__L8DB_STARTUP__.view?.match(/data-startup-fonts="([^"]+)"/);
-        for (const href of fonts?.[1].split(" ") ?? []) {
-          const link = document.createElement("link");
-          Object.assign(link, { rel: "preload", as: "font", crossOrigin: "", href });
-          document.head.append(link);
-        }
+        if (window.__L8DB_STARTUP__.through)
+          document.documentElement.setAttribute("data-startup-wait", "");
         window.__L8DB_PRESS__ = null;
         const types = ["mousedown", "mouseup", "click"];
         const hold = (event) => {
@@ -177,8 +173,8 @@
         if (startup.dark !== null && startup.dark !== dark) {
           startup.covered = false;
           delete window.__L8DB_PRESS__;
-        } else if (startup.view) window.__L8DB_COVER__(startup.view);
-        document.documentElement.removeAttribute("data-startup-wait");
+          document.documentElement.removeAttribute("data-startup-wait");
+        }
       })();
     </script>
     <script type="module" src="/src/main.tsx"></script>

@@ -21,8 +21,8 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetClassNameW, GetClientRect, GetWindowLongPtrW, SetWindowLongPtrW,
     SetWindowsHookExW, ShowWindow, UnhookWindowsHookEx, CBT_CREATEWNDW, GWL_EXSTYLE,
-    HCBT_CREATEWND, HHOOK, SW_HIDE, SW_SHOWNA, WH_CBT, WM_ERASEBKGND, WS_EX_APPWINDOW,
-    WS_EX_TOOLWINDOW,
+    HCBT_CREATEWND, HHOOK, SW_HIDE, SW_SHOWMAXIMIZED, SW_SHOWNA, WH_CBT, WM_ERASEBKGND,
+    WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 use windows_core::BOOL;
 
@@ -35,6 +35,7 @@ thread_local! {
     static COVER: RefCell<Option<Picture>> = const { RefCell::new(None) };
     static COVERED: RefCell<Option<HWND>> = const { RefCell::new(None) };
     static PAGE_COLOR: Cell<Option<Color>> = const { Cell::new(None) };
+    static MAXIMIZE: Cell<bool> = const { Cell::new(false) };
 }
 
 fn draw(picture: &Picture, context: HDC) {
@@ -139,6 +140,9 @@ unsafe extern "system" fn created(code: i32, wparam: WPARAM, lparam: LPARAM) -> 
                     .and_then(|created| created.lpcs.as_ref())
                     .map(|created| created.hwndParent);
                 if let Some(parent) = parent {
+                    if MAXIMIZE.take() {
+                        let _ = ShowWindow(parent, SW_SHOWMAXIMIZED);
+                    }
                     cover(parent);
                 }
             }
@@ -159,8 +163,12 @@ impl Drop for Hook {
     }
 }
 
-pub fn show_in_next_window(picture: Option<Picture>) -> Option<Hook> {
-    COVER.set(Some(picture?));
+pub fn show(picture: Option<Picture>) {
+    COVER.set(picture);
+}
+
+pub fn watch_next_window(maximize: bool) -> Option<Hook> {
+    MAXIMIZE.set(maximize);
     // SAFETY: the hook only watches the current thread and is removed when the guard drops
     unsafe { SetWindowsHookExW(WH_CBT, Some(created), None, GetCurrentThreadId()) }
         .map(Hook)

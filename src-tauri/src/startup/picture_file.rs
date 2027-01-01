@@ -56,7 +56,7 @@ fn decode(bytes: &[u8], key: &str) -> Option<Picture> {
 
 pub fn load(dir: &Path, key: String) -> Receiver<Option<Picture>> {
     let (sender, receiver) = sync_channel(1);
-    let path = dir.join(super::PICTURE_FILE);
+    let path = dir.join(super::VIEW_FILE);
     std::thread::spawn(move || {
         sender.send(
             std::fs::read(path)

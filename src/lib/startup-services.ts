@@ -1,6 +1,6 @@
 import { MotionGlobalConfig } from "motion/react";
 import { startupPainted } from "@/lib/db/windows";
-import { capturingStart, releaseHeldPress, STARTUP_VIEW_ID } from "@/lib/startup-view";
+import { capturingStart, releaseHeldPress } from "@/lib/startup-view";
 
 const MAX_HOLD_FRAMES = 60;
 const REVEAL_LIMIT_MS = 3000;
@@ -17,9 +17,11 @@ export function revealStartupView() {
   revealed = true;
   releaseHeldPress();
   delete window.__L8DB_PRESS__;
-  document.getElementById(STARTUP_VIEW_ID)?.remove();
+  document.documentElement.removeAttribute("data-startup-wait");
   MotionGlobalConfig.skipAnimations = false;
-  void startupPainted().catch(() => undefined);
+  const uncover = () => void startupPainted().catch(() => undefined);
+  if (window.__L8DB_STARTUP__?.through) requestAnimationFrame(() => requestAnimationFrame(uncover));
+  else uncover();
   announce();
 }
 
@@ -31,11 +33,15 @@ export function holdStartupView() {
 }
 
 export function revealWhenSettled() {
-  if (!window.__L8DB_STARTUP__) return;
-  let framesLeft = window.__L8DB_STARTUP__.covered ? MAX_HOLD_FRAMES : 0;
+  const startup = window.__L8DB_STARTUP__;
+  if (!startup) return;
+  let framesLeft = startup.covered ? MAX_HOLD_FRAMES : 0;
+  const busy = () =>
+    document.querySelector('#root [aria-busy="true"]') !== null ||
+    (startup.through && document.fonts.status === "loading");
   const settle = () =>
     requestAnimationFrame(() => {
-      if (framesLeft-- > 0 && document.querySelector('#root [aria-busy="true"]')) settle();
+      if (framesLeft-- > 0 && busy()) settle();
       else requestAnimationFrame(revealStartupView);
     });
   settle();

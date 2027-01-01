@@ -1,6 +1,6 @@
 export interface StartupBoot {
-  view: string | null;
   covered: boolean;
+  through: boolean;
   dark: boolean | null;
 }
 
@@ -16,8 +16,6 @@ declare global {
     __L8DB_COVER__?: (view: string) => void;
   }
 }
-
-export const STARTUP_VIEW_ID = "startup-view";
 
 const CAPTURE_KEY = "l8db.startup.capture";
 
@@ -92,10 +90,6 @@ export function serializeView(root: Element): string | null {
   const page = document.createElement("div");
   for (const { name, value } of document.documentElement.attributes) page.setAttribute(name, value);
   keepRendered(page, styled);
-  const fonts = performance
-    .getEntriesByType("resource")
-    .filter(({ name }) => /\.woff2$/.test(name));
-  page.setAttribute(`${MARK}-fonts`, fonts.map(({ name }) => new URL(name).pathname).join(" "));
   for (const child of root.children) {
     const copied = copy(child, false);
     if (copied) page.append(copied);

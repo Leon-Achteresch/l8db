@@ -32,22 +32,11 @@ mod picture_file;
 mod screens;
 
 const STATE_FILE: &str = "state.json";
-#[cfg(target_os = "macos")]
 const VIEW_FILE: &str = "window.png";
-#[cfg(not(target_os = "macos"))]
-const VIEW_FILE: &str = "view.json";
-#[cfg(not(target_os = "macos"))]
-const MAX_VIEW: usize = 3 * 1024 * 1024;
 const LIGHT: [u8; 3] = [250, 246, 240];
 const DARK: [u8; 3] = [13, 17, 21];
 #[cfg(not(target_os = "macos"))]
-const PICTURE_FILE: &str = "window.png";
-#[cfg(not(target_os = "macos"))]
 const PICTURE_LIMIT: Duration = Duration::from_secs(1);
-#[cfg(not(target_os = "macos"))]
-const SAVED_FILES: &[&str] = &[VIEW_FILE, PICTURE_FILE];
-#[cfg(target_os = "macos")]
-const SAVED_FILES: &[&str] = &[VIEW_FILE];
 const COVER_LIMIT: Duration = Duration::from_secs(4);
 const LEAVE_LIMIT: Duration = Duration::from_secs(3);
 const ORPHAN_LIMIT: Duration = Duration::from_secs(5);
@@ -137,8 +126,6 @@ pub struct Boot {
     version: String,
     remembered: Remembered,
     picture: Option<std::sync::mpsc::Receiver<Option<picture::Picture>>>,
-    #[cfg(not(target_os = "macos"))]
-    view: Option<String>,
 }
 
 pub struct Startup {
@@ -193,12 +180,8 @@ pub fn begin(config: &tauri::Config) -> Boot {
     let picture = saved
         .as_ref()
         .map(|(dir, key)| picture::load(dir, key.clone()));
-    #[cfg(not(target_os = "macos"))]
-    let view = saved.and_then(|(dir, key)| read_view(dir, &key));
     Boot {
         picture,
-        #[cfg(not(target_os = "macos"))]
-        view,
         dir,
         version,
         remembered,
@@ -319,7 +302,13 @@ pub fn build_main<R: Runtime>(
 ) -> tauri::Result<WebviewWindow<R>> {
     #[cfg(not(target_os = "macos"))]
     let first = script.is_some();
+    #[cfg(windows)]
+    let maximized = config.maximized && config.visible;
     let mut builder = WebviewWindowBuilder::from_config(app, config)?;
+    #[cfg(windows)]
+    if maximized {
+        builder = builder.visible(false);
+    }
     if let Some(script) = script {
         builder = builder.initialization_script(script);
     }
@@ -335,16 +324,24 @@ pub fn build_main<R: Runtime>(
             builder = builder.background_color(color);
         }
     }
+    #[cfg(windows)]
+    let hook = picture::watch_next_window(maximized);
     let window = builder.build()?;
     #[cfg(windows)]
-    if !config.visible {
-        screens::settle(&window, remembered_window(app).unwrap_or_default())?;
+    {
+        drop(hook);
+        if maximized {
+            window.show()?;
+        } else if !config.visible {
+            screens::settle(&window, remembered_window(app).unwrap_or_default())?;
+        }
     }
     Ok(window)
 }
 
-fn boot_script(view: Option<&str>, covered: bool, dark: Option<bool>) -> String {
-    let boot = serde_json::json!({ "view": view, "covered": covered, "dark": dark });
+fn boot_script(covered: bool, dark: Option<bool>) -> String {
+    let through = covered && cfg!(not(target_os = "macos"));
+    let boot = serde_json::json!({ "covered": covered, "through": through, "dark": dark });
     format!("window.__L8DB_STARTUP__={boot};")
 }
 
@@ -362,16 +359,11 @@ pub fn open_window(app: &AppHandle, boot: Boot) -> tauri::Result<()> {
         .flatten()
         .filter(|_| !config.fullscreen);
     let drawn_for = state.follows_system.then_some(state.dark);
-    #[cfg(target_os = "macos")]
-    let script = boot_script(None, picture.is_some(), drawn_for);
-    #[cfg(not(target_os = "macos"))]
-    let script = boot_script(boot.view.as_deref(), boot.view.is_some(), drawn_for);
+    let script = boot_script(picture.is_some(), drawn_for);
 
     #[cfg(windows)]
-    let hook = picture::show_in_next_window(picture);
+    picture::show(picture);
     let window = build_main(app, &config, Some(script))?;
-    #[cfg(windows)]
-    drop(hook);
     let dark = matches!(window.theme(), Ok(Theme::Dark));
     #[cfg(not(windows))]
     window.set_background_color(Some(state.page_color(dark)))?;
@@ -589,11 +581,7 @@ pub fn startup_close(window: WebviewWindow, blocked: bool, force: bool) -> Closi
     #[cfg(not(target_os = "macos"))]
     {
         desktop::closing();
-        #[cfg(windows)]
-        let hidden = picture::conceal(&window).or_else(|_| window.hide());
-        #[cfg(not(windows))]
-        let hidden = window.hide();
-        if let Err(error) = hidden {
+        if let Err(error) = picture::conceal(&window).or_else(|_| window.hide()) {
             log::warn!("main window not hidden before closing: {error}");
         }
     }
@@ -626,51 +614,18 @@ fn hide(window: &WebviewWindow) {
 }
 
 #[cfg(not(target_os = "macos"))]
-#[derive(Serialize, Deserialize)]
-struct SavedView {
-    key: String,
-    html: String,
-}
-
-#[cfg(not(target_os = "macos"))]
-fn read_view(dir: &Path, key: &str) -> Option<String> {
-    let bytes = std::fs::read(dir.join(VIEW_FILE)).ok()?;
-    let saved: SavedView = serde_json::from_slice(&bytes).ok()?;
-    (saved.key == key).then_some(saved.html)
-}
-
-#[cfg(not(target_os = "macos"))]
 async fn save_view(
     window: &WebviewWindow,
     dir: PathBuf,
     key: String,
-    html: String,
+    _html: String,
 ) -> Result<(), String> {
-    if html.len() > MAX_VIEW {
-        return Ok(());
-    }
-    save_picture(window, dir.clone(), &key).await;
-    let bytes = serde_json::to_vec(&SavedView { key, html }).map_err(|error| error.to_string())?;
+    let taken = tokio::time::timeout(PICTURE_LIMIT, picture::take(window, &key));
+    let bytes = taken.await.map_err(|error| error.to_string())??;
     tauri::async_runtime::spawn_blocking(move || write_private(&dir, VIEW_FILE, &bytes))
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| error.to_string())
-}
-
-#[cfg(not(target_os = "macos"))]
-async fn save_picture(window: &WebviewWindow, dir: PathBuf, key: &str) {
-    let saved = match tokio::time::timeout(PICTURE_LIMIT, picture::take(window, key)).await {
-        Ok(Ok(bytes)) => tauri::async_runtime::spawn_blocking(move || {
-            write_private(&dir, PICTURE_FILE, &bytes).map_err(|error| error.to_string())
-        })
-        .await
-        .unwrap_or_else(|error| Err(error.to_string())),
-        Ok(Err(error)) => Err(error),
-        Err(_) => Err("no picture in time".to_string()),
-    };
-    if let Err(error) = saved {
-        log::warn!("startup picture not saved: {error}");
-    }
 }
 
 #[cfg(target_os = "macos")]
@@ -698,16 +653,6 @@ async fn save_view(
         .map_err(|error| error.to_string())?
 }
 
-fn forget_views(dir: &Path) -> std::io::Result<()> {
-    SAVED_FILES
-        .iter()
-        .map(|name| match std::fs::remove_file(dir.join(name)) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
-            _ => Ok(()),
-        })
-        .collect()
-}
-
 #[tauri::command]
 pub async fn startup_remember(
     window: WebviewWindow,
@@ -731,7 +676,10 @@ pub async fn startup_remember(
         let Some(dir) = dir.filter(|_| forget) else {
             return Ok(());
         };
-        forget_views(&dir).map_err(|error| error.to_string())
+        match std::fs::remove_file(dir.join(VIEW_FILE)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+            _ => Ok(()),
+        }
     })
     .await
     .map_err(|error| error.to_string())?
@@ -893,23 +841,23 @@ mod tests {
     }
 
     #[test]
-    fn boot_script_quotes_saved_markup() {
-        let boot = |view, covered, dark| {
-            let script = boot_script(view, covered, dark);
+    fn boot_script_tells_the_page_what_covers_it() {
+        let boot = |covered, dark| {
+            let script = boot_script(covered, dark);
             let value = script
                 .strip_prefix("window.__L8DB_STARTUP__=")
                 .and_then(|script| script.strip_suffix(';'))
                 .unwrap();
             serde_json::from_str::<serde_json::Value>(value).unwrap()
         };
-        let view = "<b class=\"x\">\n</b>";
+        let through = cfg!(not(target_os = "macos"));
         assert_eq!(
-            boot(Some(view), true, Some(true)),
-            serde_json::json!({ "view": view, "covered": true, "dark": true })
+            boot(true, Some(true)),
+            serde_json::json!({ "covered": true, "through": through, "dark": true })
         );
         assert_eq!(
-            boot(None, false, None),
-            serde_json::json!({ "view": null, "covered": false, "dark": null })
+            boot(false, None),
+            serde_json::json!({ "covered": false, "through": false, "dark": null })
         );
     }
 }
