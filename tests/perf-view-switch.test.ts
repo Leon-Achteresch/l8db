@@ -52,6 +52,10 @@ async function openApp(): Promise<{ page: Page; errors: string[]; close: () => P
     }
     internals.invoke = async (command, args) => {
       if (command === "load_secret" && /^(perf|second)$/.test(String(args?.account))) return "pw";
+      if (command === "test_connection_string")
+        await new Promise((done) =>
+          setTimeout(done, (window as unknown as { __testDelay?: number }).__testDelay ?? 0),
+        );
       const result = await invoke(command, args);
       if (JSON.stringify(args ?? {}).includes("second_db"))
         return JSON.parse(
@@ -255,6 +259,52 @@ test.skipIf(!enabled)(
       };
       onlyFrom(first, "second", "other_0");
       onlyFrom(back, "perf", "table_0");
+      expect(app.errors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  },
+  60_000,
+);
+
+test.skipIf(!enabled)(
+  "beim Verbindungswechsel getippter Text bleibt im Abfrage-Tab erhalten",
+  async () => {
+    const app = await openApp();
+    try {
+      const { page } = app;
+      const pick = async (name: string) => {
+        await page.locator('[data-slot="sidebar"] button').first().click();
+        await page.getByText("Verbindungen verwalten").waitFor();
+        await page.getByText(name, { exact: true }).last().click();
+      };
+      const lines = page.locator(".monaco-editor .view-lines");
+      await page.locator('nav[aria-label="Bereiche"] a[aria-label="SQL-Arbeitsplatz"]').click();
+      await lines.click();
+      await page.evaluate(() => {
+        const state = window as unknown as { __testDelay: number; __typed: string };
+        state.__testDelay = 900;
+        new MutationObserver(() => {
+          const text = document.querySelector(".monaco-editor .view-lines")?.textContent;
+          if (text) state.__typed = text;
+        }).observe(document.body, { childList: true, subtree: true, characterData: true });
+      });
+      await pick("second");
+      await lines.click();
+      const heading = page.locator('main h1:text-is("second")');
+      for (let index = 0; index < 60 && !(await heading.isVisible()); index++)
+        await page.keyboard.type(String(index % 10), { delay: 25 });
+      await heading.waitFor();
+      const typed = await page.evaluate(() => (window as unknown as { __typed: string }).__typed);
+      expect(typed.length).toBeGreaterThan(5);
+      await pick("perf");
+      await page.locator('main h1:text-is("perf")').waitFor();
+      await page
+        .locator('header[data-focus-region="tabs"] [data-tab-key^="query:"] [role="tab"]')
+        .click();
+      await lines.waitFor();
+      await page.waitForTimeout(300);
+      expect(await lines.textContent()).toBe(typed);
       expect(app.errors).toEqual([]);
     } finally {
       await app.close();
