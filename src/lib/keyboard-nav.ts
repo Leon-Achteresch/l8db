@@ -165,9 +165,18 @@ export function tabListKeyDown(event: KeyboardEvent<HTMLElement>): void {
 const OVERLAY =
   '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]';
 
+let lastOutside: HTMLElement | null = null;
+
+export function focusOrigin(): HTMLElement | null {
+  const active = document.activeElement;
+  const passing = '[role="menu"], [data-state="closed"]';
+  if (active instanceof HTMLElement && active !== document.body && !active.closest(passing))
+    return active;
+  return lastOutside;
+}
+
 export function installFocusRescue(): () => void {
   let frame = 0;
-  let lastOutside: HTMLElement | null = null;
   const onFocusIn = (event: FocusEvent) => {
     if (event.target instanceof HTMLElement && !event.target.closest(OVERLAY))
       lastOutside = event.target;
