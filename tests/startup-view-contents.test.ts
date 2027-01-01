@@ -110,6 +110,9 @@ for (const file of [...new Glob("**/*.tsx").scanSync(SRC)].sort()) {
 
 const MARKED: Record<string, string[]> = {
   "components/attention-dot.tsx": ["off"],
+  "components/seasonal/holiday-accessory.tsx": ["off"],
+  "components/seasonal/string-lights.tsx": ["off"],
+  "components/seasonal/witch-hat.tsx": ["off"],
   "features/home/atlas/continue-rail.tsx": [""],
   "features/home/atlas/home-atlas.tsx": ["", ""],
   "features/home/atlas/trail-list.tsx": ["off"],

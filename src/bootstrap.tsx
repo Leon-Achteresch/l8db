@@ -29,7 +29,7 @@ import { loadProviders } from "@/lib/providers";
 import { createAppQueryClient } from "@/lib/query-client";
 import { resolveSettingsTab, useSettingsViewState } from "@/lib/settings-view-state";
 import { activateConnectionWithToast, restoreSshTunnel } from "@/lib/ssh";
-import { holdStartupView, revealWhenSettled } from "@/lib/startup-services";
+import { holdStartupView, revealWhenSettled, startRevealed } from "@/lib/startup-services";
 import { capturingStart } from "@/lib/startup-view";
 import { initTeam } from "@/lib/team/sync";
 import {
@@ -166,21 +166,23 @@ Promise.all([
     const disposeWindowSwitch = initWindowSwitch();
     if (import.meta.hot) import.meta.hot.dispose(disposeWindowSwitch);
     if (startupReady && windowConnectionId) void activateConnectionWithToast(windowConnectionId);
-    afterFirstPaint(() =>
-      whenIdle(() => {
-        if (isMainWindow)
-          void import("@/lib/startup-memory")
-            .then(({ forgetStart }) => forgetStart())
+    void startRevealed.then(() =>
+      afterFirstPaint(() =>
+        whenIdle(() => {
+          if (isMainWindow)
+            void import("@/lib/startup-memory")
+              .then(({ forgetStart }) => forgetStart())
+              .catch(() => undefined);
+          void initConnectionSecrets().catch(() => undefined);
+          if (!startupReady) return;
+          void import("@/lib/background-services")
+            .then(({ startBackgroundServices }) => startBackgroundServices(isMainWindow))
             .catch(() => undefined);
-        void initConnectionSecrets().catch(() => undefined);
-        if (!startupReady) return;
-        void import("@/lib/background-services")
-          .then(({ startBackgroundServices }) => startBackgroundServices(isMainWindow))
-          .catch(() => undefined);
-        void extensionHost
-          .start()
-          .catch((error) => extensionHost.manager.log("host", "error", String(error)));
-      }),
+          void extensionHost
+            .start()
+            .catch((error) => extensionHost.manager.log("host", "error", String(error)));
+        }),
+      ),
     );
     if (startupReady && !import.meta.env.DEV && isMainWindow) scheduleAutoUpdater();
   });

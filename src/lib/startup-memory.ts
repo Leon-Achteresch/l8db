@@ -64,9 +64,9 @@ function quiet(root: Element): Promise<void> {
 
 async function saveStart(root: Element) {
   await quiet(root);
-  const html = document.querySelector('[role="dialog"],[role="alertdialog"]')
-    ? null
-    : serializeView(root);
+  const unfit =
+    (IS_MAC && document.hidden) || document.querySelector('[role="dialog"],[role="alertdialog"]');
+  const html = unfit ? null : serializeView(root);
   if (html && IS_MAC) window.__L8DB_COVER__?.(html);
   await startupRemember(startupState(html ? crypto.randomUUID() : ""), html);
 }

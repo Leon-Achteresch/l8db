@@ -35,7 +35,9 @@ export function revealWhenSettled() {
   let framesLeft = window.__L8DB_STARTUP__.covered ? MAX_HOLD_FRAMES : 0;
   const settle = () =>
     requestAnimationFrame(() => {
-      if (framesLeft-- > 0 && document.querySelector('#root [aria-busy="true"]')) settle();
+      const unfinished =
+        document.fonts.status === "loading" || document.querySelector('#root [aria-busy="true"]');
+      if (framesLeft-- > 0 && unfinished) settle();
       else requestAnimationFrame(revealStartupView);
     });
   settle();
