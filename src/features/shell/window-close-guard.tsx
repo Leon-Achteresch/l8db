@@ -18,6 +18,7 @@ import { useConnectionsStore } from "@/lib/connections";
 import { type Closing, startupClose } from "@/lib/db/windows";
 import { saveQueryTabFile } from "@/lib/hooks/use-query-file";
 import { appear } from "@/lib/motion-presets";
+import { IS_MAC } from "@/lib/platform";
 import { releaseTemporaryConnections } from "@/lib/ssh";
 import { commitStagedTable, isUserCancel, useStagedEdits } from "@/lib/staged-edits";
 import { capturingStart, restartForCapture } from "@/lib/startup-view";
@@ -35,7 +36,11 @@ let lastWindow = popoutTabKey === null;
 
 async function isLastWindow() {
   const windows = await getAllWindows();
-  const shown = await Promise.all(windows.map((entry) => entry.isVisible()));
+  const shown = await Promise.all(
+    windows.map(
+      async (entry) => (await entry.isVisible()) && (IS_MAC || (await entry.isEnabled())),
+    ),
+  );
   return shown.filter(Boolean).length <= 1;
 }
 

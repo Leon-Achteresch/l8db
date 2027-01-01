@@ -7,8 +7,8 @@ use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
 use windows::Win32::Graphics::Gdi::{
-    RedrawWindow, SetDIBitsToDevice, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HDC,
-    RDW_ERASE, RDW_ERASENOW, RDW_INVALIDATE,
+    GdiFlush, RedrawWindow, SetDIBitsToDevice, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+    DIB_RGB_COLORS, HDC, RDW_ERASE, RDW_ERASENOW, RDW_INVALIDATE,
 };
 use windows::Win32::System::Com::{IStream, STATFLAG_NONAME, STREAM_SEEK_SET};
 use windows::Win32::System::Threading::GetCurrentThreadId;
@@ -125,12 +125,7 @@ fn watch(window: HWND) {
 }
 
 fn present(window: HWND) {
-    if CLOAK.take() {
-        if let Err(error) = cloak(window, false) {
-            log::error!("main window not shown: {error}");
-        }
-    }
-    // SAFETY: the window is alive while its first child is created
+    // SAFETY: the window is alive while its first child is created; GdiFlush only affects this thread
     unsafe {
         let _ = RedrawWindow(
             Some(window),
@@ -138,6 +133,12 @@ fn present(window: HWND) {
             None,
             RDW_INVALIDATE | RDW_ERASE | RDW_ERASENOW,
         );
+        let _ = GdiFlush();
+    }
+    if CLOAK.take() {
+        if let Err(error) = cloak(window, false) {
+            log::error!("main window not shown: {error}");
+        }
     }
 }
 
@@ -191,6 +192,7 @@ pub fn uncover<R: Runtime>(_window: &WebviewWindow<R>) {
 }
 
 pub fn conceal<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+    window.set_enabled(false)?;
     let window = window.hwnd()?;
     cloak(window, true).map_err(std::io::Error::from)?;
     // SAFETY: the handle belongs to this live window on the main thread

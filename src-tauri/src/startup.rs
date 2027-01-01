@@ -12,6 +12,8 @@ use tauri::{
     AppHandle, Manager, RunEvent, Runtime, State, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 
+#[cfg(target_os = "macos")]
+use crate::windows::answer_quit;
 use crate::windows::{focus, MAIN_LABEL};
 
 #[cfg(not(target_os = "macos"))]
@@ -40,6 +42,8 @@ const LIGHT: [u8; 3] = [250, 246, 240];
 const DARK: [u8; 3] = [13, 17, 21];
 #[cfg(not(target_os = "macos"))]
 const PICTURE_LIMIT: Duration = Duration::from_secs(1);
+const PICTURE_WAIT: Duration =
+    Duration::from_millis(if cfg!(target_os = "macos") { 60 } else { 150 });
 const COVER_LIMIT: Duration = Duration::from_secs(4);
 const LEAVE_LIMIT: Duration = Duration::from_secs(3);
 const ORPHAN_LIMIT: Duration = Duration::from_secs(5);
@@ -272,7 +276,10 @@ pub fn main_config<R: Runtime>(app: &AppHandle<R>) -> WindowConfig {
     let places: Vec<_> = screens.iter().map(|(screen, _)| *screen).collect();
     if let Some(place) = geometry.place.and_then(|place| reachable(place, &places)) {
         #[cfg(windows)]
-        placement::apply(&mut config, place, &screens);
+        {
+            placement::apply(&mut config, place, &screens);
+            remember_target(app, place, geometry.maximized);
+        }
         #[cfg(not(windows))]
         {
             config.center = false;
@@ -283,6 +290,18 @@ pub fn main_config<R: Runtime>(app: &AppHandle<R>) -> WindowConfig {
         }
     }
     config
+}
+
+#[cfg(windows)]
+fn remember_target<R: Runtime>(app: &AppHandle<R>, place: Place, maximized: bool) {
+    if let Some(startup) = app.try_state::<Startup>() {
+        if let Ok(mut remembered) = startup.remembered.lock() {
+            remembered.window = Some(Geometry {
+                place: Some(place),
+                maximized,
+            });
+        }
+    }
 }
 
 fn remembered_window<R: Runtime>(app: &AppHandle<R>) -> Option<Geometry> {
@@ -345,16 +364,22 @@ pub fn open_window(app: &AppHandle, boot: Boot) -> tauri::Result<()> {
     let dark = desktop::system_is_dark().unwrap_or(state.dark);
     let picture = boot
         .picture
-        .and_then(|receiver| receiver.recv_timeout(Duration::from_millis(60)).ok())
+        .and_then(|receiver| receiver.recv_timeout(PICTURE_WAIT).ok())
         .flatten()
         .filter(|_| state.suits(dark));
     let drawn_for = state.follows_system.then_some(state.dark);
     let script = boot_script(picture.is_some(), drawn_for);
 
     #[cfg(target_os = "macos")]
-    if let Some(picture) = picture {
-        picture::show_in_next_window(picture);
-    }
+    picture::prepare_next_window(
+        config.x.zip(config.y).map(|(x, y)| Place {
+            x,
+            y,
+            width: config.width,
+            height: config.height,
+        }),
+        picture,
+    );
     #[cfg(windows)]
     picture::show(picture);
     let window = build_main(app, &config, Some(script))?;
@@ -496,6 +521,8 @@ pub fn on_run_event(app: &AppHandle, event: &RunEvent) {
             desktop::relaunch(app);
         }
         #[cfg(target_os = "macos")]
+        RunEvent::ExitRequested { .. } => answer_quit(true),
+        #[cfg(target_os = "macos")]
         RunEvent::Reopen {
             has_visible_windows,
             ..
@@ -545,6 +572,10 @@ pub fn startup_close(window: WebviewWindow, blocked: bool, force: bool) -> Closi
     if blocked {
         if !window.is_visible().unwrap_or(true) {
             focus(&window);
+        }
+        #[cfg(target_os = "macos")]
+        if let Err(error) = window.run_on_main_thread(|| answer_quit(false)) {
+            log::warn!("quit not answered: {error}");
         }
         return Closing::Stay;
     }

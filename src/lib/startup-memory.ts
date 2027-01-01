@@ -7,6 +7,7 @@ import { serializeView } from "@/lib/startup-view";
 const SETTLE_LIMIT_MS = 700;
 const QUIET_MS = 50;
 const SAVE_LIMIT_MS = 2000;
+const PAINT_LIMIT_MS = 500;
 const DAYS_AHEAD = 366;
 
 function pageColor(): [number, number, number] | null {
@@ -62,12 +63,25 @@ function quiet(root: Element): Promise<void> {
   });
 }
 
+function painted(): Promise<boolean> {
+  return new Promise((resolve) => {
+    setTimeout(() => resolve(false), PAINT_LIMIT_MS);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => setTimeout(() => resolve(true), QUIET_MS)),
+    );
+  });
+}
+
 async function saveStart(root: Element) {
   await quiet(root);
   const unfit =
     (IS_MAC && document.hidden) || document.querySelector('[role="dialog"],[role="alertdialog"]');
-  const html = unfit ? null : serializeView(root);
-  if (html) window.__L8DB_COVER__?.(html);
+  let html = unfit ? null : serializeView(root);
+  if (html) {
+    document.body.replaceChildren();
+    window.__L8DB_COVER__?.(html);
+    if (!IS_MAC && !(await painted())) html = null;
+  }
   await startupRemember(startupState(html ? crypto.randomUUID() : ""), html);
 }
 
