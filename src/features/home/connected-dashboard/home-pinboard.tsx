@@ -1,7 +1,8 @@
 import { Check } from "lucide-react";
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
 import { Button } from "@/components/ui/button";
 import { useHomeLayoutStore } from "@/lib/home-layout";
+import { lazy } from "@/lib/lazy";
 
 const HomeGrid = lazy(() => import("../home-grid").then(({ HomeGrid }) => ({ default: HomeGrid })));
 const HomeAddWidgetMenu = lazy(() =>

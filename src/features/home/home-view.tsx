@@ -1,7 +1,8 @@
 import { Navigate } from "@tanstack/react-router";
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
 import { providerFor } from "@/lib/connection-url";
 import { useActiveConnection } from "@/lib/connections";
+import { lazy } from "@/lib/lazy";
 import { ConnectedDashboard } from "./connected-dashboard";
 
 const StorageDashboard = lazy(() =>

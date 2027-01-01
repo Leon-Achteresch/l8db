@@ -1,7 +1,8 @@
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
-import { lazy, Suspense, useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { Button } from "@/components/ui/button";
+import { lazy } from "@/lib/lazy";
 import { scrollBehavior } from "@/lib/scroll-behavior";
 
 const AppwriteView = lazy(() =>

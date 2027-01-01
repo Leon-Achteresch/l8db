@@ -1,10 +1,11 @@
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
 import { AiIsland } from "@/features/ai/ai-island";
 import { AppNavRail } from "@/features/shell/app-nav-rail";
 import { EasyModeOutlet } from "@/features/shell/easy-mode-outlet";
 import { useAiAccess, useAiEnabled } from "@/lib/ai/access";
 import { useAiStore } from "@/lib/ai/store";
 import { useRouterSelect } from "@/lib/hooks/use-router-select";
+import { lazy } from "@/lib/lazy";
 import { useSettingsStore } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 import { popoutTabKey } from "@/lib/window-role";

@@ -1,10 +1,11 @@
-import { lazy, Suspense } from "react";
 import { filterIdentifier } from "@/lib/filter-bar-format";
+import { lazy } from "@/lib/lazy";
 import { cn } from "@/lib/utils";
 import type { FilterOrderBy } from "./use-filter-order-by";
 
-const SqlEditor = lazy(() =>
-  import("@/features/table/sql-editor").then((module) => ({ default: module.SqlEditor })),
+const SqlEditor = lazy(
+  () => import("@/features/table/sql-editor").then((module) => ({ default: module.SqlEditor })),
+  <div className="h-7" />,
 );
 
 export function FilterOrderByField({
@@ -37,21 +38,19 @@ export function FilterOrderByField({
       >
         ORDER BY
       </span>
-      <Suspense fallback={<div className="h-7 min-w-0 flex-1" />}>
-        <div className="min-w-0 flex-1">
-          <SqlEditor
-            singleLine
-            ariaLabel="ORDER BY"
-            value={order.text}
-            onChange={order.setText}
-            onSubmit={onSubmit}
-            onTab={(shift) => shift && (onBackTab?.() ?? false)}
-            columns={order.columns}
-            placeholder={order.columns[0] ? `${filterIdentifier(order.columns[0])} DESC` : "DESC"}
-            className="h-7 rounded-none border-0 bg-transparent py-0 shadow-none focus-within:after:ring-0 dark:bg-transparent"
-          />
-        </div>
-      </Suspense>
+      <div className="min-w-0 flex-1">
+        <SqlEditor
+          singleLine
+          ariaLabel="ORDER BY"
+          value={order.text}
+          onChange={order.setText}
+          onSubmit={onSubmit}
+          onTab={(shift) => shift && (onBackTab?.() ?? false)}
+          columns={order.columns}
+          placeholder={order.columns[0] ? `${filterIdentifier(order.columns[0])} DESC` : "DESC"}
+          className="h-7 rounded-none border-0 bg-transparent py-0 shadow-none focus-within:after:ring-0 dark:bg-transparent"
+        />
+      </div>
     </div>
   );
 }

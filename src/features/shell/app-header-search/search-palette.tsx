@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { Compass, Keyboard, Plug, Puzzle, Signpost, Sparkles, TextSearch } from "lucide-react";
-import { lazy, Suspense, startTransition, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, startTransition, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { type CommandItem, CommandPalette } from "@/components/motion/command-palette";
 import { NewBadge } from "@/components/new-badge";
@@ -13,6 +13,7 @@ import { useActiveConnection, useConnectionsStore } from "@/lib/connections";
 import { useActiveCapabilities } from "@/lib/db-selection";
 import { useExtensionHost } from "@/lib/extensions/react-context";
 import { formatHotkeyDisplay, useHotkeysStore } from "@/lib/hotkeys";
+import { lazy } from "@/lib/lazy";
 import { markNewFeatureSeen, useHasNewFeatures } from "@/lib/new-features";
 import { useNotebookStore } from "@/lib/notebook/store";
 import { usePaletteHistoryStore } from "@/lib/palette-history";

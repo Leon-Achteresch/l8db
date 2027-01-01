@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import {
   CHEATSHEET_COMMAND,
   dialogOpen,
@@ -8,6 +8,7 @@ import {
 import { onHotkeyAction } from "@/lib/hotkeys/actions";
 import { detectHotkeyPlatform } from "@/lib/hotkeys/display";
 import { resolveHotkey } from "@/lib/hotkeys/use-hotkeys-store";
+import { lazy } from "@/lib/lazy";
 
 const CheatsheetDialog = lazy(() =>
   import("./cheatsheet-dialog").then((module) => ({ default: module.CheatsheetDialog })),

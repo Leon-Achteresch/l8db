@@ -1,9 +1,10 @@
 import { createRootRoute } from "@tanstack/react-router";
 import { MotionConfig } from "motion/react";
 import { ThemeProvider } from "next-themes";
-import { lazy, Suspense, startTransition, useEffect, useState } from "react";
+import { Suspense, startTransition, useEffect, useState } from "react";
 import { WindowCloseGuard } from "@/features/shell/window-close-guard";
 import { WorkbenchHost } from "@/features/shell/workbench-host";
+import { lazy } from "@/lib/lazy";
 import { isMainWindow, popoutTabKey } from "@/lib/window-role";
 import "../index.css";
 

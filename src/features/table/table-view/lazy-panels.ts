@@ -1,4 +1,4 @@
-import { lazy } from "react";
+import { lazy } from "@/lib/lazy";
 
 export const ViewDefinitionPanel = lazy(() =>
   import("@/features/table/view-definition-panel").then((module) => ({

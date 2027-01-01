@@ -1,6 +1,7 @@
 import { CalendarIcon } from "lucide-react";
-import { type ComponentProps, lazy, Suspense, startTransition, useState } from "react";
+import { type ComponentProps, Suspense, startTransition, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { lazy } from "@/lib/lazy";
 import { cn } from "@/lib/utils";
 
 const DateFilterPanel = lazy(() =>
