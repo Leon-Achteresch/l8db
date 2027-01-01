@@ -9,7 +9,7 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::MainThreadMarker;
-use objc2_app_kit::{NSImage, NSWindow};
+use objc2_app_kit::{NSApplication, NSImage, NSWindow, NSWindowDidUpdateNotification};
 use objc2_core_foundation::{CFData, CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
     kCGColorSpaceDisplayP3, CGBitmapContextCreate, CGBitmapInfo, CGColorRenderingIntent,
@@ -18,6 +18,10 @@ use objc2_core_graphics::{
 use objc2_foundation::NSError;
 use objc2_quartz_core::{CALayer, CATransaction};
 use objc2_web_kit::{WKSnapshotConfiguration, WKWebView};
+use tauri::WebviewWindow;
+
+use super::fullscreen::with_window;
+use super::notice::once;
 
 const KEY: &str = "view";
 
@@ -38,7 +42,6 @@ pub struct Pixels {
 
 thread_local! {
     static COVER: RefCell<Option<Retained<CALayer>>> = const { RefCell::new(None) };
-    static WEBVIEW: RefCell<Option<Retained<WKWebView>>> = const { RefCell::new(None) };
 }
 
 fn color_space() -> Option<CFRetained<CGColorSpace>> {
@@ -118,8 +121,21 @@ pub fn load(dir: &Path, key: String) -> Receiver<Option<Picture>> {
     receiver
 }
 
+pub fn system_is_dark() -> bool {
+    MainThreadMarker::new().is_some_and(|mtm| {
+        let appearance = NSApplication::sharedApplication(mtm).effectiveAppearance();
+        appearance.name().to_string().contains("Dark")
+    })
+}
+
+fn host(window: &NSWindow) -> Option<Retained<CALayer>> {
+    let content = window.contentView()?;
+    content.setWantsLayer(true);
+    content.layer()
+}
+
 fn cover(window: &NSWindow, picture: &Picture) {
-    let Some(content) = window.contentView() else {
+    let (Some(content), Some(host)) = (window.contentView(), host(window)) else {
         return;
     };
     let scale = window.backingScaleFactor();
@@ -128,10 +144,6 @@ fn cover(window: &NSWindow, picture: &Picture) {
     if pixels(bounds.size.width) != picture.width || pixels(bounds.size.height) != picture.height {
         return;
     }
-    content.setWantsLayer(true);
-    let Some(host) = content.layer() else {
-        return;
-    };
     let layer = CALayer::new();
     let image: &AnyObject = picture.image.as_ref();
     // SAFETY: a CGImage is a valid object for the contents of a layer, which retains it
@@ -142,22 +154,21 @@ fn cover(window: &NSWindow, picture: &Picture) {
     layer.setZPosition(1000.0);
     host.addSublayer(&layer);
     COVER.set(Some(layer));
+    CATransaction::flush();
 }
 
-pub fn attach(window: &tauri::WebviewWindow, picture: Option<Picture>) {
-    let attached = window.with_webview(move |platform| {
-        // SAFETY: tauri hands out the live WKWebView and runs the closure on the main thread; retaining keeps it alive
-        let webview = unsafe { Retained::retain(platform.inner().cast::<WKWebView>()) };
-        // SAFETY: tauri hands out the live NSWindow of this webview
-        let window = unsafe { platform.ns_window().cast::<NSWindow>().as_ref() };
-        if let (Some(window), Some(picture)) = (window, &picture) {
-            cover(window, picture);
+pub fn show_in_next_window(picture: Picture) {
+    // SAFETY: the notification name is a constant string of AppKit
+    let shown = unsafe { NSWindowDidUpdateNotification };
+    once(shown, None, move |window| cover(window, &picture));
+}
+
+pub fn attach(window: &WebviewWindow) {
+    with_window(window, |window| {
+        if let Some(host) = host(window) {
+            COVER.with_borrow(|layer| layer.iter().for_each(|layer| host.addSublayer(layer)));
         }
-        WEBVIEW.set(webview);
     });
-    if let Err(error) = attached {
-        log::warn!("startup picture not attached: {error}");
-    }
 }
 
 pub fn uncover() {
@@ -169,15 +180,12 @@ pub fn uncover() {
     }
 }
 
-pub fn conceal(hidden: bool) {
-    let window = WEBVIEW.with_borrow(|webview| webview.as_ref().and_then(|view| view.window()));
-    if let Some(window) = window {
+pub fn conceal(window: &WebviewWindow, hidden: bool) {
+    with_window(window, move |window| {
         window.setAlphaValue(if hidden { 0.0 } else { 1.0 });
         window.setIgnoresMouseEvents(hidden);
-        if !window.isVisible() {
-            window.orderFrontRegardless();
-        }
-    }
+        window.orderFrontRegardless();
+    });
 }
 
 fn read_pixels(image: &NSImage) -> Option<Pixels> {
@@ -223,26 +231,33 @@ fn read_pixels(image: &NSImage) -> Option<Pixels> {
     })
 }
 
-pub fn snapshot(done: impl FnOnce(Option<Pixels>) + 'static) {
-    let uncovered = COVER.with_borrow(Option::is_none);
-    let webview = WEBVIEW.with_borrow(Clone::clone).filter(|_| uncovered);
-    let (Some(webview), Some(mtm)) = (webview, MainThreadMarker::new()) else {
-        done(None);
-        return;
-    };
-    let done = Cell::new(Some(done));
-    let taken = RcBlock::new(move |image: *mut NSImage, _error: *mut NSError| {
-        if let Some(done) = done.take() {
-            // SAFETY: WebKit passes either null or an image that lives for the duration of the call
-            done(unsafe { image.as_ref() }.and_then(read_pixels));
+pub fn snapshot(
+    window: &WebviewWindow,
+    done: impl FnOnce(Option<Pixels>) + Send + 'static,
+) -> tauri::Result<()> {
+    window.with_webview(move |platform| {
+        let uncovered = COVER.with_borrow(Option::is_none);
+        // SAFETY: tauri hands out the live WKWebView of this window and runs the closure on the main thread
+        let webview = unsafe { platform.inner().cast::<WKWebView>().as_ref() };
+        let (Some(webview), Some(mtm)) = (webview.filter(|_| uncovered), MainThreadMarker::new())
+        else {
+            done(None);
+            return;
+        };
+        let done = Cell::new(Some(done));
+        let taken = RcBlock::new(move |image: *mut NSImage, _error: *mut NSError| {
+            if let Some(done) = done.take() {
+                // SAFETY: WebKit passes either null or an image that lives for the duration of the call
+                done(unsafe { image.as_ref() }.and_then(read_pixels));
+            }
+        });
+        // SAFETY: called on the main thread with a live webview; WebKit copies the block
+        unsafe {
+            let config = WKSnapshotConfiguration::new(mtm);
+            config.setAfterScreenUpdates(false);
+            webview.takeSnapshotWithConfiguration_completionHandler(Some(&config), &taken);
         }
-    });
-    // SAFETY: called on the main thread with a live webview; WebKit copies the block
-    unsafe {
-        let config = WKSnapshotConfiguration::new(mtm);
-        config.setAfterScreenUpdates(false);
-        webview.takeSnapshotWithConfiguration_completionHandler(Some(&config), &taken);
-    }
+    })
 }
 
 pub fn save(dir: &Path, key: &str, pixels: &Pixels) -> Result<(), String> {

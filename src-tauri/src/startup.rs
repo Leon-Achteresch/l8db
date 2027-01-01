@@ -9,14 +9,15 @@ use serde::{Deserialize, Serialize};
 use tauri::utils::config::WindowConfig;
 use tauri::webview::Color;
 use tauri::{
-    AppHandle, Manager, RunEvent, Runtime, State, Theme, WebviewWindow, WebviewWindowBuilder,
-    WindowEvent,
+    AppHandle, Manager, RunEvent, Runtime, State, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 
 use crate::windows::{focus, MAIN_LABEL};
 
 #[cfg(target_os = "macos")]
 mod fullscreen;
+#[cfg(target_os = "macos")]
+mod notice;
 #[cfg(target_os = "macos")]
 mod picture;
 
@@ -61,7 +62,6 @@ impl Place {
 struct Geometry {
     place: Option<Place>,
     maximized: bool,
-    fullscreen: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -226,7 +226,6 @@ fn former_geometry(saved: &[u8], screens: &[(Place, f64)]) -> Option<Geometry> {
     Some(Geometry {
         place: Some(place),
         maximized: window.maximized,
-        fullscreen: false,
     })
 }
 
@@ -268,7 +267,6 @@ pub fn main_config<R: Runtime>(app: &AppHandle<R>) -> WindowConfig {
         })
         .unwrap_or_default();
     config.maximized = geometry.maximized;
-    config.fullscreen = geometry.fullscreen;
     let screens: Vec<_> = screens.into_iter().map(|(screen, _)| screen).collect();
     if let Some(place) = geometry.place.and_then(|place| reachable(place, &screens)) {
         config.center = false;
@@ -294,32 +292,37 @@ pub fn open_window(app: &AppHandle, boot: Boot) -> tauri::Result<()> {
     });
     let config = main_config(app);
     #[cfg(target_os = "macos")]
+    let dark = picture::system_is_dark();
+    #[cfg(target_os = "macos")]
     let picture = boot
         .picture
         .and_then(|receiver| receiver.recv_timeout(Duration::from_millis(60)).ok())
         .flatten()
-        .filter(|_| !config.fullscreen);
+        .filter(|_| state.suits(dark));
     let drawn_for = state.follows_system.then_some(state.dark);
     #[cfg(target_os = "macos")]
     let script = boot_script(None, picture.is_some(), drawn_for);
     #[cfg(not(target_os = "macos"))]
     let script = boot_script(boot.view.as_deref(), boot.view.is_some(), drawn_for);
 
+    #[cfg(target_os = "macos")]
+    if let Some(picture) = picture {
+        picture::show_in_next_window(picture);
+    }
     let window = WebviewWindowBuilder::from_config(app, &config)?
         .initialization_script(script)
         .build()?;
-    let dark = matches!(window.theme(), Ok(Theme::Dark));
-    let suits = state.suits(dark);
-    let [red, green, blue] =
-        state
-            .background
-            .filter(|_| suits)
-            .unwrap_or(if dark { DARK } else { LIGHT });
+    #[cfg(not(target_os = "macos"))]
+    let dark = matches!(window.theme(), Ok(tauri::Theme::Dark));
+    let [red, green, blue] = state
+        .background
+        .filter(|_| state.suits(dark))
+        .unwrap_or(if dark { DARK } else { LIGHT });
     window.set_background_color(Some(Color(red, green, blue, 255)))?;
 
     #[cfg(target_os = "macos")]
     {
-        picture::attach(&window, picture.filter(|_| suits));
+        picture::attach(&window);
         fullscreen::keep_keyboard(&window);
         let app = app.clone();
         std::thread::spawn(move || {
@@ -355,25 +358,20 @@ fn current_geometry<R: Runtime>(
     window: &WebviewWindow<R>,
     previous: Option<Geometry>,
 ) -> Option<Geometry> {
-    if window.is_minimized().unwrap_or(false) || !window.is_visible().unwrap_or(false) {
+    if window.is_minimized().unwrap_or(false)
+        || window.is_fullscreen().unwrap_or(false)
+        || !window.is_visible().unwrap_or(false)
+    {
         return previous;
     }
-    let before = previous.unwrap_or_default();
     let maximized = window.is_maximized().unwrap_or(false);
-    let fullscreen = window.is_fullscreen().unwrap_or(false);
-    let covers = fullscreen || (maximized && cfg!(not(target_os = "macos")));
     Some(Geometry {
-        place: if covers {
-            before.place
+        place: if maximized && cfg!(not(target_os = "macos")) {
+            previous.and_then(|before| before.place)
         } else {
             current_place(window).ok()
         },
-        maximized: if fullscreen {
-            before.maximized
-        } else {
-            maximized
-        },
-        fullscreen,
+        maximized,
     })
 }
 
@@ -419,6 +417,7 @@ pub fn on_run_event(app: &AppHandle, event: &RunEvent) {
             event: WindowEvent::Destroyed,
             ..
         } if label == MAIN_LABEL => {
+            LEAVING.store(false, Ordering::SeqCst);
             let app = app.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(ORPHAN_LIMIT);
@@ -463,15 +462,10 @@ pub fn come_back(app: &AppHandle) {
     let Some(window) = app.get_webview_window(MAIN_LABEL) else {
         return;
     };
-    let shown = app.run_on_main_thread(move || {
-        picture::conceal(false);
-        focus(&window);
-        if let Err(error) = window.eval(START_AGAIN) {
-            log::error!("main window not loaded again: {error}");
-        }
-    });
-    if let Err(error) = shown {
-        log::error!("main window not shown again: {error}");
+    picture::conceal(&window, false);
+    focus(&window);
+    if let Err(error) = window.eval(START_AGAIN) {
+        log::error!("main window not loaded again: {error}");
     }
 }
 
@@ -504,7 +498,7 @@ pub fn startup_close(window: WebviewWindow, blocked: bool, force: bool) -> Closi
     }
     LEAVING.store(true, Ordering::SeqCst);
     #[cfg(target_os = "macos")]
-    picture::conceal(true);
+    picture::conceal(&window, true);
     #[cfg(not(target_os = "macos"))]
     if let Err(error) = window.hide() {
         log::warn!("main window not hidden before closing: {error}");
@@ -576,15 +570,12 @@ async fn save_view(
     _html: String,
 ) -> Result<(), String> {
     let (sender, receiver) = tokio::sync::oneshot::channel();
-    window
-        .run_on_main_thread(move || {
-            picture::snapshot(move |pixels| {
-                if sender.send(pixels).is_err() {
-                    log::warn!("startup picture came too late");
-                }
-            });
-        })
-        .map_err(|error| error.to_string())?;
+    picture::snapshot(window, move |pixels| {
+        if sender.send(pixels).is_err() {
+            log::warn!("startup picture came too late");
+        }
+    })
+    .map_err(|error| error.to_string())?;
     let Some(pixels) = receiver.await.map_err(|error| error.to_string())? else {
         return Ok(());
     };
@@ -713,7 +704,6 @@ mod tests {
             Some(Geometry {
                 place: Some(at(40.0, 30.0)),
                 maximized: true,
-                fullscreen: false
             })
         );
         assert_eq!(former_geometry(b"{}", &screens), None);
@@ -736,7 +726,6 @@ mod tests {
             window: Some(Geometry {
                 place: Some(at(5.0, 6.0)),
                 maximized: true,
-                fullscreen: false,
             }),
         };
         let bytes = serde_json::to_vec(&remembered).unwrap();
