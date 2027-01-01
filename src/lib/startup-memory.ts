@@ -1,6 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { type StartupState, startupRemember } from "@/lib/db/windows";
-import { IS_MAC } from "@/lib/platform";
+import { IS_MAC, IS_WINDOWS } from "@/lib/platform";
 import { currentHoliday } from "@/lib/seasonal";
 import { serializeView } from "@/lib/startup-view";
 
@@ -67,7 +67,7 @@ async function saveStart(root: Element) {
   const html = document.querySelector('[role="dialog"],[role="alertdialog"]')
     ? null
     : serializeView(root);
-  if (html && IS_MAC) window.__L8DB_COVER__?.(html);
+  if (html && (IS_MAC || IS_WINDOWS)) window.__L8DB_COVER__?.(html);
   await startupRemember(startupState(html ? crypto.randomUUID() : ""), html);
 }
 

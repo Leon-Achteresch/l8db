@@ -105,6 +105,14 @@ fn set_webview_visible(window: &tauri::Window, visible: bool) {
     }
 }
 
+fn launched<R: tauri::Runtime>(app: &tauri::AppHandle<R>, argv: &[String], cwd: &str) {
+    let actions =
+        file_open::actions_from_args(argv.get(1..).unwrap_or_default(), std::path::Path::new(cwd));
+    if !windows::handle_args(app, argv, true) || !actions.is_empty() {
+        file_open::enqueue(app, actions);
+    }
+}
+
 fn application_context() -> tauri::Context<tauri::Wry> {
     tauri::generate_context!()
 }
@@ -210,13 +218,11 @@ pub fn run() {
     let mut builder = tauri::Builder::default();
     if !cfg!(debug_assertions) {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
-            let actions = file_open::actions_from_args(
-                argv.get(1..).unwrap_or_default(),
-                std::path::Path::new(&cwd),
-            );
-            if !windows::handle_args(app, &argv, true) || !actions.is_empty() {
-                file_open::enqueue(app, actions);
+            #[cfg(not(target_os = "macos"))]
+            if startup::desktop::hold_launch(app, &argv, &cwd) {
+                return;
             }
+            launched(app, &argv, &cwd);
         }));
     }
     #[cfg(target_os = "macos")]

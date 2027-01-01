@@ -15,10 +15,16 @@ use tauri::{
 
 use crate::windows::{focus, MAIN_LABEL};
 
+#[cfg(not(target_os = "macos"))]
+pub mod desktop;
 #[cfg(target_os = "macos")]
 mod fullscreen;
 #[cfg(target_os = "macos")]
 mod picture;
+#[cfg(windows)]
+#[path = "startup/picture_windows.rs"]
+mod picture;
+mod screens;
 
 const STATE_FILE: &str = "state.json";
 #[cfg(target_os = "macos")]
@@ -29,7 +35,15 @@ const VIEW_FILE: &str = "view.json";
 const MAX_VIEW: usize = 3 * 1024 * 1024;
 const LIGHT: [u8; 3] = [250, 246, 240];
 const DARK: [u8; 3] = [13, 17, 21];
-#[cfg(target_os = "macos")]
+#[cfg(windows)]
+const PICTURE_FILE: &str = "window.png";
+#[cfg(windows)]
+const PICTURE_LIMIT: Duration = Duration::from_secs(1);
+#[cfg(windows)]
+const SAVED_FILES: &[&str] = &[VIEW_FILE, PICTURE_FILE];
+#[cfg(not(windows))]
+const SAVED_FILES: &[&str] = &[VIEW_FILE];
+#[cfg(any(windows, target_os = "macos"))]
 const COVER_LIMIT: Duration = Duration::from_secs(4);
 const LEAVE_LIMIT: Duration = Duration::from_secs(3);
 const ORPHAN_LIMIT: Duration = Duration::from_secs(5);
@@ -49,6 +63,16 @@ impl Place {
         let across = (self.x + self.width).min(other.x + other.width) - self.x.max(other.x);
         let down = (self.y + self.height).min(other.y + other.height) - self.y.max(other.y);
         across.max(0.0) * down.max(0.0)
+    }
+
+    fn moved_into(&self, screen: &Place) -> Place {
+        let (width, height) = (self.width.min(screen.width), self.height.min(screen.height));
+        Place {
+            x: self.x.clamp(screen.x, screen.x + screen.width - width),
+            y: self.y.clamp(screen.y, screen.y + screen.height - height),
+            width,
+            height,
+        }
     }
 }
 
@@ -83,6 +107,14 @@ impl StartupState {
     fn suits(&self, dark: bool) -> bool {
         !self.follows_system || self.dark == dark
     }
+
+    fn page_color(&self, dark: bool) -> Color {
+        let [red, green, blue] = self
+            .background
+            .filter(|_| self.suits(dark))
+            .unwrap_or(if dark { DARK } else { LIGHT });
+        Color(red, green, blue, 255)
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -96,7 +128,7 @@ pub struct Boot {
     dir: Option<PathBuf>,
     version: String,
     remembered: Remembered,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     picture: Option<std::sync::mpsc::Receiver<Option<picture::Picture>>>,
     #[cfg(not(target_os = "macos"))]
     view: Option<String>,
@@ -145,12 +177,20 @@ pub fn begin(config: &tauri::Config) -> Boot {
         .as_deref()
         .filter(|_| remembered.state.is_current(now))
         .map(|dir| (dir, remembered.state.key(&version)));
-    #[cfg(target_os = "macos")]
-    let picture = saved.map(|(dir, key)| picture::load(dir, key));
+    #[cfg(windows)]
+    let saved = saved.filter(|_| {
+        remembered
+            .state
+            .suits(desktop::system_is_dark().unwrap_or(remembered.state.dark))
+    });
+    #[cfg(any(windows, target_os = "macos"))]
+    let picture = saved
+        .as_ref()
+        .map(|(dir, key)| picture::load(dir, key.clone()));
     #[cfg(not(target_os = "macos"))]
     let view = saved.and_then(|(dir, key)| read_view(dir, &key));
     Boot {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(windows, target_os = "macos"))]
         picture,
         #[cfg(not(target_os = "macos"))]
         view,
@@ -171,20 +211,11 @@ fn reachable(place: Place, screens: &[Place]) -> Option<Place> {
     if total >= place.width * place.height * ENOUGH {
         return Some(place);
     }
-    let screen = screens
+    screens
         .iter()
         .filter(|screen| place.shared_with(screen) > 0.0)
-        .max_by(|a, b| place.shared_with(a).total_cmp(&place.shared_with(b)))?;
-    let (width, height) = (
-        place.width.min(screen.width),
-        place.height.min(screen.height),
-    );
-    Some(Place {
-        x: place.x.clamp(screen.x, screen.x + screen.width - width),
-        y: place.y.clamp(screen.y, screen.y + screen.height - height),
-        width,
-        height,
-    })
+        .max_by(|a, b| place.shared_with(a).total_cmp(&place.shared_with(b)))
+        .map(|screen| place.moved_into(screen))
 }
 
 #[derive(Deserialize)]
@@ -230,18 +261,7 @@ fn screens<R: Runtime>(app: &AppHandle<R>) -> Vec<(Place, f64)> {
     app.available_monitors()
         .unwrap_or_default()
         .iter()
-        .map(|monitor| {
-            let scale = monitor.scale_factor();
-            let position = monitor.position().to_logical::<f64>(scale);
-            let size = monitor.size().to_logical::<f64>(scale);
-            let place = Place {
-                x: position.x,
-                y: position.y,
-                width: size.width,
-                height: size.height,
-            };
-            (place, scale)
-        })
+        .map(|monitor| (screens::place_of(monitor), monitor.scale_factor()))
         .collect()
 }
 
@@ -255,25 +275,67 @@ pub fn main_config<R: Runtime>(app: &AppHandle<R>) -> WindowConfig {
         .unwrap_or_default();
     config.label = MAIN_LABEL.to_string();
     let screens = screens(app);
-    let geometry = app
-        .try_state::<Startup>()
-        .and_then(|startup| startup.remembered.lock().ok()?.window)
+    let geometry = remembered_window(app)
         .or_else(|| {
             let file = app.path().app_config_dir().ok()?.join(".window-state.json");
-            former_geometry(&std::fs::read(file).ok()?, &screens)
+            let units: Vec<_> = screens
+                .iter()
+                .map(|(screen, scale)| (*screen, screens::unit(*scale)))
+                .collect();
+            former_geometry(&std::fs::read(file).ok()?, &units)
         })
         .unwrap_or_default();
     config.maximized = geometry.maximized;
     config.fullscreen = geometry.fullscreen;
-    let screens: Vec<_> = screens.into_iter().map(|(screen, _)| screen).collect();
-    if let Some(place) = geometry.place.and_then(|place| reachable(place, &screens)) {
-        config.center = false;
-        config.x = Some(place.x);
-        config.y = Some(place.y);
-        config.width = place.width;
-        config.height = place.height;
+    let places: Vec<_> = screens.iter().map(|(screen, _)| *screen).collect();
+    if let Some(place) = geometry.place.and_then(|place| reachable(place, &places)) {
+        #[cfg(windows)]
+        screens::apply(&mut config, place, &screens);
+        #[cfg(not(windows))]
+        {
+            config.center = false;
+            config.x = Some(place.x);
+            config.y = Some(place.y);
+            config.width = place.width;
+            config.height = place.height;
+        }
     }
     config
+}
+
+fn remembered_window<R: Runtime>(app: &AppHandle<R>) -> Option<Geometry> {
+    app.try_state::<Startup>()?.remembered.lock().ok()?.window
+}
+
+pub fn build_main<R: Runtime>(
+    app: &AppHandle<R>,
+    config: &WindowConfig,
+    script: Option<String>,
+) -> tauri::Result<WebviewWindow<R>> {
+    #[cfg(not(target_os = "macos"))]
+    let first = script.is_some();
+    let mut builder = WebviewWindowBuilder::from_config(app, config)?;
+    if let Some(script) = script {
+        builder = builder.initialization_script(script);
+    }
+    #[cfg(not(target_os = "macos"))]
+    if let Some(startup) = app.try_state::<Startup>() {
+        if let Ok(remembered) = startup.remembered.lock() {
+            let state = &remembered.state;
+            let dark = desktop::system_is_dark().unwrap_or(state.dark);
+            let mut color = state.page_color(dark);
+            if cfg!(windows) && first {
+                color.3 = 0;
+            }
+            builder = builder.background_color(color);
+        }
+    }
+    let window = builder.build()?;
+    #[cfg(windows)]
+    if !config.visible {
+        screens::settle(&window, remembered_window(app).unwrap_or_default())?;
+    }
+    Ok(window)
 }
 
 fn boot_script(view: Option<&str>, covered: bool, dark: Option<bool>) -> String {
@@ -289,7 +351,7 @@ pub fn open_window(app: &AppHandle, boot: Boot) -> tauri::Result<()> {
         remembered: Mutex::new(boot.remembered),
     });
     let config = main_config(app);
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     let picture = boot
         .picture
         .and_then(|receiver| receiver.recv_timeout(Duration::from_millis(60)).ok())
@@ -301,21 +363,27 @@ pub fn open_window(app: &AppHandle, boot: Boot) -> tauri::Result<()> {
     #[cfg(not(target_os = "macos"))]
     let script = boot_script(boot.view.as_deref(), boot.view.is_some(), drawn_for);
 
-    let window = WebviewWindowBuilder::from_config(app, &config)?
-        .initialization_script(script)
-        .build()?;
+    #[cfg(windows)]
+    let hook = picture::show_in_next_window(picture);
+    let window = build_main(app, &config, Some(script))?;
+    #[cfg(windows)]
+    drop(hook);
     let dark = matches!(window.theme(), Ok(Theme::Dark));
-    let suits = state.suits(dark);
-    let [red, green, blue] =
-        state
-            .background
-            .filter(|_| suits)
-            .unwrap_or(if dark { DARK } else { LIGHT });
-    window.set_background_color(Some(Color(red, green, blue, 255)))?;
+    #[cfg(not(windows))]
+    window.set_background_color(Some(state.page_color(dark)))?;
+    #[cfg(windows)]
+    {
+        picture::hold(state.page_color(dark));
+        std::thread::spawn(move || {
+            std::thread::sleep(COVER_LIMIT);
+            let page = window.clone();
+            window.run_on_main_thread(move || picture::uncover(&page))
+        });
+    }
 
     #[cfg(target_os = "macos")]
     {
-        picture::attach(&window, picture.filter(|_| suits));
+        picture::attach(&window, picture.filter(|_| state.suits(dark)));
         fullscreen::keep_keyboard(&window);
         let app = app.clone();
         std::thread::spawn(move || {
@@ -327,7 +395,7 @@ pub fn open_window(app: &AppHandle, boot: Boot) -> tauri::Result<()> {
 }
 
 fn current_place<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<Place> {
-    let scale = window.scale_factor()?;
+    let scale = screens::unit(window.scale_factor()?);
     let position = window.outer_position()?;
     let mut size = window.inner_size()?;
     if cfg!(target_os = "macos") {
@@ -360,7 +428,11 @@ fn current_geometry<R: Runtime>(
     let covers = fullscreen || (maximized && cfg!(not(target_os = "macos")));
     Some(Geometry {
         place: if covers {
-            before.place
+            #[cfg(target_os = "macos")]
+            let place = before.place;
+            #[cfg(not(target_os = "macos"))]
+            let place = screens::beneath(window, before.place);
+            place
         } else {
             current_place(window).ok()
         },
@@ -415,6 +487,8 @@ pub fn on_run_event(app: &AppHandle, event: &RunEvent) {
             event: WindowEvent::Destroyed,
             ..
         } if label == MAIN_LABEL => {
+            #[cfg(not(target_os = "macos"))]
+            desktop::closed(app);
             let app = app.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(ORPHAN_LIMIT);
@@ -429,6 +503,8 @@ pub fn on_run_event(app: &AppHandle, event: &RunEvent) {
             if let Some(window) = app.get_webview_window(MAIN_LABEL) {
                 remember_window(&window);
             }
+            #[cfg(not(target_os = "macos"))]
+            desktop::relaunch(app);
         }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen {
@@ -480,8 +556,15 @@ pub fn startup_close(window: WebviewWindow, blocked: bool, force: bool) -> Closi
     #[cfg(target_os = "macos")]
     picture::conceal();
     #[cfg(not(target_os = "macos"))]
-    if let Err(error) = window.hide() {
-        log::warn!("main window not hidden before closing: {error}");
+    {
+        desktop::closing();
+        #[cfg(windows)]
+        let hidden = picture::conceal(&window).or_else(|_| window.hide());
+        #[cfg(not(windows))]
+        let hidden = window.hide();
+        if let Err(error) = hidden {
+            log::warn!("main window not hidden before closing: {error}");
+        }
     }
     std::thread::spawn(move || {
         std::thread::sleep(LEAVE_LIMIT);
@@ -522,7 +605,11 @@ fn read_view(dir: &Path, key: &str) -> Option<String> {
 
 #[cfg(not(target_os = "macos"))]
 async fn save_view(
-    _window: &WebviewWindow,
+    #[cfg_attr(
+        not(windows),
+        allow(unused_variables, reason = "only Windows takes a picture")
+    )]
+    window: &WebviewWindow,
     dir: PathBuf,
     key: String,
     html: String,
@@ -530,11 +617,29 @@ async fn save_view(
     if html.len() > MAX_VIEW {
         return Ok(());
     }
+    #[cfg(windows)]
+    save_picture(window, dir.clone(), &key).await;
     let bytes = serde_json::to_vec(&SavedView { key, html }).map_err(|error| error.to_string())?;
     tauri::async_runtime::spawn_blocking(move || write_private(&dir, VIEW_FILE, &bytes))
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| error.to_string())
+}
+
+#[cfg(windows)]
+async fn save_picture(window: &WebviewWindow, dir: PathBuf, key: &str) {
+    let saved = match tokio::time::timeout(PICTURE_LIMIT, picture::take(window, key)).await {
+        Ok(Ok(bytes)) => tauri::async_runtime::spawn_blocking(move || {
+            write_private(&dir, PICTURE_FILE, &bytes).map_err(|error| error.to_string())
+        })
+        .await
+        .unwrap_or_else(|error| Err(error.to_string())),
+        Ok(Err(error)) => Err(error),
+        Err(_) => Err("no picture in time".to_string()),
+    };
+    if let Err(error) = saved {
+        log::warn!("startup picture not saved: {error}");
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -562,6 +667,16 @@ async fn save_view(
         .map_err(|error| error.to_string())?
 }
 
+fn forget_views(dir: &Path) -> std::io::Result<()> {
+    SAVED_FILES
+        .iter()
+        .map(|name| match std::fs::remove_file(dir.join(name)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        })
+        .collect()
+}
+
 #[tauri::command]
 pub async fn startup_remember(
     window: WebviewWindow,
@@ -574,15 +689,10 @@ pub async fn startup_remember(
     }
     if let Some(dir) = startup.dir.clone() {
         if state.view.is_empty() {
-            let file = dir.join(VIEW_FILE);
-            let removed = tauri::async_runtime::spawn_blocking(move || std::fs::remove_file(file))
+            tauri::async_runtime::spawn_blocking(move || forget_views(&dir))
                 .await
+                .map_err(|error| error.to_string())?
                 .map_err(|error| error.to_string())?;
-            if let Err(error) = removed {
-                if error.kind() != std::io::ErrorKind::NotFound {
-                    return Err(error.to_string());
-                }
-            }
         } else if let Some(html) = html {
             save_view(&window, dir, state.key(&startup.version), html).await?;
         }
@@ -592,9 +702,19 @@ pub async fn startup_remember(
 }
 
 #[tauri::command]
-pub fn startup_painted() {
+pub fn startup_painted(
+    #[cfg_attr(
+        not(windows),
+        allow(unused_variables, reason = "only Windows needs the window")
+    )]
+    window: WebviewWindow,
+) {
     #[cfg(target_os = "macos")]
     picture::uncover();
+    #[cfg(windows)]
+    if window.label() == MAIN_LABEL {
+        picture::uncover(&window);
+    }
 }
 
 #[cfg(test)]

@@ -253,7 +253,7 @@ pub fn main_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
         return existing;
     }
     let config = crate::startup::main_config(app);
-    match WebviewWindowBuilder::from_config(app, &config).and_then(|builder| builder.build()) {
+    match crate::startup::build_main(app, &config, None) {
         Ok(window) => Some(window),
         Err(error) => {
             log::error!("main window failed: {error}");
