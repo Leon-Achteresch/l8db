@@ -1,5 +1,5 @@
-import { type useMatchRoute, useRouter } from "@tanstack/react-router";
-import { useRouterSelect } from "@/lib/hooks/use-router-select";
+import { type RegisteredRouter, type useMatchRoute, useRouter } from "@tanstack/react-router";
+import { useCallback, useSyncExternalStore } from "react";
 import { type Tab, tabKey, useTableTabs } from "@/lib/table-tabs";
 import { TOOL_TABS } from "@/lib/tool-tabs";
 
@@ -112,27 +112,61 @@ export function tabMatchesRoute(matchRoute: MatchRoute, tab: Tab, pending?: bool
   return Boolean(matchRoute({ pending, to: "/extensions/$name", params: { name: tab.name } }));
 }
 
+type Values = Record<string, unknown>;
+type Subscribable = { subscribe: (listener: () => void) => { unsubscribe: () => void } };
+
+function findTab(matchRoute: unknown): Tab | undefined {
+  return useTableTabs.getState().tabs.find((tab) => tabMatchesRoute(matchRoute as MatchRoute, tab));
+}
+
+function presentedTab(router: RegisteredRouter): Tab | undefined {
+  const leaf = router.state.matches.at(-1);
+  if (!leaf) return undefined;
+  const values = { params: leaf.params as Values, search: leaf.search as Values };
+  return findTab(
+    (target: { to: string; params?: Values; search?: Values }) =>
+      leaf.fullPath === target.to &&
+      (["params", "search"] as const).every((part) =>
+        Object.entries(target[part] ?? {}).every(
+          ([name, value]) => value === undefined || values[part][name] === value,
+        ),
+      ),
+  );
+}
+
+function pendingTab(router: RegisteredRouter): Tab | undefined {
+  if (router.state.status !== "pending") return undefined;
+  const tab = findTab((target: Values) => router.matchRoute(target as never, { pending: true }));
+  const presented = tab && presentedTab(router);
+  return presented && tabKey(presented) === tabKey(tab) ? undefined : tab;
+}
+
 export function useActiveWorkspaceTab(pending?: boolean): Tab | undefined {
   const router = useRouter();
-  const find = () => {
-    const matchRoute: MatchRoute = ({
-      pending: pendingMatch,
-      caseSensitive,
-      fuzzy,
-      includeSearch,
-      ...rest
-    }) =>
-      router.matchRoute(rest as never, {
-        pending: pendingMatch,
-        caseSensitive,
-        fuzzy,
-        includeSearch,
-      });
-    return useTableTabs.getState().tabs.find((tab) => tabMatchesRoute(matchRoute, tab, pending));
-  };
-  useTableTabs(() => {
-    const tab = find();
-    return tab ? tabKey(tab) : undefined;
+  const find = pending ? pendingTab : presentedTab;
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      let frame = 0;
+      const routeChanged = () => {
+        if (!pending) return notify();
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(notify);
+      };
+      const unsubscribeTabs = useTableTabs.subscribe(notify);
+      const subscription = (router.stores.__store as unknown as Subscribable).subscribe(
+        routeChanged,
+      );
+      return () => {
+        cancelAnimationFrame(frame);
+        unsubscribeTabs();
+        subscription.unsubscribe();
+      };
+    },
+    [router, pending],
+  );
+  useSyncExternalStore(subscribe, () => {
+    const tab = find(router);
+    return tab && tabKey(tab);
   });
-  return useRouterSelect(find);
+  return find(router);
 }

@@ -138,6 +138,7 @@ const SUITES = {
     "tests/perf-segmented-control.test.ts",
     "tests/perf-motion-states.test.ts",
     "tests/perf-palette-loading.test.ts",
+    "tests/perf-view-switch.test.ts",
     "tests/perf-studio-palette.test.ts",
     "tests/perf-onboarding.test.ts",
     "tests/perf-seasonal-browser.test.ts",

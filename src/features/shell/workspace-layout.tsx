@@ -19,6 +19,7 @@ import { TableTabs } from "@/features/shell/table-tabs";
 import { WorkspacePendingView } from "@/features/shell/workspace-pending-view";
 import { isEasyModeTabVisible } from "@/lib/easy-mode";
 import { useFkDrawerStack } from "@/lib/fk-drawer-stack";
+import { useDebounced } from "@/lib/hooks/use-debounced";
 import { useNewFeatureVisibility } from "@/lib/hooks/use-new-feature-visibility";
 import { useRouterSelect } from "@/lib/hooks/use-router-select";
 import { useWriteModeExpiry } from "@/lib/hooks/use-write-mode-expiry";
@@ -114,6 +115,8 @@ const plugins = defaultPreset.plugins
   .filter((plugin) => plugin !== AutoScroller)
   .map((plugin) => (plugin === Feedback ? Feedback.configure({ dropAnimation: null }) : plugin));
 
+const tableTabs = <TableTabs />;
+
 export function WorkspaceLayout() {
   const { ref: motionRef } = useNewFeatureVisibility<HTMLDivElement>("workspace.motion");
   const pathname = useRouterSelect((state) => state.location.pathname);
@@ -129,6 +132,7 @@ export function WorkspaceLayout() {
   const activeTab = useActiveWorkspaceTab();
   const pendingTab = useActiveWorkspaceTab(true);
   const switchingTab = pendingTab && (!activeTab || tabKey(pendingTab) !== tabKey(activeTab));
+  const slowSwitch = useDebounced(Boolean(switchingTab), 150);
   const navigate = useNavigate();
   const split = useSplitView((state) => state.panes.length > 1);
   const routeKey = activeTab ? tabKey(activeTab) : "";
@@ -265,7 +269,7 @@ export function WorkspaceLayout() {
             className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border/70 bg-primary/[0.035] px-1.5"
           >
             <SidebarTrigger className="size-7 rounded-full" />
-            <TableTabs />
+            {tableTabs}
           </header>
         )}
         <div
@@ -301,7 +305,7 @@ export function WorkspaceLayout() {
               </>
             )}
           </div>
-          {switchingTab && <WorkspacePendingView label={tabLabel(pendingTab)} />}
+          {switchingTab && slowSwitch && <WorkspacePendingView label={tabLabel(pendingTab)} />}
           {fkDrawerUsed.current && (
             <Suspense fallback={null}>
               <FkDrawerStack />
