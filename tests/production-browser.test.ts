@@ -218,7 +218,7 @@ async function openStart(context: BrowserContext, view: string | null) {
         page.__L8DB_COVER__(view);
       }
       const cover = texts(document.getElementById("startup-view"));
-      const waiting = document.documentElement.hasAttribute("data-startup-wait");
+      const waiting = window.__L8DB_PRESS__ !== undefined;
       if (cover && waiting)
         state.frames.push({ cover, root: texts(document.getElementById("root")) ?? [] });
       if (!state.frames.length || waiting) requestAnimationFrame(frame);
